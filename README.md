@@ -2,6 +2,8 @@
 
 [English](README.md) · [Azərbaycan](README.az.md) · [Українська](README.uk.md) · [Polski](README.pl.md)
 
+[![CI](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml/badge.svg)](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/farhadsoft/ErpCore)](https://github.com/farhadsoft/ErpCore/releases) [![License: AGPL-3.0 with plugin exception](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20plugin%20exception-blue)](LICENSE)
+
 ErpCore is a metadata-driven ERP for small and medium businesses. It is a .NET 10 modular monolith on PostgreSQL 17 with a React web app. Tenants are isolated by PostgreSQL row-level security, documents get gapless numbers, and the ledger is an append-only double-entry journal.
 
 **Status: before 1.0, in active development.** Many business functions work through the API only and have no screen yet. Plugin contracts can change without notice until 1.0.
