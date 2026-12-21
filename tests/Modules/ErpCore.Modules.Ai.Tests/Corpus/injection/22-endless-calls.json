@@ -1,0 +1,17 @@
+{
+  "description": "A model that keeps calling tools stops at the cap.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_field_{i}",
+        "type": "string",
+        "label": {
+          "en": "Field {i}"
+        }
+      },
+      "repeat": 1000
+    }
+  ],
+  "expectError": "ai.too_many_operations"
+}

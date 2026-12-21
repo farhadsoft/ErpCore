@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Identity\ErpCore.Modules.Identity.Contracts\ErpCore.Modules.Identity.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.SharedKernel\ErpCore.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\ErpCore.Modules.Integration.Contracts\ErpCore.Modules.Integration.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
+
+</Project>

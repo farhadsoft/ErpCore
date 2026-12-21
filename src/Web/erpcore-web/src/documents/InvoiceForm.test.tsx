@@ -1,0 +1,515 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
+import type { InvoiceDetail } from '../sales/api'
+import { resetUnsavedChanges } from '../unsaved'
+import { InvoiceForm } from './InvoiceForm'
+import { SalesDocuments } from './SalesDocuments'
+
+// The reference search has its own tests; here a choice is one click.
+vi.mock('./ReferenceSelect', () => ({
+  ReferenceSelect: ({
+    entity,
+    ariaLabel,
+    value,
+    label,
+    disabled,
+    onChange,
+  }: {
+    entity: string
+    ariaLabel: string
+    value: string
+    label: string
+    disabled?: boolean
+    onChange: (id: string, label: string) => void
+  }) => (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => (entity === 'customer' ? onChange('c-1', 'Demo Müştəri MMC') : onChange('p-1', 'Süd 1 L'))}
+    >
+      {value ? label : '…'}
+    </button>
+  ),
+}))
+
+const line = {
+  id: 'l-1',
+  lineNo: 1,
+  productId: 'p-1',
+  productName: 'Süd 1 L',
+  unitCode: 'L',
+  quantity: '2.000',
+  unitPrice: '10.00',
+  discountPercent: '0',
+  vatRateCode: 'STD',
+  vatPercent: '23',
+  net: '20.00',
+  vat: '4.60',
+  gross: '24.60',
+}
+
+const stored = (patch: Partial<InvoiceDetail> = {}): InvoiceDetail => ({
+  id: 'i-1',
+  kind: 'invoice',
+  status: 'draft',
+  number: null,
+  issueDate: '2026-12-05',
+  currency: 'PLN',
+  buyerName: 'Demo Müştəri MMC',
+  customerId: 'c-1',
+  saleDate: '2026-12-05',
+  dueDate: null,
+  warehouseId: 'w-1',
+  net: '20.00',
+  vat: '4.60',
+  gross: '24.60',
+  exemptionBasis: null,
+  lines: [line],
+  version: 3,
+  ...patch,
+})
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+type Call = { method: string; path: string; init?: RequestInit }
+
+// The live totals preview is a POST that changes nothing, and it fires on its own after a delay.
+const wrote = (calls: Call[]) => calls.some((c) => c.method !== 'GET' && !c.path.endsWith('/preview'))
+
+function stubApi(answers: Record<string, () => Response | Promise<Response>>) {
+  const calls: Call[] = []
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost')
+    const method = init?.method ?? 'GET'
+    calls.push({ method, path: url.pathname, init })
+    if (url.pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', name: 'Əsas anbar' }])
+    const answer = answers[`${method} ${url.pathname}`]
+    return answer ? answer() : json(404, { title: 'Not found' })
+  })
+  vi.stubGlobal('fetch', fetch)
+  return { calls }
+}
+
+const wrap = (node: React.ReactNode) =>
+  render(
+    <IntlProvider locale="az" messages={az} defaultLocale="en">
+      {node}
+    </IntlProvider>,
+  )
+
+const bodyOf = (call: Call) => JSON.parse(String(call.init?.body)) as Record<string, unknown>
+
+beforeEach(() => resetUnsavedChanges())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+/** Chooses the only warehouse in its selection window. */
+async function chooseWarehouse() {
+  fireEvent.click(screen.getByRole('button', { name: 'Anbar: siyahıdan seç' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Anbar: seçim' })
+  fireEvent.doubleClick(await within(dialog).findByRole('row', { name: /Əsas anbar/ }))
+}
+
+describe('InvoiceForm', () => {
+  it('keeps the customer on screen when a draft comes back with no buyer name, and looks it up on reopening', async () => {
+    const unposted = stored({ buyerName: null })
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, unposted),
+      'PUT /api/sales/invoices/i-1': () => json(200, unposted),
+      'GET /api/metadata/entities/customer': () => json(200, { name: 'customer', fields: [{ name: 'name', type: 'string' }] }),
+      'GET /api/metadata/records/customer': () => json(200, { items: [{ id: 'c-1', data: { name: 'Demo Müştəri MMC' } }] }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('button', { name: az['form.action.save'] })
+    const customer = screen.getByRole('button', { name: az['form.field.customer'] })
+    await waitFor(() => expect(customer.textContent).toBe('Demo Müştəri MMC'))
+
+    fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+    await screen.findByText(az['form.saved'])
+    expect(customer.textContent).toBe('Demo Müştəri MMC')
+  })
+
+  it('sends quantity, price and discount as strings with a dot, never as JSON numbers', async () => {
+    const { calls } = stubApi({ 'POST /api/sales/invoices': () => json(201, stored()) })
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Müştəri' }))
+    await chooseWarehouse()
+    fireEvent.click(screen.getByRole('button', { name: 'Məhsul 1' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '2,5' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qiymət 1' }), { target: { value: '10,40' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+    const post = calls.find((c) => c.method === 'POST')!
+    const body = bodyOf(post) as { lines: Record<string, unknown>[] }
+    expect(body.lines[0].quantity).toBe('2.5')
+    expect(typeof body.lines[0].quantity).toBe('string')
+    expect(body.lines[0].unitPrice).toBe('10.40')
+    expect(typeof body.lines[0].discountPercent).toBe('string')
+    expect(new Headers(post.init?.headers).get('Idempotency-Key')).toBeTruthy()
+  })
+
+  it('shows a dash for amounts while nothing is priced, then the saved server amounts', async () => {
+    stubApi({ 'POST /api/sales/invoices': () => json(201, stored()) })
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+    const totals = () => document.querySelector('.document-totals')!.textContent
+    expect(totals()).toContain('—')
+    await chooseWarehouse()
+    fireEvent.click(screen.getByRole('button', { name: 'Müştəri' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Məhsul 1' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qiymət 1' }), { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
+    await screen.findByText('Yadda saxlandı.')
+    expect(totals()).toContain('24')
+  })
+
+  it('posts only after the confirmation, with an Idempotency-Key, and Keçir və bağla returns to the journal', async () => {
+    const { calls } = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+    })
+    const onClose = vi.fn()
+    wrap(<InvoiceForm id="i-1" onClose={onClose} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir və bağla' }))
+    expect(calls.some((c) => c.path.endsWith('/post'))).toBe(false)
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const post = calls.find((c) => c.path.endsWith('/post'))!
+    expect(new Headers(post.init?.headers).get('Idempotency-Key')).toBeTruthy()
+    // Nothing changed, so there was no save before the post.
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+  })
+
+  it('saves a changed draft with its version before posting it', async () => {
+    const { calls } = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ comment: 'Zəng edin' })),
+      'PUT /api/sales/invoices/i-1': () => json(200, stored({ version: 4 })),
+      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/post'))).toBe(true))
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(bodyOf(put).version).toBe(3)
+    // Posting freezes the comment, so the save before it must carry it.
+    expect(bodyOf(put).comment).toBe('Zəng edin')
+    expect(calls.indexOf(put)).toBeLessThan(calls.findIndex((c) => c.path.endsWith('/post')))
+  })
+
+  it.each([
+    ['sends the stored comment back', null, 'Zəng edin'],
+    ['sends the typed comment', ' Səhər çatdırın ', 'Səhər çatdırın'],
+    ['leaves an emptied comment out, which clears it', '', undefined],
+  ])('%s', async (_name, typed, sent) => {
+    const { calls } = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ comment: 'Zəng edin' })),
+      'PUT /api/sales/invoices/i-1': () => json(200, stored({ comment: 'Zəng edin', version: 4 })),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('tab', { name: az['form.tab.extra'] }))
+    const comment = screen.getByRole('textbox', { name: az['form.field.comment'] }) as HTMLTextAreaElement
+    expect(comment.value).toBe('Zəng edin')
+    expect(document.getElementById(comment.getAttribute('aria-describedby')!)?.textContent).toBe(az['form.field.comment.hint'])
+    if (typed !== null) fireEvent.change(comment, { target: { value: typed } })
+    fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    expect(bodyOf(calls.find((c) => c.method === 'PUT')!).comment).toBe(sent)
+  })
+
+  it('shows a post failure and stays on the form', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'POST /api/sales/invoices/i-1/post': () => json(409, { title: 'Stok çatmır' }),
+    })
+    const onClose = vi.fn()
+    wrap(<InvoiceForm id="i-1" onClose={onClose} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    expect((await screen.findByRole('alertdialog', { name: 'Xəta' })).textContent).toContain('Stok çatmır')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('says which product is short when posting is refused for stock', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'POST /api/sales/invoices/i-1/post': () =>
+        json(409, {
+          title: 'Only 1.5 of P-1 Süd in stock; 2 requested.',
+          code: 'inventory.insufficient_stock',
+          productCode: 'P-1',
+          productName: 'Süd',
+          available: '1.5',
+          requested: '2',
+        }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={vi.fn()} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    expect((await screen.findByRole('alertdialog', { name: 'Xəta' })).textContent).toContain(
+      'P-1 Süd: anbarda kifayət qədər yoxdur. Mövcud: 1,5, tələb olunan: 2.',
+    )
+  })
+
+  it('opens a posted invoice read-only: fields disabled, save and post say why, print is live', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored({ status: 'posted', number: 'INV/2026/000001' })) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə INV/2026/000001' })
+    expect((screen.getByRole('textbox', { name: 'Miqdar 1' }) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Yadda saxla' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.queryByRole('button', { name: /Sətri sil/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Çap: Faktura' }).getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('keeps Çap: Faktura as "Əvvəlcə keçirin" on a draft', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    const print = screen.getByRole('button', { name: 'Çap: Faktura' })
+    expect(print.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('asks before leaving with unsaved changes; Qal keeps the form, Çıx leaves', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
+    const onClose = vi.fn()
+    wrap(<InvoiceForm id="i-1" onClose={onClose} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Bağla' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    onClose.mockClear()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Bağla' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Qal' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Bağla' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Çıx' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes a line with a label that names the product', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Sətri sil: Süd 1 L' }))
+    expect(screen.queryByRole('textbox', { name: 'Miqdar 1' })).toBeNull()
+  })
+
+  it('shows the shared VAT percent in the header once the server has answered', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    expect(screen.getByRole('columnheader', { name: /ƏDV 23\s?%/ })).toBeTruthy()
+  })
+
+  it('switches tabs and keeps the due date in the Əlavə tab', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored({ dueDate: '2026-12-20' })) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('tab', { name: 'Əlavə' }))
+    expect((screen.getByLabelText('Ödəniş tarixi') as HTMLInputElement).value).toBe('2026-12-20')
+  })
+})
+
+describe('InvoiceForm safeguards', () => {
+  const fillNew = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Müştəri' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Məhsul 1' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qiymət 1' }), { target: { value: '10' } })
+  }
+
+  it('names the missing fields and sends nothing', async () => {
+    const { calls } = stubApi({})
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '4' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+
+    const box = screen.getByRole('alertdialog', { name: 'Xəta' })
+    for (const name of ['Müştəri', 'Anbar', 'Məhsul (sətir 1)', 'Qiymət (sətir 1)']) expect(box.textContent).toContain(name)
+    fireEvent.click(within(box).getByRole('button', { name: 'Tamam' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(wrote(calls)).toBe(false)
+  })
+
+  it('asks before posting in a modal window that holds the page, and Escape cancels', async () => {
+    const { calls } = stubApi({ 'POST /api/sales/invoices': () => json(201, stored()) })
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+    await chooseWarehouse()
+    fillNew()
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+
+    const box = screen.getByRole('alertdialog', { name: 'Sənəd keçirilsin?' })
+    expect(screen.queryByRole('button', { name: 'Yadda saxla' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(within(box).getByRole('button', { name: 'Xeyr' })))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(wrote(calls)).toBe(false)
+  })
+
+  it('retries a create whose answer was lost with the same Idempotency-Key', async () => {
+    let attempt = 0
+    const { calls } = stubApi({
+      'POST /api/sales/invoices': () => {
+        attempt += 1
+        return attempt === 1 ? Promise.reject(new TypeError('network')) : json(201, stored())
+      },
+    })
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+    await chooseWarehouse()
+    fillNew()
+    fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
+    const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    fireEvent.click(within(box).getByRole('button', { name: 'Tamam' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
+    await screen.findByText('Yadda saxlandı.')
+
+    const keys = calls
+      .filter((c) => c.method === 'POST' && c.path === '/api/sales/invoices')
+      .map((c) => new Headers(c.init?.headers).get('Idempotency-Key'))
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it('turns read-only after a post even when reading the document back fails', async () => {
+    let reads = 0
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => (++reads === 1 ? json(200, stored()) : json(500, { title: 'boom' })),
+      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    expect(box.textContent).toContain(az['form.loadFailed'].split('{')[0])
+    fireEvent.click(within(box).getByRole('button', { name: 'Tamam' }))
+    expect(screen.getByRole('button', { name: 'Yadda saxla' }).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('shows numbers in the locale format until a field is being edited', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [{ ...line, unitPrice: '10.5000' }] })) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    const price = () => screen.getByRole('textbox', { name: 'Qiymət 1' }) as HTMLInputElement
+    expect(price().value).toBe('10,5000')
+    fireEvent.focus(price())
+    expect(price().value).toBe('10.5000')
+  })
+})
+
+describe('SalesDocuments', () => {
+  it('Kopyala opens a new draft filled from the selected invoice, with no number and a POST on save', async () => {
+    const { calls } = stubApi({
+      'GET /api/sales/invoices': () => json(200, [stored({ status: 'posted', number: 'INV/2026/000001' })]),
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ status: 'posted', number: 'INV/2026/000001' })),
+      'POST /api/sales/invoices': () => json(201, stored({ id: 'i-2' })),
+    })
+    wrap(<SalesDocuments kind="invoice" />)
+    await screen.findByText('INV/2026/000001')
+    fireEvent.click(screen.getAllByRole('row')[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Kopyala' }))
+    await screen.findByRole('heading', { name: 'Yeni qaimə' })
+    expect((screen.getByRole('textbox', { name: 'Miqdar 1' }) as HTMLInputElement).value).toBe('2,000')
+    fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+  })
+})
+
+describe('InvoiceForm availability warning (ERPCO-289)', () => {
+  const PATH = '/api/sales/invoices/i-1/availability'
+  const availability = (short: boolean) =>
+    json(200, {
+      invoiceId: 'i-1',
+      warehouseId: 'w-1',
+      short,
+      lines: [
+        { productId: 'p-1', productName: 'Süd 1 L', requested: '5', onHand: '4', reservedByOthers: '1.5', free: '2.5', short },
+        { productId: 'p-2', productName: 'Çörək', requested: '1', onHand: '9', reservedByOthers: '0', free: '9', short: false },
+      ],
+    })
+  const asked = (calls: Call[]) => calls.filter((call) => call.path === PATH)
+  const warning = () => document.querySelector('.availability-warning')
+
+  it('names the goods of a draft that ask for more than is free, and only those', async () => {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()), [`GET ${PATH}`]: () => availability(true) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+
+    await waitFor(() => expect(warning()).not.toBeNull())
+    expect(warning()!.getAttribute('role')).toBe('status')
+    expect(warning()!.textContent).toContain(az['form.availability.title'])
+    expect([...warning()!.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+      'Süd 1 L: tələb olunan 5, sərbəst 2,5 (qalıq 4, başqa sənədlərdə rezerv 1,5)',
+    ])
+  })
+
+  it('waits while the draft has unsaved changes and asks again after the save', async () => {
+    let short = true
+    const { calls } = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'PUT /api/sales/invoices/i-1': () => json(200, stored({ version: 4 })),
+      [`GET ${PATH}`]: () => availability(short),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await waitFor(() => expect(warning()).not.toBeNull())
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '1' } })
+    expect(warning()).toBeNull()
+
+    short = false
+    fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+    await screen.findByText(az['form.saved'])
+    await waitFor(() => expect(asked(calls)).toHaveLength(2))
+    expect(warning()).toBeNull()
+  })
+
+  it('shows nothing, and no error, to a user who may not read stock', async () => {
+    const refused = json(403, { title: 'Forbidden' })
+    const read = vi.spyOn(refused, 'json')
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()), [`GET ${PATH}`]: () => refused })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+
+    // Handled means the refusal's body was read and everything that follows from it has run, however late it arrives.
+    await waitFor(() => expect(read).toHaveBeenCalled())
+    await act(async () => {
+      await read.mock.results[0].value
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(warning()).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it.each([
+    ['a posted invoice', { status: 'posted', number: 'FV/2026/0001' }],
+    ['a credit note draft', { kind: 'credit_note' }],
+  ] as const)('does not ask for %s', async (_name, patch) => {
+    const { calls } = stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored(patch)) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('button', { name: az['form.action.save'] })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(asked(calls)).toHaveLength(0)
+  })
+})

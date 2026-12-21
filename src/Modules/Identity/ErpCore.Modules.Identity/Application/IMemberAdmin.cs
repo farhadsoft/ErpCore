@@ -1,0 +1,87 @@
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Identity.Application;
+
+/// <summary>
+/// Administering the members of the current company: who belongs to it, which roles they hold, and the invitations that are waiting
+/// for an answer. Every method works inside <see cref="ErpCore.Infrastructure.Tenancy.TenantContext.Current"/>; a company other than
+/// the caller's is a not-found, never a 403 that would confirm it exists.
+/// </summary>
+internal interface IMemberAdmin
+{
+    Task<IReadOnlyList<MemberSummary>> ListAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The id and address of everyone who is or was a member of the current company (active or disabled), and nothing else about
+    /// them. A pending or revoked invitation is left out: that person never worked in the company.
+    /// </summary>
+    Task<IReadOnlyList<MemberName>> NamesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Invites an address to the current company with the given roles. A user with a password gets the invitations page to accept on;
+    /// somebody without one gets a link bound to this invitation that sets a password and accepts. A revoked invitation of the address is
+    /// sent again on its own row, with the new roles. Errors: <c>identity.role_not_found</c>, <c>identity.invitation_pending</c> (an
+    /// invitation, expired or not, still waits for an answer: resend it), <c>identity.member_exists</c> (an active or disabled member).
+    /// </summary>
+    Task<Result<Guid>> InviteAsync(InviteMemberRequest request, InvitationPages pages, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces the roles of one member of the current company. Refuses to change your own roles
+    /// (<c>identity.cannot_change_own_roles</c>), to grant a permission you do not hold (<c>identity.cannot_grant_unheld_permission</c>),
+    /// to change a member whose access exceeds your own (<c>identity.cannot_manage_higher_member</c>) and to remove the last
+    /// administrator (<c>identity.last_admin</c>). Errors: <c>identity.member_not_found</c>, <c>identity.role_not_found</c>.
+    /// </summary>
+    Task<Result> SetRolesAsync(Guid membershipId, IReadOnlyList<string> roles, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Disables one member of the current company. Refuses your own membership (<c>identity.cannot_disable_self</c>), a member whose
+    /// access exceeds your own (<c>identity.cannot_manage_higher_member</c>), the last
+    /// active administrator (<c>identity.last_admin</c>), a revoked invitation (<c>identity.invitation_revoked</c>) and a pending one
+    /// (<c>identity.invitation_pending</c>): a disabled membership counts as a former member, so only a member is disabled. The
+    /// member's signed-in sessions in this company end in the same transaction; their sessions in other companies stay.
+    /// </summary>
+    Task<Result> DisableAsync(Guid membershipId, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends the signed-in sessions of one member in the current company at once, and nothing else: their sessions in other
+    /// companies and their tokens stay. One <c>identity.session</c> audit row, action <c>revoked</c>. Refuses your own membership
+    /// (<c>identity.cannot_revoke_own_sessions</c>), a member whose access exceeds your own (<c>identity.cannot_manage_higher_member</c>),
+    /// a revoked invitation (<c>identity.invitation_revoked</c>) and a pending one (<c>identity.invitation_pending</c>). Errors:
+    /// <c>identity.member_not_found</c>.
+    /// </summary>
+    Task<Result> RevokeSessionsAsync(Guid membershipId, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sends a pending invitation of the current company again, expired or not: a new expiry and a new link, so every earlier link stops
+    /// working. Errors: <c>identity.member_not_found</c>, <c>identity.invitation_not_pending</c> (answered, revoked or disabled),
+    /// <c>identity.cannot_manage_higher_member</c> (the invitation hands over access you do not hold).
+    /// </summary>
+    Task<Result> ResendInvitationAsync(Guid membershipId, InvitationPages pages, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Withdraws a pending invitation of the current company; its links stop working, and inviting the address again reuses the row.
+    /// A member is disabled instead. Errors: <c>identity.member_not_found</c>, <c>identity.invitation_not_pending</c>,
+    /// <c>identity.cannot_manage_higher_member</c> (the invitation hands over access you do not hold).
+    /// </summary>
+    Task<Result> RevokeInvitationAsync(Guid membershipId, CancellationToken cancellationToken);
+
+    /// <summary>The roles of the current company, with their permissions.</summary>
+    Task<IReadOnlyList<RoleSummary>> RolesAsync(CancellationToken cancellationToken);
+
+}
+
+/// <summary>A member or invitation of the company; <paramref name="ExpiresAt"/> is set for a pending invitation only.</summary>
+internal sealed record MemberSummary(Guid MembershipId, Guid UserId, string Email, string Status, IReadOnlyList<string> Roles, DateTimeOffset? ExpiresAt);
+
+internal sealed record MemberName(Guid UserId, string Email);
+
+internal sealed record RoleSummary(Guid Id, string Name, IReadOnlyList<string> Permissions);
+
+
+internal sealed record InviteMemberRequest(string Email, IReadOnlyList<string> Roles);
+
+/// <summary>
+/// Where an invitation leads: the page that sets the first password and accepts (for a user without a password) and the page that lists
+/// a signed-in user's invitations.
+/// </summary>
+internal sealed record InvitationPages(Uri Accept, Uri Invitations);

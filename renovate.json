@@ -1,0 +1,24 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "vulnerabilityAlerts": { "enabled": true },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "SDK image tag in the Dockerfile, kept equal to global.json",
+      "managerFilePatterns": ["/^deploy/docker/Dockerfile$/"],
+      "matchStrings": ["FROM (?<depName>mcr\\.microsoft\\.com/dotnet/sdk):(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    { "matchDepNames": ["dotnet-sdk", "mcr.microsoft.com/dotnet/sdk"], "groupName": ".NET SDK" },
+    { "matchDepNames": ["dotnet-sdk", "mcr.microsoft.com/dotnet/sdk"], "matchUpdateTypes": ["major"], "enabled": false },
+    {
+      "description": "PDFsharp stays below 6.5",
+      "matchDatasources": ["nuget"],
+      "matchPackageNames": ["/^PDFsharp/"],
+      "allowedVersions": "<6.5.0"
+    }
+  ]
+}

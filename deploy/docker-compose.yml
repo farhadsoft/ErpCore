@@ -1,0 +1,126 @@
+# Run from the repo root: docker compose -f deploy/docker-compose.yml up --build
+# Relative paths below resolve against this file's folder (deploy/).
+# Variables come from .env (compose reads it from the project directory, deploy/, or use --env-file ../.env).
+# Settings shared by the migration step and the app. The database owner's connection string is deliberately not here.
+x-erpcore-environment: &erpcore-environment
+  ConnectionStrings__erpcore: Host=postgres;Database=${POSTGRES_DB};Username=erpcore_app;Password=${ERPCORE_APP_PASSWORD};GSS Encryption Mode=Disable
+  Database__MaximumPoolSize: 25
+  Storage__Path: /data/files
+  Plugins__Path: /plugins
+  Identity__SigningCertificate__Path: /certs/signing.pfx
+  Identity__SigningCertificate__Password: ${OPENIDDICT_SIGNING_CERT_PASSWORD}
+  Identity__EncryptionCertificate__Path: /certs/encryption.pfx
+  Identity__EncryptionCertificate__Password: ${OPENIDDICT_ENCRYPTION_CERT_PASSWORD}
+  DataProtection__Certificate__Path: /certs/dataprotection.pfx
+  DataProtection__Certificate__Password: ${DATA_PROTECTION_CERT_PASSWORD}
+  Email__From: ${EMAIL_FROM}
+  Email__Smtp__Host: ${SMTP_HOST}
+  Email__Smtp__Port: ${SMTP_PORT:-587}
+  Email__Smtp__Username: ${SMTP_USERNAME:-}
+  Email__Smtp__Password: ${SMTP_PASSWORD:-}
+  Email__Smtp__EnableSsl: ${SMTP_ENABLE_SSL:-true}
+  Identity__PublicOrigin: ${ERPCORE_PUBLIC_URL:-http://localhost:8080}
+  Identity__Bff__ClientSecret: ${BFF_CLIENT_SECRET}
+  Identity__Bff__BackchannelBaseUrl: http://localhost:8080
+  ForwardedHeaders__KnownProxies__0: ${FORWARDED_KNOWN_PROXY:-}
+  ForwardedHeaders__KnownNetworks__0: ${FORWARDED_KNOWN_NETWORK:-}
+  SecurityHeaders__Hsts__Enabled: ${HSTS_ENABLED:-true}
+  SecurityHeaders__Hsts__MaxAgeSeconds: ${HSTS_MAX_AGE_SECONDS:-31536000}
+  Metadata__Limits__MaxCustomFieldsPerEntity: ${METADATA_MAX_CUSTOM_FIELDS:-200}
+  Metadata__Limits__MaxCustomEntitiesPerTenant: ${METADATA_MAX_CUSTOM_ENTITIES:-50}
+  Metadata__Limits__MaxOverlayBytes: ${METADATA_MAX_OVERLAY_BYTES:-262144}
+  # SIGNUP_ENABLED in .env (Identity__SignUp__Enabled there works too); docs/self-hosting.md "Closing public sign-up".
+  Identity__SignUp__Enabled: ${SIGNUP_ENABLED:-${Identity__SignUp__Enabled:-true}}
+  # Optional: an OTLP collector for metrics, traces and logs (docs/self-hosting.md "Application logs"). Empty sends nothing.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-grpc}
+  # One debugging session only: writes exception messages to the log. The app warns at every start while it is on.
+  ERPCORE_LOG_EXCEPTION_MESSAGES: ${ERPCORE_LOG_EXCEPTION_MESSAGES:-false}
+
+# Every service's log is capped: json-file, 10 MB, 5 files (about 50 MB a service). Docker never rotates it by default.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-erpcore-volumes: &erpcore-volumes
+  - ../plugins:/plugins:ro
+  - ../data/files:/data/files
+  - ../certs:/certs:ro
+
+x-erpcore-image: &erpcore-image
+  build:
+    context: ..
+    dockerfile: deploy/docker/Dockerfile
+    # Baked into the SPA bundle and read by /api/build, so an open tab notices a new image (GH #76). An image pulled from GHCR
+    # already carries its commit; a local `up --build` says `local` unless you pass APP_BUILD_ID=$(git rev-parse --short HEAD).
+    args:
+      APP_BUILD_ID: ${APP_BUILD_ID:-local}
+  image: ghcr.io/${GHCR_OWNER:-farhadsoft}/erpcore:latest
+
+services:
+  postgres:
+    image: postgres:17
+    # terse and panic keep row values and statement text out of the database's own log: an error line keeps its code and constraint.
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      ERPCORE_APP_PASSWORD: ${ERPCORE_APP_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *logging
+
+  # Applies the database migrations and exits. Only this short-lived service gets the owner's connection string.
+  # POSTGRES_USER is the image's bootstrap superuser, and migrations need one: the permission grants read identity.tenant_roles,
+  # which is FORCE RLS, so a role that cannot bypass row-level security would grant nothing. DatabaseMigrator refuses such a role.
+  erpcore-migrate:
+    <<: *erpcore-image
+    command: ["--migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *erpcore-environment
+      ConnectionStrings__erpcore_migrations: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable
+    volumes: *erpcore-volumes
+    # The image's health check probes the web server, which this step never starts.
+    healthcheck:
+      disable: true
+    mem_limit: 768m
+    restart: "no"
+    logging: *logging
+
+  erpcore-app:
+    <<: *erpcore-image
+    depends_on:
+      postgres:
+        condition: service_healthy
+      erpcore-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${ERPCORE_PORT:-8080}:8080"
+    environment: *erpcore-environment
+    volumes: *erpcore-volumes
+    healthcheck:
+      test: ["CMD", "dotnet", "ErpCore.Api.dll", "--healthcheck"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:

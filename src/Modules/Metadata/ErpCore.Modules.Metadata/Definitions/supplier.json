@@ -1,0 +1,83 @@
+{
+  "name": "supplier",
+  "label": { "en": "Supplier", "pl": "Dostawca", "uk": "Постачальник", "de": "Lieferant", "az": "Təchizatçı" },
+  "source": { "module": "parties" },
+  "fields": [
+    {
+      "name": "name",
+      "type": "string",
+      "required": true,
+      "maxLength": 200,
+      "filterable": true,
+      "sortable": true,
+      "personal": true,
+      "label": { "en": "Name", "pl": "Nazwa", "uk": "Назва", "de": "Name", "az": "Ad" }
+    },
+    {
+      "name": "kind",
+      "type": "enum",
+      "filterable": true,
+      "label": { "en": "Kind", "pl": "Rodzaj", "uk": "Тип", "de": "Art", "az": "Növ" },
+      "options": [
+        { "value": "individual", "label": { "en": "Individual", "pl": "Osoba fizyczna", "uk": "Фізична особа", "de": "Natürliche Person", "az": "Fiziki şəxs" } },
+        { "value": "legal", "label": { "en": "Legal entity", "pl": "Firma", "uk": "Юридична особа", "de": "Unternehmen", "az": "Hüquqi şəxs" } }
+      ]
+    },
+    {
+      "name": "taxId",
+      "type": "string",
+      "maxLength": 20,
+      "filterable": true,
+      "personal": true,
+      "label": { "en": "Tax ID", "pl": "NIP", "uk": "Податковий номер (ЄДРПОУ / РНОКПП)", "de": "USt-IdNr.", "az": "VÖEN" }
+    },
+    {
+      "name": "country",
+      "type": "enum",
+      "required": true,
+      "filterable": true,
+      "sortable": true,
+      "label": { "en": "Country", "pl": "Kraj", "uk": "Країна", "de": "Land", "az": "Ölkə" },
+      "options": [
+        { "value": "PL", "label": { "en": "Poland", "pl": "Polska", "uk": "Польща", "de": "Polen", "az": "Polşa" } },
+        { "value": "UA", "label": { "en": "Ukraine", "pl": "Ukraina", "uk": "Україна", "de": "Ukraine", "az": "Ukrayna" } },
+        { "value": "DE", "label": { "en": "Germany", "pl": "Niemcy", "uk": "Німеччина", "de": "Deutschland", "az": "Almaniya" } },
+        { "value": "AZ", "label": { "en": "Azerbaijan", "pl": "Azerbejdżan", "uk": "Азербайджан", "de": "Aserbaidschan", "az": "Azərbaycan" } }
+      ]
+    },
+    {
+      "name": "email",
+      "type": "string",
+      "maxLength": 254,
+      "personal": true,
+      "label": { "en": "Email", "pl": "E-mail", "uk": "Електронна пошта", "de": "E-Mail", "az": "E-poçt" }
+    },
+    {
+      "name": "phone",
+      "type": "string",
+      "maxLength": 32,
+      "personal": true,
+      "label": { "en": "Phone", "pl": "Telefon", "uk": "Телефон", "de": "Telefon", "az": "Telefon" }
+    },
+    {
+      "name": "isActive",
+      "type": "boolean",
+      "filterable": true,
+      "label": { "en": "Active", "pl": "Aktywny", "uk": "Активний", "de": "Aktiv", "az": "Aktiv" }
+    },
+    {
+      "name": "group",
+      "type": "string",
+      "maxLength": 36,
+      "filterable": true,
+      "hidden": true,
+      "label": { "en": "Group", "pl": "Grupa", "uk": "Група", "de": "Gruppe", "az": "Qrup" }
+    }
+  ],
+  "form": {
+    "layout": [
+      { "fields": ["name", "kind", "taxId", "country"] },
+      { "fields": ["group", "email", "phone", "isActive"] }
+    ]
+  }
+}

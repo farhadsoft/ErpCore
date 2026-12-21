@@ -1,0 +1,335 @@
+# Sales
+
+## What it is for
+
+The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and posted sales invoices, credit notes that correct posted invoices, rendered invoice and credit-note PDFs, and email delivery to the buyer snapshot. Every quantity and money amount on the wire is a decimal string (`SalesEndpoints.cs`). Invoice payment terms set a `DueDate` deadline only (`Invoice.DefaultTermDays = 14` in `src/Modules/Sales/ErpCore.Modules.Sales/Domain/Invoice.cs`): by permanent project rule ([ADR-0007](../adr/0007-no-riba.md), guarded by `tests/ErpCore.ArchitectureTests/NoInterestTests.cs`), ErpCore contains no riba (no late-payment interest, no interest-bearing installments, no interest accrual, and no system-generated interest postings).
+
+## Feature status
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Transactional `Idempotency-Key` on `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, and `POST /api/sales/invoices/{id}/post` | DONE | `src/Kernel/ErpCore.Infrastructure/Idempotency/IdempotencyFilter.cs`, `IdempotencyStore.cs`, `IdempotencyRecorder.cs`, `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `Infrastructure/SalesService.cs`; `IdempotencyRouteTests.cs`, `IdempotencyConstraintTests.cs`, `IdempotencyLockReleaseTests.cs` (PR #151, GH #128) |
+| Sales orders (create, read, list, update, delete draft, convert to draft invoice) | DONE (API); PARTIAL (screen) | `SalesEndpoints.cs` (`OrderInvoiceTests.cs`, `VersionTokenTests.cs`); screen: **Sales > Customer orders** creates and edits a draft order and makes an invoice from it (`src/Web/erpcore-web/src/documents/SalesOrders.tsx`, `OrderForm.tsx`, `InvoiceFromOrderDialog.tsx`; PR #260). Deleting an order has no button |
+| Sales invoices: create, read, update draft, post with gapless number and stock issue | DONE | API in `SalesEndpoints.cs` (`InvoicePostingTests.cs`, `InvoiceImmutabilityTests.cs`, `PostingRulesTests.cs`, `ExemptInvoiceTests.cs`); screen: `src/Web/erpcore-web/src/documents/InvoiceForm.tsx` with the Goods and Additional tabs, Save, Post, Post and close (`InvoiceForm.test.tsx`, 18 tests) (PR #231). A draft cannot be deleted on screen; it can be marked for deletion |
+| Sales documents journal (**Sales > Sales documents**) | DONE | `src/Web/erpcore-web/src/journal/DocumentJournal.tsx`, `documents/SalesDocuments.tsx`: status, number, date, customer, warehouse, amount, currency, order link; select, open, Copy, Post, Print; period, filter and column popovers (the hidden columns are kept in the browser per user and view, `journal/columns.ts`); 50 rows per page, newest first (`DocumentJournal.test.tsx`) (PR #230). Replaces the read-only `InvoicesPage.tsx` of PR #170 |
+| Invoice and credit-note PDF download (`GET /api/sales/invoices/{id}/pdf`) | DONE | API in `SalesEndpoints.cs` (`InvoicePdfTests.cs`); screen: **Print** in the journal and **Print: Invoice** on a posted invoice, fetched through `apiFetch` and saved under the server's `Content-Disposition` name, always the last path segment only (`sales/api.ts` `pdfFileName`, `download.ts`; `sales/api.test.ts`) |
+| Invoice totals preview (`POST /api/sales/invoices/preview`): net, VAT and gross without saving | DONE | `SalesEndpoints.cs` (`InvoicePreviewTests.cs`, PR #244); the invoice and order forms show these figures while you type (`src/Web/erpcore-web/src/documents/InvoiceForm.tsx`, `OrderForm.tsx`; PR #260) |
+| Mark a draft invoice, credit note or order for deletion, and unmark it | DONE | `SalesEndpoints.cs` (`DeletionMarkTests.cs`, PR #249); **Mark for deletion** / **Unmark** in the sales, returns and orders journals (`journal/DocumentJournal.tsx`, `journal/RegisterJournals.tsx`; PR #260). Nothing is deleted by the mark |
+| Credit notes: return of goods or price change (create a draft from a posted invoice, post with `sales.credit` + `sales.post`) | DONE | UI: **Create based on > Credit note** (`documents/CreditNoteForm.tsx`, PR #289); API: `SalesEndpoints.cs` (`CreditNoteTests.cs`, `SalesPermissionTests.cs`; PR #259, PR #283, PR #286) |
+| Emailing a posted invoice or credit note to its buyer (`POST /api/sales/invoices/{id}/send`) | PARTIAL | API is DONE in `SalesEndpoints.cs` (`InvoiceSendTests.cs`); no send button on screen |
+| Document structure: order, invoice, credit notes and payments of one sale in one window (PR #373) | DONE (web; not checked in a browser) | `src/Web/erpcore-web/src/documents/DocumentStructureDialog.tsx`, `DocumentStructure.test.tsx`, `tests/ErpCore.IntegrationTests/Sales/DocumentStructureTests.cs` |
+
+## User workflows
+
+### 1. Create and invoice a sales order (API)
+
+Role needed: `sales.write` (`Admin`, `Accountant`, or `Sales` in `StarterRoles.cs`); `sales.read` to list or read.
+
+1. Call `POST /api/sales/orders` with `{ "customerId": "<guid>", "orderDate": "yyyy-MM-dd", "lines": [{ "productId": "<guid>", "quantity": "1", "unitPrice": "10.00", "discountPercent": "0" }] }` and an optional `Idempotency-Key` header (at most 200 characters).
+2. Result: returns `201 Created` (`Location: /api/sales/orders/{id}`). When `Idempotency-Key` is sent, `IdempotencyRecorder` writes the rendered `201` answer into `sales.idempotency_keys` inside the same database transaction as the order (`SalesService.CreateOrderAsync`), and any repeat within 24 hours replays that response with `Idempotent-Replay: true` (`IdempotencyRouteTests.cs`).
+3. Optionally update (`PUT /api/sales/orders/{id}`) or delete (`DELETE /api/sales/orders/{id}`) while still a draft, or list/read via `GET /api/sales/orders` and `GET /api/sales/orders/{id}`.
+A new order, or a change to one, that names an inactive or a marked-for-deletion product is refused with `sales.product_invalid` (PR #267).
+4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`.
+
+### 2. Create, post, download PDF, and send an invoice (API)
+
+Role needed: `sales.write` to create/edit a draft; `sales.post` to post; `sales.read` to read/download PDF; `sales.send` to email.
+
+1. Call `POST /api/sales/invoices` with `{ "customerId": "<guid>", "issueDate": "yyyy-MM-dd", "warehouseId": "<guid>", "lines": [...] }` and an optional `Idempotency-Key` header (`201 Created`, recorded inside the create transaction in `SalesService.CreateInvoiceAsync`).
+2. Post the draft with `POST /api/sales/invoices/{id}/post` and an optional `Idempotency-Key` header.
+3. Result: in one transaction, `SalesService.PostAsync` allocates the gapless legal number (`INumberSeriesService`), records stock movements (`IStockService`), publishes `SalesInvoicePosted` and `StockMoved` to the Wolverine outbox, and writes the `200 OK` answer into `sales.idempotency_keys`. If the host crashes right after commit, a client retry with the same `Idempotency-Key` replays the `200 OK` posted invoice with `Idempotent-Replay: true` and never consumes a second number or moves stock twice (`IdempotencyRouteTests.cs`).
+4. Download the immutable SHA-256-verified PDF: in the web app, select the posted row in **Sales > Sales documents** and press **Print** (workflow 4 below), or call `GET /api/sales/invoices/{id}/pdf` (`sales.read`) with the session cookie — `curl`, or the URL in a signed-in browser tab, which reaches the host because the service worker leaves `/api` to the network (PR #169).
+5. Email the posted document to the buyer address snapped on the invoice via `POST /api/sales/invoices/{id}/send` with `{}` (`202 Accepted`; passing a `"to"` field is refused with `sales.recipient_override_forbidden`).
+
+### 3. Correct a posted invoice with a credit note (API)
+
+Role needed: `sales.credit` (`Admin` or `Accountant`) to create; both `sales.post` and `sales.credit` to post (`SalesEndpoints.cs`).
+
+1. **Return of goods.** Call `POST /api/sales/invoices/{id}/credit-notes` with `{ "issueDate": "yyyy-MM-dd", "lines": [{ "invoiceLineId": "<guid>", "quantity": "1" }] }` and an optional `Idempotency-Key` header (`201 Created`, recorded in the create transaction in `SalesService.CreateCreditNoteAsync`). `kind` may be left out or be `"return"`. A line that is not goods answers `400 sales.credit_not_goods`.
+2. **Price change.** Send `{ "kind": "price", "lines": [{ "invoiceLineId": "<guid>", "newUnitPrice": "8.00" }] }` to the same address. It credits the difference on the quantity still left on the line. The new price must be zero or more, lower than the current price, with at most 4 decimals (`sales.credit_price_invalid`). Do not send `quantity`. No stock moves. The PDF shows the old price, the new price and the difference (PR #259).
+3. Call `POST /api/sales/invoices/{creditNoteId}/post` with an optional `Idempotency-Key` header (`200 OK`, recorded in the post transaction).
+4. A credit note draft cannot be changed (`409 sales.credit_note_fixed`). Create a new one from the invoice.
+5. Other refusals: an unknown `kind` (`400 sales.credit_kind_invalid`); a line named twice in a price change (`400 sales.lines_invalid`); another credit note changed the price or quantity since the draft was made (`409 sales.credit_stale`, make a new draft); nothing left to credit (`409 sales.credit_zero`).
+6. A price rise needs a debit note. ErpCore does not have one.
+7. **What is left.** `GET /api/sales/invoices/{id}` (`sales.read`) gives each line of a posted invoice `creditableQuantity` and `currentUnitPrice`, from posted credit notes only. The screen form shows them as **Still creditable** and **Current price** (az **Qalan miqdar**, **Cari qiymət**) (`SalesService.cs`, `documents/CreditNoteForm.tsx`, `PriceCreditNoteTests.cs`, PR #450).
+
+### 4. Create, post and print an invoice in the web app (UI)
+
+Role needed: `sales.read` to see documents, `sales.write` to create and save, `sales.post` to post (`Admin`, `Accountant` and `Sales` hold all three in `StarterRoles.cs`).
+
+1. Sign in. The app opens **Sales > Sales documents** (az **Satış > Satış sənədləri**).
+2. Result: the journal lists invoices newest first, 50 at a time; the arrows under the table turn the pages. **Sales > Returns** lists credit notes in the same journal, read-only.
+3. Click a row to select it; click the number, double-click or press Enter to open it. **Copy** opens a new invoice filled from the selected one, **Post** posts a selected draft after a confirmation, **Print** downloads the PDF of a selected posted document. A disabled button says why.
+4. **+ Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. **+ Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`).
+5. Amount, VAT and Total come from the server while you type (preview); **Save** stores the draft. The screen calculates no money itself. **Post** or **Post and close** saves unsaved changes, then posts after a confirmation, with an `Idempotency-Key`.
+6. **Close** (Esc) asks before leaving unsaved changes. Another section, menu item or the **ErpCore** name also asks first; **Stay** keeps the form (PR #253, `App.tsx`, `App.unsaved.test.tsx`).
+
+The end-user wording is in [../user/en/sales-documents.md](../user/en/sales-documents.md) and [../user/az/sales-documents.md](../user/az/sales-documents.md).
+
+### 5. Filter the order and invoice lists (API)
+
+Role needed: `sales.read`. Merged in PR #235 (GH #233, GH #168).
+
+1. Call `GET /api/sales/invoices` with any of: `from`, `to` (issue date, `yyyy-MM-dd`, both inclusive), `q` (matches the number, the buyer name printed on a posted document, or the customer's current name; case-insensitive), `warehouseId` (the issuing warehouse), plus the older `kind`, `status`, `customerId`, `limit`, `cursor` (`SalesEndpoints.cs`, `InvoiceFilter` in `ISalesService.cs`).
+2. Call `GET /api/sales/orders` with any of: `from`, `to` (order date, inclusive), `q` (customer name), `customerId`, `limit`, `cursor`.
+3. Result: rows come **newest first**. Every invoice and order row now carries `customerName` (`SalesWire.cs`).
+4. **Behaviour change:** `cursor` now means "older than this id". Pass the last id of a page to get the next, older page. A client that stored a cursor from the old oldest-first order will skip or repeat rows (`SalesService.cs`, `OrderByDescending(... Id)`).
+5. Tests: `tests/ErpCore.IntegrationTests/Sales/JournalFilterTests.cs` (5 tests).
+
+**How to test it in the UI:** in **Sales > Sales documents** use **Period** and **Filter**. Expected: the list narrows. The server filters and pages 50 rows at a time (`journal/DocumentJournal.tsx`, `sales/api.ts` `listInvoices`).
+
+### 6. Search and archive customers (API)
+
+Role needed: `parties.read` to search, `parties.write` to archive (Admin, Accountant, Sales; Warehouse reads only). `?q=` on an entity kept in `metadata.records` needs `metadata.records.read`. Merged in PR #236 (GH #234).
+
+1. Call `GET /api/metadata/records/customer?q=<text>` (or `supplier`, or any entity). It searches every filterable text field of the entity, case-insensitive "contains", and combines with `where` (`RecordService.cs`, `RecordSql.cs`).
+2. `q` longer than 200 characters (after trimming) answers `400` with `metadata.query_invalid`.
+3. Every customer and supplier record now has a boolean `isActive` (`customer.json`, `supplier.json`; column `parties.is_active`, no migration). It is filterable, for example `where=[{"field":"isActive","op":"eq","value":true}]`.
+4. **A new party always starts active:** `isActive` in the create body is ignored (`PartyRecordProvider.cs`, comment at the create path), because the web form sends an unchecked box as `false`.
+5. **To archive**, send `PUT /api/metadata/records/customer/{id}` with `isActive: false`. A PUT that omits `isActive` keeps the current value. Sales refuses an inactive customer (tests in `tests/ErpCore.IntegrationTests/Parties/RecordSearchTests.cs`, 4 tests).
+6. A party that is both customer and supplier has one shared `isActive` flag.
+
+**How to test it in the UI:** open **Sales > Customers**, open a customer, clear **Active** and save; the list shows that row struck through. Then type part of a name in the search box above the list; the selector beside it narrows the search to one field (name or tax ID). Expected: only the matching customers, across all pages, and **CSV**/**XLSX** download the same rows. Case is ignored, and `i`, `ı`, `I`, `İ` count as one letter.
+
+### 7. See what one sales document posted (API)
+
+Merged in PR #248 (GH #247). Both calls only read. There is no screen for this yet.
+
+1. Journal entry: call `GET /api/ledger/entries?sourceType=sales.invoice&sourceId=<invoice id>`. For a credit note use `sales.credit_note` and the credit note's id. Role needed: `ledger.read` (`Admin` or `Accountant` in `StarterRoles.cs`).
+2. Result: `{ "items": [...] }`, the document's entry first, then any reversals of it, oldest first, with lines and totals (`LedgerEndpoints.cs`, `LedgerService.EntriesForSourceAsync`).
+3. Stock movements: call `GET /api/inventory/movements?sourceType=sales.invoice&sourceId=<invoice id>`. Role needed: `inventory.read`. The other filters and paging work as before (`InventoryEndpoints.cs`, `InventoryService.cs`).
+4. The list is empty for a draft and for another company's document. The ledger list is also empty while the posting is still in the queue, so call again a moment later. A refused posting is listed under `GET /api/ledger/posting-failures`. A document without goods has no movements.
+5. `sourceType` must be `sales.invoice` or `sales.credit_note`, with a `sourceId`. Otherwise the answer is `400` (`ledger.request_invalid` or `inventory.request_invalid`).
+6. Tests: `tests/ErpCore.IntegrationTests/Ledger/DocumentMovementsTests.cs`.
+
+### 8. Price an invoice before saving it (API)
+
+Merged in PR #244 (GH #241). Role needed: `sales.write`. The invoice and order forms use this call; see workflow 10 for the screen.
+
+1. Call `POST /api/sales/invoices/preview` with the same body as `POST /api/sales/invoices`: `issueDate` and `lines` with `productId`, `quantity`, `unitPrice`, `discountPercent`. `customerId` and `warehouseId` may be left out (`SalesEndpoints.cs`).
+2. Result `200`: `currency`, `net`, `vat`, `gross`, `lines` (per line: `lineNo`, `productId`, `vatRateCode`, `vatPercent`, `category`, `net`, `vat`, `gross`) and `rates` (the same three amounts per VAT rate). Every amount is a decimal string (`SalesWire.cs`).
+3. The figures are the ones create and posting give for the same body (`InvoicePreviewTests.cs`, per-rate totals and per-line rounding).
+4. Nothing is saved: no draft, no number, and an `Idempotency-Key` header is not spent.
+5. A missing issue date, no lines, or an unknown, inactive or other-company product is refused; the product error points at `/lines/<n>/productId`. A member without `sales.write` gets `403`.
+
+### 9. Mark a draft for deletion and unmark it (API)
+
+Merged in PR #249 (GH #238). Role needed: `sales.write`. For the screen, see workflow 13.
+
+1. Mark a draft invoice or credit note: `POST /api/sales/invoices/{id}/mark-for-deletion`. Mark a draft order: `POST /api/sales/orders/{id}/mark-for-deletion`. Undo with `.../unmark-for-deletion` on the same path (`SalesEndpoints.cs`).
+2. Result: the document view with `markedForDeletion: true`. Repeating the call changes nothing, version included.
+3. A marked draft can still be edited. It cannot be posted (invoice) or invoiced (order): `409 sales.document_marked`, and no number, stock movement or event is created. Unmark it first.
+4. A posted invoice or credit note answers `409 sales.invoice_posted`; an invoiced order answers `409 sales.order_invoiced`.
+5. Lists: `GET /api/sales/invoices?status=draft` and `GET /api/sales/orders?status=draft` leave marked drafts out; `status=marked` lists them (`SalesService.cs`).
+6. The database refuses a marked non-draft row (CHECK constraint, `SalesDbContext.cs`).
+7. A document in another company answers `404`; no `sales.write` answers `403` (`DeletionMarkTests.cs`).
+8. The mark deletes nothing. No job removes marked drafts.
+9. `DELETE /api/sales/orders/{id}` still hard-deletes a draft order.
+
+### 10. Preview a draft as a PDF (UI and API)
+
+Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft (`documents/InvoiceForm.tsx`, PR #289; API PR #256, `SalesEndpoints.cs`).
+
+1. Call `GET /api/sales/invoices/{id}/pdf-preview` for a draft invoice or credit note.
+2. Result: a PDF in the posted layout with a diagonal `QARALAMA` watermark and no number. It shows the customer and company data as they are now (`InvoiceDocuments.cs`).
+3. It is not stored or mailed. A posted document answers `409 sales.invoice_posted`; use `/pdf` (`InvoicePdfTests.cs`).
+
+### `Idempotency-Key` rules across keyed Sales routes (PR #151, GH #128)
+
+- **Key limit:** trimmed key up to 200 characters; > 200 characters returns `400 Bad Request` (`idempotency.invalid_key`).
+- **Concurrency:** `IdempotencyLock` takes a session advisory lock (`pg_try_advisory_lock`) on the request's database connection so an overlapping repeat immediately gets `409 Conflict` (`idempotency.in_progress`), while the unique index on `(tenant_id, key, endpoint)` in `sales.idempotency_keys` guarantees at most one execution (`IdempotencyConstraintTests.cs`).
+- **Legacy bodyless rows:** rows with `body IS NULL` written before GH #128 continue answering `409 idempotency.in_progress` and are never re-executed or deleted by the hourly sweep (`IdempotencyStore.cs`).
+
+### 10. Sales order to payment in the web app (UI)
+
+Merged in PR #260. Roles: `sales.write` for orders and invoices, `sales.post` to post, `payments.write` to record a payment (`Admin` or `Accountant`; `Sales` has only `payments.read`, `StarterRoles.cs`).
+
+1. Open **Sales > Customer orders** and press **+ Create**. The form is titled "New order".
+2. Choose the customer and the date, add the lines, and press **Save**. The title becomes "Order of {date}". Amounts update while you type (`OrderForm.tsx`).
+3. Press **Create based on** and choose **Sales invoice**. Choose the warehouse and the date, then press **Create**. A draft invoice opens (`InvoiceFromOrderDialog.tsx`).
+4. The order is now **Invoiced** and cannot be changed. It offers **Open the invoice**.
+5. On the invoice press **Post** and confirm.
+
+### 11. Record a payment from a posted invoice (UI)
+
+1. Open the posted invoice. Press **Create based on** and choose **Payment receipt** (`src/Web/erpcore-web/src/documents/CreateFromMenu.tsx`, `PaymentDialog.tsx`).
+2. The window shows "Still to be paid". Check **Date**, **Method** (**Bank** or **Cash**) and **Amount** (filled with the open amount).
+3. Press **Save**. Result: "Payment recorded."
+
+The menu item is off on a draft invoice and on a credit note. **Credit note** in the same menu opens the credit note form for a posted invoice (PR #289, below).
+
+### 12. See the movements of a posted document (UI)
+
+1. Open a posted invoice or credit note and press **Actions**.
+2. Result: **Journal entries** (needs `ledger.read`) and **Stock movements** (needs `inventory.read`) of that document. Press **Close** (`src/Web/erpcore-web/src/documents/MovementsDialog.tsx`).
+
+### 13. Mark a draft for deletion (UI)
+
+1. In **Sales documents**, **Returns** or **Customer orders**, select a draft.
+2. Press **Mark for deletion**. Press **Unmark** to undo it.
+3. A marked invoice cannot be posted, and no invoice is made from a marked order. The status filter has **Marked for deletion** (`journal/JournalFilters.tsx`).
+
+### 14. See the document structure of a sale (UI)
+
+Roles: `sales.read` for the documents, `payments.read` for payments and totals. `Admin`, `Accountant` and `Sales` hold both (`StarterRoles.cs`).
+
+1. Open a saved customer order, invoice or credit note.
+2. Press **Document structure** (az **Sənəd strukturu**). On an unsaved document the button is off.
+3. Result: one tree. The order is on top, the invoice under it, then the credit notes and payments. The document you came from is marked "(this document)".
+4. The invoice, credit notes and payments show their stored amounts. The order shows no amount. Posted credit notes and payments show a minus.
+5. Draft credit notes show "not counted" and no minus. Draft invoices and credit notes are labelled. Marked-for-deletion documents, the order too, are labelled.
+6. For a posted invoice, the bottom shows **Invoice total**, **Credit notes**, **Paid** and **Still to be paid**.
+7. Without `payments.read` the documents still show. A note says payments are not shown, and there are no totals.
+8. API: `GET /api/sales/invoices?correctsInvoiceId=<invoice id>` lists the credit notes of one invoice (`sales.read`, `SalesEndpoints.cs`).
+
+The tree is read-only. You cannot open a document from it (`DocumentStructureDialog.tsx`).
+
+### 15. Comment and creator on orders and invoices
+
+Server: PR #394. Screens: PR #404. Roles: `sales.write` to set a comment, `sales.read` to see it.
+
+On screen: type **Comment** below the lines on the order or invoice form (`CommentField.tsx`). The sales-documents and customer-orders journals show **Comment** and **Responsible**, the creator's email; returns have **Responsible** only. **Responsible** shows a dash if the creator is unknown or you lack `identity.members.read` (`DocumentJournal.tsx`, `RegisterJournals.tsx`, `useMemberNames.ts`).
+
+1. Send `comment` in the body of `POST` or `PUT /api/sales/orders` and `/api/sales/invoices` (`SalesEndpoints.cs`). The text is trimmed; blank means none. More than 1000 characters answers `400 sales.comment_invalid` (`DocumentComment.cs`, `SalesService.cs`).
+2. A `PUT` that leaves `comment` out clears it (`SalesWire.cs`, `SalesService.cs`). The screen sends the comment with every save, including the one before **Post** (`draft.ts`, `orderDraft.ts`).
+3. Making an invoice from an order copies the comment to the invoice (`SalesService.cs`, `DocumentCommentTests.cs`).
+4. Each new order, invoice and credit note records the signed-in user as `createdBy`; the request body cannot set it. Documents made before this change have none. Credit notes have no comment when created. **Responsible** is read-only (owner decision, 14 Dec 2026).
+5. The comment does not appear on the PDF or in the email (`DocumentComment.cs`).
+
+**The comment is frozen after posting.** Do not put personal data in it (owner decision, 14 Dec 2026).
+
+1. A posted invoice's comment cannot be changed or erased. The application answers `409` (`SalesService.UpdateInvoiceAsync`, `DocumentCommentTests.cs`) and the database trigger `sales.guard_invoice` refuses any change to a posted row (`20261129070257_AddPostedDocumentGuards.cs`).
+2. Keeping the document overrides a request to erase (owner decision).
+3. An invoiced order cannot be changed either (`409 sales.order_invoiced`, `SalesOrder.cs`). Its comment stays even if you change the copy on the draft invoice.
+4. While the document is a draft, change the comment, or clear it with a `PUT` without `comment`.
+
+## How to test it in the UI (order, payment, movements, mark, PR #260)
+
+Start `scripts/local-up.sh --seed` and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
+
+1. **Sales > Customer orders** > **+ Create**. Choose a customer and the product Gadget, quantity `10`, price `32`. **Expected:** Amount PLN 320.00, VAT PLN 73.60, Total PLN 393.60. Press **Save**. **Expected:** "Saved."
+2. **Create based on** > **Sales invoice**, warehouse **Main warehouse**, **Create**. **Expected:** a draft invoice with the same line.
+3. **Post**, **Continue**. **Expected:** the invoice has a number and the status **Posted**.
+4. **Create based on** > **Payment receipt**. **Expected:** "Still to be paid: PLN 393.60". Enter `200.00`, press **Save**. **Expected:** "Payment recorded."
+5. **Actions**. **Expected:** journal entries (debit 393.60 on trade receivables) and a goods issue of 10 GADGET. **Close**.
+6. **Close**, then **Sales > Customer orders**. **Expected:** the order shows **Invoiced**.
+7. Create and save one more order, select it in the journal, press **Mark for deletion**. **Expected:** the status is **Marked for deletion**; **Unmark** restores it.
+
+Steps 1 to 6 were clicked through on a local demo stack on 2026-12-13. Step 7 is written from the code and was not clicked.
+
+## How to test it in the UI (journal and invoice form, PRs #230 and #231)
+
+1. Start the demo stack and sign in (`README.md`):
+   ```sh
+   scripts/local-up.sh --seed
+   ```
+   Open `http://localhost:8080/Account/Login` in Chrome, Edge or Firefox and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
+2. Look at the landing screen.
+   - **Expected result:** **Sales > Sales documents** lists the seeded posted invoices; the seeded credit note is under **Sales > Returns** (`DemoSeeder.cs` posts all three, so the seed has no draft). The demo company is Polish, so amounts carry `PLN`; `i18n/format.ts` prints `₼` only for `AZN`.
+3. Select a posted row and press **Print**.
+   - **Expected result:** the browser saves a `.pdf` named from the server's `Content-Disposition` header; the address bar still reads `/`.
+4. Press **+ Create**, then **Save** with the form empty.
+   - **Expected result:** "Fill in: …" names the missing values and no request is sent.
+5. Choose a customer, a warehouse, a product, quantity and price, then **Save**.
+   - **Expected result:** Amount, VAT and Total appear while you type; **Save** sends one `POST /api/sales/invoices`.
+6. Press **Post** and confirm.
+   - **Expected result:** the document gets a number, the fields become read-only and **Print: Invoice** works. If stock is not enough, the reason is shown and the draft stays.
+7. Press **Close**, open **Period** and **Filter** and narrow the list.
+   - **Expected result:** only matching documents stay; clearing returns the full list.
+8. The refusal paths (`403`, `409`, `500`) are covered by `DocumentJournal.test.tsx`, `InvoiceForm.test.tsx` and `sales/api.test.ts`. These steps were written from the code and tests of PRs #230 and #231 and were not clicked through in a browser for this page.
+
+## How to test it (preview and deletion mark, PRs #244 and #249)
+
+Both changes are API only. Use an API client that holds a signed-in session of the demo stack (`scripts/local-up.sh --seed`) or a bearer token, with `Admin` rights. These steps are written from the code and the tests and have not been run against a live stack.
+
+1. `POST /api/sales/invoices/preview` with an issue date and one line of an active product.
+   - **Expected result:** `200` with `net`, `vat`, `gross`, `lines`, `rates`. `GET /api/sales/invoices` shows no new row.
+2. Create a draft with `POST /api/sales/invoices`, then `POST /api/sales/invoices/<id>/mark-for-deletion`.
+   - **Expected result:** `markedForDeletion: true`. `GET /api/sales/invoices?status=draft` no longer lists it; `?status=marked` does.
+3. `POST /api/sales/invoices/<id>/post`.
+   - **Expected result:** `409 sales.document_marked`, no number taken.
+4. `POST /api/sales/invoices/<id>/unmark-for-deletion`, then post.
+   - **Expected result:** the invoice posts and gets its number.
+
+## How to test it in the UI (`Idempotency-Key`, PR #151)
+
+The screen does not let you repeat a key, so verify idempotent replay from the signed-in SPA session in browser DevTools:
+
+1. Start the demo stack (`scripts/local-up.sh --seed`), open `http://localhost:8080/Account/Login` in Chrome, Edge, or Firefox, and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
+2. Open DevTools → **Console** on the SPA screen and run two `POST /api/sales/orders` calls with the same `Idempotency-Key`:
+   ```js
+   const xsrf = document.cookie.split('; ').find(c => c.startsWith('XSRF-TOKEN='))?.split('=')[1];
+   const customer = (await (await fetch('/api/metadata/records/customer')).json()).items[0].id;
+   const product = (await (await fetch('/api/metadata/records/product')).json()).items[0].id;
+   const body = JSON.stringify({ customerId: customer, orderDate: '2026-12-09', lines: [{ productId: product, quantity: '1', unitPrice: '25.00', discountPercent: '0' }] });
+   const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf, 'Idempotency-Key': 'ui-demo-order-1' };
+   const r1 = await fetch('/api/sales/orders', { method: 'POST', headers, body });
+   const r2 = await fetch('/api/sales/orders', { method: 'POST', headers, body });
+   console.log(r1.status, r1.headers.get('Idempotent-Replay'), (await r1.json()).id);
+   console.log(r2.status, r2.headers.get('Idempotent-Replay'), (await r2.json()).id);
+   ```
+3. **Expected result:**
+   - First response: status `201`, `Idempotent-Replay` is `null`, returns the new order `id`.
+   - Second response: status `201`, `Idempotent-Replay` is `"true"`, returns the **exact same** order `id`, and `GET /api/sales/orders` shows only one order created.
+
+## How to test it in the UI (leaving an unsaved invoice, PR #253)
+
+1. Open **Sales > Sales documents** and press **+ Create**.
+2. Type a quantity. Do not save.
+3. Click another section. Expected: "Changes are not saved. Do you want to leave?".
+4. Press **Stay**. Expected: the form keeps your value.
+5. Click the section again and press **Leave**. Expected: the new screen opens.
+
+## How to test it in the UI (selection window, PR #270)
+
+These steps are written from the code and have not been clicked through.
+
+1. Start the demo stack (`scripts/local-up.sh --seed`), sign in, open **Sales > Sales documents** and press **+ Create**.
+2. Click the **Customer** field and press F4. **Expected:** a window titled "Customer: select" with a search box and a list.
+3. Type part of a name, move with the arrow keys, press Enter. **Expected:** the window closes and the field holds that customer.
+4. Open it again and press Esc. **Expected:** the window closes and the field is unchanged.
+5. Open the product window and press **+ Create**. **Expected:** a record form opens inside the window; its field labels and its **Save** button follow the UI language.
+
+Credit notes have their own steps in the next section.
+
+## How to test it in the UI (credit note and draft preview, PR #289)
+
+Sign in as Admin or Accountant.
+
+1. Open a posted invoice with a goods line. Press **Create based on > Credit note**. Expected: the form "New credit note for {number}".
+2. Press **Save** with no line filled. Expected: "Type the quantity returned on at least one line."
+3. Type a quantity and press **Save**. Expected: the draft "Credit note (draft)" opens with amounts, and its fields cannot be changed.
+4. Press **Preview (PDF)**. Expected: a watermarked PDF.
+5. Press **Post** and confirm. Expected: the credit note gets a number and appears under **Sales > Returns**.
+
+## How to test it in the UI (document structure, PR #373)
+
+Start the demo stack (`scripts/local-up.sh --seed`) and sign in as the admin.
+
+1. **Sales > Customer orders** > **+ Create**. Choose a customer and a product, press **Save**. Press **Document structure**. **Expected:** only the order, marked "(this document)".
+2. **Close**. **Create based on** > **Sales invoice**, choose the warehouse, then **Create**. On the draft invoice press **Document structure**. **Expected:** the order, then the invoice labelled Draft. No totals.
+3. **Close**, **Post**, confirm. **Create based on** > **Payment receipt**, record part of the amount. Press **Document structure**. **Expected:** the payment with a minus, and four totals.
+4. **Close**. **Create based on** > **Credit note**, fill a quantity, **Save**. On the draft note press **Document structure**. **Expected:** the note shows "not counted".
+5. **Post** the note and open the structure again. **Expected:** the note shows a minus, and **Still to be paid** is lower.
+
+These steps were written from the code and tests. Nobody has checked the window in a browser.
+
+## Download the list as CSV or XLSX (PR #287; buttons: PR #297)
+
+1. Call `GET /api/sales/orders/export` and `GET /api/sales/invoices/export` (`sales.read`) with the list's filters and `format=csv` or `format=xlsx`.
+2. You also need `reporting.export` (starter roles: Admin and Accountant).
+3. Result: each call returns one file for one list and writes its own audit entry. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). 100,000 rows or more answers `413 reporting.export_too_large`.
+
+On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and search text) and **Sales documents** / **Returns** (period, search text, status, warehouse) (`components/ListExportLinks.tsx`). How to test: sign in as Admin, open one of these lists, press **CSV**; expected: a file downloads. A Sales or Warehouse user sees no buttons. Details: [API appendix](../user/en/api-appendix.md#download-lists-csv--xlsx). Tests: `tests/ErpCore.IntegrationTests/Reporting/ListExportTests.cs`.
+
+## Limits and known gaps
+
+- Invoices made from orders before PR #373 have no stored order link. Their structure does not show the order. Opened from the order, it still shows the invoice.
+- The structure window shows no stock movements or journal entries. Use **Actions** for those.
+
+- **Not on screen yet:** sending a document by e-mail and deleting a sales order.
+- **Order to invoice from the screen (PR #260 body):** `POST /api/sales/orders/{id}/invoice` ignores `Idempotency-Key`, and order responses carry no product names, units or amounts, so an invoiced order shows "—" for amounts.
+- **Not in the API:** `q` and the customer name on payment rows, `q` on stock movements and a warehouse name on invoice rows (they need a locked Contracts change, per the PR #235 body).
+- **Idempotency follow-ups (GH #147):** reusing the same `Idempotency-Key` with a different request payload currently replays the first response instead of returning `422`; transient `4xx` refusals (such as `sales.write_contended`) are remembered for 24 hours; and endpoint matching uses the raw path case.
+- **Dead-host TCP keepalive tuning (GH #148):** PostgreSQL `tcp_keepalives_*` is not tuned in `deploy/` yet when the database container outlives a dead app host.
+- **Session-mode database connections required:** PgBouncer `pool_mode = transaction` and Npgsql `Multiplexing=true` are unsupported because RLS `app.tenant_id` and `IdempotencyLock` are session-bound (`docs/self-hosting.md`, `ModuleDbContextExtensions.cs`).

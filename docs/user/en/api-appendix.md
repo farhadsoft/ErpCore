@@ -1,0 +1,500 @@
+# API appendix: backend-only features
+
+## Purpose
+
+This page is the endpoint detail for the features listed in [not-yet-on-screen.md](not-yet-on-screen.md) that **work only through the API today**: parts of invoicing (sending, deleting an order), payment and receivables queries, the ledger, members/roles, catalog extras, audit erasure and MCP. These features have no screen in the SPA; they are driven by HTTP requests, not clickable pages. Some sections below describe the API behind a screen that now exists ([inventory](stocktaking.md), [settings](settings.md), [sales documents](sales-documents.md), [reports](reports.md), [chart of accounts](chart-of-accounts.md), [audit log](audit-log.md), [search](navigation.md), list downloads). Current feature status: [status.md](../../status.md).
+
+Every endpoint, permission, request/response field and error code was **read from the source** (`src/Modules/*/Endpoints/*.cs`); nothing is invented. The company, person, GUID and amount values in the example payloads are fictitious; no token or secret is shown.
+
+## Common rules
+
+- **Authentication:** the API is called either with the BFF session cookie (the SPA's own fetch requests) or with an OpenIddict **bearer access token**. `/mcp` accepts a bearer token only (never the session cookie). Every endpoint has `.RequireAuthorization()` and, for a business operation, `.RequirePermission(...)`.
+- **Missing permission:** `403 Forbidden`. A permission is granted in the current company (through a role); the Admin role holds every permission (`*`). Starter roles: **Admin** (all), **Accountant**, **Sales**, **Warehouse** — each section notes which role holds which permission.
+- **Tenant isolation (RLS):** every request sees only the rows of the token's/cookie's company. A foreign id answers `404` (it does not confirm existence).
+- **Amounts and quantities:** every money and quantity field is a **decimal string** in JSON (`"100.00"`), never a JSON number. Sending a number is the error `sales.amount_format` / `payments.amount_format` / `inventory.posting_invalid`. Dates are `yyyy-MM-dd`.
+- **Error format:** RFC 7807 Problem Details; the machine-readable code travels in the `code` extension, field errors in `errors`.
+- **Repeatability:** the `Idempotency-Key` header is wired on **exactly 9 `POST` routes** on `main` (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`. A repeat with the same key replays the first answer with `Idempotent-Replay: true` for 24 hours. Other `POST` routes (such as `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) do not attach this filter.
+- **Numbering:** document numbers come only from the **Numbering** module (gapless series); a number is never derived from an ID. Numbering has no separate HTTP endpoint — it is called internally during posting (`NumberSeriesServiceTests`).
+
+---
+
+## 1. Sales orders and invoices (`/api/sales`)
+
+Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `SalesWire.cs`, `SalesProblems.cs`. Every amount/quantity field is a decimal string.
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/sales/orders` | `sales.read` | — (`from`, `to`, `q`, `customerId`, `limit`, `cursor` query) | `200` `OrderResponse[]` | Lists the company's orders, newest first; `cursor` means "older than this id" |
+| `GET /api/sales/orders/{id}` | `sales.read` | — | `200` `OrderResponse` | Reads one order |
+| `POST /api/sales/orders` | `sales.write` | `OrderBody` | `201` `OrderResponse` | Creates a draft order |
+| `PUT /api/sales/orders/{id}` | `sales.write` | `OrderBody` | `200` `OrderResponse` | Changes a draft order |
+| `DELETE /api/sales/orders/{id}` | `sales.write` | — | `204` | Deletes a draft order |
+| `POST /api/sales/orders/{id}/invoice` | `sales.write` | `InvoiceOrderBody` | `201` `InvoiceResponse` | Turns an order into a draft invoice |
+| `GET /api/sales/invoices` | `sales.read` | — (`kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId`, `limit`, `cursor`) | `200` `InvoiceResponse[]` | Lists invoices and credit notes, newest first; `cursor` means "older than this id" |
+| `GET /api/sales/invoices/{id}` | `sales.read` | — | `200` `InvoiceResponse` | Reads one invoice/credit note |
+| `GET /api/sales/invoices/{id}/pdf` | `sales.read` | — | `200` `application/pdf` (file) | Downloads the PDF of a posted document |
+| `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Renders a draft as a PDF with a `QARALAMA` watermark and no number; a posted one answers `409` |
+| `POST /api/sales/invoices` | `sales.write` | `InvoiceBody` | `201` `InvoiceResponse` | Creates a draft invoice |
+| `PUT /api/sales/invoices/{id}` | `sales.write` | `InvoiceBody` | `200` `InvoiceResponse` | Changes a draft invoice |
+| `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` | `CreditNoteBody` | `201` `InvoiceResponse` | Creates a credit note (return of goods or price change) for a posted invoice |
+| `POST /api/sales/invoices/{id}/send` | `sales.send` | empty or `{}` (`to` is forbidden) | `202 Accepted` | Emails a posted document to its buyer |
+| `POST /api/sales/invoices/{id}/post` | `sales.post` (+ `sales.credit` for a credit note) | — | `200` `InvoiceResponse` | Numbers the document, moves stock, publishes the ledger event |
+
+**Roles:** `sales.read` — Admin, Accountant, Sales. `sales.write`/`sales.post`/`sales.send` — Admin, Accountant, Sales. `sales.credit` — Admin, Accountant only (not in the Sales role).
+
+### Request bodies (fields)
+
+- **`OrderBody`**: `customerId` (Guid, required), `orderDate` (string `yyyy-MM-dd`, required), `lines[]` (required), `version` (int, optional — optimistic concurrency).
+  - **`OrderLineBody`**: `productId` (Guid), `quantity` (decimal string), `unitPrice` (decimal string), `discountPercent` (decimal string, optional).
+- **`InvoiceOrderBody`**: `issueDate` (string, required), `saleDate` (string, optional), `warehouseId` (Guid, required).
+- **`InvoiceBody`**: `customerId` (Guid), `issueDate` (string, required), `saleDate` (string, optional), `warehouseId` (Guid), `lines[]`, `exemptionBasis` (string, optional — VAT exemption), `dueDate` (string, optional), `version` (int, optional).
+  - **`InvoiceLineBody`**: `productId`, `quantity`, `unitPrice`, `discountPercent` (decimal strings).
+- **`CreditNoteBody`**: `issueDate` (string, optional), `lines[]`.
+  - **`CreditLineBody`**: `invoiceLineId` (Guid — which invoice line), `quantity` (decimal string — returns only), `newUnitPrice` (decimal string — price changes only).
+- `CreditNoteBody` also has `kind`: `"return"` (default) or `"price"`. Only goods lines can be returned. A new price must be lower than the current one. A credit note draft cannot be changed.
+- Credit note errors: `400` `sales.credit_kind_invalid`, `sales.credit_not_goods`, `sales.credit_price_invalid`, `sales.lines_invalid`; `409` `sales.credit_stale`, `sales.credit_zero`, `sales.credit_note_fixed`.
+
+### Response bodies
+
+- **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, if invoiced), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`.
+- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, after posting), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`. Each line: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`. `GET /api/sales/invoices/{id}` of a posted invoice also fills `creditableQuantity` and `currentUnitPrice` on each line, from posted credit notes only. Both are null everywhere else, including the response of `…/post`, drafts and credit notes.
+
+### Error codes (SalesProblems)
+
+- `404`: `sales.order_not_found`, `sales.invoice_not_found`.
+- `409`: `sales.invoice_posted`, `sales.order_invoiced`, `sales.order_already_invoiced`, `sales.stale_version`, `sales.write_contended`, `sales.invoice_not_posted`, `inventory.insufficient_stock`, `inventory.already_posted`, `sales.exemption_basis_missing`, `sales.issue_date_out_of_order`, `sales.sale_date_out_of_range`, `sales.seller_tax_id_missing`, `sales.base_currency_invalid`.
+- `403`: `sales.credit_required` (posting a credit note needs `sales.credit`), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (sending needs both emails confirmed).
+- `429`: `sales.send_rate_limited` (three sends per invoice per day plus the instance cap).
+- `400`: `sales.request_invalid`, `sales.amount_format`, etc. (caller input).
+- `500`: `sales.document_integrity`.
+- A `to` field in the send body is refused: `sales.recipient_override_forbidden` (400) — the document goes only to the buyer's address on the invoice.
+
+### PDF — Print on the Sales documents screen
+
+`GET /api/sales/invoices/{id}/pdf` returns the PDF of a posted invoice/credit note (the first download stores the document and its SHA-256; later downloads serve those bytes after verifying the hash). On screen it is **Print** under [Sales documents](sales-documents.md). You can also open the URL directly in a signed-in tab. An API call with a bearer token (`curl`) or a `fetch` GET with the session cookie works too.
+
+### Tests
+
+`OrderInvoiceTests`, `InvoicePostingTests`, `CreditNoteTests`, `FirstBusinessFlowE2ETests`, `NumberSeriesServiceTests`, `SalesPermissionTests`, `PostingRulesTests`, `ExemptInvoiceTests`, `InvoiceSaleDateTests`, `InvoiceImmutabilityTests`, `PostedDocumentGuardsTests`, `InvoiceSendTests`, `InvoicePdfTests`, `SalesWireTests`, `VersionTokenTests`.
+
+---
+
+## 2. Payments and receivables (`/api/payments`)
+
+Source: `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/PaymentsEndpoints.cs`. Note: the group prefix is `/api/payments`, so the payment path is `/api/payments/payments`.
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `POST /api/payments/payments` | `payments.write` | `PaymentBody` | `201` payment object | Records a payment against a posted invoice |
+| `GET /api/payments/payments` | `payments.read` | — (`invoiceId`, `from`, `to` query, all optional) | `200` payment array | The company's (or one invoice's) payments, newest first |
+| `GET /api/payments/receivables/{invoiceId}` | `payments.read` | — | `200` receivable object | Reads what one invoice still owes |
+
+**Roles:** `payments.read` — Admin, Accountant, Sales. `payments.write` — Admin, Accountant (not in the Sales role).
+
+### Request / response
+
+- **`PaymentBody`**: `invoiceId` (Guid, required), `paymentDate` (string `yyyy-MM-dd`, required), `method` (string, required), `amount` (decimal string, required).
+- **Payment response**: `id`, `invoiceId`, `paymentDate`, `method`, `amount`, `currency`, `createdAt`, `createdBy`.
+- **Receivable response** (`receivables`): `invoiceId`, `gross`, `credited`, `paid`, `outstanding`, `currency` — all decimal strings.
+
+### Error codes (PaymentsProblems)
+
+- `404`: `payments.invoice_not_found`.
+- `409`: `payments.exceeds_outstanding` (the payment is more than the remaining debt).
+- `400`: `payments.amount_format`, etc.
+
+### Tests
+
+`PaymentsFlowTests`, `IdempotencyTests`, `ReceivableLockTests`, `PaymentAppendOnlyTests`.
+
+---
+
+## 3. Inventory (`/api/inventory`)
+
+Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndpoints.cs`, `InventoryWire.cs`, `InventoryProblems.cs`.
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/inventory/warehouses` | `inventory.read` | — | `200` `WarehouseDto[]` | Lists the warehouses |
+| `POST /api/inventory/warehouses` | `inventory.write` | `WarehouseInput` | `201` `WarehouseDto` | Creates a warehouse |
+| `PUT /api/inventory/warehouses/{id}` | `inventory.write` | `WarehouseInput` | `200` `WarehouseDto` | Changes a warehouse (`isActive:false` deactivates, never deletes) |
+| `POST /api/inventory/receipts` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Receives stock at a unit cost |
+| `POST /api/inventory/issues` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Issues stock at the moving average cost |
+| `POST /api/inventory/transfers` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Moves stock between two warehouses |
+| `GET /api/inventory/balances` | `inventory.read` | — (`warehouseId`, `productId` query) | `200` `BalanceResponse` | One product's balance in one warehouse |
+| `GET /api/inventory/movements` | `inventory.read` | — (`productId`, `warehouseId`, `from`, `to`, `limit`, `cursor`, `sourceType`, `sourceId`) | `200` `{items, nextCursor}` | Movements, newest first, keyset paging (limit 1–200, default 50); each row carries `warehouseName`; `sourceType` (`sales.invoice`/`sales.credit_note`) with `sourceId` lists one document's movements |
+| `GET /api/inventory/settings` | `inventory.settings.manage` | — | `200` `{allowNegativeStock}` | The inventory settings |
+| `PUT /api/inventory/settings` | `inventory.settings.manage` | `InventorySettingsInput` | `200` `{allowNegativeStock}` | Changes whether stock may go negative |
+| `GET /api/inventory/counts` | `inventory.read` | — (`status`, `warehouseId`, `from`, `to` query) | `200` `CountSummaryResponse[]` | Lists stock counts, newest first (at most 500) |
+| `GET /api/inventory/counts/{id}` | `inventory.read` | — | `200` `CountResponse` | One count with its lines and differences |
+| `POST /api/inventory/counts` | `inventory.write` | `CountBody` | `201` `CountResponse` | Starts a stock count |
+| `PUT /api/inventory/counts/{id}/lines` | `inventory.write` | `CountLineBody[]` | `200` `CountResponse` | Replaces the lines of a draft count |
+| `POST /api/inventory/counts/{id}/post` | `inventory.write` | — | `200` `CountResponse` | Posts the count (one `count_adjustment` per non-zero difference); a line for a service product answers `400 inventory.product_not_stocked` and nothing is posted |
+
+**Roles:** `inventory.read` — Admin, Accountant, Sales, Warehouse. `inventory.write` — Admin, Warehouse (not in Accountant/Sales). `inventory.settings.manage` — Admin, Accountant.
+
+### Request / response
+
+- **`WarehouseInput`**: `code` (string), `name` (string), `isActive` (bool). **`WarehouseDto`**: `id`, `code`, `name`, `isActive`, `version`.
+- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, transfer only), `lines[]`, `sourceKey` (string, optional — prevents a double post).
+  - **`PostingLineBody`**: `productId` (Guid), `quantity` (decimal string), `unitCost` (decimal string, optional — required for a receipt).
+- **`InventorySettingsInput`**: `allowNegativeStock` (bool).
+- **`CountBody`**: `warehouseId` (Guid), `lines[]`. **`CountLineBody`**: `productId` (Guid), `countedQuantity` (decimal string).
+- **`PostingResponse`**: `documentId`, `movements[]`. **`MovementResponse`**: `id`, `documentId`, `lineNo`, `kind`, `warehouseId`, `productId`, `quantity`, `unitCost`, `totalCost` (`{amount, currency}`), `occurredAt`.
+- **`BalanceResponse`**: `quantity`, `totalCost`, `averageCost`, `currency`.
+- **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`).
+
+### Error codes (InventoryProblems)
+
+- `404`: `inventory.not_found`, `inventory.warehouse_not_found`, `inventory.product_not_found`.
+- `409`: `inventory.already_posted` (same `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.warehouse_stale`, `inventory.write_contended`.
+- `400`: `inventory.posting_invalid` (quantity/cost string format), etc. A count with a `countedQuantity` below zero is refused on create and on line replace; `errors` names `/lines/{i}/countedQuantity`. Zero is allowed (PR #314).
+
+### Tests
+
+`StockPostingTests`, `CountPostingTests`, `StockConcurrencyTests`, `StockMovedOutboxTests`, `StockMovementAppendOnlyTests`, `InventoryModuleTests`.
+
+---
+
+## 4. Ledger — accounting (`/api/ledger`)
+
+Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`. The journal is **append-only**: no update/delete; a correction is only a reversal (storno).
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/ledger/accounts` | `ledger.read` | — | `200` `AccountView[]` | The chart of accounts |
+| `POST /api/ledger/accounts` | `ledger.manage` | `AccountBody` | `201` `AccountView` | Adds an account to the chart |
+| `PUT /api/ledger/accounts/{code}` | `ledger.manage` | `AccountUpdateBody` | `200` `AccountView` | Renames/deactivates an account (the code never changes) |
+| `GET /api/ledger/roles` | `ledger.read` | — | `200` `RoleView[]` | The account each posting role resolves to |
+| `PUT /api/ledger/roles/{role}` | `ledger.manage` | `RoleBody` | `200` `RoleView` | Maps a role to an active account of this company |
+| `GET /api/ledger/trial-balance` | `ledger.read` | — (`from`, `to` query) | `200` trial balance object | Sums the journal per account |
+| `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `limit` query) | `200` account card | Every line of one account with its running balance |
+| `GET /api/ledger/entries` | `ledger.read` | — (`sourceType`, `sourceId` query) | `200` `{items}` | The entry one sales document posted, then its reversals, oldest first; `sourceType` is `sales.invoice` or `sales.credit_note`, anything else is `400` |
+| `GET /api/ledger/entries/{id}` | `ledger.read` | — | `200` entry object | Reads one journal entry |
+| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry object | Reverses an entry with a storno entry |
+| `GET /api/ledger/posting-failures` | `ledger.read` | — (`unresolved` query, default true) | `200` `PostingFailureView[]` | The postings the ledger refused |
+| `POST /api/ledger/posting-failures/{id}/retry` | `ledger.manage` | — | `200` `PostingFailureView` | Re-posts after the chart was fixed |
+
+**Roles:** `ledger.read`/`ledger.manage` — Admin, Accountant (not in Sales/Warehouse).
+
+### Request / response
+
+- **`AccountBody`**: `code` (string), `name` (string), `type` (string), `parentCode` (string, optional). **`AccountView`**: `id`, `code`, `name`, `type`, `parentCode`, `isActive`.
+- **`AccountUpdateBody`**: `name` (string), `isActive` (bool).
+- **`RoleBody`**: `accountCode` (string). **`RoleView`**: `role`, `accountCode`.
+- **`ReverseBody`**: `date` (string `yyyy-MM-dd`, required — null is `ledger.request_invalid`).
+- **Trial balance response**: `rows[]` (`code`, `name`, `debit`, `credit`, `balance`), `totalDebit`, `totalCredit`, `unresolvedPostingFailures` (int), `currency`.
+- **Account card**: `code`, `name`, `currency`, `balance`, `rows[]` (`entryId`, `date`, `description`, `debit`, `credit`, `balance`).
+- **Entry response**: `id`, `date`, `description`, `sourceType`, `sourceEventId`, `reversesEntryId`, `currency`, `totalDebit`, `totalCredit`, `lines[]` (`lineNo`, `accountCode`, `accountName`, `debit`, `credit`).
+- **`PostingFailureView`**: `id`, `sourceType`, `sourceEventId`, `errorCode`, `errorMessage`, `occurredAt`, `resolvedAt`.
+
+### Error codes (LedgerProblems)
+
+- `404`: `ledger.account_unknown`, `ledger.entry_not_found`, `ledger.posting_failure_not_found`.
+- `409`: `ledger.already_reversed` (an entry is corrected once), `ledger.code_taken`, `ledger.write_contended` (another request mapped the same account role at the same moment; try again).
+- `400`: `ledger.request_invalid`, etc.
+
+### Tests
+
+`LedgerPostingTests`, `JournalAppendOnlyTests`, `LedgerTenantTests`, `JournalEntryTests`, `LedgerModuleTests`.
+
+---
+
+## 5. Company profile and logo (`/api/identity`)
+
+Source: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/CompanyEndpoints.cs`.
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/identity/company` | `.RequireAuthorization()` (any member) | — | `200` profile object | Reads the current company's profile |
+| `PUT /api/identity/company` | `identity.company.manage` | `CompanyBody` | `204` | Updates the profile |
+| `PUT /api/identity/company/logo` | `identity.company.manage` | multipart, a single file field | `204` | Uploads the logo |
+| `GET /api/identity/company/session-lifetime` | `identity.company.manage` | — | `200` `{hours, minHours, maxHours}` | The company's session lifetime in hours (default 24) |
+| `PUT /api/identity/company/session-lifetime` | `identity.company.manage` | `{"hours": 1..720}` | `204` | Sets it; this company's sessions follow at once (GH #6) |
+| `GET /api/identity/company/display-format` | `.RequireAuthorization()` (any member) | — | `200` `{"format": …}` (`null` when nothing is saved) | The company's number, money, percent and date format |
+| `PUT /api/identity/company/display-format` | `identity.formats.manage` | `{"format": {…}}` or `{"format": null}` | `204` | Saves or clears it |
+
+**Roles:** reading — any member; changing — only `identity.company.manage` (Admin).
+
+### Request / response
+
+- **`CompanyBody`**: `name`, `taxId`, `addressLine1`, `addressLine2`, `city`, `postalCode`, `email`, `phone` (all strings, optional).
+- **Profile response**: `name`, `taxId`, `addressLine1`, `addressLine2`, `city`, `postalCode`, `email`, `phone`, `hasLogo` (bool). The four address fields come back as stored, even when incomplete; documents print an address only when it has both `addressLine1` and `city`.
+- **Logo:** `multipart/form-data` with exactly **one** file field; otherwise `identity.company_invalid` (400).
+- **Display format** (PRs #217 and #228): JSON of at most 1024 bytes. `format` needs exactly these properties: `version` (1); `number` with `decimal` ("," or ".") and `group` ("", ",", ".", "'" or a no-break space, different from `decimal`); `money` with `decimals` ("auto" or 0–4), `currency` ("symbol" or "code"), `position` ("before" or "after"), `gap` ("none" or "space") and `negative` ("minus", "hyphen" or "parentheses"); `percent` with `gap`; `date` with `pattern` (day, month and year once each, joined by one of `.` `/` `-` or a space) and `hours` (12 or 24). The screens use the saved value ([Settings > Formats](settings.md), PR #285). `identity.formats.manage` is held by Admin only among the starter roles.
+
+### Error codes
+
+- `404`: `identity.company_not_found`.
+- `400`: `identity.company_invalid`, `identity.display_format_invalid`, etc.
+
+### Tests
+
+`CompanyProfileTests`, `LogoSanitizerTests`.
+
+---
+
+## 6. Members, invitations and roles (`/api/identity`)
+
+Source: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/MemberEndpoints.cs`, `IMemberAdmin.cs`. Sending an invitation, changing roles, disabling and accepting have screens ([invitations.md](invitations.md)).
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/identity/members` | `identity.members.read` | — | `200` `MemberSummary[]` | Lists members and pending invitations |
+| `GET /api/identity/members/names` | `audit.entries.read` | — | `200` `[{"userId", "email"}]` | Lists the id and email of active and disabled members, for the audit log's user filter. Any role with `audit.entries.read` therefore sees these addresses |
+| `POST /api/identity/members/invitations` | `identity.members.manage` | `InviteBody` | `201` `{membershipId}` | Invites an address with roles |
+| `PUT /api/identity/members/{membershipId}/roles` | `identity.members.manage` | `RolesBody` | `204` | Replaces a member's roles |
+| `POST /api/identity/members/{membershipId}/disable` | `identity.members.manage` | — | `204` | Disables a member. A pending invitation is refused (`409` `identity.invitation_pending`); revoke it instead |
+| `POST /api/identity/members/{membershipId}/invitation/resend` | `identity.members.manage` | — | `204` | Resends a pending invitation (new link) |
+| `POST /api/identity/members/{membershipId}/invitation/revoke` | `identity.members.manage` | — | `204` | Withdraws a pending invitation |
+| `POST /api/identity/members/{membershipId}/sessions/revoke` | `identity.members.manage` | — | `204` | Ends the member's signed-in sessions in this company only (GH #6) |
+| `GET /api/identity/roles` | `identity.roles.read` | — | `200` `RoleSummary[]` | Lists the roles with their permissions |
+
+**Roles:** `identity.members.read`/`identity.roles.read`/`identity.members.manage` — Admin (member administration is admin-only).
+
+### Request / response
+
+- **`InviteBody`**: `email` (string), `roles[]` (string array).
+- **`RolesBody`**: `roles[]` (string array).
+- **`MemberSummary`**: `membershipId`, `userId`, `email`, `status`, `roles[]`, `expiresAt` (pending invitation only).
+- **`RoleSummary`**: `id`, `name`, `permissions[]`.
+
+### Error codes
+
+- `404`: `identity.member_not_found`, `identity.invitation_not_found` (a foreign id is also 404).
+- `409`: `identity.member_exists`, `identity.invitation_pending`, `identity.invitation_not_pending`, `identity.invitation_revoked`.
+- `429`: `identity.invitation_rate_limited` (invite and resend: per company per day, and per address).
+- `403`: `identity.cannot_grant_unheld_permission` (cannot grant a permission you do not hold), `identity.cannot_change_own_roles`, `identity.cannot_disable_self`, `identity.last_admin` (cannot remove the last admin). Also 403 when the token names no user.
+- `400`: `identity.role_not_found`, etc.
+
+### Tests
+
+`MemberAdminTests`, `InvitationLifecycleTests`, `InvitationAcceptTests`, `TenantMembershipTests`.
+
+---
+
+## 7. Catalog extras: price lists, barcodes, VAT (`/api/catalog`)
+
+Source: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints.cs`, `ICatalogService.cs`, `CatalogProblems.cs`. Creating/editing the product itself goes through `/api/metadata/records/product` (has a screen: [products.md](products.md)); these are the extras the generic form cannot express.
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/catalog/vat-rates` | `catalog.read` | — | `200` rate array | The current country's VAT rates valid today, each with `isEnabled` and `isDefault` — the company's own choice. A switched-off rate stays listed, so documents that already carry it keep pricing |
+| `PUT /api/catalog/vat-rates/{code}` | `catalog.vat.manage` (Admin) | `{"isEnabled": bool, "isDefault": bool}`, both required | `200` the rate | Switches a rate on or off, or makes it the default (PR #237) |
+| `GET /api/catalog/units` | `catalog.read` | — | `200` `{code}[]` | The units of measure |
+| `POST /api/catalog/products/{id}/barcodes` | `catalog.write` | `BarcodeInput` | `201` `BarcodeView` | Adds a barcode to a product |
+| `POST /api/catalog/products/{id}/mark-for-deletion`, `/unmark-for-deletion` | `catalog.write` | — | `204` | Sets or removes the deletion mark; `isActive` is unchanged |
+| `DELETE /api/catalog/products/{id}/barcodes/{barcodeId}` | `catalog.write` | — | `204` | Removes a barcode |
+| `GET /api/catalog/price-lists` | `catalog.read` | — | `200` `PriceListView[]` | The price lists |
+| `POST /api/catalog/price-lists` | `catalog.write` | `PriceListInput` | `201` `PriceListView` | Creates a list in the company's base currency |
+| `PUT /api/catalog/price-lists/{id}/items` | `catalog.write` | `PriceItemInput` | `200` `PriceItemView` | Sets a product's net price from a date |
+| `GET /api/catalog/price-lists/{id}/price` | `catalog.read` | — (`productId`, `on` query) | `200` `PriceItemView` | The price valid on a date |
+
+**Roles:** `catalog.read` — Admin, Accountant, Sales, Warehouse. `catalog.write` — Admin, Accountant, Warehouse (not in Sales).
+
+### Request / response
+
+- **VAT rate**: `code`, `percent`, `category`, `label`, `validFrom`, `validTo`, `isEnabled`, `isDefault`. The rates are fixed in the code per country. A product that takes a switched-off rate is refused (`catalog.vat_rate_disabled`); documents that already carry the rate are not changed.
+- **`BarcodeInput`**: `code` (string), `kind` (string — `ean13`, `ean8`, `code128`). **`BarcodeView`**: `id`, `productId`, `code`, `kind`.
+- **`PriceListInput`**: `name` (string), `isDefault` (bool — making a list default clears the previous default; at most one per company). **`PriceListView`**: `id`, `name`, `isDefault`, `currency`.
+- **`PriceItemInput`**: `productId` (Guid), `unitPrice` (decimal string), `validFrom` (string date, optional). **`PriceItemView`**: `id`, `priceListId`, `productId`, `unitPrice`, `validFrom`.
+
+### Error codes (CatalogProblems)
+
+- `404`: `catalog.not_found`, `catalog.price_not_found`, `catalog.vat_rate_unknown`.
+- `409`: `catalog.barcode_taken` (another product's code), `catalog.code_taken`, `catalog.vat_default_in_use`, `catalog.vat_last_rate`, `catalog.vat_rate_conflict`, `catalog.write_contended`.
+- `400`: `catalog.barcode_invalid` (an EAN-13/EAN-8 check digit is wrong), `catalog.vat_setting_invalid`, `catalog.vat_rate_disabled`, etc.
+- `422`: `catalog.vat_default_must_be_enabled`.
+
+### Tests
+
+`VatRatesTests`, `BarcodesTests`, `CatalogProductTests`, `PermissionMatrixTests`, `BoundPermissionTests`.
+
+---
+
+## 8. Partner extras: addresses, contacts and roles (`/api/parties`)
+
+Source: `src/Modules/Parties/ErpCore.Modules.Parties/Endpoints/PartyEndpoints.cs`, `Application/IPartyService.cs`, `Endpoints/PartiesProblems.cs`, `Infrastructure/PartyService.cs`. Creating and editing the base partner card goes through `/api/metadata/records/{customer,supplier}` (has a screen: [partners.md](partners.md)), which shows the address book and contact persons under the card, using the routes below, and adds the second role.
+
+**Searching and archiving the base card** (PR #236): `GET /api/metadata/records/{customer,supplier}?q=<text>` searches the filterable text fields, ignoring case (at most 200 characters, otherwise `metadata.query_invalid`). Every party has a boolean `isActive`: a new one is always active; archive it with a `PUT` of the record with `isActive: false` (on screen, clear **Aktiv** in the form).
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/parties/{id}` | `parties.read` | — | `200` `PartyView` | Returns one partner with its addresses and contacts |
+| `POST /api/parties/{id}/addresses` | `parties.write` | `AddressInput` | `201` `PartyView` | Adds an address to a partner |
+| `PUT /api/parties/{id}/addresses/{addressId}` | `parties.write` | `AddressInput` | `200` `PartyView` | Updates an existing address |
+| `DELETE /api/parties/{id}/addresses/{addressId}` | `parties.write` | — | `200` `PartyView` | Removes an address |
+| `POST /api/parties/{id}/contacts` | `parties.write` | `ContactInput` | `201` `PartyView` | Adds a contact person to a partner |
+| `PUT /api/parties/{id}/contacts/{contactId}` | `parties.write` | `ContactInput` | `200` `PartyView` | Updates a contact person |
+| `DELETE /api/parties/{id}/contacts/{contactId}` | `parties.write` | — | `200` `PartyView` | Removes a contact person |
+| `POST /api/parties/{id}/roles` | `parties.write` | `RoleRequest` | `200` `PartyView` | Grants the `customer` or `supplier` role (a role already held is a no-op) |
+
+**Roles:** `parties.read` — Admin, Accountant, Sales, Warehouse. `parties.write` — Admin, Accountant, Sales (not in the Warehouse role).
+
+### Request / response
+
+- **`AddressInput`**: `kind` (string: `registered`, `delivery`, `billing`), `line1` (string, required), `line2` (string?, optional), `city` (string, required), `postalCode` (string, required), `country` (2-letter country code, required), `isPrimary` (bool — `true` clears any earlier primary address of the same `kind`).
+- **`ContactInput`**: `name` (string, required), `role` (string?, optional), `email` (string?, optional, validated), `phone` (string?, optional).
+- **`RoleRequest`**: `role` (`"customer"` or `"supplier"` — turns an existing customer into a supplier, or vice versa, without creating a duplicate party row).
+- **`PartyView`**: `id`, `version`, `kind` (`individual` / `legal`), `isCustomer`, `isSupplier`, `name`, `taxId`, `country`, `email`, `phone`, `creditLimit` (`{amount, currency}`?), `addresses[]` (`id`, `kind`, `line1`, `line2`, `city`, `postalCode`, `country`, `isPrimary`), `contacts[]` (`id`, `name`, `role`, `email`, `phone`).
+
+### Error codes (PartiesProblems)
+
+- `404`: `parties.not_found` (missing party or child address/contact).
+- `409`: `parties.tax_id_taken` (with the `existingPartyId` extension), `parties.stale`.
+- `400`: `parties.address_invalid`, `parties.contact_invalid`, `parties.role_invalid` (`role` must be `customer` or `supplier`).
+
+### Tests
+
+`PartyRolesTests`, `PartyQueryTests`, `TaxIdsTests`, `PartiesModuleTests`.
+
+---
+
+## Search (`/api/search`)
+
+`GET /api/search?q=` — any signed-in member. Returns `customers` and `suppliers` (name or tax ID contains the text), `products` (code or name; `markedForDeletion` says whether the product is marked for deletion) and `documents` (numbered posted sales documents, by number), at most 5 of each. A kind is absent without `parties.read`, `catalog.read` or `sales.read`. Errors: `400` `search.query_required`, `search.query_too_long` (over 100 characters), `search.query_invalid` (control characters). Source: `SearchEndpoints.cs`, `GlobalSearch.cs`; tests `SearchTests.cs`.
+
+- **Matching:** case is ignored, the text is trimmed, and `%`, `_` and `\` are searched as ordinary characters. Blank text gives `search.query_required`.
+- **Order:** customers and suppliers by name, products by code, documents most recently created first (not by issue date).
+- **What is found:** deactivated customers, suppliers and products are still returned, with `isActive: false`. Drafts have no number, so they are never found.
+- **Fields:** customers and suppliers `id`, `name`, `taxId`, `isActive`; products `id`, `code`, `name`, `isActive`; documents `id`, `kind` (`invoice` or `credit_note`), `number`, `issueDate`, `customerId`, `buyerName`. The body also repeats the trimmed `query`.
+
+**On screen:** the **Search everywhere…** box in the top bar ([navigation](navigation.md)).
+
+---
+
+## Download lists (CSV / XLSX)
+
+Each route below downloads one list as a file (PR #287). The lists have **CSV** and **XLSX** buttons that call these routes. The caller needs the permission in the table **and** `reporting.export` (starter roles: Admin and Accountant; Sales and Warehouse do not have it).
+
+| Route | Read permission | Filters |
+|---|---|---|
+| `GET /api/sales/orders/export` | `sales.read` | `from`, `to`, `q`, `customerId`, `status` |
+| `GET /api/sales/invoices/export` | `sales.read` | `kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId` |
+| `GET /api/payments/payments/export` | `payments.read` | `invoiceId`, `from`, `to` |
+| `GET /api/inventory/warehouses/export` | `inventory.read` | — |
+| `GET /api/inventory/movements/export` | `inventory.read` | `productId`, `warehouseId`, `from`, `to`, `sourceType` + `sourceId` |
+| `GET /api/inventory/counts/export` | `inventory.read` | `status`, `warehouseId`, `from`, `to` |
+| `GET /api/catalog/price-lists/export` | `catalog.read` | — |
+| `GET /api/catalog/vat-rates/export` | `catalog.read` | — |
+| `GET /api/metadata/records/{entity}/export` | the entity's read permission, as for its list | `where`, `sort`, `q`, `hideMarked` |
+
+- `format` is `csv` (the default) or `xlsx`; any other value is `400 reporting.format_invalid`.
+- `csv=excel-eu` gives semicolons and comma decimals.
+- 100,000 rows or more is `413 reporting.export_too_large`; narrow the filters.
+- Sales orders and invoices have one row per document, not per line. The last two columns are `Comment` and `Responsible id` (the creator's user id, empty for older documents).
+- A records file has `Id`, one column per field (English label; money is an amount and a currency column), `Created at`, `Updated at`. The `group` column of customers, suppliers and products holds the group's name.
+- `hideMarked=true` leaves records marked for deletion out of a records file. Without it they are all there.
+- VAT rates are the rates valid today (UTC date).
+- Each download writes one audit entry: action `export`, entity type such as `inventory.movements` or `metadata.records.customer`, with format, row count and filters. Search and `where` text is not stored, only that it was used. A refused export writes none.
+- There is no list export for stock balances (use the stock report export), the ledger, or members and roles. Audit entries have their own export (see the Audit section).
+
+Code: `ListExport.cs`, `ExportWriter.cs`, `*ExportEndpoints.cs`. Tests: `Reporting/ListExportTests.cs`.
+
+---
+
+## AI configuration proposals (`/api/ai`)
+
+**The feature is off until the operator configures a provider** ([AI configuration assistant](../../ai-configurator.md)); until then a proposal answers `409 ai.not_configured`. The screen is **Ask AI** in **Settings > Studio**. Code: `AiEndpoints.cs` (PR #317, PR #326, PR #328).
+
+| Endpoint | Permission | Result |
+|---|---|---|
+| `GET /api/ai/status` | `metadata.definitions.manage` | `200` `{configured, provider, model, limits}`. Never a key. `configured` is `false` until a provider is set up |
+| `POST /api/ai/configuration/proposals` | `metadata.definitions.manage` | `200` `{baseVersion, patch, rationale, warnings}` with a configured provider. Nothing is applied |
+
+Among the starter roles only Admin has the permission.
+
+- **Body** (at most 16 kB): `entity`, `instruction` (1 to 2,000 characters), `baseVersion` (the overlay version you read), `language` (optional; anything that is not a language tag counts as `en`).
+- **Limits:** one request in flight per user, 10 per user per rolling hour, 60 per company per rolling day. An accepted request counts even when it then fails, `ai.not_configured` included. Over a limit: `429 ai.rate_limited` with `Retry-After` in seconds. Operators: [self-hosting](../../self-hosting.md#ai-assistant-limits).
+- **Errors:** `400 ai.request_invalid`; `413 ai.request_too_large`; `422` instruction or proposal refused; `404 metadata.entity_not_found`; `409 metadata.overlay_stale` (the entity changed since you read it) or `ai.not_configured`; `429 ai.rate_limited`; `502` provider did not answer.
+
+**How to test it:** sign in as Admin, open the browser console on the web app and run `await (await fetch('/api/ai/status')).json()`. Expected without a provider: `configured: false` and the limits.
+
+---
+
+## 9. Audit (`/api/audit`)
+
+Source: `src/Modules/Audit/ErpCore.Modules.Audit/Endpoints/AuditEndpoints.cs`, `scripts/audit-maintenance.sh`.
+
+### Endpoints
+
+| Method + path | Permission | Request body | Success response | Result |
+|---|---|---|---|---|
+| `GET /api/audit/entries` | `audit.entries.read` | — (`entityType`, `entityId`, `userId`, `action`, `from`, `to`, `cursor`, `take` query) | `200` `{ items, nextCursor }` | The change log, newest first (`occurredAt`, then `id`), one page at a time (take 1–100, default 50) |
+| `GET /api/audit/entries/export` | `audit.entries.read` | — (the same filters, `format` = `csv` (default) or `xlsx`, `csv=excel-eu`) | `200` file | The whole filtered range as a file, newest first; writes its own audit row (entity type `audit.entries`, action `export`) |
+
+**Roles:** `audit.entries.read` — Admin, Accountant.
+
+### Response
+
+Each row: `id`, `entityType`, `entityId`, `action`, `changes`, `userId`, `occurredAt`, `correlationId`. The audit trail blanks entity personal fields (`[personal]`) and stars secrets; **security events** (session, invitation and company changes — GH #115) store the client `ip` and `userAgent` (capped at 256 characters) raw in `changes` until erased.
+
+**Filters:** `entityType`, `entityId` and `action` (`Created`, `Updated`, `Deleted`, or another stored action such as `export`) match exactly; `userId` is a GUID; `from` (inclusive) and `to` (exclusive) are ISO 8601 dates or times, read as UTC when they carry no offset, and `from` must be before `to`. A bad filter returns `400` with code `audit.filter_invalid`.
+
+**Paging:** pass the previous page's `nextCursor` as `cursor` to get the next, older page; `nextCursor` is `null` on the last page. A cursor is opaque; a broken one returns `400` with code `audit.cursor_invalid`. Rows with the same `occurredAt` are never skipped or repeated, because the order breaks ties by `id`.
+
+**`changes`:** always an array of `{ "field": string, "old": string | null, "new": string | null }`. A `Created` row has `old` null, a `Deleted` row keeps the last values in `old` with `new` null. Older rows stored in another shape are read as follows: an object becomes one change per property (value in `new`), any other value becomes one change with field `details`.
+
+**`correlationId`:** the trace id of the request that wrote the row (W3C `traceparent`), so a row can be matched to the request's logs.
+
+**Export:** columns Occurred at, Entity type, Entity id, Action, User id, Changes, Correlation id, Id. The Changes column is the `changes` array as JSON, with Azerbaijani letters kept as they are. An Excel cell holds at most 32,767 characters, so an XLSX cuts a longer Changes value and ends it with `… [cut: N characters; the CSV export has them all]`; the CSV keeps the whole value. 100,000 rows or more returns `413` with code `reporting.export_too_large` (narrow the filters); an unknown format returns `400` with code `reporting.format_invalid`.
+
+### Erasing personal data and network-data retention (GDPR) — not an HTTP endpoint
+
+There is **no** HTTP endpoint for erasure/purge in audit. Erasure runs only through `scripts/audit-maintenance.sh` (`erase`, `erase-user`, `purge`, `erase-network`, `hold`, `release`), with the migration role, via the NOLOGIN `erpcore_audit_maintainer` role's four `SECURITY DEFINER` functions (`audit.erase_subject`, `audit.erase_global_subject`, `audit.purge_before`, `audit.erase_network_before`). `erase-network` blanks `ip`/`userAgent` values older than `AUDIT_NETWORK_RETENTION_DAYS` (default 90 days, matching `Audit:NetworkDataRetentionDays`) to `[erased]`. `erpcore_app` cannot call these functions.
+
+### Tests
+
+`AuditTests`, `AuditListTests`, `AuditCaptureTests`, `AuditAtomicityTests`, `AuditMaintenanceTests`, `AuditNetworkRetentionTests`, `AuditNetworkTests`.
+
+---
+
+## 10. MCP (`/mcp`)
+
+Source: `src/Modules/Integration/ErpCore.Modules.Integration/IntegrationModule.cs`, `Mcp/TenantTools.cs`, `Mcp/McpToolPermissions.cs`.
+
+### Endpoint
+
+| Method + path | Authentication | Result |
+|---|---|---|
+| `POST /mcp` | **Bearer access token** (OpenIddict validation scheme; never the session cookie) | The MCP server; tools see only the token's company data |
+
+The MCP endpoint authenticates a bearer token, not a permission — each tool additionally requires its own permission (checked against the resolver the endpoint policy uses). A tool has no tenant parameter; RLS and the tenant middleware provide the isolation.
+
+### Tools
+
+| Tool | Required permission | Result |
+|---|---|---|
+| `list_roles` | `identity.roles.read` | The current company's roles, with the permissions each grants |
+
+A new tool cannot ship ungated: `McpGate` refuses a tool with no entry in the `McpToolPermissions` map.
+
+### Tests
+
+`McpToolPermissionTests`, `McpToolRegistryTests`.
+
+---
+
+## Related pages
+
+- [not-yet-on-screen.md](not-yet-on-screen.md) — the list of features with no screen
+- [status.md](../../status.md) — current feature status
+- [reports.md](reports.md) — the reports screen (tables, CSV/XLSX downloads; invoice PDFs are on the Satış screen)
+- [invitations.md](invitations.md) — accepting invitations (has a screen)
+- [products.md](products.md), [partners.md](partners.md) — the metadata record screens

@@ -1,0 +1,68 @@
+namespace ErpCore.Modules.Inventory.Domain;
+
+/// <summary>What one warehouse holds of one product: the quantity, the total cost still in stock and the last unit cost paid.</summary>
+internal readonly record struct StockBalanceState(decimal Quantity, decimal TotalCost, decimal LastUnitCost)
+{
+    public static StockBalanceState Empty => new(0m, 0m, 0m);
+
+    /// <summary>The moving weighted average: the total cost over the quantity, or the last unit cost when nothing is left.</summary>
+    public decimal AverageUnitCost =>
+        Quantity > 0 ? StockCosting.Round(TotalCost / Quantity, 4) : LastUnitCost;
+}
+
+/// <summary>
+/// The moving weighted average cost of one balance, in one place. A receipt adds its own cost; an issue takes the average of what is
+/// there, and when it empties the balance it takes the whole remaining cost, so no rounding residue stays behind. A transfer is an issue
+/// from one warehouse and a receipt into the other at exactly that cost. The rounding is the plan's: four decimals for a unit cost, two
+/// for a total, always away from zero.
+/// </summary>
+internal static class StockCosting
+{
+    public const int UnitDecimals = 4;
+
+    public const int TotalDecimals = 2;
+
+    public static decimal Round(decimal value, int decimals) =>
+        Math.Round(value, decimals, MidpointRounding.AwayFromZero);
+
+    /// <summary>Stock coming in at a unit cost: the cost of the movement and the balance after it.</summary>
+    public static (StockBalanceState Balance, decimal Cost) Receive(
+        StockBalanceState balance,
+        decimal quantity,
+        decimal unitCost)
+    {
+        var cost = Round(quantity * unitCost, TotalDecimals);
+        return (
+            balance with
+            {
+                Quantity = balance.Quantity + quantity,
+                TotalCost = balance.TotalCost + cost,
+                LastUnitCost = unitCost,
+            },
+            cost);
+    }
+
+    /// <summary>Stock coming in at a known total cost, as the second half of a transfer: the cost is not recomputed.</summary>
+    public static StockBalanceState ReceiveAtCost(StockBalanceState balance, decimal quantity, decimal cost) =>
+        balance with
+        {
+            Quantity = balance.Quantity + quantity,
+            TotalCost = balance.TotalCost + cost,
+            LastUnitCost = quantity > 0 ? Round(cost / quantity, UnitDecimals) : balance.LastUnitCost,
+        };
+
+    /// <summary>Stock going out at the moving average; emptying the balance takes its whole remaining cost.</summary>
+    public static (StockBalanceState Balance, decimal Cost) Issue(StockBalanceState balance, decimal quantity)
+    {
+        var cost = balance.Quantity - quantity == 0
+            ? balance.TotalCost
+            : Round(balance.AverageUnitCost * quantity, TotalDecimals);
+        return (
+            balance with
+            {
+                Quantity = balance.Quantity - quantity,
+                TotalCost = balance.TotalCost - cost,
+            },
+            cost);
+    }
+}

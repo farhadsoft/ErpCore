@@ -1,0 +1,179 @@
+using ErpCore.Infrastructure.Persistence;
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Identity;
+
+namespace ErpCore.Modules.Sales.Domain;
+
+internal enum SalesOrderStatus
+{
+    Draft,
+    Invoiced,
+}
+
+/// <summary>
+/// A customer's order. It stays a draft while its lines are edited; invoicing it copies the lines into a draft invoice and links the
+/// two, and a second attempt is refused so one order never produces two invoices.
+/// </summary>
+internal sealed class SalesOrder : ITenantOwned
+{
+    private SalesOrder()
+    {
+    }
+
+    public SalesOrderId Id { get; private set; }
+
+    public TenantId TenantId { get; private set; }
+
+    public Guid CustomerId { get; private set; }
+
+    public DateOnly OrderDate { get; private set; }
+
+    /// <summary>
+    /// The warehouse the goods are reserved in. Optional: an order without one still reserves, but only in the company's
+    /// totals and on the report's "No warehouse" line.
+    /// </summary>
+    public Guid? WarehouseId { get; private set; }
+
+    /// <summary>Free text about the order: editable while draft and copied to the invoice made from it.</summary>
+    [PersonalData]
+    public string? Comment { get; private set; }
+
+    /// <summary>The user who created the order, taken from the session; null on orders created before it was recorded.</summary>
+    public Guid? CreatedBy { get; private set; }
+
+    public SalesOrderStatus Status { get; private set; }
+
+    public InvoiceId? InvoiceId { get; private set; }
+
+    public int Version { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    /// <summary>The draft order is marked for deletion: still editable, never invoiced until it is unmarked.</summary>
+    public bool DeletionMarked { get; private set; }
+
+    public bool IsDraft => Status == SalesOrderStatus.Draft;
+
+    public static Result<SalesOrder> Create(
+        TenantId tenantId,
+        Guid customerId,
+        DateOnly orderDate,
+        DateTimeOffset now,
+        Guid? warehouseId = null,
+        string? comment = null,
+        Guid? createdBy = null)
+    {
+        if (customerId == Guid.Empty)
+        {
+            return Result.Failure<SalesOrder>(new Error("sales.customer_invalid", "An order names its customer."));
+        }
+
+        return Result.Success(new SalesOrder
+        {
+            Id = SalesOrderId.New(),
+            TenantId = tenantId,
+            CustomerId = customerId,
+            OrderDate = orderDate,
+            WarehouseId = warehouseId,
+            Comment = DocumentComment.Normalize(comment),
+            CreatedBy = createdBy,
+            Status = SalesOrderStatus.Draft,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+    }
+
+    public Result SetCustomer(Guid customerId, DateOnly orderDate, Guid? warehouseId = null, string? comment = null)
+    {
+        if (!IsDraft)
+        {
+            return Result.Failure(new Error("sales.order_invoiced", "An invoiced order never changes."));
+        }
+
+        CustomerId = customerId;
+        OrderDate = orderDate;
+        WarehouseId = warehouseId;
+        Comment = DocumentComment.Normalize(comment);
+        Version++;
+        return Result.Success();
+    }
+
+    /// <summary>Marks or unmarks the draft order for deletion; repeating either leaves the order untouched, version included.</summary>
+    public Result SetDeletionMark(bool marked)
+    {
+        if (!IsDraft)
+        {
+            return Result.Failure(new Error("sales.order_invoiced", "An invoiced order is never marked for deletion."));
+        }
+
+        if (DeletionMarked != marked)
+        {
+            DeletionMarked = marked;
+            Version++;
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Links the invoice this order became; the second call is the expected failure <c>sales.order_already_invoiced</c>.</summary>
+    public Result Invoice(InvoiceId invoiceId)
+    {
+        if (!IsDraft)
+        {
+            return Result.Failure(new Error("sales.order_already_invoiced", "The order is already invoiced."));
+        }
+
+        if (DeletionMarked)
+        {
+            return Result.Failure(new Error("sales.document_marked", "The order is marked for deletion; unmark it before invoicing."));
+        }
+
+        Status = SalesOrderStatus.Invoiced;
+        InvoiceId = invoiceId;
+        Version++;
+        return Result.Success();
+    }
+}
+
+/// <summary>One line of an order: what the customer asked for, before it becomes an invoice line.</summary>
+internal sealed class SalesOrderLine : ITenantOwned
+{
+    private SalesOrderLine()
+    {
+    }
+
+    public SalesOrderLineId Id { get; private set; }
+
+    public TenantId TenantId { get; private set; }
+
+    public SalesOrderId OrderId { get; private set; }
+
+    public int LineNo { get; private set; }
+
+    public Guid ProductId { get; private set; }
+
+    public decimal Quantity { get; private set; }
+
+    public decimal UnitPrice { get; private set; }
+
+    public decimal DiscountPercent { get; private set; }
+
+    public static SalesOrderLine Create(TenantId tenantId, SalesOrderId orderId, int lineNo, OrderLineDraft draft) =>
+        new()
+        {
+            Id = SalesOrderLineId.New(),
+            TenantId = tenantId,
+            OrderId = orderId,
+            LineNo = lineNo,
+            ProductId = draft.ProductId,
+            Quantity = draft.Quantity,
+            UnitPrice = draft.UnitPrice,
+            DiscountPercent = draft.DiscountPercent,
+        };
+}
+
+/// <summary>One order line as it arrives: no money is computed for an order, only for the invoice it becomes.</summary>
+internal sealed record OrderLineDraft(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);

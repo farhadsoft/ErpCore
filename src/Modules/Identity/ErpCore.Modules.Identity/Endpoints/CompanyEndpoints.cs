@@ -1,0 +1,211 @@
+using System.Text.Json;
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Modules.Identity.Application;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+
+namespace ErpCore.Modules.Identity.Endpoints;
+
+/// <summary>
+/// The current company's own profile and logo: every member may read what their documents print for the seller; only a holder of
+/// <c>identity.company.manage</c> (the Admin role) may change it. The display format is read by every member and changed only
+/// by a holder of <c>identity.formats.manage</c> (the Admin role, through <c>*</c>).
+/// </summary>
+internal static class CompanyEndpoints
+{
+    private const string DisplayFormatInvalid = "identity.display_format_invalid";
+
+    public static RouteGroupBuilder MapCompany(this RouteGroupBuilder group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+
+        group.MapGet("/company", GetAsync).RequireAuthorization();
+        group.MapPut("/company", UpdateAsync).RequirePermission(IdentityPermissions.CompanyManage);
+        group.MapPut("/company/legal", UpdateLegalDetailsAsync).RequirePermission(IdentityPermissions.CompanyManage);
+        group.MapPut("/company/logo", SetLogoAsync).RequirePermission(IdentityPermissions.CompanyManage);
+        group.MapGet("/company/session-lifetime", GetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage);
+        group.MapPut("/company/session-lifetime", SetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage);
+        group.MapGet("/company/display-format", GetDisplayFormatAsync).RequireAuthorization();
+        group.MapPut("/company/display-format", SetDisplayFormatAsync).RequirePermission(IdentityPermissions.FormatsManage);
+
+        return group;
+    }
+
+    /// <summary>
+    /// The address comes as stored, not from the profile: the profile drops an address without its first line and city, and the
+    /// settings form, which saves back what it reads, would then clear it (GH #284).
+    /// </summary>
+    private static async Task<IResult> GetAsync(
+        [FromServices] ITenantProfileQuery profiles,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken)
+    {
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (profile is null)
+        {
+            return Failure(new Error("identity.company_not_found", "The current token names no company."));
+        }
+
+        var address = await company.GetAddressAsync(cancellationToken);
+        return Results.Ok(new
+        {
+            name = profile.Name,
+            taxId = profile.TaxId,
+            addressLine1 = address?.Line1,
+            addressLine2 = address?.Line2,
+            city = address?.City,
+            postalCode = address?.PostalCode,
+            email = profile.Email,
+            phone = profile.Phone,
+            hasLogo = profile.LogoPath is not null,
+            iban = profile.Iban,
+            secondTaxId = profile.SecondTaxId,
+            legalForm = profile.LegalForm,
+            issueEQaime = profile.IssueEQaime,
+        });
+    }
+
+    private static async Task<IResult> UpdateAsync(
+        [FromBody] CompanyBody body,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken) =>
+        ToResult(await company.UpdateAsync(
+            new CompanyProfileInput(
+                body.Name ?? string.Empty,
+                body.TaxId,
+                body.AddressLine1,
+                body.AddressLine2,
+                body.City,
+                body.PostalCode,
+                body.Email,
+                body.Phone),
+            cancellationToken));
+
+    /// <summary>
+    /// The legal details have their own request, so a web bundle that still saves the eight-field profile never blanks them.
+    /// Every field is sent each time: an empty text clears it, and a missing <c>issueEQaime</c> is refused rather than guessed.
+    /// </summary>
+    private static async Task<IResult> UpdateLegalDetailsAsync(
+        [FromBody] LegalDetailsBody body,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken)
+    {
+        if (body.IssueEQaime is not { } issueEQaime)
+        {
+            return Failure(new Error("identity.company_invalid", "Say whether the company issues an e-qaimə (issueEQaime)."));
+        }
+
+        return ToResult(await company.UpdateLegalDetailsAsync(
+            new CompanyLegalDetailsInput(body.Iban, body.SecondTaxId, body.LegalForm, issueEQaime),
+            cancellationToken));
+    }
+
+    private static async Task<IResult> SetLogoAsync(
+        HttpRequest request,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken)
+    {
+        if (!request.HasFormContentType)
+        {
+            return Failure(new Error("identity.company_invalid", "Send the logo as multipart form data in a single file field."));
+        }
+
+        var form = await request.ReadFormAsync(cancellationToken);
+        if (form.Files.Count != 1)
+        {
+            return Failure(new Error("identity.company_invalid", "Send the logo as multipart form data in a single file field."));
+        }
+
+        await using var content = form.Files[0].OpenReadStream();
+        return ToResult(await company.SetLogoAsync(content, cancellationToken));
+    }
+
+    /// <summary>The absolute session lifetime in hours, with its bounds, for the company settings form (GH #6, T78-08).</summary>
+    private static async Task<IResult> GetSessionLifetimeAsync(
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken)
+    {
+        var hours = await company.GetSessionLifetimeAsync(cancellationToken);
+        return hours.IsFailure
+            ? Failure(hours.Error!)
+            : Results.Ok(new { hours = hours.Value, minHours = Domain.Tenant.MinSessionLifetimeHours, maxHours = Domain.Tenant.MaxSessionLifetimeHours });
+    }
+
+    /// <summary>A missing <c>hours</c> is refused rather than guessed; the bounds are checked by the service.</summary>
+    private static async Task<IResult> SetSessionLifetimeAsync(
+        [FromBody] SessionLifetimeBody body,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken) =>
+        body.Hours is { } hours
+            ? ToResult(await company.SetSessionLifetimeAsync(hours, cancellationToken))
+            : Failure(new Error("identity.session_lifetime_invalid", "Send the session lifetime in whole hours (hours)."));
+
+    /// <summary>Any member: the screens of every member print with it. <c>format</c> is null when the company saved none.</summary>
+    private static async Task<IResult> GetDisplayFormatAsync(
+        [FromServices] IDisplayFormat formats,
+        CancellationToken cancellationToken)
+    {
+        var saved = await formats.GetAsync(cancellationToken);
+        if (saved.IsFailure)
+        {
+            return Failure(saved.Error!);
+        }
+
+        using var document = saved.Value is null ? null : JsonDocument.Parse(saved.Value);
+        return Results.Ok(new { format = document?.RootElement.Clone() });
+    }
+
+    /// <summary>
+    /// The body is read raw and capped, so the service sees every property the caller sent (an unknown one is refused) and an
+    /// oversized body is never buffered whole.
+    /// </summary>
+    private static async Task<IResult> SetDisplayFormatAsync(
+        HttpRequest request,
+        [FromServices] IDisplayFormat formats,
+        CancellationToken cancellationToken)
+    {
+        if (!request.HasJsonContentType())
+        {
+            return Failure(new Error(DisplayFormatInvalid, "Send the format as application/json."));
+        }
+
+        var limit = IDisplayFormat.MaxBodyBytes + 1;
+        var buffer = new byte[limit];
+        var length = 0;
+        int read;
+        while (length < limit && (read = await request.Body.ReadAsync(buffer.AsMemory(length, limit - length), cancellationToken)) > 0)
+        {
+            length += read;
+        }
+
+        return ToResult(await formats.SetAsync(buffer.AsMemory(0, length), cancellationToken));
+    }
+
+    private static IResult ToResult(Result result) =>
+        result.IsSuccess ? Results.NoContent() : Failure(result.Error!);
+
+    private static IResult Failure(Error error) => Results.Problem(
+        statusCode: error.Code == "identity.company_not_found"
+            ? StatusCodes.Status404NotFound
+            : StatusCodes.Status400BadRequest,
+        title: error.Message,
+        extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+
+    internal sealed record CompanyBody(
+        string? Name,
+        string? TaxId,
+        string? AddressLine1,
+        string? AddressLine2,
+        string? City,
+        string? PostalCode,
+        string? Email,
+        string? Phone);
+
+    internal sealed record LegalDetailsBody(string? Iban, string? SecondTaxId, string? LegalForm, bool? IssueEQaime);
+
+    internal sealed record SessionLifetimeBody(int? Hours);
+}

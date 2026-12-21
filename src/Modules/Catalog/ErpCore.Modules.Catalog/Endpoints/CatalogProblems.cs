@@ -1,0 +1,42 @@
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Http;
+
+namespace ErpCore.Modules.Catalog.Endpoints;
+
+/// <summary>
+/// The catalog's RFC 7807 mapping: a missing product, barcode, price or VAT rate is a 404; a code another row already owns, and a VAT
+/// setting the company's current settings forbid (the default switched off, the last offered rate switched off, a concurrent first write),
+/// is a 409; a default rate that is not offered is a 422; everything else is the caller's input (400). The code travels in the
+/// <c>code</c> extension so the SPA can react to it.
+/// </summary>
+internal static class CatalogProblems
+{
+    public static IResult Failure(Error error)
+    {
+        var status = error.Code switch
+        {
+            "catalog.not_found" or "catalog.price_not_found" or "catalog.vat_rate_unknown"
+                or "catalog.group_not_found" => StatusCodes.Status404NotFound,
+            "catalog.barcode_taken" or "catalog.code_taken"
+                or "catalog.vat_default_in_use" or "catalog.vat_last_rate" or "catalog.vat_rate_conflict"
+                or "catalog.write_contended" or "catalog.group_not_empty" or "catalog.group_stale" => StatusCodes.Status409Conflict,
+            "catalog.vat_default_must_be_enabled" or "catalog.group_cycle" or "catalog.group_too_deep"
+                => StatusCodes.Status422UnprocessableEntity,
+            _ => StatusCodes.Status400BadRequest,
+        };
+
+        var extensions = new Dictionary<string, object?>();
+        foreach (var (key, value) in error.Extensions ?? new Dictionary<string, object?>())
+        {
+            extensions[key] = value;
+        }
+
+        extensions["code"] = error.Code;
+        if (error.Fields is { Count: > 0 } fields)
+        {
+            extensions["errors"] = fields;
+        }
+
+        return Results.Problem(statusCode: status, title: error.Message, extensions: extensions);
+    }
+}

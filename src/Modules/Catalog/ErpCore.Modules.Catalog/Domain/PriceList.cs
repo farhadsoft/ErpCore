@@ -1,0 +1,90 @@
+using ErpCore.Infrastructure.Persistence;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Catalog.Domain;
+
+/// <summary>
+/// A named list of prices, for example "Retail" or "Wholesale". At most one list per company is the default, and every list keeps the
+/// company's base currency from the moment it is created: a price list never changes currency.
+/// </summary>
+internal sealed class PriceList : ITenantOwned
+{
+    private PriceList()
+    {
+        Name = string.Empty;
+        Currency = string.Empty;
+    }
+
+    public PriceListId Id { get; private set; }
+
+    public TenantId TenantId { get; private set; }
+
+    public string Name { get; private set; }
+
+    public bool IsDefault { get; private set; }
+
+    public string Currency { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public static PriceList Create(TenantId tenantId, string name, bool isDefault, string currency, DateTimeOffset now) =>
+        new()
+        {
+            Id = PriceListId.New(),
+            TenantId = tenantId,
+            Name = name.Trim(),
+            IsDefault = isDefault,
+            Currency = currency,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+    /// <summary>Makes this list the default; the caller clears the previous one in the same save.</summary>
+    public void SetDefault(bool isDefault, DateTimeOffset now)
+    {
+        IsDefault = isDefault;
+        UpdatedAt = now;
+    }
+}
+
+/// <summary>One net price of one product in one list, valid from a date; a later date is a later price, not an edit.</summary>
+internal sealed class PriceListItem : ITenantOwned
+{
+    private PriceListItem()
+    {
+    }
+
+    public PriceListItemId Id { get; private set; }
+
+    public TenantId TenantId { get; private set; }
+
+    public PriceListId PriceListId { get; private set; }
+
+    public ProductId ProductId { get; private set; }
+
+    /// <summary>Net, in the list's currency, to four decimals.</summary>
+    public decimal UnitPrice { get; private set; }
+
+    public DateOnly ValidFrom { get; private set; }
+
+    public static PriceListItem Create(
+        TenantId tenantId,
+        PriceListId priceListId,
+        ProductId productId,
+        decimal unitPrice,
+        DateOnly validFrom) =>
+        new()
+        {
+            Id = PriceListItemId.New(),
+            TenantId = tenantId,
+            PriceListId = priceListId,
+            ProductId = productId,
+            UnitPrice = unitPrice,
+            ValidFrom = validFrom,
+        };
+
+    /// <summary>The upsert of a price: the same (list, product, date) is the same row, so the price is replaced in place.</summary>
+    public void SetPrice(decimal unitPrice) => UnitPrice = unitPrice;
+}

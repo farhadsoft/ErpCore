@@ -1,0 +1,22 @@
+{
+  "id": "services",
+  "name": {
+    "en": "Services",
+    "pl": "Usługi",
+    "uk": "Послуги",
+    "de": "Dienstleistungen",
+    "az": "Xidmətlər"
+  },
+  "description": {
+    "en": "Projects, time and service invoices."
+  },
+  "chartOfAccounts": "DE",
+  "entities": [
+    "customer",
+    "serviceItem",
+    "salesInvoice"
+  ],
+  "rules": [
+    "invoiceRequiresCustomer"
+  ]
+}

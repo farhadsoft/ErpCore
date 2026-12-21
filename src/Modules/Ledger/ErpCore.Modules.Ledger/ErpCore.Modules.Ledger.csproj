@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\..\templates\charts-of-accounts\pl.json" LogicalName="charts/pl.json" />
+    <EmbeddedResource Include="..\..\..\..\templates\charts-of-accounts\ua.json" LogicalName="charts/ua.json" />
+    <EmbeddedResource Include="..\..\..\..\templates\charts-of-accounts\az.json" LogicalName="charts/az.json" />
+    <EmbeddedResource Include="..\..\..\..\templates\charts-of-accounts\de-skr03.json" LogicalName="charts/de-skr03.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.SharedKernel\ErpCore.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\ErpCore.Modules.Ledger.Contracts\ErpCore.Modules.Ledger.Contracts.csproj" />
+    <ProjectReference Include="..\..\Sales\ErpCore.Modules.Sales.Contracts\ErpCore.Modules.Sales.Contracts.csproj" />
+    <ProjectReference Include="..\..\Payments\ErpCore.Modules.Payments.Contracts\ErpCore.Modules.Payments.Contracts.csproj" />
+    <ProjectReference Include="..\..\Inventory\ErpCore.Modules.Inventory.Contracts\ErpCore.Modules.Inventory.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\ErpCore.Modules.Identity.Contracts\ErpCore.Modules.Identity.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="@Context.Language()">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · ErpCore</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+        /* The account pages of the approved design (AccountLogin, AccountStates). Light only; the colours are those of
+           the web app's styles/tokens.css, and the typeface is the one the app itself serves: nothing is fetched from outside. */
+        @@font-face {
+          font-family: 'Inter';
+          src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+          font-weight: 100 900;
+          font-style: normal;
+          font-display: swap;
+          unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+        }
+        @@font-face {
+          font-family: 'Inter';
+          src: url('/fonts/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+          font-weight: 100 900;
+          font-style: normal;
+          font-display: swap;
+          unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+        }
+        @@font-face {
+          font-family: 'Inter';
+          src: url('/fonts/inter-cyrillic-wght-normal.woff2') format('woff2-variations');
+          font-weight: 100 900;
+          font-style: normal;
+          font-display: swap;
+          unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+        }
+
+        :root {
+            --ground: #E9E9E4; --card: #FFFFFF; --header: #2B2B2F; --accent: #F5C542; --accent-edge: #9A7200; --rule-accent: #C99700;
+            --text: #1C1C1A; --muted: #3C3C37; --border: #8A8A82; --card-border: #BDBDB5; --divider: #DEDED8; --link: #1A4FBF;
+            --link-hover: #123A8C;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px 16px; background: var(--ground); color: var(--text); font: 13px/18px Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+        a { color: var(--link); text-decoration: none; }
+        a:hover { color: var(--link-hover); text-decoration: underline; }
+        a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+        main { width: 400px; max-width: 100%; background: var(--card); border: 1px solid var(--card-border); border-radius: 6px; box-shadow: 0 6px 16px rgba(0, 0, 0, .12); overflow: hidden; }
+        main.wide { width: 560px; }
+        .brand { display: flex; align-items: center; height: 52px; padding: 0 24px; background: var(--header); border-bottom: 2px solid var(--rule-accent); }
+        .content { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
+        h1 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; }
+        p { margin: 0; }
+        form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+        .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        label { font-weight: 500; color: var(--muted); }
+        input { width: 100%; height: 40px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 3px; }
+        button, .button { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: var(--accent); border: 1px solid var(--accent-edge); border-radius: 3px; cursor: pointer; }
+        .button.secondary { background: var(--card); border-color: var(--border); font-weight: 500; }
+        .button:hover { color: var(--text); text-decoration: none; }
+        button:hover, .button:hover { filter: brightness(.96); }
+        .message { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid; border-radius: 4px; }
+        .message::before { content: ''; flex: none; width: 14px; height: 14px; margin-top: 2px; background: center / contain no-repeat; }
+        .error { background: #FDECEA; border-color: #E5A19A; }
+        .error::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Crect width='14' height='14' rx='3' fill='%23B42318'/%3E%3Cpath d='M4.2 4.2l5.6 5.6M9.8 4.2l-5.6 5.6' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+        .success { background: #E6F2EA; border-color: #9CCBAA; }
+        .success::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Crect width='14' height='14' rx='3' fill='%23166534'/%3E%3Cpath d='M3.6 7.2l2.3 2.3 4.5-4.8' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+        .info { background: #E8EEFB; border-color: #A9BCE8; }
+        .info::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='7' fill='%231A4FBF'/%3E%3Cpath d='M7 6.2v4M7 3.8v.1' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
+        .links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 12px; border-top: 1px solid var(--divider); }
+        .note { color: var(--muted); }
+        .invitations { list-style: none; margin: 0; padding: 0; border: 1px solid var(--card-border); border-radius: 4px; }
+        .invitations li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }
+        .invitations li:last-child { border-bottom: 0; }
+        .invitations .who { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+        .invitations .message { flex: 1 1 100%; }
+        .invitations button { width: auto; min-height: 32px; font-size: 13px; }
+        footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 12px; color: var(--muted); }
+        footer nav { display: inline-flex; gap: 8px; }
+        footer [aria-current="true"] { font-weight: 600; color: var(--text); }
+    </style>
+</head>
+<body>
+    <main class="@(ViewData["Wide"] is true ? "wide" : null)">
+        <header class="brand"><svg width="95.98" height="24" viewBox="3 3.67 255.94 64" role="img" aria-label="ErpCore" style="flex:none;display:block"><path fill="#FFFFFF" d="M8 17l20 5v34L8 51zM32 22l20-6.67v8L32 30zM32 48l20-6.67v8L32 56z"></path><path fill="#F5C542" d="M32 35l30-10-5 5.67 5 2.33-30 10z"></path><path fill="#FFFFFF" d="M91.47 51.54H112.18V46.75H97.16V37.89H110.99V33.16H97.16V24.59H112.09V19.8H91.47ZM117.2 51.54H122.74V37.52C122.74 34.5 125.02 32.37 128.11 32.37C129.09 32.37 130.26 32.52 130.73 32.64V27.55C130.19 27.47 129.32 27.4 128.7 27.4C125.98 27.4 123.67 28.96 122.82 31.71H122.57V27.72H117.2ZM134.51 60.45H140.05V47.77H140.28C141.14 49.5 142.99 51.97 147.08 51.97C152.73 51.97 156.92 47.5 156.92 39.68C156.92 31.75 152.6 27.42 147.1 27.42C142.86 27.42 141.11 29.98 140.28 31.66H139.92V27.72H134.51ZM145.59 47.41C141.97 47.41 139.94 44.3 139.94 39.65C139.94 35.01 141.92 31.98 145.59 31.98C149.34 31.98 151.24 35.22 151.24 39.65C151.24 44.13 149.3 47.41 145.59 47.41ZM175.09 51.97C182.59 51.97 187.62 47.05 188.49 40.98H182.74C182.01 44.73 178.95 46.88 175.15 46.88C170 46.88 166.27 42.98 166.27 35.69C166.27 28.49 169.97 24.46 175.17 24.46C178.97 24.46 182.03 26.61 182.74 30.36H188.47C187.47 23.42 182.06 19.37 175.09 19.37C166.8 19.37 160.56 25.42 160.56 35.69C160.56 45.92 166.74 51.97 175.09 51.97ZM203.35 52.03C210.3 52.03 214.75 47.09 214.75 39.76C214.75 32.35 210.3 27.42 203.35 27.42C196.41 27.42 191.97 32.35 191.97 39.76C191.97 47.09 196.41 52.03 203.35 52.03ZM203.35 47.54C199.5 47.54 197.62 44.09 197.62 39.74C197.62 35.35 199.5 31.92 203.35 31.92C207.23 31.92 209.13 35.35 209.13 39.74C209.13 44.09 207.23 47.54 203.35 47.54ZM219.15 51.54H224.69V37.52C224.69 34.5 226.97 32.37 230.06 32.37C231.04 32.37 232.21 32.52 232.68 32.64V27.55C232.15 27.47 231.28 27.4 230.66 27.4C227.93 27.4 225.63 28.96 224.78 31.71H224.52V27.72H219.15ZM245.6 52.03C250.91 52.03 254.62 49.5 255.77 45.64L250.68 44.6C249.93 46.62 248.1 47.69 245.67 47.69C242.11 47.69 239.7 45.43 239.55 41.19H256.13V39.44C256.13 31.09 251.06 27.42 245.24 27.42C238.42 27.42 234.04 32.45 234.04 39.78C234.04 47.24 238.42 52.03 245.6 52.03ZM239.58 37.42C239.83 34.24 241.88 31.77 245.26 31.77C248.57 31.77 250.42 34.01 250.74 37.42Z"></path></svg></header>
+        <div class="content">
+            <h1>@(ViewData["Heading"] ?? ViewData["Title"])</h1>
+            @RenderBody()
+        </div>
+    </main>
+    <footer>
+        <nav aria-label="@Context.T("Language")">
+            <a href="@Context.LanguageLink("az")" lang="az" aria-current="@(Context.Language() == "az" ? "true" : null)">Azərbaycanca</a>
+            <a href="@Context.LanguageLink("en")" lang="en" aria-current="@(Context.Language() == "en" ? "true" : null)">English</a>
+        </nav>
+        <span>ErpCore · @Context.T("open-source ERP")</span>
+    </footer>
+</body>
+</html>

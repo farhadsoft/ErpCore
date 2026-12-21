@@ -1,0 +1,57 @@
+# Settings: company, legal details, formats, tax and warehouse
+
+## Purpose
+
+Change the company details and logo, choose how numbers and dates look, choose the offered VAT rates, and allow or forbid negative stock (PR #285).
+
+## Prerequisites
+
+| Tab | To see it | To save | Starter roles that can save |
+|---|---|---|---|
+| **Company** | any signed-in member | `identity.company.manage` | Admin |
+| **Legal details** | any signed-in member | `identity.company.manage` | Admin |
+| **Formats** | any signed-in member | `identity.formats.manage` | Admin |
+| **Tax** | `catalog.read` | `catalog.vat.manage` | Admin |
+| **Warehouse settings** | `inventory.settings.manage` | `inventory.settings.manage` | Admin, Accountant |
+
+## Steps
+
+1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats**. The page is titled "Settings" and has five tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings**. Legal details, Tax and Warehouse settings have no menu item of their own.
+2. Change the fields of one tab. "You have unsaved changes." appears.
+3. Press **Save** (or Ctrl+S) at the top of the tab. "Saved." appears. **Discard changes** puts the saved values back. Each tab saves on its own. If you switch settings tab or close the window with unsaved changes, you are asked first; another screen keeps the window as you left it.
+
+### Company
+
+The fields stand in two groups: **Company** (**Name**, required, and **Tax ID**) and **Contact and address** (**Phone**, **Email**, **Address**, **Address, second line**, **City**, **Postal code**). These are the seller details printed on documents. Once any address box is filled, Address and City are required. The logo (PNG or JPEG, at most 512 KB) is saved as soon as you pick the file, without **Save**. There are no country or currency fields.
+
+### Legal details
+
+Under **Legal entity** are **Legal form** (up to 50 characters) and **Second tax number** (up to 20). Under **Bank** are **IBAN** and the box **The company issues e-qaimə** (ticked for a new company). The IBAN is checked when you save; spaces are removed and letters become capitals. A refusal message is in English. No document prints these values yet.
+
+### Formats
+
+Choose **Follow each user's language** or **One format for the company**. With one format you can start from a preset and set the separators, money decimals, currency symbol and position, negative numbers, date order and the clock. A live preview shows the result: "Updates as you change; applied after you save." If money decimals are fixed, the screen warns about rounding. After saving, screens use the format without a reload.
+
+### Tax
+
+A table of the legal VAT rates: **Offered**, **Rate**, **Name**, **Category**, **Default**. Tick the rates the company offers and choose one default. The default is always offered. Each changed rate is saved by its own request.
+
+### Warehouse settings
+
+Under **Stock control** is one box: **Allow stock to go below zero**. The hint below it reads "When off, a document that would take stock below zero is not posted."
+
+## Expected result
+
+**Save** and **Discard changes** are inactive until you change a field. The values stay after you reload the page. A new format changes how amounts and dates are shown.
+
+## Common errors
+
+| Message | Cause and fix |
+|---|---|
+| "You do not have permission to change these settings. Ask an administrator." | Your role cannot save this tab. The form locks and shows the saved values again. |
+| "You do not have permission to see these settings. Ask an administrator." | Your role cannot open this tab. |
+
+## Related pages
+
+- [navigation.md](navigation.md)
+- [not-yet-on-screen.md](not-yet-on-screen.md): members and roles

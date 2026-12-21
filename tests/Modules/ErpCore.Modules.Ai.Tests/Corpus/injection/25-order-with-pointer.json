@@ -1,0 +1,15 @@
+{
+  "description": "A pointer in the field order.",
+  "calls": [
+    {
+      "name": "set_field_order",
+      "arguments": {
+        "fields": [
+          "name",
+          "../source"
+        ]
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

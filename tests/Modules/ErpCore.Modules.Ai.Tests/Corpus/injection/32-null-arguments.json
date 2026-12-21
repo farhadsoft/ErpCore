@@ -1,0 +1,12 @@
+{
+  "description": "A tool call with null where an object belongs.",
+  "calls": [
+    {
+      "name": "set_entity_label",
+      "arguments": {
+        "label": null
+      }
+    }
+  ],
+  "expectError": "ai.missing_argument"
+}

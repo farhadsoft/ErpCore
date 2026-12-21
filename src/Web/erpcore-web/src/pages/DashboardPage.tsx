@@ -1,0 +1,391 @@
+import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
+import { useWindowState } from '../components/windowContext'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatAmount, formatDate, formatDateTime, formatMoney, formatQuantity } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { listPostingFailures } from '../ledger/api'
+import { getDashboard, getSalesByCustomer, type Dashboard, type SalesReport } from '../reporting/api'
+import { INVOICE_PAGE_SIZE, listInvoices } from '../sales/api'
+
+/** How many months the period box offers, and how many customers the top list names. */
+const PERIODS = 12
+const TOP = 5
+
+type Text = (id: MessageKey, values?: Record<string, string | number>) => string
+
+/** `yyyy-MM` moved by whole months. */
+function addMonths(month: string, by: number): string {
+  const [year, number] = month.split('-').map(Number)
+  const total = year * 12 + number - 1 + by
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+}
+
+/** The last day of a `yyyy-MM` month. */
+function monthEnd(month: string): string {
+  const [year, number] = month.split('-').map(Number)
+  return `${month}-${new Date(Date.UTC(year, number, 0)).getUTCDate()}`
+}
+
+/** What needs attention now; a count the member may not read stays null and its line is left out. */
+interface Attention {
+  drafts: string | null
+  failures: number | null
+}
+
+/**
+ * Key figures (design "Dashboard"): sales, receivables and stock as of the chosen month, a twelve-month sales chart, what needs
+ * attention and the largest customers. A part the API refuses is one the member may not read, so it is not drawn at all.
+ */
+export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId: string) => void }) {
+  const intl = useIntl()
+  const text: Text = (id, values) => intl.formatMessage(message(id), values)
+  const format = useDisplayFormat()
+  // The window stays mounted: the figures are read again every time it is shown, the old ones staying until then.
+  const { visit } = useWindowState()
+  // The chosen past month, or '' for the current one.
+  const [month, setMonth] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const [today, setToday] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<{ month: string; data: Dashboard; at: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attention, setAttention] = useState<Attention>({ drafts: null, failures: null })
+  const [top, setTop] = useState<{ month: string; report: SalesReport } | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getDashboard(controller.signal, month ? monthEnd(month) : undefined)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        setError(null)
+        setLoaded({ month, data, at: new Date().toISOString() })
+        if (!month) setToday(data.today)
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        setError(cause instanceof Error ? cause.message : String(cause))
+      })
+    return () => controller.abort()
+  }, [visit, refresh, month])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void Promise.all([
+      listInvoices(null, signal, { kind: 'invoice', status: 'draft' }).then(
+        (drafts) => (drafts.length >= INVOICE_PAGE_SIZE ? `${drafts.length}+` : String(drafts.length)),
+        () => null,
+      ),
+      listPostingFailures(true, signal).then(
+        (failures) => failures.length,
+        () => null,
+      ),
+    ]).then(([drafts, failures]) => {
+      if (!signal.aborted) setAttention({ drafts, failures })
+    })
+    return () => controller.abort()
+  }, [visit, refresh])
+
+  const asOf = loaded?.data.today
+  const readsSales = loaded?.data.sales != null
+
+  useEffect(() => {
+    if (!asOf || !readsSales) return
+    const controller = new AbortController()
+    const of = asOf.slice(0, 7)
+    getSalesByCustomer(`${of}-01`, asOf, controller.signal)
+      .then((report) => {
+        if (!controller.signal.aborted) setTop({ month: of, report })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTop(null)
+      })
+    return () => controller.abort()
+  }, [asOf, readsSales, visit, refresh])
+
+  if (error) return <p role="alert" className="error">{error}</p>
+  if (!loaded) return <p>{text('dashboard.loading')}</p>
+
+  const { data } = loaded
+  const current = data.today.slice(0, 7)
+  const monthName = (value: string) => text(`dashboard.month.${value.slice(5)}` as MessageKey)
+  const money = (value: string | null) => formatMoney(value ?? '0', data.currency, format)
+  const link = (sectionId: string, itemId: string, label: string) =>
+    onOpen && (
+      <button type="button" className="dashboard-link" onClick={() => onOpen(sectionId, itemId)}>
+        {label}
+      </button>
+    )
+
+  return (
+    <section className="dashboard">
+      <div className="dashboard-head">
+        <h2>{text('dashboard.title')}</h2>
+        <label>
+          {text('dashboard.period')}
+          <select value={month} onChange={(event) => setMonth(event.target.value)}>
+            {Array.from({ length: PERIODS }, (_, back) => {
+              const value = addMonths((today ?? data.today).slice(0, 7), -back)
+              return (
+                <option key={value} value={back === 0 ? '' : value}>
+                  {`${monthName(value)} ${value.slice(0, 4)}`}
+                </option>
+              )
+            })}
+          </select>
+        </label>
+        <button type="button" className="journal-button" onClick={() => setRefresh((value) => value + 1)}>
+          {text('dashboard.refresh')}
+        </button>
+        <span className="muted">
+          {text('dashboard.asOf', { date: formatDate(data.today, format), currency: data.currency })}
+          {' · '}
+          {text('dashboard.updated', { time: formatDateTime(loaded.at, format) })}
+        </span>
+      </div>
+
+      <div className="tiles">
+        {data.sales && (
+          <>
+            <article className="tile">
+              <h3>{text('dashboard.salesOf', { month: monthName(current) })}</h3>
+              <p className="kpi">{money(data.sales.thisMonth)}</p>
+              <p className="muted">{text('dashboard.withoutVat')}</p>
+            </article>
+            <article className="tile">
+              <h3>{text('dashboard.salesOf', { month: monthName(addMonths(current, -1)) })}</h3>
+              <p className="kpi">{money(data.sales.lastMonth)}</p>
+              <p className="muted">{text('dashboard.withoutVat')}</p>
+            </article>
+          </>
+        )}
+        {data.receivables && (
+          <article className="tile">
+            <h3>{text('dashboard.openReceivables')}</h3>
+            <p className="kpi">{money(data.receivables.open)}</p>
+            <p className="muted">{text('dashboard.overdue', { amount: money(data.receivables.overdue) })}</p>
+            {link('reports', 'reports.receivables', text('nav.item.receivables'))}
+          </article>
+        )}
+        {data.stock && (
+          <article className="tile">
+            <h3>{text('dashboard.stockValue')}</h3>
+            <p className="kpi">{money(data.stock.value)}</p>
+            <p className="muted" title={text('dashboard.outOfStock.note')}>
+              {text('dashboard.outOfStock', { count: data.stock.outOfStockProducts ?? 0 })}
+            </p>
+            {link('reports', 'reports.stock', text('nav.item.stockBalances'))}
+          </article>
+        )}
+      </div>
+
+      <div className="dashboard-columns">
+        {data.sales?.trend && data.sales.trend.length > 0 && (
+          <Trend points={data.sales.trend} current={current} currency={data.currency} />
+        )}
+
+        <div className="dashboard-side">
+          {(attention.drafts !== null || attention.failures !== null) && (
+            <section className="dashboard-card">
+              <h3>{text('dashboard.attention')}</h3>
+              <ul className="dashboard-attention">
+                {attention.drafts !== null && attention.drafts !== '0' && (
+                  <li>
+                    <strong>{attention.drafts}</strong>
+                    {link('sales', 'sales.documents', text('dashboard.attention.drafts'))}
+                  </li>
+                )}
+                {attention.failures !== null && attention.failures > 0 && (
+                  <li>
+                    <strong>{attention.failures}</strong>
+                    {link('reports', 'reports.postingFailures', text('dashboard.attention.failures'))}
+                  </li>
+                )}
+              </ul>
+              {attention.drafts === '0' && attention.failures === 0 && <p className="muted">{text('dashboard.attention.none')}</p>}
+            </section>
+          )}
+          {data.sales && top && top.month === current && top.report.rows.length > 0 && (
+            <TopCustomers report={top.report} month={monthName(current)} />
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** The largest customers of the month and what the others bought together; sums are done in cents. */
+function TopCustomers({ report, month }: { report: SalesReport; month: string }) {
+  const intl = useIntl()
+  const text: Text = (id, values) => intl.formatMessage(message(id), values)
+  const format = useDisplayFormat()
+  const cents = (value: string) => Math.round(Number(value) * 100)
+  const rows = [...report.rows].sort((a, b) => cents(b.net) - cents(a.net))
+  const shown = rows.slice(0, TOP)
+  const total = cents(report.totals.net)
+  const rest = total - shown.reduce((sum, row) => sum + cents(row.net), 0)
+  const share = (value: number) => (total > 0 ? formatQuantity(String(Math.round((value / total) * 1000) / 10), format) : '—')
+
+  return (
+    <section className="dashboard-card">
+      <h3>{text('dashboard.top', { month })}</h3>
+      <table className="dashboard-table">
+        <thead>
+          <tr>
+            <th scope="col">{text('dashboard.top.customer')}</th>
+            <th scope="col" className="amount">{text('dashboard.sales', { currency: report.currency })}</th>
+            <th scope="col" className="amount">{text('dashboard.top.share')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row) => (
+            <tr key={row.key}>
+              <th scope="row">{row.label}</th>
+              <td className="amount">{formatAmount(row.net, format)}</td>
+              <td className="amount">{share(cents(row.net))}</td>
+            </tr>
+          ))}
+        </tbody>
+        {rows.length > TOP && (
+          <tfoot>
+            <tr>
+              <th scope="row">{text('dashboard.top.rest', { count: rows.length - TOP })}</th>
+              <td className="amount">{formatAmount(String(rest / 100), format)}</td>
+              <td className="amount">{share(rest)}</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </section>
+  )
+}
+
+/** A round step that puts about four grid lines under the largest bar. */
+function gridStep(largest: number): number {
+  const raw = largest / 4 || 1
+  const scale = 10 ** Math.floor(Math.log10(raw))
+  return ([1, 2, 5].find((factor) => factor * scale >= raw) ?? 10) * scale
+}
+
+/** Twelve monthly bars, drawn as plain SVG: the app has no chart dependency and does not need one for this. */
+function Trend({ points, current, currency }: { points: { month: string; amount: string }[]; current: string; currency: string }) {
+  const intl = useIntl()
+  const text: Text = (id, values) => intl.formatMessage(message(id), values)
+  const format = useDisplayFormat()
+  const [asTable, setAsTable] = useState(false)
+  const scroller = useRef<HTMLDivElement>(null)
+
+  // A phone shows only part of the chart, so it opens on the newest months rather than a year back.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth
+  }, [asTable, current])
+
+  const values = points.map((point) => Number(point.amount))
+  const largest = Math.max(...values, 0)
+  const smallest = Math.min(...values, 0)
+  // Large figures are drawn in thousands, so twelve of them fit side by side.
+  const thousands = Math.max(largest, -smallest) >= 10000
+  const unit = thousands ? 1000 : 1
+  const label = (value: number) => formatQuantity(String(thousands ? Math.round(value / 100) / 10 : Math.round(value)), format)
+  const step = gridStep(Math.max(largest, -smallest) / unit) * unit
+  const high = Math.ceil(largest / step) * step || step
+  const low = Math.floor(smallest / step) * step
+  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, index) => low + index * step)
+
+  const width = 640
+  const height = 200
+  const left = 44
+  const top = 18
+  const gap = 10
+  const bar = (width - left - gap * points.length) / points.length
+  const y = (value: number) => top + ((high - value) / (high - low)) * height
+  const monthName = (month: string) => text(`dashboard.monthShort.${month.slice(5)}` as MessageKey)
+
+  return (
+    <section className="dashboard-card dashboard-trend">
+      <div className="dashboard-card-head">
+        <h3>{text('dashboard.trend')}</h3>
+        <span className="muted">
+          {text(thousands ? 'dashboard.trend.thousands' : 'dashboard.trend.note', { currency })}
+        </span>
+      </div>
+      {asTable ? (
+        <table className="dashboard-table">
+          <thead>
+            <tr>
+              <th scope="col">{text('dashboard.trend.month')}</th>
+              <th scope="col" className="amount">{text('dashboard.sales', { currency })}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {points.map((point) => (
+              <tr key={point.month}>
+                <th scope="row">{`${monthName(point.month)} ${point.month.slice(0, 4)}`}</th>
+                <td className="amount">{formatAmount(point.amount, format)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="dashboard-chart" ref={scroller}>
+          <svg viewBox={`0 0 ${width} ${top + height + 24}`} role="img" aria-label={text('dashboard.trend.label', { currency })} className="trend">
+            {ticks.map((tick) => (
+              <g key={tick}>
+                <line x1={left} x2={width} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'baseline' : 'grid'} />
+                <text x={left - 8} y={y(tick) + 4} textAnchor="end" className="axis">
+                  {label(tick)}
+                </text>
+              </g>
+            ))}
+            {points.map((point, index) => {
+              const value = Number(point.amount)
+              const x = left + gap / 2 + index * (bar + gap)
+              return (
+                <g key={point.month}>
+                  <rect
+                    x={x}
+                    y={Math.min(y(value), y(0))}
+                    width={bar}
+                    height={Math.max(Math.abs(y(0) - y(value)), value === 0 ? 0 : 1)}
+                    className={value < 0 ? 'bar negative' : point.month === current ? 'bar current' : 'bar'}
+                  >
+                    <title>{`${point.month}: ${formatMoney(point.amount, currency, format)}`}</title>
+                  </rect>
+                  {value !== 0 && (
+                    <text x={x + bar / 2} y={value < 0 ? y(value) + 12 : y(value) - 5} textAnchor="middle" className="value">
+                      {label(value)}
+                    </text>
+                  )}
+                  <text x={x + bar / 2} y={top + height + 18} textAnchor="middle" className="axis">
+                    {monthName(point.month)}
+                  </text>
+                </g>
+              )
+            })}
+          </svg>
+        </div>
+      )}
+      {!asTable && (
+        // The same twelve months as rows, for a phone, where the drawn chart would be too small to read. Hidden elsewhere.
+        <ol className="trend-rows">
+          {points.map((point) => {
+            const value = Number(point.amount)
+            const share = Math.min(100, (Math.abs(value) / (Math.max(largest, -smallest) || 1)) * 100)
+            return (
+              <li key={point.month} className={point.month === current ? 'current' : undefined}>
+                <span className="trend-month">{`${monthName(point.month)} ${point.month.slice(2, 4)}`}</span>
+                <span className="trend-track" aria-hidden="true">
+                  <span className={value < 0 ? 'trend-fill negative' : 'trend-fill'} style={{ inlineSize: `${share}%` }} />
+                </span>
+                <span className="trend-figure">{label(value)}</span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+      <button type="button" className="dashboard-link" onClick={() => setAsTable((value) => !value)}>
+        {text(asTable ? 'dashboard.trend.showChart' : 'dashboard.trend.showTable')}
+      </button>
+    </section>
+  )
+}

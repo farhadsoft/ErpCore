@@ -1,0 +1,25 @@
+# PostgreSQL only, for running the API from the IDE / `dotnet run`.
+# Defaults match src/Host/ErpCore.Api/appsettings.Development.json.
+#   docker compose -f deploy/docker-compose.dev.yml up -d
+# The init script runs only on an empty volume: `docker compose -f deploy/docker-compose.dev.yml down -v` to reset.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-erpcore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erpcore}
+      POSTGRES_DB: ${POSTGRES_DB:-erpcore}
+      ERPCORE_APP_PASSWORD: ${ERPCORE_APP_PASSWORD:-erpcore_app_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erpcore -d erpcore"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata-dev:

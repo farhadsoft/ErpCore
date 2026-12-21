@@ -1,0 +1,86 @@
+<Project>
+
+  <!--
+    Versions are the latest stable builds that target net10.0.
+    Microsoft platform packages (EF Core, ASP.NET Core, Microsoft.Extensions.*) stay on the 10.x line so they match
+    the .NET 10 shared framework; the 11.x line targets net11.0 only (EF Core) or pulls 11.x runtime assemblies.
+    Aspire is pinned to 13.6.x: 17.0.0 needs the native Aspire CLI bundle, which does not run on macOS 12.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="Host">
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+    <PackageVersion Include="WolverineFx" Version="6.65.1" />
+    <PackageVersion Include="WolverineFx.Postgresql" Version="6.65.1" />
+    <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.65.1" />
+    <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="6.65.1" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="ServiceDefaults">
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
+    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.11.1" />
+    <PackageVersion Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="AppHost">
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.JavaScript" Version="13.6.5" />
+  </ItemGroup>
+
+  <ItemGroup Label="Kernel">
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Modules">
+    <!-- MIT (nuspec), as are its dependencies OpenAI 2.14.0 and System.ClientModel 1.15.0 (Ai). -->
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <!-- Security pin (GHSA-jhxf-6qff-p2jg): OpenIddict 7.9.0 pulls Microsoft.Bcl.Cryptography 10.0.2 through Microsoft.IdentityModel.Tokens
+         (still 10.0.2 in 8.25.0), so Identity references it directly. Drop the direct reference once IdentityModel depends on 10.0.16 or later. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="OpenIddict.AspNetCore" Version="7.9.0" />
+    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
+    <PackageVersion Include="JsonSchema.Net" Version="9.7.0" />
+    <PackageVersion Include="JsonPatch.Net" Version="5.1.0" />
+    <!-- MIT, declared by the package's own nuspec (`<license type="expression">MIT</license>`) at 0.105.1; do not bump without re-checking the licence. EPPlus is not an option: it is not MIT. -->
+    <PackageVersion Include="ClosedXML" Version="0.105.1" />
+    <!-- MIT; 6.5+ is AGPL — do not bump. ThirdPartyPinTests fails on another version. -->
+    <PackageVersion Include="PDFsharp-MigraDoc" Version="6.2.4" />
+    <!-- PDFsharp-MigraDoc 6.2.4 asks for 8.0.1, which has two published advisories; Sales references 8.0.2 directly to override it. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="FsCheck.Xunit.v3" Version="3.6.0" />
+    <PackageVersion Include="TngTech.ArchUnitNET.xUnitV3" Version="0.13.5" />
+    <!-- Apache-2.0, test only: PDFsharp 6.2 has no text extraction, so the renderer tests read the page back with PdfPig. -->
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <PackageVersion Include="coverlet.collector" Version="10.1.1" />
+  </ItemGroup>
+
+</Project>

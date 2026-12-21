@@ -1,0 +1,145 @@
+/*
+ * Catalog lists and the partner card (CatalogList.dc.html, PartnerCard.dc.html). The card takes the product card's columns
+ * from components.css; only what differs is here.
+ */
+.grouped {
+  gap: var(--space-3);
+}
+
+.catalog-list {
+  min-inline-size: 0;
+}
+
+.group-panel {
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--rule);
+}
+
+.group-head h3,
+.group-head .group-actions {
+  margin: 0;
+  font-size: var(--text-14);
+}
+
+.group-head .journal-button {
+  inline-size: var(--control);
+  padding: 0;
+}
+
+.group-node[aria-current='true'] {
+  background: var(--current);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.catalog .journal-table td .state-icon {
+  margin-inline-end: 6px;
+  vertical-align: text-bottom;
+  color: var(--red);
+}
+
+.role-badge {
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--amber-tint);
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.card-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--mark);
+  border-radius: var(--radius-2);
+  background: var(--amber-tint);
+}
+
+.card-banner .journal-button {
+  margin-inline-start: auto;
+}
+
+/* Close stands apart at the end of a card's bar. */
+.product-card .card-form > .list-toolbar > button:last-child {
+  margin-inline-start: auto;
+}
+
+.role-slot {
+  display: contents;
+}
+
+.partner-card .card-form fieldset {
+  align-self: start;
+}
+
+.partner-card .card-form legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+.party-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.party-panel {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.party-panel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.party-panel-bar h3 {
+  margin: 0;
+  font-size: var(--text-15);
+}
+
+.party-panel-bar h3 + span {
+  margin-inline-end: var(--space-2);
+}
+
+.primary-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--green);
+  font-weight: 600;
+}
+
+.catalog .grouped {
+  margin-block-start: var(--space-2);
+}
+
+/* These cards have no gap of their own between the title and what follows. */
+.records:is(.product-card, .document) > .journal-heading {
+  margin-block-end: var(--space-3);
+}

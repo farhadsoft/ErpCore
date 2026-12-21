@@ -1,0 +1,268 @@
+using System.Globalization;
+using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Application;
+using ErpCore.Modules.Catalog.Domain;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace ErpCore.Modules.Catalog.Infrastructure;
+
+/// <summary>The catalog use cases over <see cref="CatalogDbContext"/>; see <see cref="ICatalogService"/>.</summary>
+internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant, IClock clock, ITenantProfileQuery profiles)
+    : ICatalogService
+{
+    private const string BarcodeUniqueIndex = "ux_product_barcodes_tenant_code";
+
+    private const string DefaultPriceListIndex = "ux_price_lists_tenant_default";
+
+    private const string PriceItemIndex = "ux_price_list_items_list_product_date";
+
+    private static readonly Error NotFound = new("catalog.not_found", "No product or price list has that id.");
+
+    private static readonly Error PriceNotFound = new("catalog.price_not_found", "No price of that product is valid on that date.");
+
+    public async Task<Result> SetDeletionMarkAsync(Guid productId, bool marked, CancellationToken cancellationToken)
+    {
+        var product = await db.Products.FirstOrDefaultAsync(entity => entity.Id == new ProductId(productId), cancellationToken);
+        if (product is null)
+        {
+            return Result.Failure(NotFound);
+        }
+
+        if (!product.SetDeletionMark(marked, clock.UtcNow, tenant.UserId))
+        {
+            return Result.Success();
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return Result.Success();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure(new Error(
+                "catalog.write_contended",
+                "Another change to this product happened at the same time; try again."));
+        }
+    }
+
+    public async Task<Result<BarcodeView>> AddBarcodeAsync(
+        Guid productId,
+        BarcodeInput input,
+        CancellationToken cancellationToken)
+    {
+        var product = await db.Products.FirstOrDefaultAsync(entity => entity.Id == new ProductId(productId), cancellationToken);
+        if (product is null)
+        {
+            return Result.Failure<BarcodeView>(NotFound);
+        }
+
+        var code = input.Code?.Trim() ?? string.Empty;
+        var kind = input.Kind?.Trim() ?? string.Empty;
+        if (!BarcodeKinds.Contains(kind))
+        {
+            return Result.Failure<BarcodeView>(Field("catalog.barcode_invalid", $"'{kind}' is not a barcode kind.", "/kind"));
+        }
+
+        if (!Barcodes.IsValid(kind, code))
+        {
+            return Result.Failure<BarcodeView>(Field(
+                "catalog.barcode_invalid",
+                $"'{code}' is not a valid {kind}: its check digit is wrong.",
+                "/code"));
+        }
+
+        var barcode = ProductBarcode.Create(product.TenantId, product.Id, code, kind);
+        db.Barcodes.Add(barcode);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (UniqueViolation(exception, BarcodeUniqueIndex))
+        {
+            db.ChangeTracker.Clear();
+            return Result.Failure<BarcodeView>(new Error(
+                "catalog.barcode_taken",
+                $"Another product already carries the barcode {code}.",
+                new Dictionary<string, IReadOnlyList<string>> { ["/code"] = [$"Another product already carries the barcode {code}."] }));
+        }
+
+        return Result.Success(new BarcodeView(barcode.Id.Value, barcode.ProductId.Value, barcode.Code, barcode.Kind));
+    }
+
+    public async Task<Result> DeleteBarcodeAsync(Guid productId, Guid barcodeId, CancellationToken cancellationToken)
+    {
+        var barcode = await db.Barcodes.FirstOrDefaultAsync(
+            entity => entity.Id == new ProductBarcodeId(barcodeId) && entity.ProductId == new ProductId(productId),
+            cancellationToken);
+        if (barcode is null)
+        {
+            return Result.Failure(new Error("catalog.not_found", "No barcode of that product has that id."));
+        }
+
+        db.Barcodes.Remove(barcode);
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    public async Task<Result<IReadOnlyList<PriceListView>>> ListPriceListsAsync(CancellationToken cancellationToken)
+    {
+        var lists = await db.PriceLists
+            .AsNoTracking()
+            .OrderByDescending(list => list.IsDefault)
+            .ThenBy(list => EF.Functions.Collate(list.Name, "C"))
+            .Select(list => new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<PriceListView>>(lists);
+    }
+
+    public async Task<Result<PriceListView>> CreatePriceListAsync(
+        PriceListInput input,
+        CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<PriceListView>(new Error("catalog.tenant_required", "A price list is created inside a company."));
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (profile is null)
+        {
+            return Result.Failure<PriceListView>(new Error("catalog.tenant_required", "The company profile is missing."));
+        }
+
+        var name = input.Name?.Trim() ?? string.Empty;
+        if (name.Length is 0 or > 100)
+        {
+            return Result.Failure<PriceListView>(Field("catalog.price_list_invalid", "A price list name is 1 to 100 characters.", "/name"));
+        }
+
+        var now = clock.UtcNow;
+        if (input.IsDefault)
+        {
+            await ClearDefaultAsync(now, cancellationToken);
+        }
+
+        var list = PriceList.Create(tenantId, name, input.IsDefault, profile.BaseCurrency.Code, now);
+        db.PriceLists.Add(list);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (UniqueViolation(exception, DefaultPriceListIndex))
+        {
+            // Another list became the default after this request read the current one.
+            db.ChangeTracker.Clear();
+            return Result.Failure<PriceListView>(new Error(
+                "catalog.write_contended",
+                "Another price list became the default at the same time; try again."));
+        }
+
+        return Result.Success(new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency));
+    }
+
+    public async Task<Result<PriceItemView>> UpsertPriceItemAsync(
+        Guid priceListId,
+        PriceItemInput input,
+        CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<PriceItemView>(new Error("catalog.tenant_required", "A price is set inside a company."));
+        }
+
+        if (!await db.PriceLists.AnyAsync(list => list.Id == new PriceListId(priceListId), cancellationToken))
+        {
+            return Result.Failure<PriceItemView>(NotFound);
+        }
+
+        if (!await db.Products.AnyAsync(product => product.Id == new ProductId(input.ProductId), cancellationToken))
+        {
+            return Result.Failure<PriceItemView>(Field("catalog.product_not_found", "No product has that id.", "/productId"));
+        }
+
+        if (!DecimalText.TryParse(input.UnitPrice, out var unitPrice) || unitPrice < 0)
+        {
+            return Result.Failure<PriceItemView>(Field("catalog.price_invalid", "'unitPrice' is a decimal string and not negative.", "/unitPrice"));
+        }
+
+        var validFrom = input.ValidFrom ?? DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+        var list = new PriceListId(priceListId);
+        var product = new ProductId(input.ProductId);
+        var item = await db.PriceListItems.FirstOrDefaultAsync(
+            entity => entity.PriceListId == list && entity.ProductId == product && entity.ValidFrom == validFrom,
+            cancellationToken);
+
+        if (item is null)
+        {
+            item = PriceListItem.Create(tenantId, list, product, unitPrice, validFrom);
+            db.PriceListItems.Add(item);
+        }
+        else
+        {
+            item.SetPrice(unitPrice);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (UniqueViolation(exception, PriceItemIndex))
+        {
+            // Another request set the first price for this product and date after this one looked for it.
+            db.ChangeTracker.Clear();
+            return Result.Failure<PriceItemView>(new Error(
+                "catalog.write_contended",
+                "Another price for this product and date was saved at the same time; try again."));
+        }
+
+        return Result.Success(View(item));
+    }
+
+    public async Task<Result<PriceItemView>> PriceAsync(
+        Guid priceListId,
+        Guid productId,
+        DateOnly on,
+        CancellationToken cancellationToken)
+    {
+        var list = new PriceListId(priceListId);
+        var product = new ProductId(productId);
+        var item = await db.PriceListItems
+            .AsNoTracking()
+            .Where(entity => entity.PriceListId == list && entity.ProductId == product && entity.ValidFrom <= on)
+            .OrderByDescending(entity => entity.ValidFrom)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return item is null
+            ? Result.Failure<PriceItemView>(PriceNotFound)
+            : Result.Success(View(item));
+    }
+
+    private async Task ClearDefaultAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var current = await db.PriceLists.FirstOrDefaultAsync(list => list.IsDefault, cancellationToken);
+        current?.SetDefault(false, now);
+    }
+
+    private static PriceItemView View(PriceListItem item) =>
+        new(
+            item.Id.Value,
+            item.PriceListId.Value,
+            item.ProductId.Value,
+            item.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture),
+            item.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    private static Error Field(string code, string message, string field) =>
+        new(code, message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+
+    private static bool UniqueViolation(DbUpdateException exception, string index) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: var constraint,
+        } && string.Equals(constraint, index, StringComparison.Ordinal);
+}

@@ -1,0 +1,35 @@
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Modules;
+using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Ledger.Application;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Ledger.Endpoints;
+using ErpCore.Modules.Ledger.Handlers;
+using ErpCore.Modules.Ledger.Infrastructure;
+using Wolverine.Attributes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ErpCore.Modules.Ledger;
+
+public sealed class LedgerModule : IModule
+{
+    public string Name => "Ledger";
+
+    public void Register(IServiceCollection services, IConfiguration config)
+    {
+        services.AddModuleDbContext<LedgerDbContext>(config);
+        services.AddPermissions(LedgerPermissions.All);
+        services.AddScoped<ChartProvisioner>();
+        services.AddScoped<LedgerPostingService>();
+        services.AddScoped<ILedgerPosting, LedgerPostingService>();
+        services.AddScoped<ILedgerService, LedgerService>();
+        services.AddScoped<ILedgerBalanceQuery, LedgerBalanceQuery>();
+    }
+
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/ledger").MapLedger();
+}

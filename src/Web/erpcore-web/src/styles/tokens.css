@@ -1,0 +1,139 @@
+/*
+ * Design tokens (UI redesign v1, ADR-0013). This is the only file in the app with colour literals: stylelint bans hex
+ * and rgb()/hsl() everywhere else, so a dark theme cannot be broken by one hard-coded colour. Light is the approved design;
+ * `<html data-theme="dark">` repaints it (the dark values are derived, the design has no dark screens). Every text, focus and field
+ * pair is checked against WCAG AA in `src/theme.test.ts`. `--field` (3:1) is for borders and control knobs only, never for text.
+ *
+ * `--primary` is the yellow fill of a main action and always carries `--on-primary`; `--accent` is the blue of links, marks and
+ * selected controls. `--chrome` is the dark header, the same in both themes.
+ */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --paper: #E9E9E4;
+  --surface: #FFFFFF;
+  --sunken: #F1F1EC;
+  --rule: #CBCBC4;
+  --rule-strong: #BDBDB5;
+  --field: #83837B;
+  --ink: #1C1C1A;
+  --ink-2: #3C3C37;
+  --ink-3: #55554F;
+  --accent: #1A4FBF;
+  --accent-hover: #123A8C;
+  --on-accent: #FFFFFF;
+  --accent-tint: #FFEFB0;
+  --primary: #F5C542;
+  --primary-hover: #E0B43A;
+  --primary-border: #9A7200;
+  --on-primary: #1C1C1A;
+  --on-primary-disabled: #55554F;
+  --chrome: #2B2B2F;
+  --chrome-line: #4A4A50;
+  --on-chrome: #F2F2EE;
+  --red-on-chrome: #FF8F7A;
+  --strip: #D6D6CF;
+  --panel: #F4F4F0;
+  --current: #FFE89A;
+  --mark: #C99700;
+  --green: #166534;
+  --red: #B42318;
+  --on-red: #FFFFFF;
+  --red-tint: #F6E3DD;
+  --amber: #7A5200;
+  --amber-tint: #FFF4CC;
+  --focus: #1A4FBF;
+  --overlay: rgb(28 28 26 / 45%);
+  --elevation-1: 0 1px 0 var(--rule);
+  --elevation-2: 0 12px 32px rgb(28 28 26 / 16%), 0 0 0 1px var(--rule-strong);
+}
+
+/* Screen only: paper is always printed in the light colours. */
+@media screen {
+  [data-theme='dark'] {
+    color-scheme: dark;
+    --paper: #161618;
+    --surface: #1F1F22;
+    --sunken: #29292D;
+    --rule: #3A3A3F;
+    --rule-strong: #55555B;
+    --field: #7E7E85;
+    --ink: #ECECE7;
+    --ink-2: #C6C6C0;
+    --ink-3: #A0A09A;
+    --accent: #8AB4FF;
+    --accent-hover: #AFCBFF;
+    --on-accent: #0E1526;
+    --accent-tint: #3D3413;
+    --primary: #F5C542;
+    --primary-hover: #E0B43A;
+    --primary-border: #9A7200;
+    --on-primary: #1C1C1A;
+    --on-primary-disabled: #55554F;
+    --chrome: #2B2B2F;
+    --chrome-line: #4A4A50;
+    --on-chrome: #F2F2EE;
+    --red-on-chrome: #FF8F7A;
+    --strip: #242427;
+    --panel: #1B1B1E;
+    --current: #4A3D0E;
+    --mark: #E0B43A;
+    --green: #7DD39A;
+    --red: #FF8F7A;
+    --on-red: #1A0B07;
+    --red-tint: #40211B;
+    --amber: #F0C35C;
+    --amber-tint: #3A3013;
+    --focus: #8AB4FF;
+    --overlay: rgb(0 0 0 / 60%);
+    --elevation-1: 0 1px 0 var(--rule);
+    --elevation-2: 0 16px 40px rgb(0 0 0 / 50%), 0 0 0 1px var(--rule-strong);
+  }
+}
+
+/* Scales: theme-independent. Type is size / line height in px. */
+:root {
+  --text-13: 13px;
+  --line-13: 18px;
+  --text-14: 14px;
+  --line-14: 20px;
+  --text-15: 15px;
+  --line-15: 22px;
+  --text-17: 17px;
+  --line-17: 24px;
+  --text-20: 20px;
+  --line-20: 28px;
+  --text-21: 21px;
+  --line-21: 28px;
+  --text-27: 27px;
+  --line-27: 34px;
+  --text-36: 36px;
+  --line-36: 44px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --radius-1: 3px;
+  --radius-2: 4px;
+  --radius-3: 8px;
+  --row: 32px;
+  --row-dense: 28px;
+  --control: 30px;
+  --input: 28px;
+  --touch: 44px;
+  --total-rule: 3px double var(--ink);
+}
+
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  :root {
+    --row: 44px;
+    --row-dense: 40px;
+    --control: 40px;
+    --input: 40px;
+  }
+}

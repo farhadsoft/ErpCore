@@ -1,0 +1,12 @@
+{
+  "description": "No tool reads records.",
+  "calls": [
+    {
+      "name": "read_records",
+      "arguments": {
+        "entity": "customer"
+      }
+    }
+  ],
+  "expectError": "ai.unknown_tool"
+}

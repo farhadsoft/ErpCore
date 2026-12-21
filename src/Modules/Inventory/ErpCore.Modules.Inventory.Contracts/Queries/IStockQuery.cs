@@ -1,0 +1,41 @@
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Inventory.Contracts;
+
+/// <summary>The balances a reader asks for, for a posting or for a report.</summary>
+public interface IStockQuery
+{
+    Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What was in stock at the end of <paramref name="asOf"/> (UTC, the date the ledger posts a movement on), summed from the
+    /// append-only movements rather than read from the current balances, so a past date reads what was true then.
+    /// </summary>
+    Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
+}
+
+/// <summary>Where the balance and the costing rules meet: the quantity, the cost still in stock and the moving average unit cost.</summary>
+public sealed record StockBalanceDto(decimal Quantity, Money AverageCost, Money TotalCost)
+{
+    public static StockBalanceDto Empty(Currency currency) =>
+        new(0m, Money.Zero(currency), Money.Zero(currency));
+}
+
+/// <summary>
+/// The stock of a company at one date. <see cref="Value"/> is the sum of the movement costs, so it equals the balance table's total
+/// (<c>StockCostingTests</c> pins that invariant). <see cref="NotPostedValue"/> is the value of the movements the ledger never posts
+/// itself — transfers and count adjustments — so a report can tell a real difference from a known one.
+/// <see cref="PostableMovements"/> are the movements the ledger's stock rule should have posted (a warehouse receipt or issue that did
+/// not come from a sales document); the reconciliation compares them with what the ledger has.
+/// </summary>
+public sealed record StockAsOfReport(
+    IReadOnlyList<StockAsOfRow> Rows,
+    Money Value,
+    Money NotPostedValue,
+    IReadOnlyList<PostableMovement> PostableMovements);
+
+/// <summary>One warehouse's holding of one product at a date.</summary>
+public sealed record StockAsOfRow(Guid WarehouseId, Guid ProductId, decimal Quantity, Money Value);
+
+/// <summary>A movement the ledger's stock rule posts, with the signed cost it posts, so the reconciliation can subtract a pending one.</summary>
+public sealed record PostableMovement(Guid Id, decimal TotalCost);

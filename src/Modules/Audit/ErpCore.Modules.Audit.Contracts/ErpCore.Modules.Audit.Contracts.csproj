@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.SharedKernel\ErpCore.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>

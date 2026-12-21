@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
+    <ProjectReference Include="..\..\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Kernel\ErpCore.SharedKernel\ErpCore.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\Modules\Ai\ErpCore.Modules.Ai\ErpCore.Modules.Ai.csproj" />
+    <ProjectReference Include="..\..\Modules\Audit\ErpCore.Modules.Audit\ErpCore.Modules.Audit.csproj" />
+    <ProjectReference Include="..\..\Modules\Catalog\ErpCore.Modules.Catalog\ErpCore.Modules.Catalog.csproj" />
+    <ProjectReference Include="..\..\Modules\Identity\ErpCore.Modules.Identity\ErpCore.Modules.Identity.csproj" />
+    <ProjectReference Include="..\..\Modules\Importing\ErpCore.Modules.Importing\ErpCore.Modules.Importing.csproj" />
+    <ProjectReference Include="..\..\Modules\Integration\ErpCore.Modules.Integration\ErpCore.Modules.Integration.csproj" />
+    <ProjectReference Include="..\..\Modules\Inventory\ErpCore.Modules.Inventory\ErpCore.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\..\Modules\Ledger\ErpCore.Modules.Ledger\ErpCore.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\..\Modules\Metadata\ErpCore.Modules.Metadata\ErpCore.Modules.Metadata.csproj" />
+    <ProjectReference Include="..\..\Modules\Numbering\ErpCore.Modules.Numbering\ErpCore.Modules.Numbering.csproj" />
+    <ProjectReference Include="..\..\Modules\Parties\ErpCore.Modules.Parties\ErpCore.Modules.Parties.csproj" />
+    <ProjectReference Include="..\..\Modules\Rules\ErpCore.Modules.Rules\ErpCore.Modules.Rules.csproj" />
+    <ProjectReference Include="..\..\Modules\Payments\ErpCore.Modules.Payments\ErpCore.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\Modules\Reporting\ErpCore.Modules.Reporting\ErpCore.Modules.Reporting.csproj" />
+    <ProjectReference Include="..\..\Modules\Sales\ErpCore.Modules.Sales\ErpCore.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\Modules\Studio\ErpCore.Modules.Studio\ErpCore.Modules.Studio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ErpCore.ServiceDefaults\ErpCore.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WolverineFx" />
+  </ItemGroup>
+
+</Project>

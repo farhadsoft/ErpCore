@@ -1,0 +1,134 @@
+{
+  "country": "DE",
+  "name": {
+    "en": "Germany: SKR03 (extract)",
+    "de": "Deutschland: SKR03 (Auszug)"
+  },
+  "source": "Placeholder extract of SKR03; replace with a complete chart before production use.",
+  "accounts": [
+    {
+      "code": "1000",
+      "name": {
+        "en": "Cash",
+        "de": "Kasse"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "1200",
+      "name": {
+        "en": "Bank",
+        "de": "Bank"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "1400",
+      "name": {
+        "en": "Trade receivables",
+        "de": "Forderungen aus Lieferungen und Leistungen"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "1610",
+      "name": {
+        "en": "Goods received not invoiced",
+        "de": "Wareneingang ohne Rechnung"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "1600",
+      "name": {
+        "en": "Trade payables",
+        "de": "Verbindlichkeiten aus Lieferungen und Leistungen"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "1771",
+      "name": {
+        "en": "Output VAT 7 %",
+        "de": "Umsatzsteuer 7 %"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "1776",
+      "name": {
+        "en": "Output VAT 19 %",
+        "de": "Umsatzsteuer 19 %"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "3200",
+      "name": {
+        "en": "Cost of goods sold (perpetual)",
+        "de": "Wareneingang (perpetual)"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "3980",
+      "name": {
+        "en": "Goods in stock",
+        "de": "Bestand Waren"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "4900",
+      "name": {
+        "en": "Other operating expenses",
+        "de": "Sonstige betriebliche Aufwendungen"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "8120",
+      "name": {
+        "en": "Tax-free revenue",
+        "de": "Steuerfreie Umsätze"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "8300",
+      "name": {
+        "en": "Revenue 7 % VAT",
+        "de": "Erlöse 7 % USt"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "8400",
+      "name": {
+        "en": "Revenue 19 % VAT",
+        "de": "Erlöse 19 % USt"
+      },
+      "type": "revenue"
+    }
+  ],
+  "status": "draft – needs accountant review",
+  "roles": {
+    "receivables": "1400",
+    "revenue_goods": "8400",
+    "revenue_goods.19": "8400",
+    "revenue_goods.7": "8300",
+    "revenue_goods.0": "8120",
+    "revenue_services": "8400",
+    "revenue_services.19": "8400",
+    "revenue_services.7": "8300",
+    "revenue_services.0": "8120",
+    "vat_output": "1776",
+    "vat_output.19": "1776",
+    "vat_output.7": "1771",
+    "cogs": "3200",
+    "inventory": "3980",
+    "grni": "1610",
+    "cash": "1000",
+    "bank": "1200"
+  }
+}

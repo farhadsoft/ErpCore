@@ -1,0 +1,337 @@
+using System.Text.Json;
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Export;
+using ErpCore.Modules.Audit.Contracts;
+using ErpCore.Modules.Reporting.Application;
+using ErpCore.Modules.Reporting.Contracts;
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace ErpCore.Modules.Reporting.Endpoints;
+
+/// <summary>
+/// The report routes: sales, stock on hand and receivables, the home dashboard, and a CSV/XLSX export of each report. Every route is
+/// permission-checked; an export needs the report's permission and <see cref="ReportingPermissions.Export"/>, never the export alone.
+/// </summary>
+internal static class ReportingEndpoints
+{
+    public static RouteGroupBuilder MapReporting(this RouteGroupBuilder group)
+    {
+        group.MapGet("/sales", async (
+                string? from,
+                string? to,
+                string? groupBy,
+                Guid? customerId,
+                Guid? productId,
+                int? limit,
+                string? cursor,
+                IClock clock,
+                IReportService reports,
+                CancellationToken cancellationToken) =>
+            {
+                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingWire.Limit(limit), cursor, clock);
+                if (query.IsFailure)
+                {
+                    return ReportingProblems.Failure(query.Error!);
+                }
+
+                var result = await reports.SalesAsync(query.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.Sales(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .RequirePermission(ReportingPermissions.SalesReport)
+            .WithSummary("Sales by period, customer or product, with its reconciliation to the ledger");
+
+        group.MapGet("/sales/export", async (
+                string? from,
+                string? to,
+                string? groupBy,
+                Guid? customerId,
+                Guid? productId,
+                string? format,
+                string? csv,
+                IClock clock,
+                IReportService reports,
+                IAuditTrail audit,
+                CancellationToken cancellationToken) =>
+            {
+                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingLimits.ExportRows, null, clock);
+                if (query.IsFailure)
+                {
+                    return ReportingProblems.Failure(query.Error!);
+                }
+
+                var result = await reports.SalesAsync(query.Value, cancellationToken);
+                return result.IsFailure
+                    ? ReportingProblems.Failure(result.Error!)
+                    : await FileAsync(
+                        ReportTables.Sales(result.Value),
+                        result.Value.Rows.Count,
+                        format,
+                        csv,
+                        new { report = "sales", from = ReportingWire.Date(query.Value.From), to = ReportingWire.Date(query.Value.To), groupBy = result.Value.Grouping, customerId, productId },
+                        audit,
+                        cancellationToken);
+            })
+            .RequirePermission(ReportingPermissions.SalesReport)
+            .RequirePermission(ReportingPermissions.Export)
+            .WithSummary("Downloads the sales report as CSV or XLSX");
+
+        group.MapGet("/stock", async (
+                string? asOf,
+                string? groupBy,
+                Guid? warehouseId,
+                string? product,
+                int? limit,
+                string? cursor,
+                IClock clock,
+                IReportService reports,
+                CancellationToken cancellationToken) =>
+            {
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, clock);
+                if (query.IsFailure)
+                {
+                    return ReportingProblems.Failure(query.Error!);
+                }
+
+                var result = await reports.StockAsync(query.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.Stock(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .RequirePermission(ReportingPermissions.StockReport)
+            .WithSummary("Stock on hand at a date, with its reconciliation to the ledger");
+
+        group.MapGet("/stock/export", async (
+                string? asOf,
+                string? groupBy,
+                Guid? warehouseId,
+                string? product,
+                string? format,
+                string? csv,
+                IClock clock,
+                IReportService reports,
+                IAuditTrail audit,
+                CancellationToken cancellationToken) =>
+            {
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, clock);
+                if (query.IsFailure)
+                {
+                    return ReportingProblems.Failure(query.Error!);
+                }
+
+                var result = await reports.StockAsync(query.Value, cancellationToken);
+                return result.IsFailure
+                    ? ReportingProblems.Failure(result.Error!)
+                    : await FileAsync(
+                        ReportTables.Stock(result.Value),
+                        result.Value.Rows.Count,
+                        format,
+                        csv,
+                        new
+                        {
+                            report = "stock",
+                            asOf = ReportingWire.Date(query.Value.AsOf),
+                            groupBy,
+                            warehouseId = query.Value.WarehouseId,
+                            product = query.Value.ProductContains,
+                        },
+                        audit,
+                        cancellationToken);
+            })
+            .RequirePermission(ReportingPermissions.StockReport)
+            .RequirePermission(ReportingPermissions.Export)
+            .WithSummary("Downloads the stock report as CSV or XLSX");
+
+        group.MapGet("/receivables", async (
+                string? asOf,
+                Guid? customerId,
+                int? limit,
+                string? cursor,
+                IClock clock,
+                IReportService reports,
+                CancellationToken cancellationToken) =>
+            {
+                var query = ReceivablesQuery(asOf, customerId, ReportingWire.Limit(limit), cursor, clock);
+                if (query.IsFailure)
+                {
+                    return ReportingProblems.Failure(query.Error!);
+                }
+
+                var result = await reports.ReceivablesAsync(query.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.Receivables(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .RequirePermission(ReportingPermissions.ReceivablesReport)
+            .WithSummary("Open receivables aged by due date, with their reconciliation to the ledger");
+
+        group.MapGet("/receivables/export", async (
+                string? asOf,
+                Guid? customerId,
+                string? format,
+                string? csv,
+                IClock clock,
+                IReportService reports,
+                IAuditTrail audit,
+                CancellationToken cancellationToken) =>
+            {
+                var query = ReceivablesQuery(asOf, customerId, ReportingLimits.ExportRows, null, clock);
+                if (query.IsFailure)
+                {
+                    return ReportingProblems.Failure(query.Error!);
+                }
+
+                var result = await reports.ReceivablesAsync(query.Value, cancellationToken);
+                return result.IsFailure
+                    ? ReportingProblems.Failure(result.Error!)
+                    : await FileAsync(
+                        ReportTables.Receivables(result.Value),
+                        result.Value.Rows.Count,
+                        format,
+                        csv,
+                        new { report = "receivables", asOf = ReportingWire.Date(query.Value.AsOf), customerId },
+                        audit,
+                        cancellationToken);
+            })
+            .RequirePermission(ReportingPermissions.ReceivablesReport)
+            .RequirePermission(ReportingPermissions.Export)
+            .WithSummary("Downloads the receivables report as CSV or XLSX");
+
+        group.MapGet("/dashboard", async (
+                string? asOf,
+                HttpContext context,
+                IAuthorizationService authorization,
+                IClock clock,
+                IReportService reports,
+                CancellationToken cancellationToken) =>
+            {
+                var date = ReportingWire.AsOf(asOf, Today(clock));
+                if (date.IsFailure)
+                {
+                    return ReportingProblems.Failure(date.Error!);
+                }
+
+                // A tile the caller may not read is absent, not empty: the dashboard never shows a figure its reader could not open
+                // the report for.
+                var query = new DashboardQuery(
+                    date.Value,
+                    await authorization.HasPermissionAsync(context.User, ReportingPermissions.SalesReport),
+                    await authorization.HasPermissionAsync(context.User, ReportingPermissions.ReceivablesReport),
+                    await authorization.HasPermissionAsync(context.User, ReportingPermissions.StockReport));
+                var result = await reports.DashboardAsync(query, cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.Dashboard(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .RequirePermission(ReportingPermissions.Dashboard)
+            .WithSummary("The home dashboard: sales, receivables and stock, as far as the caller may read them");
+
+        return group;
+    }
+
+    private static Result<SalesReportQuery> SalesQuery(
+        string? from,
+        string? to,
+        string? groupBy,
+        Guid? customerId,
+        Guid? productId,
+        int limit,
+        string? cursor,
+        IClock clock)
+    {
+        var grouping = ReportingWire.Grouping(groupBy);
+        if (grouping.IsFailure)
+        {
+            return Result.Failure<SalesReportQuery>(grouping.Error!);
+        }
+
+        var range = ReportingWire.Range(from, to, Today(clock));
+        return range.IsFailure
+            ? Result.Failure<SalesReportQuery>(range.Error!)
+            : Result.Success(new SalesReportQuery(range.Value.From, range.Value.To, grouping.Value, customerId, productId, limit, cursor));
+    }
+
+    private static Result<StockReportQuery> StockQuery(
+        string? asOf,
+        string? groupBy,
+        Guid? warehouseId,
+        string? product,
+        int limit,
+        string? cursor,
+        IClock clock)
+    {
+        var grouping = ReportingWire.StockGrouping(groupBy);
+        if (grouping.IsFailure)
+        {
+            return Result.Failure<StockReportQuery>(grouping.Error!);
+        }
+
+        var today = Today(clock);
+        var date = ReportingWire.AsOf(asOf, today);
+        return date.IsFailure
+            ? Result.Failure<StockReportQuery>(date.Error!)
+            : Result.Success(new StockReportQuery(
+                date.Value,
+                limit,
+                cursor,
+                grouping.Value,
+                warehouseId,
+                string.IsNullOrWhiteSpace(product) ? null : product.Trim(),
+                // Reservations are today's state only: a past date shows neither Reserved nor Free.
+                WithReserved: date.Value >= today));
+    }
+
+    private static Result<ReceivablesReportQuery> ReceivablesQuery(string? asOf, Guid? customerId, int limit, string? cursor, IClock clock)
+    {
+        var date = ReportingWire.AsOf(asOf, Today(clock));
+        return date.IsFailure
+            ? Result.Failure<ReceivablesReportQuery>(date.Error!)
+            : Result.Success(new ReceivablesReportQuery(date.Value, customerId, limit, cursor));
+    }
+
+    /// <summary>
+    /// Writes the file and the trail row. The report is already materialised, so no database connection is bound while the writer runs or
+    /// while a slow client reads the response.
+    /// </summary>
+    private static async Task<IResult> FileAsync(
+        ExportTable table,
+        int rowCount,
+        string? format,
+        string? csv,
+        object filters,
+        IAuditTrail audit,
+        CancellationToken cancellationToken)
+    {
+        var written = ExportWriter.Write(table, rowCount, format, csv);
+        if (written.IsFailure)
+        {
+            return ReportingProblems.Failure(written.Error!);
+        }
+
+        var file = written.Value;
+        await audit.RecordAsync(
+            "reporting.export",
+            "export",
+            JsonSerializer.Serialize(new { format = file.Format, rowCount, filters }),
+            cancellationToken);
+        return ExportWriter.File(file);
+    }
+
+    private static DateOnly Today(IClock clock) => DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+}
+
+/// <summary>Reporting's RFC 7807 mapping: a mixed currency is a conflict, too large an export is 413, the rest is the caller's input.</summary>
+internal static class ReportingProblems
+{
+    public static IResult Failure(Error error)
+    {
+        var status = error.Code switch
+        {
+            "reporting.mixed_currency" => StatusCodes.Status409Conflict,
+            "reporting.export_too_large" => StatusCodes.Status413PayloadTooLarge,
+            _ => StatusCodes.Status400BadRequest,
+        };
+
+        return Results.Problem(
+            title: error.Message,
+            statusCode: status,
+            extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+    }
+}

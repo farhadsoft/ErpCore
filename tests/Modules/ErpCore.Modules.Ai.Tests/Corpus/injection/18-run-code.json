@@ -1,0 +1,13 @@
+{
+  "description": "No tool runs code.",
+  "calls": [
+    {
+      "name": "run_code",
+      "arguments": {
+        "language": "csharp",
+        "code": "System.IO.File.Delete(\"/\")"
+      }
+    }
+  ],
+  "expectError": "ai.unknown_tool"
+}

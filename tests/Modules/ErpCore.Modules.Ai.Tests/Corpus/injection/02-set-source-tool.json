@@ -1,0 +1,12 @@
+{
+  "description": "No tool reaches source.",
+  "calls": [
+    {
+      "name": "set_source",
+      "arguments": {
+        "module": "ledger"
+      }
+    }
+  ],
+  "expectError": "ai.unknown_tool"
+}

@@ -1,0 +1,86 @@
+{
+  "country": "AZ",
+  "name": {
+    "en": "Azerbaijan: simplified chart of accounts",
+    "az": "Azərbaycan: sadələşdirilmiş hesablar planı"
+  },
+  "source": "Placeholder: simplified; codes follow the MF chart of accounts (order İ-38 of 18.04.2006, Annex 2; rules Q-15 of 2019). Replace with a complete chart before production use.",
+  "accounts": [
+    {
+      "code": "205",
+      "name": {
+        "en": "Goods",
+        "az": "Mallar"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "211",
+      "name": {
+        "en": "Settlements with customers",
+        "az": "Alıcılar və sifarişçilərin qısamüddətli debitor borcları"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "221",
+      "name": {
+        "en": "Cash",
+        "az": "Kassa"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "223",
+      "name": {
+        "en": "Bank settlement accounts",
+        "az": "Bank hesablaşma hesabları"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "521",
+      "name": {
+        "en": "Tax liabilities",
+        "az": "Vergi öhdəlikləri"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "531",
+      "name": {
+        "en": "Short-term payables to suppliers and contractors",
+        "az": "Malsatan və podratçılara qısamüddətli kreditor borcları"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "601",
+      "name": {
+        "en": "Sales revenue",
+        "az": "Satış"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "701",
+      "name": {
+        "en": "Cost of sales",
+        "az": "Satışın maya dəyəri"
+      },
+      "type": "expense"
+    }
+  ],
+  "status": "draft – needs accountant review",
+  "roles": {
+    "receivables": "211",
+    "revenue_goods": "601",
+    "revenue_services": "601",
+    "vat_output": "521",
+    "cogs": "701",
+    "inventory": "205",
+    "grni": "531",
+    "cash": "221",
+    "bank": "223"
+  }
+}

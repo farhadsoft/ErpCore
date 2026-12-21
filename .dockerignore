@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.git/
+tests/
+TestResults/
+data/*
+plugins/*
+certs/
+.env
+src/Host/ErpCore.Api/wwwroot/

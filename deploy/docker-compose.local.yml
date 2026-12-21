@@ -1,0 +1,63 @@
+# Local manual testing only: Development mode, in-memory keys, mail in the log, known demo password, and a demo seed that
+# refuses to run outside Development. Bound to 127.0.0.1 so none of it is reachable from the LAN. Never deploy this file.
+#
+# Run from the repo root through scripts/local-up.sh, which waits for the health check and reports the timings.
+# Relative paths below resolve against this file's folder (deploy/).
+name: erpcore-local
+
+services:
+  postgres:
+    image: postgres:17
+    command: ["postgres", "-c", "shared_buffers=128MB"]
+    environment:
+      POSTGRES_USER: erpcore
+      POSTGRES_PASSWORD: erpcore-local
+      POSTGRES_DB: erpcore
+      ERPCORE_APP_PASSWORD: erpcore-app-local
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erpcore -d erpcore"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  erpcore-app:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+      # Both sides carry the same id, so a locally built stack never reloads a tab on a version it cannot know.
+      args:
+        APP_BUILD_ID: ${APP_BUILD_ID:-local}
+        # `OFFER_ALL_LOCALES=1 scripts/local-up.sh --seed --locale uk` also offers the hidden uk and pl UI, for screenshots.
+        OFFER_ALL_LOCALES: ${OFFER_ALL_LOCALES:-0}
+    image: erpcore:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__erpcore: Host=postgres;Database=erpcore;Username=erpcore_app;Password=erpcore-app-local;GSS Encryption Mode=Disable
+      ConnectionStrings__erpcore_migrations: Host=postgres;Database=erpcore;Username=erpcore;Password=erpcore-local;GSS Encryption Mode=Disable
+      Database__MigrateOnStartup: "true"
+      Storage__Path: /tmp/files
+      Plugins__Path: /tmp/no-plugins
+      Identity__PublicOrigin: http://localhost:8080
+      Identity__Bff__BackchannelBaseUrl: http://localhost:8080
+      Demo__Seed: ${ERPCORE_DEMO_SEED:-false}
+      # Which country's demo company the seed builds (az, uk, pl, de); scripts/local-up.sh --seed --locale sets it.
+      Demo__Locale: ${ERPCORE_DEMO_LOCALE:-pl}
+      # The handler code was generated with the Production graph and is baked into the image; static loading is what production does.
+      Wolverine__CodeGeneration__TypeLoadMode: Static
+    healthcheck:
+      test: ["CMD", "dotnet", "ErpCore.Api.dll", "--healthcheck"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+volumes:
+  pgdata:

@@ -1,0 +1,39 @@
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Modules;
+using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Metadata.Application;
+using ErpCore.Modules.Metadata.Contracts;
+using ErpCore.Modules.Metadata.Endpoints;
+using ErpCore.Modules.Metadata.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ErpCore.Modules.Metadata;
+
+public sealed class MetadataModule : IModule
+{
+    public string Name => "Metadata";
+
+    public void Register(IServiceCollection services, IConfiguration config)
+    {
+        services.AddModuleDbContext<MetadataDbContext>(config);
+        services.AddPermissions(MetadataPermissions.All);
+        // One instance behind both registrations: the pipeline needs the overlay schema validation an edge does not.
+        services.AddSingleton<MetadataValidator>();
+        services.AddSingleton<IMetadataValidator>(provider => provider.GetRequiredService<MetadataValidator>());
+        services.Configure<MetadataLimits>(config.GetSection(MetadataLimits.SectionName));
+        services.AddScoped<IOverlayStore, OverlayStore>();
+        services.AddScoped<EffectiveDefinitions>();
+        services.AddScoped<OverlayChangeService>();
+        services.AddScoped<IEntityConfigurationReader, EntityConfigurationReader>();
+        services.AddScoped<IOverlayPreviewer, OverlayPreviewer>();
+        services.AddScoped<RecordSchemas>();
+        services.AddScoped<IRecordStore, RecordStore>();
+        services.AddScoped<RecordService>();
+    }
+
+    public void MapEndpoints(IEndpointRouteBuilder app) =>
+        app.MapGroup("/api/metadata").MapEntityDefinitions().MapRecords().MapRecordExports();
+}

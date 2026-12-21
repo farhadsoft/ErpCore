@@ -1,0 +1,222 @@
+using System.Globalization;
+using ErpCore.Modules.Reporting.Application;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Reporting.Endpoints;
+
+/// <summary>
+/// The reporting wire. An amount is a decimal string, a date is <c>yyyy-MM-dd</c>, and a page is the rows plus the cursor of the next one;
+/// the totals and the reconciliation always cover the whole filtered set, never one page.
+/// </summary>
+internal static class ReportingWire
+{
+    public const string DateFormat = "yyyy-MM-dd";
+
+    public static string Date(DateOnly value) => value.ToString(DateFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>The report's period: from the first of the current month to today unless the caller says otherwise.</summary>
+    public static Result<(DateOnly From, DateOnly To)> Range(string? from, string? to, DateOnly today)
+    {
+        if (Parse(from) is { IsFailure: true } invalidFrom)
+        {
+            return Result.Failure<(DateOnly, DateOnly)>(invalidFrom.Error!);
+        }
+
+        if (Parse(to) is { IsFailure: true } invalidTo)
+        {
+            return Result.Failure<(DateOnly, DateOnly)>(invalidTo.Error!);
+        }
+
+        var start = from is null ? new DateOnly(today.Year, today.Month, 1) : DateOnly.ParseExact(from, DateFormat, CultureInfo.InvariantCulture);
+        var end = to is null ? today : DateOnly.ParseExact(to, DateFormat, CultureInfo.InvariantCulture);
+        return start > end
+            ? Result.Failure<(DateOnly, DateOnly)>(new Error("reporting.request_invalid", "The period starts after it ends."))
+            : Result.Success((start, end));
+    }
+
+    public static Result<DateOnly> AsOf(string? asOf, DateOnly today) =>
+        asOf is null
+            ? Result.Success(today)
+            : Parse(asOf) is { IsFailure: true } invalid
+                ? Result.Failure<DateOnly>(invalid.Error!)
+                : Result.Success(DateOnly.ParseExact(asOf, DateFormat, CultureInfo.InvariantCulture));
+
+    public static Result<SalesGrouping> Grouping(string? text) => text switch
+    {
+        null or "period" => Result.Success(SalesGrouping.Period),
+        "customer" => Result.Success(SalesGrouping.Customer),
+        "product" => Result.Success(SalesGrouping.Product),
+        _ => Result.Failure<SalesGrouping>(new Error("reporting.request_invalid", "A grouping is period, customer or product.")),
+    };
+
+    /// <summary>The stock report's breakdown: absent is one row per product, as before.</summary>
+    public static Result<StockGrouping?> StockGrouping(string? text) => text switch
+    {
+        null or "" => Result.Success<StockGrouping?>(null),
+        "warehouse" => Result.Success<StockGrouping?>(Application.StockGrouping.Warehouse),
+        "product" => Result.Success<StockGrouping?>(Application.StockGrouping.Product),
+        _ => Result.Failure<StockGrouping?>(new Error("reporting.request_invalid", "A stock grouping is warehouse or product.")),
+    };
+
+    /// <summary>The interactive page size: what the caller asked for, but never more than a page a reader waits for (exports use ExportRows).</summary>
+    public static int Limit(int? requested) => Math.Clamp(requested ?? ReportingLimits.PageSize, 1, ReportingLimits.PageSize);
+
+    public static object Sales(SalesReportView view) => new
+    {
+        from = Date(view.From),
+        to = Date(view.To),
+        groupBy = view.Grouping,
+        currency = view.Currency,
+        rows = view.Rows.Select(row => new
+        {
+            key = row.Key,
+            label = row.Label,
+            net = DecimalText.Amount(row.Net),
+            vat = DecimalText.Amount(row.Vat),
+            gross = DecimalText.Amount(row.Gross),
+            quantity = DecimalText.Format(row.Quantity),
+        }),
+        nextCursor = view.NextCursor,
+        totals = new
+        {
+            net = DecimalText.Amount(view.Totals.Net),
+            vat = DecimalText.Amount(view.Totals.Vat),
+            gross = DecimalText.Amount(view.Totals.Gross),
+            quantity = DecimalText.Format(view.Totals.Quantity),
+        },
+        reconciliation = Reconciliation(view.Reconciliation),
+    };
+
+    public static object Stock(StockReportView view) => view.Grouping is null
+        ? new
+        {
+            asOf = Date(view.AsOf),
+            currency = view.Currency,
+            rows = view.Rows.Select(row => new
+            {
+                productId = row.ProductId,
+                productName = row.ProductName,
+                quantity = DecimalText.Format(row.Quantity),
+                value = DecimalText.Amount(row.Value),
+                reserved = Quantity(row.Reserved),
+                free = Quantity(row.Free),
+            }),
+            totalQuantity = DecimalText.Format(view.TotalQuantity),
+            totalValue = DecimalText.Amount(view.TotalValue),
+            totalReserved = Quantity(view.TotalReserved),
+            totalFree = Quantity(view.TotalFree),
+            nextCursor = view.NextCursor,
+            reconciliation = Reconciliation(view.Reconciliation),
+        }
+        : new
+        {
+            asOf = Date(view.AsOf),
+            currency = view.Currency,
+            groupBy = view.Grouping == Application.StockGrouping.Warehouse ? "warehouse" : "product",
+            rows = view.Rows.Select(row => new
+            {
+                warehouseId = row.WarehouseId,
+                warehouseName = row.WarehouseName,
+                productId = row.ProductId,
+                productName = row.ProductName,
+                quantity = DecimalText.Format(row.Quantity),
+                value = DecimalText.Amount(row.Value),
+                reserved = Quantity(row.Reserved),
+                free = Quantity(row.Free),
+            }),
+            groups = (view.Groups ?? []).Select(group => new
+            {
+                id = group.Id,
+                name = group.Name,
+                quantity = DecimalText.Format(group.Quantity),
+                value = DecimalText.Amount(group.Value),
+                reserved = Quantity(group.Reserved),
+                free = Quantity(group.Free),
+            }),
+            totalQuantity = DecimalText.Format(view.TotalQuantity),
+            totalValue = DecimalText.Amount(view.TotalValue),
+            totalReserved = Quantity(view.TotalReserved),
+            totalFree = Quantity(view.TotalFree),
+            nextCursor = view.NextCursor,
+            reconciliation = Reconciliation(view.Reconciliation),
+        } as object;
+
+    /// <summary>A reserved or free quantity, or null when the report has none (a past date).</summary>
+    private static string? Quantity(decimal? value) => value is { } quantity ? DecimalText.Format(quantity) : null;
+
+    public static object Receivables(ReceivablesReportView view) => new
+    {
+        asOf = Date(view.AsOf),
+        currency = view.Currency,
+        rows = view.Rows.Select(row => new
+        {
+            customerId = row.CustomerId,
+            customerName = row.CustomerName,
+            current = DecimalText.Amount(row.Current),
+            days1To30 = DecimalText.Amount(row.Days1To30),
+            days31To60 = DecimalText.Amount(row.Days31To60),
+            days61To90 = DecimalText.Amount(row.Days61To90),
+            over90 = DecimalText.Amount(row.Over90),
+            creditBalance = DecimalText.Amount(row.CreditBalance),
+            total = DecimalText.Amount(row.Total),
+        }),
+        nextCursor = view.NextCursor,
+        totals = new
+        {
+            current = DecimalText.Amount(view.Totals.Current),
+            days1To30 = DecimalText.Amount(view.Totals.Days1To30),
+            days31To60 = DecimalText.Amount(view.Totals.Days31To60),
+            days61To90 = DecimalText.Amount(view.Totals.Days61To90),
+            over90 = DecimalText.Amount(view.Totals.Over90),
+            creditBalance = DecimalText.Amount(view.Totals.CreditBalance),
+            total = DecimalText.Amount(view.Totals.Total),
+        },
+        reconciliation = Reconciliation(view.Reconciliation),
+    };
+
+    public static object Dashboard(DashboardView view) => new
+    {
+        today = Date(view.Today),
+        currency = view.Currency,
+        sales = view.SalesThisMonth is null && view.SalesLastMonth is null
+            ? null
+            : new
+            {
+                thisMonth = view.SalesThisMonth is { } current ? DecimalText.Amount(current) : null,
+                lastMonth = view.SalesLastMonth is { } previous ? DecimalText.Amount(previous) : null,
+                trend = view.SalesTrend?.Select(point => new { month = point.Month, amount = DecimalText.Amount(point.Amount) }),
+            },
+        receivables = view.OpenReceivables is null && view.OverdueReceivables is null
+            ? null
+            : new
+            {
+                open = view.OpenReceivables is { } open ? DecimalText.Amount(open) : null,
+                overdue = view.OverdueReceivables is { } overdue ? DecimalText.Amount(overdue) : null,
+            },
+        stock = view.StockValue is null
+            ? null
+            : new
+            {
+                value = DecimalText.Amount(view.StockValue.Value),
+                outOfStockProducts = view.OutOfStockProducts,
+            },
+    };
+
+    private static object Reconciliation(ReconciliationView view) => new
+    {
+        matches = view.Matches,
+        subLedger = DecimalText.Amount(view.SubLedger),
+        ledger = DecimalText.Amount(view.Ledger),
+        difference = DecimalText.Amount(view.Difference),
+        pendingPostings = view.PendingPostings,
+        unresolvedFailures = view.UnresolvedFailures,
+        notPostedToLedger = DecimalText.Amount(view.NotPostedToLedger),
+        currency = view.Currency,
+        note = view.Note,
+    };
+
+    private static Result Parse(string? value) =>
+        value is null || DateOnly.TryParseExact(value, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            ? Result.Success()
+            : Result.Failure(new Error("reporting.request_invalid", $"A date is {DateFormat}."));
+}

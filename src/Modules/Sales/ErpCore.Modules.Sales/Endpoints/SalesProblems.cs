@@ -1,0 +1,56 @@
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Http;
+
+namespace ErpCore.Modules.Sales.Endpoints;
+
+/// <summary>
+/// Sales' RFC 7807 mapping: a posted or invoiced document refuses a second change with 409, a stock refusal is 409 too (the
+/// document is fine, the stock is not), a missing document is 404 and everything else is the caller's input (400). The code travels
+/// in the <c>code</c> extension so the SPA can react to it.
+/// </summary>
+internal static class SalesProblems
+{
+    public static IResult Failure(Error error)
+    {
+        var status = error.Code switch
+        {
+            "sales.order_not_found" or "sales.invoice_not_found" => StatusCodes.Status404NotFound,
+            "sales.document_integrity" => StatusCodes.Status500InternalServerError,
+            "sales.invoice_posted"
+                or "sales.credit_note_fixed"
+                or "sales.order_invoiced"
+                or "sales.stale_version"
+                or "sales.write_contended"
+                or "sales.order_already_invoiced"
+                or "sales.document_marked"
+                or "sales.credit_stale"
+                or "sales.credit_zero"
+                or "sales.invoice_not_posted"
+                or "inventory.insufficient_stock"
+                or "inventory.already_posted"
+                or "sales.exemption_basis_missing"
+                or "sales.issue_date_out_of_order"
+                or "sales.sale_date_out_of_range"
+                or "sales.seller_tax_id_missing"
+                or "sales.base_currency_invalid" => StatusCodes.Status409Conflict,
+            "sales.credit_required" => StatusCodes.Status403Forbidden,
+            "sales.sender_unconfirmed" or "sales.owner_unconfirmed" => StatusCodes.Status403Forbidden,
+            "sales.send_rate_limited" => StatusCodes.Status429TooManyRequests,
+            _ => StatusCodes.Status400BadRequest,
+        };
+
+        var extensions = new Dictionary<string, object?>();
+        foreach (var (key, value) in error.Extensions ?? new Dictionary<string, object?>())
+        {
+            extensions[key] = value;
+        }
+
+        extensions["code"] = error.Code;
+        if (error.Fields is { Count: > 0 } fields)
+        {
+            extensions["errors"] = fields;
+        }
+
+        return Results.Problem(statusCode: status, title: error.Message, extensions: extensions);
+    }
+}

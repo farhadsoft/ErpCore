@@ -1,0 +1,110 @@
+{
+  "country": "PL",
+  "name": {
+    "en": "Poland: simplified chart of accounts",
+    "pl": "Polska: uproszczony plan kont"
+  },
+  "source": "Placeholder based on the Polish uor plan kont; replace with a complete chart before production use.",
+  "accounts": [
+    {
+      "code": "100",
+      "name": {
+        "en": "Cash",
+        "pl": "Kasa"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "120",
+      "name": {
+        "en": "Bank accounts",
+        "pl": "Rachunki bankowe"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "200",
+      "name": {
+        "en": "Trade receivables",
+        "pl": "Należności od odbiorców"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "221",
+      "name": {
+        "en": "Output VAT",
+        "pl": "VAT należny"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "300",
+      "name": {
+        "en": "Goods received not invoiced",
+        "pl": "Rozliczenie zakupu"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "330",
+      "name": {
+        "en": "Goods",
+        "pl": "Towary"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "400",
+      "name": {
+        "en": "Trade payables",
+        "pl": "Zobowiązania wobec dostawców"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "700",
+      "name": {
+        "en": "Service revenue",
+        "pl": "Przychody ze sprzedaży usług"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "730",
+      "name": {
+        "en": "Goods revenue",
+        "pl": "Sprzedaż towarów"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "731",
+      "name": {
+        "en": "Cost of goods sold",
+        "pl": "Wartość sprzedanych towarów"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "800",
+      "name": {
+        "en": "Operating costs",
+        "pl": "Koszty działalności operacyjnej"
+      },
+      "type": "expense"
+    }
+  ],
+  "status": "draft – needs accountant review",
+  "roles": {
+    "receivables": "200",
+    "revenue_goods": "730",
+    "revenue_services": "700",
+    "vat_output": "221",
+    "cogs": "731",
+    "inventory": "330",
+    "grni": "300",
+    "cash": "100",
+    "bank": "120"
+  }
+}

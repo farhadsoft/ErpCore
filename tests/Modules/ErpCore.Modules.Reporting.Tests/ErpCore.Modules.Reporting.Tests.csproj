@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Modules\Reporting\ErpCore.Modules.Reporting\ErpCore.Modules.Reporting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reads the XLSX back, so the test asserts the cells and their types, not the file's first bytes. -->
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+
+</Project>

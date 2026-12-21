@@ -1,0 +1,562 @@
+using System.Text.Json;
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Sales.Infrastructure;
+using ErpCore.Modules.Sales.Application;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.Modules.Sales.Domain;
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace ErpCore.Modules.Sales.Endpoints;
+
+/// <summary>
+/// The sales routes: draft orders and the invoice an order becomes, draft invoices, the credit note that corrects a posted one, and
+/// the posting that numbers the document and moves the stock. Every amount and quantity on the wire is a decimal string.
+/// </summary>
+internal static class SalesEndpoints
+{
+    public static RouteGroupBuilder MapSales(this RouteGroupBuilder group)
+    {
+        group.MapGet("/orders", async (
+                int? limit,
+                Guid? cursor,
+                DateOnly? from,
+                DateOnly? to,
+                string? q,
+                Guid? customerId,
+                string? status,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await sales.ListOrdersAsync(
+                    new OrderFilter(limit ?? 50, cursor, from, to, q, customerId, status),
+                    cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(result.Value.Select(SalesWire.Response))
+                    : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .WithSummary("Lists the sales orders of the company, newest first")
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the order date; `q` matches the customer name; `status` is `draft` (not marked for deletion), `invoiced` or `marked`; pass the last id of a page as `cursor`.");
+
+        group.MapGet("/orders/{id:guid}", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var result = await sales.GetOrderAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .WithSummary("Reads one sales order");
+
+        group.MapPost("/orders", async (OrderBody body, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.CreateOrderAsync(parsed.Value, cancellationToken);
+                return result.IsSuccess ? OrderCreated(result.Value) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .Idempotent<OrderView>("sales", OrderCreated)
+            .WithSummary("Creates a draft sales order")
+            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+
+        group.MapPut("/orders/{id:guid}", async (
+                Guid id,
+                OrderBody body,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.UpdateOrderAsync(id, parsed.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Changes a draft sales order")
+            .WithDescription("An invoiced order is not changed.");
+
+        group.MapDelete("/orders/{id:guid}", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var result = await sales.DeleteOrderAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.NoContent() : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Deletes a draft sales order");
+
+        group.MapPost("/orders/{id:guid}/mark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+                MarkOrderAsync(sales, id, marked: true, cancellationToken))
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Marks a draft sales order for deletion")
+            .WithDescription("The order stays in the journal and stays editable, but is not invoiced until it is unmarked. Repeating the call changes nothing; an invoiced order is refused with 409.");
+
+        group.MapPost("/orders/{id:guid}/unmark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+                MarkOrderAsync(sales, id, marked: false, cancellationToken))
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Removes the deletion mark from a draft sales order")
+            .WithDescription("Repeating the call changes nothing.");
+
+        group.MapPost("/orders/{id:guid}/invoice", async (
+                Guid id,
+                InvoiceOrderBody body,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                if (SalesWire.Date(body.IssueDate, "issue date", "/issueDate", out var issueDate) is { } invalid)
+                {
+                    return SalesProblems.Failure(invalid);
+                }
+
+                DateOnly? saleDate = null;
+                if (body.SaleDate is not null)
+                {
+                    if (SalesWire.Date(body.SaleDate, "sale date", "/saleDate", out var parsed) is { } error)
+                    {
+                        return SalesProblems.Failure(error);
+                    }
+
+                    saleDate = parsed;
+                }
+
+                var result = await sales.InvoiceOrderAsync(
+                    id,
+                    new InvoiceOrderInput(issueDate, saleDate, body.WarehouseId ?? Guid.Empty),
+                    cancellationToken);
+                return result.IsSuccess
+                    ? Results.Created($"/api/sales/invoices/{result.Value.Id}", SalesWire.Response(result.Value))
+                    : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Turns a draft order into a draft invoice");
+
+        group.MapGet("/invoices", async (
+                string? kind,
+                string? status,
+                Guid? customerId,
+                int? limit,
+                Guid? cursor,
+                DateOnly? from,
+                DateOnly? to,
+                string? q,
+                Guid? warehouseId,
+                Guid? correctsInvoiceId,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await sales.ListInvoicesAsync(
+                    new InvoiceFilter(kind, status, customerId, limit ?? 50, cursor, from, to, q, warehouseId, CorrectsInvoiceId: correctsInvoiceId),
+                    cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(result.Value.Select(SalesWire.Response))
+                    : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .WithSummary("Lists the invoices and credit notes of the company, newest first")
+            .WithDescription("`status` is `draft` (not marked for deletion), `posted` or `marked`; `from` and `to` (yyyy-MM-dd, inclusive) bound the issue date; `q` matches the number, the printed buyer name or the customer name; `warehouseId` is the issuing warehouse; `correctsInvoiceId` keeps the credit notes of that one invoice (the document structure); pass the last id of a page as `cursor`.");
+
+        group.MapGet("/invoices/{id:guid}", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var result = await sales.GetInvoiceAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .WithSummary("Reads one invoice or credit note");
+
+        group.MapGet("/invoices/{id:guid}/availability", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var result = await sales.InvoiceAvailabilityAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .RequirePermission(InventoryPermissions.Read)
+            .WithSummary("Compares a draft invoice's goods with what is free in its warehouse")
+            .WithDescription("Per goods product: requested, on hand, reserved by other open orders and draft invoices made from orders, and free (on hand minus reserved). `short` is true when a line asks for more than is free. It only warns: posting is never refused for a reservation. A posted invoice or a credit note returns no lines.");
+
+        group.MapGet("/invoices/{id:guid}/pdf", async (
+                Guid id,
+                IInvoiceDocuments documents,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.GetPdfAsync(id, cancellationToken);
+                return result.IsSuccess
+                    ? Results.File(result.Value.Content, "application/pdf", result.Value.FileName)
+                    : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .WithSummary("Downloads the PDF of a posted invoice or credit note")
+            .WithDescription("The first download stores the rendered document and its SHA-256; every later download serves those bytes after verifying the hash.");
+
+        group.MapGet("/invoices/{id:guid}/pdf-preview", async (
+                Guid id,
+                IInvoiceDocuments documents,
+                HttpContext http,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.GetDraftPreviewAsync(id, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return SalesProblems.Failure(result.Error!);
+                }
+
+                // A preview is a fresh picture of a draft that may change next second: no cache may keep it.
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers.ContentDisposition = $"inline; filename=\"{result.Value.FileName}\"";
+                return Results.File(result.Value.Content, "application/pdf");
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .WithSummary("Previews a draft invoice or credit note as a PDF with a QARALAMA watermark and no number")
+            .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf.");
+
+        group.MapPost("/invoices", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.CreateInvoiceAsync(parsed.Value, cancellationToken);
+                return result.IsSuccess ? InvoiceCreated(result.Value) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .Idempotent<InvoiceView>("sales", InvoiceCreated)
+            .WithSummary("Creates a draft invoice")
+            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+
+        group.MapPost("/invoices/preview", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.PreviewInvoiceAsync(parsed.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Preview(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Prices an invoice body without saving it")
+            .WithDescription("Takes the create body and returns net, VAT and gross per line, in total and per VAT rate, as decimal strings, "
+                + "computed exactly as create and posting compute them. It writes nothing. It needs the issue date and at least one line "
+                + "with an active product; the customer and the warehouse are not checked, because they change no amount.");
+
+        group.MapPut("/invoices/{id:guid}", async (
+                Guid id,
+                InvoiceBody body,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.UpdateInvoiceAsync(id, parsed.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Changes a draft invoice")
+            .WithDescription("A posted invoice is immutable; correct it with a credit note.");
+
+        group.MapPost("/invoices/{id:guid}/credit-notes", async (
+                Guid id,
+                CreditNoteBody body,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.CreateCreditNoteAsync(id, parsed.Value, cancellationToken);
+                return result.IsSuccess ? InvoiceCreated(result.Value) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Credit)
+            .Idempotent<InvoiceView>("sales", InvoiceCreated)
+            .WithSummary("Creates a draft credit note for a posted invoice")
+            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+
+        group.MapPost("/invoices/{id:guid}/mark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+                MarkInvoiceAsync(sales, id, marked: true, cancellationToken))
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Marks a draft invoice or credit note for deletion")
+            .WithDescription("The draft stays in the journal and stays editable, but is not posted until it is unmarked; no number is taken. Repeating the call changes nothing; a posted document is refused with 409.");
+
+        group.MapPost("/invoices/{id:guid}/unmark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+                MarkInvoiceAsync(sales, id, marked: false, cancellationToken))
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Removes the deletion mark from a draft invoice or credit note")
+            .WithDescription("Repeating the call changes nothing.");
+
+        group.MapPost("/invoices/{id:guid}/send", async (
+                Guid id,
+                JsonElement? body,
+                IInvoiceSender sender,
+                CancellationToken cancellationToken) =>
+            {
+                // The recipient is the buyer snapshot; a client that names one is refused instead of silently overridden. The scan is
+                // case-insensitive because JSON property names are, and `To` must not slip past the refusal.
+                if (body is { ValueKind: JsonValueKind.Object } document
+                    && document.EnumerateObject().Any(property => string.Equals(property.Name, "to", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return SalesProblems.Failure(new Error(
+                        "sales.recipient_override_forbidden",
+                        "The document goes to the buyer's address on the invoice; the request cannot name another one."));
+                }
+
+                var result = await sender.SendAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Accepted() : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Send)
+            .WithSummary("Sends a posted invoice or credit note to its buyer")
+            .WithDescription("Both the sender's and the company owner's email addresses must be confirmed; three sends per invoice per day and the instance caps apply.");
+
+        group.MapPost("/invoices/{id:guid}/post", async (
+                Guid id,
+                HttpContext context,
+                ISalesService sales,
+                IAuthorizationService authorization,
+                CancellationToken cancellationToken) =>
+            {
+                // Posting an invoice asks for sales.post; a credit note is money out, so it also asks for sales.credit (Q16-B). The
+                // route cannot express a permission that depends on the document kind, hence the look and the check here.
+                var invoice = await sales.GetInvoiceAsync(id, cancellationToken);
+                if (invoice.IsFailure)
+                {
+                    return SalesProblems.Failure(invoice.Error!);
+                }
+
+                if (invoice.Value.Kind == "credit_note"
+                    && !await authorization.HasPermissionAsync(context.User, SalesPermissions.Credit))
+                {
+                    return SalesProblems.Failure(new Error(
+                        "sales.credit_required",
+                        "Posting a credit note needs the credit permission; posting an invoice does not."));
+                }
+
+                var result = await sales.PostAsync(id, cancellationToken);
+                return result.IsSuccess ? Posted(result.Value) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Post)
+            .Idempotent<InvoiceView>("sales", Posted)
+            .WithSummary("Posts a draft invoice or credit note")
+            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction.");
+
+        return group;
+    }
+
+    private static async Task<IResult> MarkOrderAsync(ISalesService sales, Guid id, bool marked, CancellationToken cancellationToken)
+    {
+        var result = await sales.SetOrderDeletionMarkAsync(id, marked, cancellationToken);
+        return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+    }
+
+    private static async Task<IResult> MarkInvoiceAsync(ISalesService sales, Guid id, bool marked, CancellationToken cancellationToken)
+    {
+        var result = await sales.SetInvoiceDeletionMarkAsync(id, marked, cancellationToken);
+        return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+    }
+
+    // The success answers of the keyed routes: each command records exactly this into its key row, inside its own transaction.
+    private static IResult OrderCreated(OrderView order) =>
+        Results.Created($"/api/sales/orders/{order.Id}", SalesWire.Response(order));
+
+    private static IResult InvoiceCreated(InvoiceView invoice) =>
+        Results.Created($"/api/sales/invoices/{invoice.Id}", SalesWire.Response(invoice));
+
+    private static IResult Posted(InvoiceView invoice) => Results.Ok(SalesWire.Response(invoice));
+
+    private static Result<OrderInput> Parse(OrderBody body)
+    {
+        if (SalesWire.Date(body.OrderDate, "order date", "/orderDate", out var orderDate) is { } invalid)
+        {
+            return Result.Failure<OrderInput>(invalid);
+        }
+
+        var lines = new List<OrderLineInput>();
+        for (var index = 0; index < (body.Lines?.Count ?? 0); index++)
+        {
+            var line = body.Lines![index];
+            if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } error)
+            {
+                return Result.Failure<OrderInput>(error);
+            }
+
+            if (SalesWire.Amount(line.UnitPrice, "unit price", $"/lines/{index}/unitPrice", out var unitPrice) is { } priceError)
+            {
+                return Result.Failure<OrderInput>(priceError);
+            }
+
+            decimal? discount = null;
+            if (SalesWire.Present(line.DiscountPercent))
+            {
+                if (SalesWire.Amount(line.DiscountPercent, "discount", $"/lines/{index}/discountPercent", out var parsed) is { } discountError)
+                {
+                    return Result.Failure<OrderInput>(discountError);
+                }
+
+                discount = parsed;
+            }
+
+            lines.Add(new OrderLineInput(line.ProductId, quantity, unitPrice, discount));
+        }
+
+        return Result.Success(new OrderInput(body.CustomerId, orderDate, lines, body.Version, body.WarehouseId, body.Comment));
+    }
+
+    private static Result<InvoiceInput> Parse(InvoiceBody body)
+    {
+        if (SalesWire.Date(body.IssueDate, "issue date", "/issueDate", out var issueDate) is { } invalid)
+        {
+            return Result.Failure<InvoiceInput>(invalid);
+        }
+
+        DateOnly? saleDate = null;
+        if (body.SaleDate is not null)
+        {
+            if (SalesWire.Date(body.SaleDate, "sale date", "/saleDate", out var parsed) is { } error)
+            {
+                return Result.Failure<InvoiceInput>(error);
+            }
+
+            saleDate = parsed;
+        }
+
+        DateOnly? dueDate = null;
+        if (body.DueDate is not null)
+        {
+            if (SalesWire.Date(body.DueDate, "due date", "/dueDate", out var parsed) is { } error)
+            {
+                return Result.Failure<InvoiceInput>(error);
+            }
+
+            dueDate = parsed;
+        }
+
+        var lines = new List<InvoiceLineInput>();
+        for (var index = 0; index < (body.Lines?.Count ?? 0); index++)
+        {
+            var line = body.Lines![index];
+            if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } quantityError)
+            {
+                return Result.Failure<InvoiceInput>(quantityError);
+            }
+
+            if (SalesWire.Amount(line.UnitPrice, "unit price", $"/lines/{index}/unitPrice", out var unitPrice) is { } priceError)
+            {
+                return Result.Failure<InvoiceInput>(priceError);
+            }
+
+            decimal? discount = null;
+            if (SalesWire.Present(line.DiscountPercent))
+            {
+                if (SalesWire.Amount(line.DiscountPercent, "discount", $"/lines/{index}/discountPercent", out var parsed) is { } discountError)
+                {
+                    return Result.Failure<InvoiceInput>(discountError);
+                }
+
+                discount = parsed;
+            }
+
+            lines.Add(new InvoiceLineInput(line.ProductId, quantity, unitPrice, discount));
+        }
+
+        return Result.Success(new InvoiceInput(
+            body.CustomerId,
+            issueDate,
+            saleDate,
+            body.WarehouseId,
+            lines,
+            body.ExemptionBasis,
+            dueDate,
+            body.Version,
+            body.Comment));
+    }
+
+    private static Result<CreditNoteInput> Parse(CreditNoteBody body)
+    {
+        DateOnly? issueDate = null;
+        if (body.IssueDate is not null)
+        {
+            if (SalesWire.Date(body.IssueDate, "issue date", "/issueDate", out var parsed) is { } error)
+            {
+                return Result.Failure<CreditNoteInput>(error);
+            }
+
+            issueDate = parsed;
+        }
+
+        CreditKind kind;
+        switch (body.Kind)
+        {
+            case null or "return":
+                kind = CreditKind.Return;
+                break;
+            case "price":
+                kind = CreditKind.Price;
+                break;
+            default:
+                return Result.Failure<CreditNoteInput>(new Error(
+                    "sales.credit_kind_invalid",
+                    "A credit note kind is 'return' or 'price'.",
+                    new Dictionary<string, IReadOnlyList<string>> { ["/kind"] = ["A credit note kind is 'return' or 'price'."] }));
+        }
+
+        var lines = new List<CreditLineInput>();
+        for (var index = 0; index < (body.Lines?.Count ?? 0); index++)
+        {
+            var line = body.Lines![index];
+            if (kind == CreditKind.Price)
+            {
+                // A price change covers everything still on the line, so the service supplies the quantity; a client cannot shrink it.
+                if (SalesWire.Present(line.Quantity))
+                {
+                    return Result.Failure<CreditNoteInput>(Field(
+                        "A price change covers what is left on the line; it names no quantity.",
+                        $"/lines/{index}/quantity"));
+                }
+
+                if (SalesWire.Amount(line.NewUnitPrice, "new unit price", $"/lines/{index}/newUnitPrice", out var price) is { } badPrice)
+                {
+                    return Result.Failure<CreditNoteInput>(badPrice);
+                }
+
+                lines.Add(new CreditLineInput(line.InvoiceLineId, 0m, price));
+                continue;
+            }
+
+            if (SalesWire.Present(line.NewUnitPrice))
+            {
+                return Result.Failure<CreditNoteInput>(Field(
+                    "A return keeps the line's price; a new unit price needs kind 'price'.",
+                    $"/lines/{index}/newUnitPrice"));
+            }
+
+            if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } invalid)
+            {
+                return Result.Failure<CreditNoteInput>(invalid);
+            }
+
+            lines.Add(new CreditLineInput(line.InvoiceLineId, quantity));
+        }
+
+        return Result.Success(new CreditNoteInput(issueDate, lines, kind));
+    }
+
+    private static Error Field(string message, string field) =>
+        new("sales.lines_invalid", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+}

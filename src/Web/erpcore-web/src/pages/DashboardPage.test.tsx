@@ -1,0 +1,190 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
+import { WindowContext } from '../components/windowContext'
+import { DashboardPage } from './DashboardPage'
+
+/* The dashboard was English in every language. The data below carries no English word, so any hit is the page's own. */
+
+const ENGLISH =
+  /\b(dashboard|key|figures|loading|as of|updated|refresh|period|sales|last|month|open|overdue|receivables|stock|value|out of|customers?|share|other|attention|draft|journal|table|chart)\b/i
+
+const dashboard = {
+  currency: 'AZN',
+  today: '2026-12-14',
+  sales: { thisMonth: '10.00', lastMonth: '20.00', trend: [{ month: '2026-12', amount: '10.00' }] },
+  receivables: { open: '5.00', overdue: '1.00' },
+  stock: { value: '7.00', outOfStockProducts: 2 },
+}
+
+const customer = (key: string, label: string, net: string) => ({ key, label, net, vat: '0', gross: net, quantity: '1' })
+
+// Six customers in the order of their keys, not of their sales: 100 + 600 + 50 + 30 + 120 + 100 = 1000.
+const salesByCustomer = {
+  currency: 'AZN',
+  from: '2026-12-01',
+  to: '2026-12-14',
+  groupBy: 'customer',
+  rows: [
+    customer('a', 'Alfa', '100.00'),
+    customer('b', 'Beta', '600.00'),
+    customer('c', 'Gamma', '50.00'),
+    customer('d', 'Delta', '30.00'),
+    customer('e', 'Epsilon', '120.00'),
+    customer('f', 'Zeta', '100.00'),
+  ],
+  totals: { net: '1000.00', vat: '0', gross: '1000.00', quantity: '6' },
+  nextCursor: null,
+}
+
+/** The API of a member who may read everything, with two draft invoices and no posting error. */
+function answer(url: string): unknown {
+  if (url.startsWith('/api/reporting/dashboard')) return dashboard
+  if (url.startsWith('/api/reporting/sales')) return salesByCustomer
+  if (url.startsWith('/api/sales/invoices')) return [{ id: '1' }, { id: '2' }]
+  return []
+}
+
+function stubApi(respond: (url: string) => unknown = answer) {
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const body = respond(String(input))
+    return body === undefined ? new Response('', { status: 403 }) : new Response(JSON.stringify(body), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+function renderInAzerbaijani(onOpen?: (sectionId: string, itemId: string) => void) {
+  return render(
+    <IntlProvider locale="az" messages={az}>
+      <DashboardPage onOpen={onOpen} />
+    </IntlProvider>,
+  )
+}
+
+describe('DashboardPage (GH #472)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('says it is loading in Azerbaijani', async () => {
+    stubApi()
+    renderInAzerbaijani()
+
+    expect(screen.getByText('Göstəricilər yüklənir…')).toBeTruthy()
+    await screen.findByRole('heading', { level: 2 })
+  })
+
+  it('names the page, the cards and the chart in Azerbaijani', async () => {
+    stubApi()
+    const { container } = renderInAzerbaijani(() => {})
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Əsas göstəricilər' })).toBeTruthy()
+    await screen.findByRole('table')
+    await screen.findByText('qaralama faktura keçirilməyib')
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
+      'Satış, dekabr',
+      'Satış, noyabr',
+      'Açıq debitor borcları',
+      'Anbarın dəyəri',
+      'Satış, son 12 ay',
+      'Diqqət tələb edir',
+      'Ən böyük müştərilər, dekabr',
+    ])
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Aylar üzrə satış (AZN)')
+    expect(container.textContent).not.toMatch(ENGLISH)
+  })
+
+  it('names the five largest customers by sales and sums the others', async () => {
+    stubApi()
+    renderInAzerbaijani()
+
+    const rows = within(await screen.findByRole('table'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => Array.from(row.children, (cell) => cell.textContent))
+    expect(rows).toEqual([
+      ['Beta', '600,00', '60'],
+      ['Epsilon', '120,00', '12'],
+      ['Alfa', '100,00', '10'],
+      ['Zeta', '100,00', '10'],
+      ['Gamma', '50,00', '5'],
+      ['Qalan 1 müştəri', '30,00', '3'],
+    ])
+  })
+
+  it('leads from what needs attention to the screen that settles it', async () => {
+    stubApi()
+    const onOpen = vi.fn()
+    renderInAzerbaijani(onOpen)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'qaralama faktura keçirilməyib' }))
+
+    expect(onOpen).toHaveBeenCalledWith('sales', 'sales.documents')
+  })
+
+  // A part the member may not read is refused by the server: it is left out, and "nothing needs attention" is not claimed.
+  it('leaves out what the member may not read', async () => {
+    stubApi((url) => (url.startsWith('/api/reporting/dashboard') ? { ...dashboard, sales: null } : url.startsWith('/api/sales') ? undefined : []))
+    renderInAzerbaijani()
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'Diqqət tələb edir' })).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(screen.queryByText('Hazırda diqqət tələb edən bir şey yoxdur.')).toBeNull()
+  })
+
+  it('reads a past month as of its last day', async () => {
+    const fetch = stubApi()
+    renderInAzerbaijani()
+    const period = await screen.findByRole('combobox')
+
+    fireEvent.change(period, { target: { value: '2026-02' } })
+
+    await waitFor(() => expect(fetch.mock.calls.map(([url]) => String(url))).toContain('/api/reporting/dashboard?asOf=2026-02-28'))
+  })
+
+  it('shows the chart figures as a table', async () => {
+    stubApi((url) => (url.startsWith('/api/reporting/sales') ? undefined : answer(url)))
+    renderInAzerbaijani()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cədvəl kimi göstər' }))
+
+    expect(within(screen.getByRole('table')).getByRole('row', { name: /dek 2026/ }).textContent).toBe('dek 202610,00')
+    expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  // GH #477: the window stays mounted, so coming back to it has to read the figures again.
+  it('opens the chart on the newest months where the screen shows only part of it', async () => {
+    // jsdom lays nothing out, so the chart is given a width it can be scrolled across.
+    const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(544)
+    stubApi()
+    renderInAzerbaijani()
+
+    const chart = await screen.findByRole('img')
+
+    await waitFor(() => expect(chart.parentElement?.scrollLeft).toBe(544))
+    width.mockRestore()
+  })
+
+  it('reads the figures again when its window is shown again', async () => {
+    let open = '5.00'
+    stubApi((url) => (url.startsWith('/api/reporting/dashboard') ? { ...dashboard, receivables: { open, overdue: '1.00' } } : answer(url)))
+    const at = (visit: number) => (
+      <IntlProvider locale="az" messages={az}>
+        <WindowContext.Provider value={{ key: 'dashboard', shown: true, visit }}>
+          <DashboardPage />
+        </WindowContext.Provider>
+      </IntlProvider>
+    )
+    const { rerender } = render(at(0))
+    expect(await screen.findByText(/^5[.,]00/)).toBeTruthy()
+
+    open = '8.00'
+    rerender(at(1))
+
+    expect(await screen.findByText(/^8[.,]00/)).toBeTruthy()
+  })
+})

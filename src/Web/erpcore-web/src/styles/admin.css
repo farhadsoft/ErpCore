@@ -1,0 +1,371 @@
+/* Users and roles, the settings tabs and the audit log. */
+
+.admin-card {
+  margin-block: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  font-size: var(--text-13);
+}
+
+.admin-card h3 {
+  margin-block: 0 var(--space-2);
+  font-size: var(--text-14);
+}
+
+/* Users and roles. */
+.member-invite-fields,
+.member-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.member-invite-fields > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.member-invite-fields > label input {
+  inline-size: 17rem;
+  max-inline-size: 100%;
+}
+
+.member-invite fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A floated legend takes part in the row instead of sitting on the fieldset's edge. */
+.member-invite legend {
+  float: inline-start;
+  padding: 0;
+}
+
+.member-invite fieldset label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.member-invite-actions {
+  margin-block-start: var(--space-3);
+}
+
+.member-invite-actions p {
+  margin: 0;
+}
+
+.member-state[data-status='active'] {
+  color: var(--green);
+}
+
+.member-state[data-status='pending'] {
+  color: var(--accent);
+}
+
+.member-state[data-status='expired'] {
+  color: var(--amber);
+}
+
+.member-state[data-status='disabled'] {
+  color: var(--ink-3);
+}
+
+.member-state[data-status='revoked'] {
+  color: var(--red);
+}
+
+.state-icon .member-clock {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.member-actions .journal-button {
+  min-height: 24px;
+  padding-inline: var(--space-2);
+}
+
+/* Audit log: the filters in one card, then a row for each entry that opens to its changes. */
+.audit .journal-heading p {
+  margin: 0;
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.audit-filters label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.audit-filters :is(input, select) {
+  min-height: var(--input);
+  max-inline-size: 100%;
+}
+
+.audit-filter-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.audit .admin-card .journal-filters {
+  margin-block-end: 0;
+}
+
+.audit .audit-table {
+  inline-size: 100%;
+}
+
+/* Detail rows would upset the count of even rows, so each entry says itself whether it is striped. */
+.audit.journal .audit-table > tbody > tr:nth-child(even) {
+  background: var(--surface);
+}
+
+.audit.journal .audit-table > tbody > tr.audit-entry.alt {
+  background: var(--sunken);
+}
+
+.audit.journal .audit-table > tbody > tr.audit-entry:hover {
+  background: var(--panel);
+}
+
+.audit.journal .audit-table > tbody > tr.audit-entry.open {
+  background: var(--accent-tint);
+}
+
+.audit.journal .audit-table > tbody > tr.audit-entry {
+  cursor: pointer;
+}
+
+/* Words stay whole in the columns; only a long value in a change may break anywhere. */
+.audit.journal .audit-table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.audit.journal .audit-changes td + td {
+  overflow-wrap: anywhere;
+}
+
+/* A record's id is long; its whole value is in the title and in the opened details. */
+.audit.journal .audit-table td.audit-record-id {
+  max-inline-size: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The changed fields stay on one line; the opened row lists every one. */
+.audit.journal .audit-table td.audit-fields {
+  max-inline-size: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audit.journal .audit-table td.date {
+  white-space: nowrap;
+}
+
+.audit.journal .audit-table > tbody > tr.audit-detail,
+.audit.journal .audit-table > tbody > tr.audit-detail:hover {
+  background: var(--panel);
+  cursor: auto;
+}
+
+.audit.journal .audit-table > tbody > tr.audit-detail > td {
+  padding: var(--space-3) var(--space-3) var(--space-3) 48px;
+}
+
+.audit.journal .audit-changes {
+  inline-size: min(100%, 48rem);
+  margin: 0;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.audit.journal .audit-changes tbody tr {
+  background: var(--surface);
+  cursor: auto;
+}
+
+.audit-record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-block: var(--space-2) 0;
+}
+
+.audit-toggle {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.audit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+  font-size: var(--text-13);
+}
+
+.audit-note {
+  margin-inline-start: auto;
+}
+
+.members .journal-legend {
+  margin-block-start: var(--space-2);
+}
+
+/* Settings: boxed tabs on a white panel, fields with their names beside them. */
+.settings .document-tabs [role='tab'] {
+  border: 1px solid var(--rule);
+  border-block-end: 0;
+  border-radius: var(--radius-1) var(--radius-1) 0 0;
+  background: var(--sunken);
+}
+
+.settings .document-tabs [role='tab'][aria-selected='true'] {
+  box-shadow: inset 0 2px 0 var(--mark);
+  background: var(--surface);
+}
+
+.settings [role='tabpanel'] {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--rule);
+  border-block-start: 0;
+  background: var(--surface);
+  font-size: var(--text-13);
+}
+
+.settings .list-toolbar {
+  margin-block: 0 var(--space-4);
+  background: var(--panel);
+}
+
+.settings h3 {
+  margin-block: 0 var(--space-3);
+  font-size: var(--text-14);
+}
+
+.settings-unsaved {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.settings-unsaved::before {
+  content: '';
+  display: inline-block;
+  inline-size: 12px;
+  block-size: 11px;
+  margin-inline-end: var(--space-2);
+  background: currentcolor;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.settings-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-4) var(--space-6);
+}
+
+.settings-columns label:not(.journal-toggle) {
+  display: grid;
+  grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.settings-columns input[type='text'] {
+  box-sizing: border-box;
+  inline-size: 100%;
+}
+
+@media (max-width: 600px) {
+  .settings-columns label:not(.journal-toggle) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-logo {
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--rule);
+}
+
+.settings-logo-box {
+  box-sizing: border-box;
+  inline-size: 200px;
+  max-inline-size: 100%;
+  padding: var(--space-5) var(--space-3);
+  border: 1px dashed var(--field);
+  background: var(--panel);
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.settings-formats > :first-child {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  align-content: start;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+/* The choice of mode and the presets head the columns. */
+.settings-formats > :first-child > :first-child,
+.settings-formats > :first-child > [role='group'] {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.settings-formats fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+}
+
+.settings-formats legend {
+  font-weight: 600;
+}
+
+.settings-formats .document-header {
+  margin-block: var(--space-2);
+}
+
+/* The rate table is a few rows: it does not keep a journal's height. */
+.settings .records.journal {
+  min-block-size: 0;
+}
+
+.settings .vat-table {
+  inline-size: min(100%, 52rem);
+}

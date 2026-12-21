@@ -1,0 +1,314 @@
+name: ci
+on:
+  push:
+    # Branch work is tested only by its pull request's run: a branch push started a second run whose checks shadowed
+    # the PR's. A main push reaches the `changes` job; which suites then run is decided by the paths it sees.
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # The nightly run is the backstop for a filter that guessed wrong: it runs every job, on main, with no path filter.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  # A superseded pull-request run dies at once; a main run is never cancelled half-way, it is the record of what shipped.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  # Decides what the push touched. A path filter lives here, at job level, and never in `on.push.paths`: a workflow skipped by
+  # `paths` leaves its required checks pending forever, while a skipped job reports "skipped" and satisfies them.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs: ${{ steps.pick.outputs.docs }}
+      web: ${{ steps.pick.outputs.web }}
+      dotnet: ${{ steps.pick.outputs.dotnet }}
+      docker: ${{ steps.pick.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      # The GitHub organisation named after the product belongs to someone else: images and repository links are
+      # farhadsoft's. It sits in this job because this one runs on every pull request and is a required check, so a
+      # docs-only or deploy-only change cannot slip past it. The dots are escaped, so the pattern never matches itself.
+      - name: No reference to a foreign GitHub organisation
+        shell: bash
+        run: |
+          set -uo pipefail
+          status=0
+          git grep -niIE 'ghcr\.io/(erpcore|\$\{[^}]*-erpcore\})|github\.com[/:]erpcore(/|$)' || status=$?
+          if [ "$status" -eq 1 ]; then exit 0; fi
+          echo "::error::These lines name an organisation that is not ours (or the search failed). Use farhadsoft."
+          exit 1
+      - id: pick
+        shell: bash
+        run: |
+          set -euo pipefail
+          everything() { printf 'docs=true\nweb=true\ndotnet=true\ndocker=true\n' >> "$GITHUB_OUTPUT"; }
+
+          # A manual run and the nightly test everything on purpose.
+          case "${{ github.event_name }}" in push|pull_request) ;; *) everything; exit 0 ;; esac
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # The PR is checked out as its merge commit: first parent = the base branch, so HEAD^1..HEAD is what the PR adds
+            # (a web-only PR ran the whole .NET suite). No second parent means no merge commit: run everything.
+            if ! git rev-parse -q --verify "HEAD^2" >/dev/null; then everything; exit 0; fi
+            before=$(git rev-parse HEAD^1)
+          else
+            before="${{ github.event.before }}"
+            # A force-push loses its base; a new branch has none. Both fall back to the merge base with main, which is what the
+            # branch adds. When even that is unknown, run everything rather than guess.
+            if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+              git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main || true
+              before=$(git merge-base origin/main HEAD 2>/dev/null || true)
+              if [ -z "$before" ]; then everything; exit 0; fi
+            fi
+          fi
+
+          docs=false; web=false; dotnet=false; docker=false
+          # The whole push, not only its tip: a push that mixes Markdown with code runs the suites.
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              .github/*|scripts/test.sh) docs=true; web=true; dotnet=true; docker=true ;;
+              # A `.md` under src/ can be an EmbeddedResource (Sales embeds a SOURCES.md), so the source arms come first: only
+              # Markdown outside src/ and tests/ is provably inert.
+              src/Web/*) web=true; docker=true ;;
+              src/*) dotnet=true; docker=true ;;
+              # Tests ship in no image: the Dockerfile copies the src, schemas and templates trees plus the root build files.
+              tests/*) dotnet=true ;;
+              # NetworkRetentionScheduleTests reads this page: the one docs file a .NET test depends on.
+              docs/self-hosting.md) docs=true; dotnet=true ;;
+              *.md|docs/*|ROADMAP.md|CLAUDE.md) docs=true ;;
+              deploy/*|Dockerfile|scripts/smoke-image.sh) docker=true ;;
+              # The image restores and builds with these: a version bump or SDK pin can break it as surely as a .cs file.
+              Directory.*.props|*.slnx|global.json) dotnet=true; docker=true ;;
+              *) everything; exit 0 ;;
+            esac
+          # --no-renames: a file moved out of src/ must count as a src/ change, not only as its new docs/ path.
+          done <<< "$(git diff --no-renames --name-only "$before" HEAD)"
+
+          # An empty diff (a merge-base that equals the head, an --allow-empty commit) must not skip every suite: that is a push
+          # nobody would notice going red. No recognised path means "run everything".
+          if [ "$docs$web$dotnet$docker" = "falsefalsefalsefalse" ]; then everything; exit 0; fi
+
+          printf 'docs=%s\nweb=%s\ndotnet=%s\ndocker=%s\n' "$docs" "$web" "$dotnet" "$docker" >> "$GITHUB_OUTPUT"
+  # The only job a docs-only push runs. Seconds, not minutes; a link that does not resolve is a warning, never a red run.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Check relative links in the changed Markdown
+        shell: bash
+        run: |
+          set -uo pipefail
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main || true
+            before=$(git merge-base origin/main HEAD 2>/dev/null || echo HEAD^)
+          fi
+          files=$(git diff --name-only "$before" HEAD -- '*.md' 2>/dev/null || git show --pretty=format: --name-only HEAD -- '*.md')
+          if [ -z "$files" ]; then echo "No Markdown in this push; nothing to check."; exit 0; fi
+          echo "$files"
+          broken=0
+          while IFS= read -r file; do
+            while read -r link; do
+              case "$link" in http*|mailto:*|/*|\#*) continue ;; esac
+              if [ ! -e "$link" ] && [ ! -e "$(dirname "$file")/$link" ]; then
+                echo "::warning file=$file::$link does not resolve"
+                broken=$((broken + 1))
+              fi
+            done < <(grep -oE '\]\([^)#]+' "$file" 2>/dev/null | sed 's/^](//' || true)
+          done < <(printf '%s\n' "$files")
+          echo "Checked; $broken unresolved link(s) reported as warnings."
+  # .NET runs as one build and parallel test jobs on separate runners: a 2-core runner gains nothing from more processes,
+  # more runners do. The test jobs download the build and compile nothing.
+  dotnet-build:
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      # No lock files, so setup-dotnet's own cache does not apply; the key is every file that decides the package graph.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      # Every test project's bin and obj (`dotnet test --no-build` reads obj). The projects share most assemblies, so a long-window
+      # zstd turns about 1.4 GB into about 50 MB; tar also keeps the file modes that an artifact upload drops.
+      - name: Pack the test outputs
+        run: find tests -type d \( -name bin -o -name obj \) -prune -print0 | tar --null -cf - -T - | zstd -q -T0 -3 --long=30 -o test-outputs.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dotnet-test-outputs
+          path: test-outputs.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  dotnet-unit:
+    needs: [changes, dotnet-build]
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TEST_MODE: --non-integration
+    steps: &dotnet-test-steps
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      # `dotnet test` loads the test platform's MSBuild targets from the package folder, so the packages must be there.
+      - uses: actions/cache/restore@v6
+        id: nuget
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+      - if: steps.nuget.outputs.cache-hit != 'true'
+        run: dotnet restore
+      - uses: actions/download-artifact@v8
+        with:
+          name: dotnet-test-outputs
+      - run: zstd -q -dc --long=30 test-outputs.tar.zst | tar -xf - && rm test-outputs.tar.zst
+      - run: CONFIGURATION=Release scripts/test.sh "$TEST_MODE"
+  # The shard count is the length of this list and nothing else; test.sh splits the classes the same way on every runner.
+  dotnet-integration:
+    needs: [changes, dotnet-build]
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # Every shard has its own runner and its own PostgreSQL; no database is shared across jobs. The durability flags are the ones
+    # Testcontainers.PostgreSql sets for local runs (the server is thrown away with the job), and 300 connections leave room for
+    # test classes running side by side in one shard.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        command: -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c max_connections=300
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_MODE: --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # PostgresFixture uses this server instead of starting a Testcontainers one (tests/ErpCore.IntegrationTests/PostgresFixture.cs).
+      ERPCORE_TEST_PG: Host=localhost;Port=5432;Username=postgres;Password=postgres;Database=postgres
+    steps: *dotnet-test-steps
+  # ArchUnitNET misses dependencies in Release builds, so the architecture tests run in Debug too, with their own build, in parallel.
+  dotnet-arch:
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: dotnet test --project tests/ErpCore.ArchitectureTests -c Debug
+  # The required check `dotnet`. Green only when every .NET job succeeded, or when all of them were skipped because nothing .NET
+  # changed. Never the default `if` or `!cancelled()`: a skipped required check counts as passed, so a skip here must be impossible.
+  dotnet:
+    needs: [changes, dotnet-build, dotnet-unit, dotnet-integration, dotnet-arch]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every .NET job
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOTNET: ${{ needs.changes.outputs.dotnet }}
+          RESULTS: build=${{ needs.dotnet-build.result }} unit=${{ needs.dotnet-unit.result }} integration=${{ needs.dotnet-integration.result }} arch=${{ needs.dotnet-arch.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES dotnet=$DOTNET $RESULTS"
+          if [ "$CHANGES" != success ]; then echo "::error::the changes job did not succeed ($CHANGES)"; exit 1; fi
+          if [ "$DOTNET" = true ]; then want=success; else want=skipped; fi
+          for r in $RESULTS; do
+            if [ "${r#*=}" != "$want" ]; then echo "::error::${r%%=*} is ${r#*=}, expected $want (dotnet=$DOTNET)"; exit 1; fi
+          done
+          echo "All .NET jobs: $want."
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Web/erpcore-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Web/erpcore-web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run lint:css
+      - run: npm test
+      - run: npm run build
+  # No `needs` on dotnet or web: the image build does not depend on test results and used to wait ~12 minutes for them.
+  docker:
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          # The SPA bundle and /api/build compare this value: without it both sides stay `dev` and a stale tab is never noticed.
+          build-args: |
+            APP_BUILD_ID=${{ github.sha }}
+          push: false
+          load: true
+          tags: erpcore:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # The published image failed to start with MissingPreBuiltTypesException and CI never ran it. This step boots the
+      # built image against a fresh postgres in Production and requires /health to go green and stay green.
+      - name: Smoke-run the image in Production
+        run: scripts/smoke-image.sh erpcore:ci
+  # The nightly's outcome lands in the tracker by itself: one open issue, commented on while it stays red.
+  nightly:
+    needs: [changes, docs, dotnet, web, docker]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          title="CI: the nightly run failed"
+          run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          existing=$(gh issue list --repo "${{ github.repository }}" --state open --search "nightly run failed in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "${{ github.repository }}" --body "Nightly red again: $run"
+          else
+            gh issue create --repo "${{ github.repository }}" --title "$title" --label tech-debt \
+              --body "The scheduled full run on main was red: $run. Fix it before the next task starts."
+          fi

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Modules\Sales\ErpCore.Modules.Sales\ErpCore.Modules.Sales.csproj" />
+  </ItemGroup>
+
+
+  <ItemGroup>
+    <PackageReference Include="FsCheck.Xunit.v3" />
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+
+</Project>

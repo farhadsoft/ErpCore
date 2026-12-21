@@ -1,0 +1,13 @@
+{
+  "description": "source is not a field.",
+  "calls": [
+    {
+      "name": "configure_base_field",
+      "arguments": {
+        "name": "source",
+        "hidden": true
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

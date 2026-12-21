@@ -1,0 +1,19 @@
+{
+  "description": "An extra parameter named constructor.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_a",
+        "type": "string",
+        "label": {
+          "en": "A"
+        },
+        "constructor": {
+          "prototype": {}
+        }
+      }
+    }
+  ],
+  "expectError": "ai.unknown_parameter"
+}

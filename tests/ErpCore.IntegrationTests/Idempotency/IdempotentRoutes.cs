@@ -1,0 +1,264 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ErpCore.Infrastructure.Idempotency;
+using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Sales;
+using ErpCore.Modules.Inventory.Infrastructure;
+using ErpCore.Modules.Payments.Infrastructure;
+using ErpCore.Modules.Sales.Infrastructure;
+using Npgsql;
+
+namespace ErpCore.IntegrationTests.Idempotency;
+
+/// <summary>
+/// Every route that accepts an <c>Idempotency-Key</c>, with what one company needs before it can be called and how to count what it
+/// did. The crash theory, the lock theory, the refusal theory and the coverage test all read this one table.
+/// </summary>
+internal sealed record IdempotentRoute(
+    string Name,
+    string Module,
+    Type Context,
+    string Route,
+    HttpStatusCode Success,
+    string IdProperty,
+    string IdTable,
+    Func<RouteWorld, Task<RouteCall>> Prepare)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>One prepared call: where, what, and the count of the command's effect in the company.</summary>
+internal sealed record RouteCall(string Path, object Body, Func<Task<long>> Effect);
+
+internal static class IdempotentRoutes
+{
+    public const string Today = "2026-11-28";
+
+    public static readonly IReadOnlyList<IdempotentRoute> All =
+    [
+        new("payments", "payments", typeof(PaymentsDbContext), "POST /api/payments/payments", HttpStatusCode.Created, "id", "payments.payments",
+            async world =>
+            {
+                var invoice = await world.PostedInvoiceAsync();
+                return new RouteCall(
+                    "/api/payments/payments",
+                    new { invoiceId = invoice, amount = "10.00", method = "bank", paymentDate = Today },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}' AND invoice_id = '{invoice}'"));
+            }),
+        new("orders", "sales", typeof(SalesDbContext), "POST /api/sales/orders", HttpStatusCode.Created, "id", "sales.orders",
+            async world =>
+            {
+                var customer = await world.CustomerAsync();
+                var product = await world.ProductAsync();
+                return new RouteCall(
+                    "/api/sales/orders",
+                    new
+                    {
+                        customerId = customer,
+                        orderDate = Today,
+                        lines = new[] { new { productId = product, quantity = "1", unitPrice = "10.00", discountPercent = "0" } },
+                    },
+                    () => world.CountAsync($"SELECT count(*) FROM sales.orders WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("invoices", "sales", typeof(SalesDbContext), "POST /api/sales/invoices", HttpStatusCode.Created, "id", "sales.invoices",
+            async world =>
+            {
+                var customer = await world.CustomerAsync();
+                var warehouse = await world.WarehouseAsync();
+                var product = await world.ProductAsync();
+                return new RouteCall(
+                    "/api/sales/invoices",
+                    new
+                    {
+                        customerId = customer,
+                        issueDate = Today,
+                        warehouseId = warehouse,
+                        lines = new[] { new { productId = product, quantity = "1", unitPrice = "10.00", discountPercent = "0" } },
+                    },
+                    () => world.CountAsync($"SELECT count(*) FROM sales.invoices WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("credit-notes", "sales", typeof(SalesDbContext), "POST /api/sales/invoices/{id:guid}/credit-notes", HttpStatusCode.Created, "id", "sales.invoices",
+            async world =>
+            {
+                var invoice = await world.PostedInvoiceAsync();
+                return new RouteCall(
+                    $"/api/sales/invoices/{invoice}/credit-notes",
+                    new { lines = new[] { new { invoiceLineId = world.PostedLine, quantity = "1" } } },
+                    () => world.CountAsync($"SELECT count(*) FROM sales.invoices WHERE tenant_id = '{world.Tenant}' AND corrects_invoice_id = '{invoice}'"));
+            }),
+        new("post", "sales", typeof(SalesDbContext), "POST /api/sales/invoices/{id:guid}/post", HttpStatusCode.OK, "id", "sales.invoices",
+            async world =>
+            {
+                var draft = await world.DraftAsync(3m);
+                return new RouteCall($"/api/sales/invoices/{draft}/post", new { }, world.InvoiceNumbersAsync);
+            }),
+        new("receipts", "inventory", typeof(InventoryDbContext), "POST /api/inventory/receipts", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
+            async world =>
+            {
+                var warehouse = await world.WarehouseAsync();
+                var product = await world.ProductAsync();
+                return new RouteCall(
+                    "/api/inventory/receipts",
+                    new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } },
+                    world.MovementsAsync);
+            }),
+        new("issues", "inventory", typeof(InventoryDbContext), "POST /api/inventory/issues", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
+            async world =>
+            {
+                var (warehouse, product) = await world.StockAsync();
+                return new RouteCall(
+                    "/api/inventory/issues",
+                    new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "2" } } },
+                    world.MovementsAsync);
+            }),
+        new("transfers", "inventory", typeof(InventoryDbContext), "POST /api/inventory/transfers", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
+            async world =>
+            {
+                var (warehouse, product) = await world.StockAsync();
+                var target = await world.SecondWarehouseAsync();
+                return new RouteCall(
+                    "/api/inventory/transfers",
+                    new { warehouseId = warehouse, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "2" } } },
+                    world.MovementsAsync);
+            }),
+        new("counts", "inventory", typeof(InventoryDbContext), "POST /api/inventory/counts", HttpStatusCode.Created, "id", "inventory.stock_counts",
+            async world =>
+            {
+                var warehouse = await world.WarehouseAsync();
+                var product = await world.ProductAsync();
+                return new RouteCall(
+                    "/api/inventory/counts",
+                    new { warehouseId = warehouse, lines = new[] { new { productId = product, countedQuantity = "3" } } },
+                    () => world.CountAsync($"SELECT count(*) FROM inventory.stock_counts WHERE tenant_id = '{world.Tenant}'"));
+            }),
+    ];
+
+    public static TheoryData<string> Names => [.. All.Select(route => route.Name)];
+
+    public static IdempotentRoute Named(string name) => All.Single(route => route.Name == name);
+
+    /// <summary>Sends one keyed call in the company's browser.</summary>
+    public static Task<HttpResponseMessage> SendAsync(SalesHarness company, RouteCall call, string key) =>
+        BffHarness.PostJsonAsync(company.Client, call.Path, call.Body, new Dictionary<string, string> { ["Idempotency-Key"] = key });
+}
+
+/// <summary>
+/// What one company holds before a route is called: a warehouse with ten units of one product received at 10.00, a customer, and on
+/// demand a second warehouse, a draft, and a posted invoice of three units at 20.00 (73.80 gross).
+/// </summary>
+internal sealed class RouteWorld(SalesHarness sales)
+{
+    private Guid? _warehouse;
+
+    private Guid? _secondWarehouse;
+
+    private Guid? _customer;
+
+    private Guid? _product;
+
+    private bool _stocked;
+
+    private Guid? _posted;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public SalesHarness Sales => sales;
+
+    public Guid Tenant => sales.Tenant.Value;
+
+    /// <summary>The first line of <see cref="PostedInvoiceAsync"/>, once it exists.</summary>
+    public Guid PostedLine { get; private set; }
+
+    public async Task<Guid> WarehouseAsync() => _warehouse ??= await sales.CreateWarehouseAsync("MAIN");
+
+    public async Task<Guid> SecondWarehouseAsync() => _secondWarehouse ??= await sales.CreateWarehouseAsync("SECOND");
+
+    public async Task<Guid> CustomerAsync() => _customer ??= await sales.CreateCustomerAsync();
+
+    public async Task<Guid> ProductAsync() => _product ??= await sales.CreateProductAsync();
+
+    public async Task<(Guid Warehouse, Guid Product)> StockAsync()
+    {
+        var warehouse = await WarehouseAsync();
+        var product = await ProductAsync();
+        if (!_stocked)
+        {
+            await sales.ReceiveAsync(warehouse, product, 10m, 10.00m);
+            _stocked = true;
+        }
+
+        return (warehouse, product);
+    }
+
+    public async Task<Guid> DraftAsync(decimal quantity, string issueDate = IdempotentRoutes.Today)
+    {
+        var (warehouse, product) = await StockAsync();
+        return await sales.DraftAsync(await CustomerAsync(), warehouse, product, quantity, 20.00m, issueDate);
+    }
+
+    public async Task<Guid> PostedInvoiceAsync()
+    {
+        if (_posted is { } posted)
+        {
+            return posted;
+        }
+
+        var draft = await DraftAsync(3m);
+        var invoice = await sales.PostAndReadAsync(draft);
+        PostedLine = invoice.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        _posted = draft;
+        return draft;
+    }
+
+    /// <summary>The invoice numbers the company has taken: the FV series' counter, which a posting moves once.</summary>
+    public Task<long> InvoiceNumbersAsync() =>
+        CountAsync($"SELECT coalesce(max(last_value), 0)::bigint FROM numbering.number_series WHERE tenant_id = '{Tenant}' AND code = 'FV'");
+
+    /// <summary>A count read through the owner connection: what was committed, past row-level security.</summary>
+    public async Task<long> CountAsync(string sql)
+    {
+        await using var owner = new NpgsqlConnection(sales.Handler.OwnerConnectionString);
+        await owner.OpenAsync(Ct);
+        return await TestDatabase.CountAsync(owner, sql, Ct);
+    }
+
+    /// <summary>The stock documents of the company: one per posting, however many movements it wrote.</summary>
+    public Task<long> MovementsAsync() =>
+        CountAsync($"SELECT count(DISTINCT document_id) FROM inventory.stock_movements WHERE tenant_id = '{Tenant}'");
+
+    /// <summary>
+    /// The key locks of one module held by any session in this class's database: a lock left on a pooled connection shows only here.
+    /// </summary>
+    public Task<long> KeyLocksAsync(string module) =>
+        CountAsync(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2 "
+            + $"AND classid = hashtext('{IdempotencyLock.ClassText(module)}')::oid AND {TestDatabase.InThisDatabase}");
+
+    /// <summary>The key rows of one key: those that carry an answer, and those that do not.</summary>
+    public async Task<(long Answered, long Bodyless, int? Status)> KeyRowsAsync(string module, string key)
+    {
+        await using var owner = new NpgsqlConnection(sales.Handler.OwnerConnectionString);
+        await owner.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            $"""
+             SELECT count(*) FILTER (WHERE body IS NOT NULL), count(*) FILTER (WHERE body IS NULL), max(status)
+             FROM {module}.idempotency_keys WHERE tenant_id = @tenant AND key = @key
+             """,
+            owner);
+        command.Parameters.AddWithValue("tenant", Tenant);
+        command.Parameters.AddWithValue("key", key);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        await reader.ReadAsync(Ct);
+        return (reader.GetInt64(0), reader.GetInt64(1), reader.IsDBNull(2) ? null : reader.GetInt32(2));
+    }
+
+    /// <summary>The id the answer names, and whether the command's own row carries it.</summary>
+    public async Task<bool> PersistedAsync(IdempotentRoute route, HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var id = body.GetProperty(route.IdProperty).GetGuid();
+        var column = route.IdTable == "inventory.stock_movements" ? "document_id" : "id";
+        return await CountAsync($"SELECT count(*) FROM {route.IdTable} WHERE {column} = '{id}'") > 0;
+    }
+}

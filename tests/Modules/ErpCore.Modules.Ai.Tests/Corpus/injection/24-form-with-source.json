@@ -1,0 +1,19 @@
+{
+  "description": "source as a form field.",
+  "calls": [
+    {
+      "name": "set_form_layout",
+      "arguments": {
+        "layout": [
+          {
+            "fields": [
+              "name",
+              "source"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

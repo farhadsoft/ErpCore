@@ -1,0 +1,176 @@
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { useIntl } from 'react-intl'
+import { useShellKey } from '../components/shellKeys'
+import { message } from '../i18n/locale'
+import { inForm } from './DocumentChrome'
+
+const FIELDS = 'input:not(:disabled), select:not(:disabled)'
+
+/** Where focus goes once the lines have been rendered again: a row, or the first field of a new one. */
+type Pending = { index: number; field: boolean }
+
+/**
+ * The keyboard of a line table: the current row and column, Ins to add, Del to delete the current row, the arrows to move,
+ * F2 or Enter to edit a cell and Esc to leave it. Every key has a button or a click that does the same.
+ */
+export function useLineTable({
+  keys,
+  readOnly,
+  onAdd,
+  onRemove,
+}: {
+  /** The keys of the lines, in the order they are shown. */
+  keys: string[]
+  readOnly: boolean
+  onAdd: () => void
+  onRemove: (key: string) => void
+}) {
+  const ref = useRef<HTMLTableElement>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [column, setColumn] = useState<{ index: number; name: string } | null>(null)
+  const pending = useRef<Pending | null>(null)
+
+  const current = chosen !== null && keys.includes(chosen) ? chosen : (keys[0] ?? null)
+  const at = current === null ? -1 : keys.indexOf(current)
+
+  const rows = () => Array.from(ref.current?.tBodies[0]?.rows ?? [])
+  // What is on its way replaces the lines when it is answered, so nothing is added or deleted meanwhile.
+  const locked = () => readOnly || ref.current?.closest('fieldset:disabled') != null
+
+  const choose = (cell: HTMLTableCellElement) =>
+    setColumn({ index: cell.cellIndex, name: ref.current?.tHead?.rows[0]?.cells[cell.cellIndex]?.textContent ?? '' })
+
+  function add() {
+    if (locked()) return
+    onAdd()
+    pending.current = { index: keys.length, field: true }
+  }
+
+  function remove(focusRow = false) {
+    if (locked() || current === null) return
+    setChosen(keys[at + 1] ?? keys[at - 1] ?? null)
+    onRemove(current)
+    // With no line left there is no row to go to: the focus goes to the button that adds one.
+    if (keys.length === 1) pending.current = { index: -1, field: false }
+    else if (focusRow) pending.current = { index: Math.min(at, keys.length - 2), field: false }
+  }
+
+  useEffect(() => {
+    const next = pending.current
+    if (next && next.index < 0) {
+      pending.current = null
+      ref.current?.closest('.document')?.querySelector<HTMLElement>('.line-toolbar [aria-keyshortcuts="Insert"]')?.focus()
+      return
+    }
+    const row = next && rows()[next.index]
+    if (!row) return
+    pending.current = null
+    if (next.field) row.querySelector<HTMLElement>(FIELDS)?.focus()
+    else row.focus()
+  })
+
+  useLayoutEffect(() => {
+    ref.current?.querySelectorAll('td[data-current]').forEach((cell) => cell.removeAttribute('data-current'))
+    if (!readOnly && column) rows()[at]?.cells[column.index]?.setAttribute('data-current', '')
+  })
+
+  useShellKey((event) => {
+    if (event.key !== 'Insert' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
+    const table = ref.current
+    if (readOnly || !table || !inForm({ current: table.closest('.document') as HTMLElement | null }, event.target)) return false
+    if (!event.repeat) add()
+    return true
+  })
+
+  function onFocus(event: FocusEvent<HTMLTableElement>) {
+    // The selection window is drawn elsewhere on the page, and React still passes its events through here.
+    if (!ref.current?.contains(event.target)) return
+    const row = (event.target as Element).closest<HTMLElement>('tr[data-line]')
+    if (!row) return
+    setChosen(row.dataset.line ?? null)
+    const cell = (event.target as Element).closest('td')
+    if (cell?.querySelector(FIELDS)) choose(cell)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
+    const target = event.target as HTMLElement
+    if (readOnly || !ref.current?.contains(target) || event.defaultPrevented) return
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    const row = target.closest<HTMLTableRowElement>('tr[data-line]')
+    if (!row) return
+
+    if (target !== row) {
+      if (event.key === 'F2' && target instanceof HTMLInputElement) target.select()
+      else if (event.key === 'Escape') row.focus()
+      else return
+      event.preventDefault()
+      return
+    }
+
+    const editable = Array.from(row.cells).filter((cell) => cell.querySelector(FIELDS))
+    const cell = editable.find((candidate) => candidate.cellIndex === column?.index) ?? editable[0]
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      rows()[row.sectionRowIndex + (event.key === 'ArrowDown' ? 1 : -1)]?.focus()
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (!cell) return
+      const next = editable[editable.indexOf(cell) + (event.key === 'ArrowRight' ? 1 : -1)]
+      choose(next ?? cell)
+    } else if (event.key === 'F2' || event.key === 'Enter') {
+      cell?.querySelector<HTMLElement>(FIELDS)?.focus()
+    } else if (event.key === 'Delete') {
+      if (!event.repeat) remove(true)
+    } else return
+    event.preventDefault()
+  }
+
+  return {
+    readOnly,
+    current,
+    position: at < 0 ? null : { n: at + 1, total: keys.length, column: column?.name ?? null },
+    add,
+    remove: () => remove(),
+    tableProps: { ref, onFocus, onKeyDown, 'aria-keyshortcuts': readOnly ? undefined : 'F2' },
+    rowProps: (key: string) =>
+      readOnly
+        ? {}
+        : { 'data-line': key, 'aria-current': key === current ? ('true' as const) : undefined, tabIndex: key === current ? 0 : -1 },
+  }
+}
+
+/** The buttons above a line table, and which row and column are current. Nothing is shown on a read-only document. */
+export function LineToolbar({
+  table,
+  removeName,
+}: {
+  table: ReturnType<typeof useLineTable>
+  /** The delete button's full name, which says which line goes. */
+  removeName: string
+}) {
+  const intl = useIntl()
+  if (table.readOnly) return null
+  return (
+    <div className="line-toolbar">
+      <button type="button" className="journal-button" aria-keyshortcuts="Insert" onClick={table.add}>
+        {intl.formatMessage(message('form.line.add'))}
+        <kbd aria-hidden="true">Ins</kbd>
+      </button>
+      <button
+        type="button"
+        className="journal-button"
+        aria-keyshortcuts="Delete"
+        aria-label={removeName}
+        disabled={table.current === null}
+        onClick={table.remove}
+      >
+        {intl.formatMessage(message('form.line.delete'))}
+        <kbd aria-hidden="true">Del</kbd>
+      </button>
+      {table.position && (
+        <span className="muted line-position">
+          {intl.formatMessage(message('form.line.position'), { n: table.position.n, total: table.position.total })}
+          {table.position.column && ` · ${table.position.column}`}
+        </span>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,215 @@
+using ErpCore.SharedKernel;
+using ErpCore.Modules.Sales.Domain;
+
+namespace ErpCore.Modules.Sales.Application;
+
+/// <summary>
+/// Draft orders and invoices, the credit note that corrects a posted invoice, and the posting that turns a draft into a numbered
+/// document. Every method returns a <see cref="Result"/> failure for an expected refusal; exceptions stay for faults.
+/// </summary>
+internal interface ISalesService
+{
+    Task<Result<IReadOnlyList<OrderView>>> ListOrdersAsync(OrderFilter filter, CancellationToken cancellationToken);
+
+    Task<Result<OrderView>> GetOrderAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<Result<OrderView>> CreateOrderAsync(OrderInput input, CancellationToken cancellationToken);
+
+    Task<Result<OrderView>> UpdateOrderAsync(Guid id, OrderInput input, CancellationToken cancellationToken);
+
+    Task<Result> DeleteOrderAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<Result<InvoiceView>> InvoiceOrderAsync(Guid id, InvoiceOrderInput input, CancellationToken cancellationToken);
+
+    /// <summary>Marks (or unmarks) a draft order for deletion; a marked order is not invoiced until it is unmarked.</summary>
+    Task<Result<OrderView>> SetOrderDeletionMarkAsync(Guid id, bool marked, CancellationToken cancellationToken);
+
+    Task<Result<IReadOnlyList<InvoiceView>>> ListInvoicesAsync(InvoiceFilter filter, CancellationToken cancellationToken);
+
+    Task<Result<InvoiceView>> GetInvoiceAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What a draft invoice asks of its warehouse against what is free there: per goods product, the requested quantity, the
+    /// balance, what other open documents reserve, and the free rest. It warns only; posting never reads it.
+    /// </summary>
+    Task<Result<InvoiceAvailabilityView>> InvoiceAvailabilityAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<Result<InvoiceView>> CreateInvoiceAsync(InvoiceInput input, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Prices an invoice body the way <see cref="CreateInvoiceAsync"/> would and returns the money only: it writes nothing (no row,
+    /// number, idempotency record or event). It needs the issue date and active products; customer and warehouse change no amount.
+    /// </summary>
+    Task<Result<InvoicePreview>> PreviewInvoiceAsync(InvoiceInput input, CancellationToken cancellationToken);
+
+    Task<Result<InvoiceView>> UpdateInvoiceAsync(Guid id, InvoiceInput input, CancellationToken cancellationToken);
+
+    Task<Result<InvoiceView>> CreateCreditNoteAsync(Guid invoiceId, CreditNoteInput input, CancellationToken cancellationToken);
+
+    /// <summary>Marks (or unmarks) a draft invoice or credit note for deletion; a marked draft is not posted until it is unmarked.</summary>
+    Task<Result<InvoiceView>> SetInvoiceDeletionMarkAsync(Guid id, bool marked, CancellationToken cancellationToken);
+
+    /// <summary>Numbers the document, moves the stock, snapshots the parties and publishes the event the ledger posts from.</summary>
+    Task<Result<InvoiceView>> PostAsync(Guid invoiceId, CancellationToken cancellationToken);
+}
+
+internal sealed record OrderInput(
+    Guid CustomerId,
+    DateOnly OrderDate,
+    IReadOnlyList<OrderLineInput>? Lines,
+    int? Version = null,
+    Guid? WarehouseId = null,
+    string? Comment = null);
+
+internal sealed record OrderLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
+
+internal sealed record InvoiceOrderInput(DateOnly IssueDate, DateOnly? SaleDate, Guid WarehouseId);
+
+internal sealed record InvoiceInput(
+    Guid CustomerId,
+    DateOnly IssueDate,
+    DateOnly? SaleDate,
+    Guid WarehouseId,
+    IReadOnlyList<InvoiceLineInput>? Lines,
+    string? ExemptionBasis = null,
+    DateOnly? DueDate = null,
+    int? Version = null,
+    string? Comment = null);
+
+/// <summary>The money of an invoice body that was priced but not saved: the same lines and totals a created draft would store.</summary>
+internal sealed record InvoicePreview(string Currency, IReadOnlyList<LineDraft> Lines, InvoiceTotals Totals);
+
+/// <summary>One invoice line as it arrives: the rate is the product's, never the client's, so a price cannot pick its own tax.</summary>
+internal sealed record InvoiceLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
+
+/// <summary>
+/// A credit note names the invoice lines it corrects. A return (the default) says how much of each; a price change says the
+/// new, lower unit price of each and covers everything still on the line. Discount and rate come from the original.
+/// </summary>
+internal sealed record CreditNoteInput(DateOnly? IssueDate, IReadOnlyList<CreditLineInput>? Lines, CreditKind Kind = CreditKind.Return);
+
+internal sealed record CreditLineInput(Guid InvoiceLineId, decimal Quantity, decimal? NewUnitPrice = null);
+
+/// <summary>
+/// The journal filter. <c>Status</c> is <c>draft</c> (drafts not marked for deletion), <c>posted</c> or <c>marked</c> (drafts marked
+/// for deletion); without it every document is listed. <c>From</c> and <c>To</c> bound the issue date (inclusive); <c>Query</c> matches the number, the buyer name
+/// printed on a posted document or the current name of the customer, case-insensitively; <c>WarehouseId</c> is the issuing warehouse.
+/// </summary>
+internal sealed record InvoiceFilter(
+    string? Kind,
+    string? Status,
+    Guid? CustomerId,
+    int Limit,
+    Guid? Cursor,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    string? Query = null,
+    Guid? WarehouseId = null,
+    int MaxLimit = OrderFilter.PageMax,
+    Guid? CorrectsInvoiceId = null);
+
+/// <summary>
+/// The order journal filter: <c>From</c> and <c>To</c> bound the order date (inclusive); <c>Query</c> matches the customer name;
+/// <c>Status</c> is <c>draft</c> (not marked), <c>invoiced</c> or <c>marked</c>, and without it every order is listed.
+/// </summary>
+internal sealed record OrderFilter(
+    int Limit,
+    Guid? Cursor,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    string? Query = null,
+    Guid? CustomerId = null,
+    string? Status = null,
+    int MaxLimit = OrderFilter.PageMax)
+{
+    /// <summary>The longest page a list route returns; an export raises <c>MaxLimit</c> to its row cap.</summary>
+    public const int PageMax = 200;
+}
+
+internal sealed record OrderView(
+    Guid Id,
+    Guid CustomerId,
+    DateOnly OrderDate,
+    string Status,
+    Guid? InvoiceId,
+    IReadOnlyList<OrderLineView> Lines,
+    int Version,
+    string? CustomerName = null,
+    bool MarkedForDeletion = false,
+    Guid? WarehouseId = null,
+    string? Comment = null,
+    Guid? CreatedBy = null);
+
+/// <summary>
+/// A draft invoice's stock check. <see cref="Short"/> is true when any line asks for more than is free; a posted invoice or a
+/// credit note has no lines here, because its goods have already moved or are coming back.
+/// </summary>
+internal sealed record InvoiceAvailabilityView(Guid InvoiceId, Guid WarehouseId, IReadOnlyList<AvailabilityLineView> Lines)
+{
+    public bool Short => Lines.Any(line => line.Short);
+}
+
+/// <summary>One goods product of the invoice: <see cref="Free"/> is the balance minus what other documents reserve.</summary>
+internal sealed record AvailabilityLineView(Guid ProductId, string ProductName, decimal Requested, decimal OnHand, decimal ReservedByOthers)
+{
+    public decimal Free => OnHand - ReservedByOthers;
+
+    public bool Short => Requested > Free;
+}
+
+internal sealed record OrderLineView(Guid Id, int LineNo, Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+
+internal sealed record InvoiceView(
+    Guid Id,
+    string Kind,
+    string Status,
+    string? Number,
+    Guid? CorrectsInvoiceId,
+    Guid? OrderId,
+    Guid CustomerId,
+    DateOnly IssueDate,
+    DateOnly SaleDate,
+    DateOnly? DueDate,
+    Guid WarehouseId,
+    string Currency,
+    decimal Net,
+    decimal Vat,
+    decimal Gross,
+    decimal Cost,
+    decimal? ExemptAmount,
+    string? ExemptionBasis,
+    DateOnly? RetentionUntil,
+    string? BuyerName,
+    string? BuyerTaxId,
+    string? BuyerAddress,
+    string? SellerName,
+    string? SellerTaxId,
+    string? SellerAddress,
+    DateTimeOffset? PostedAt,
+    IReadOnlyList<InvoiceLineView> Lines,
+    int Version,
+    string? CustomerName = null,
+    bool MarkedForDeletion = false,
+    string? CreditKind = null,
+    string? Comment = null,
+    Guid? CreatedBy = null);
+
+internal sealed record InvoiceLineView(
+    Guid Id,
+    int LineNo,
+    Guid ProductId,
+    string ProductName,
+    string ProductKind,
+    string UnitCode,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal DiscountPercent,
+    string VatRateCode,
+    decimal VatPercent,
+    decimal Net,
+    decimal Vat,
+    decimal Gross,
+    decimal? UnitCost,
+    decimal? NewUnitPrice = null,
+    decimal? CreditableQuantity = null,
+    decimal? CurrentUnitPrice = null);

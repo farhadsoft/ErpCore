@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://erpcore.dev/schemas/chart-of-accounts.schema.json",
+  "title": "ErpCore chart of accounts",
+  "description": "A country chart of accounts (for example SKR03) loaded into the Ledger module for a tenant.",
+  "type": "object",
+  "required": [
+    "country",
+    "name",
+    "status",
+    "roles",
+    "accounts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "country": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "name": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "status": {
+      "enum": [
+        "draft – needs accountant review",
+        "reviewed"
+      ],
+      "description": "A reviewed file has been signed off by an accountant of that country; a draft one has not."
+    },
+    "roles": {
+      "type": "object",
+      "description": "The account code each posting role resolves to. An optional .<vatRateCode> suffix overrides the role for one VAT rate.",
+      "propertyNames": {
+        "pattern": "^[a-z_]+(\\.[a-z0-9]+)?$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/identifier"
+      }
+    },
+    "source": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "accounts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/account"
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "maxLength": 32
+    },
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "en"
+      ],
+      "propertyNames": {
+        "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "accountType": {
+      "enum": [
+        "asset",
+        "liability",
+        "equity",
+        "revenue",
+        "expense"
+      ]
+    },
+    "account": {
+      "type": "object",
+      "required": [
+        "code",
+        "name",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "maxLength": 32
+        },
+        "name": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "type": {
+          "$ref": "#/$defs/accountType"
+        },
+        "parent": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    }
+  }
+}

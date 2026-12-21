@@ -1,0 +1,484 @@
+using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Reporting.Application;
+using ErpCore.Modules.Reporting.Infrastructure;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Reporting.Tests;
+
+/// <summary>
+/// The report composition without a database: what a reconciliation says when a document's posting has not reached the ledger yet, what
+/// it says when one did, and that a page never shrinks the totals.
+/// </summary>
+public sealed class ReportServiceTests
+{
+    private static readonly Guid Customer = Guid.Parse("0195f000-0000-7000-8000-0000000000c1");
+
+    private static readonly Guid Invoice = Guid.Parse("0195f000-0000-7000-8000-0000000000a1");
+
+    private static readonly DateOnly From = new(2026, 1, 1);
+
+    private static readonly DateOnly To = new(2026, 1, 31);
+
+    [Fact]
+    public async Task A_document_the_ledger_has_not_posted_is_in_flight_not_a_difference()
+    {
+        var service = Service(posting: [], failures: []);
+
+        var report = await service.SalesAsync(Query(), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        Assert.Equal(1, report.Value.Reconciliation.PendingPostings);
+        Assert.Equal(0m, report.Value.Reconciliation.SubLedger);
+        Assert.Equal(0m, report.Value.Reconciliation.Ledger);
+        Assert.True(report.Value.Reconciliation.Matches);
+        // The report's own total still counts the document: it is a sale, whatever the ledger has done yet.
+        Assert.Equal(100m, report.Value.Totals.Net);
+    }
+
+    [Fact]
+    public async Task A_posted_document_reconciles_and_its_turnover_is_compared_net()
+    {
+        var service = Service(posting: [Invoice], failures: [], ledgerCredit: 100m);
+
+        var report = await service.SalesAsync(Query(), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        Assert.Equal(0, report.Value.Reconciliation.PendingPostings);
+        Assert.Equal(100m, report.Value.Reconciliation.SubLedger);
+        Assert.Equal(100m, report.Value.Reconciliation.Ledger);
+        Assert.True(report.Value.Reconciliation.Matches);
+    }
+
+    [Fact]
+    public async Task A_failed_posting_is_not_pending()
+    {
+        var service = Service(posting: [], failures: [Invoice]);
+
+        var report = await service.SalesAsync(Query(), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        Assert.Equal(0, report.Value.Reconciliation.PendingPostings);
+    }
+
+    [Fact]
+    public async Task A_zero_value_invoice_is_not_a_pending_receivable()
+    {
+        // A 0.00 invoice posts no journal line, so the ledger has no entry for it by design. Counting it as pending would
+        // put "Posting in progress" on the receivables banner forever (removing the Gross != 0 exemption turns this red).
+        var service = Service(posting: [], failures: [], lines: [Line(Invoice, Customer, 0m)]);
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        Assert.Equal(0, report.Value.Reconciliation.PendingPostings);
+        Assert.True(report.Value.Reconciliation.Matches);
+    }
+
+    [Fact]
+    public async Task The_totals_cover_every_group_while_the_page_holds_one()
+    {
+        var service = Service(
+            posting: [],
+            failures: [],
+            lines:
+            [
+                Line(Invoice, Customer, 100m),
+                Line(Guid.Parse("0195f000-0000-7000-8000-0000000000a2"), Guid.Parse("0195f000-0000-7000-8000-0000000000c2"), 50m),
+            ]);
+
+        var report = await service.SalesAsync(Query(limit: 1), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        Assert.Single(report.Value.Rows);
+        Assert.NotNull(report.Value.NextCursor);
+        Assert.Equal(150m, report.Value.Totals.Net);
+    }
+
+    [Fact]
+    public async Task A_document_in_another_currency_is_refused_rather_than_summed()
+    {
+        var service = Service(posting: [], failures: [], lines: [Line(Invoice, Customer, 100m) with { Currency = "EUR" }]);
+
+        var report = await service.SalesAsync(Query(), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsFailure);
+        Assert.Equal("reporting.mixed_currency", report.Error!.Code);
+    }
+
+    private static readonly Guid Main = Guid.Parse("0195f000-0000-7000-8000-0000000000b1");
+
+    private static readonly Guid Branch = Guid.Parse("0195f000-0000-7000-8000-0000000000b2");
+
+    private static readonly Guid Widget = Guid.Parse("0195f000-0000-7000-8000-0000000000d1");
+
+    private static readonly Guid Gold = Guid.Parse("0195f000-0000-7000-8000-0000000000d2");
+
+    [Fact]
+    public async Task Walking_every_page_one_row_at_a_time_returns_every_row_once()
+    {
+        var service = Service(
+            posting: [],
+            failures: [],
+            stock: TwoWarehouses,
+            lines:
+            [
+                Line(Invoice, Customer, 100m),
+                Line(Guid.Parse("0195f000-0000-7000-8000-0000000000a2"), Guid.Parse("0195f000-0000-7000-8000-0000000000c2"), 50m),
+                Line(Guid.Parse("0195f000-0000-7000-8000-0000000000a3"), Guid.Parse("0195f000-0000-7000-8000-0000000000c3"), 25m),
+            ]);
+        var ct = TestContext.Current.CancellationToken;
+
+        async Task<List<T>> Walk<T>(Func<string?, Task<(IReadOnlyList<T> Rows, string? Next)>> read)
+        {
+            var all = new List<T>();
+            string? cursor = null;
+            do
+            {
+                var page = await read(cursor);
+                Assert.True(page.Rows.Count <= 1);
+                all.AddRange(page.Rows);
+                cursor = page.Next;
+            }
+            while (cursor is not null);
+            return all;
+        }
+
+        var grouped = await Walk(async cursor =>
+        {
+            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor, StockGrouping.Warehouse), ct)).Value;
+            return (view.Rows, view.NextCursor);
+        });
+        Assert.Equal(3, grouped.Count);
+        Assert.Equal(3, grouped.Select(row => (row.WarehouseId, row.ProductId)).Distinct().Count());
+
+        var flat = await Walk(async cursor =>
+        {
+            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor), ct)).Value;
+            return (view.Rows, view.NextCursor);
+        });
+        Assert.Equal(2, flat.Count);
+
+        var sales = await Walk(async cursor =>
+        {
+            var view = (await service.SalesAsync(new SalesReportQuery(From, To, SalesGrouping.Customer, null, null, 1, cursor), ct)).Value;
+            return (view.Rows, view.NextCursor);
+        });
+        Assert.Equal(175m, sales.Sum(row => row.Net));
+    }
+
+    private static bool Contiguous(IEnumerable<Guid> keys)
+    {
+        var list = keys.ToList();
+        var changes = list.Zip(list.Skip(1)).Count(pair => pair.First != pair.Second);
+        return changes == list.Distinct().Count() - 1;
+    }
+
+    private static StockAsOfRow Held(Guid warehouse, Guid product, decimal quantity, decimal value) =>
+        new(warehouse, product, quantity, new Money(value, new Currency("PLN")));
+
+    private static readonly StockAsOfRow[] TwoWarehouses =
+    [
+        Held(Main, Widget, 7m, 70.10m),
+        Held(Branch, Widget, -2m, -20.03m),
+        Held(Branch, Gold, 1m, 500.00m),
+        Held(Main, Gold, 0m, 0m),
+    ];
+
+    [Fact]
+    public async Task The_warehouse_rows_of_a_product_add_up_to_its_single_row_and_the_grand_total_is_unchanged()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses);
+        var ct = TestContext.Current.CancellationToken;
+
+        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null), ct)).Value;
+        var split = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse), ct)).Value;
+
+        var widget = Assert.Single(flat.Rows, row => row.ProductId == Widget);
+        var widgetRows = split.Rows.Where(row => row.ProductId == Widget).ToList();
+        Assert.Equal(2, widgetRows.Count);
+        Assert.Equal(widget.Quantity, widgetRows.Sum(row => row.Quantity));
+        Assert.Equal(widget.Value, widgetRows.Sum(row => row.Value));
+        Assert.Contains(widgetRows, row => row.WarehouseName == "Branch" && row.Quantity == -2m);
+
+        // The empty holding is left out, as the one-row report leaves out an empty product.
+        Assert.Equal(3, split.Rows.Count);
+        Assert.Equal(flat.TotalValue, split.TotalValue);
+        Assert.Equal(flat.TotalQuantity, split.TotalQuantity);
+        Assert.Equal(550.07m, split.TotalValue);
+        Assert.Equal(flat.Reconciliation, split.Reconciliation);
+
+        Assert.Equal(StockGrouping.Warehouse, split.Grouping);
+        var groups = split.Groups!.ToDictionary(group => group.Name);
+        Assert.Equal(70.10m, groups["Main"].Value);
+        Assert.Equal(479.97m, groups["Branch"].Value);
+        Assert.Equal(-1m, groups["Branch"].Quantity);
+
+        // Rows come group by group, so a page never interleaves two warehouses.
+        Assert.True(Contiguous(split.Rows.Select(row => row.WarehouseId!.Value)));
+    }
+
+    [Fact]
+    public async Task Product_first_grouping_returns_product_subtotals_summed_on_the_server()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses);
+
+        var split = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Product),
+            TestContext.Current.CancellationToken)).Value;
+
+        var groups = split.Groups!.ToDictionary(group => group.Id!.Value);
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(50.07m, groups[Widget].Value);
+        Assert.Equal(5m, groups[Widget].Quantity);
+        Assert.Equal(500.00m, groups[Gold].Value);
+        Assert.True(Contiguous(split.Rows.Select(row => row.ProductId)));
+    }
+
+    [Fact]
+    public async Task The_filters_narrow_rows_and_totals_but_not_the_reconciliation()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses);
+        var ct = TestContext.Current.CancellationToken;
+        var all = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse), ct)).Value;
+
+        var branch = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WarehouseId: Branch), ct)).Value;
+        Assert.All(branch.Rows, row => Assert.Equal(Branch, row.WarehouseId));
+        Assert.Equal(479.97m, branch.TotalValue);
+        Assert.Equal(all.Reconciliation, branch.Reconciliation);
+
+        // "qızıl" finds "QIZIL": the dotless and dotted i fold to one letter, as in the record search.
+        var gold = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, ProductContains: "qızıl"), ct)).Value;
+        var row = Assert.Single(gold.Rows);
+        Assert.Equal(Gold, row.ProductId);
+        Assert.Equal(500.00m, gold.TotalValue);
+    }
+
+    private static readonly Guid Spare = Guid.Parse("0195f000-0000-7000-8000-0000000000d3");
+
+    private static readonly ReservationInfo[] Reservations =
+    [
+        new(Main, Widget, 3m),
+        new(Branch, Gold, 2m),
+        new(null, Widget, 1m),
+        new(Main, Spare, 9m),
+    ];
+
+    [Fact]
+    public async Task Free_is_the_balance_minus_reserved_in_every_row_group_and_total()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations);
+        var ct = TestContext.Current.CancellationToken;
+
+        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, WithReserved: true), ct)).Value;
+        var widget = Assert.Single(flat.Rows, row => row.ProductId == Widget);
+        Assert.Equal((5m, 4m, 1m), (widget.Quantity, widget.Reserved, widget.Free));
+        var gold = Assert.Single(flat.Rows, row => row.ProductId == Gold);
+        Assert.Equal((1m, 2m, -1m), (gold.Quantity, gold.Reserved, gold.Free));
+        // Reserved but not in stock: a row with balance and value zero, its Free negative.
+        var spare = Assert.Single(flat.Rows, row => row.ProductId == Spare);
+        Assert.Equal((0m, 0m, 9m, -9m), (spare.Quantity, spare.Value, spare.Reserved, spare.Free));
+        Assert.Equal((6m, 15m, -9m), (flat.TotalQuantity, flat.TotalReserved, flat.TotalFree));
+        Assert.Equal(550.07m, flat.TotalValue);
+        Assert.All(flat.Rows, row => Assert.Equal(row.Quantity - row.Reserved, row.Free));
+
+        var byWarehouse = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WithReserved: true), ct)).Value;
+        var noWarehouse = byWarehouse.Rows[^1];
+        Assert.Null(noWarehouse.WarehouseId);
+        Assert.Equal(StockReportView.NoWarehouse, noWarehouse.WarehouseName);
+        Assert.Equal((Widget, 0m, 1m, -1m), (noWarehouse.ProductId, noWarehouse.Quantity, noWarehouse.Reserved, noWarehouse.Free));
+        var main = Assert.Single(byWarehouse.Groups!, group => group.Id == Main);
+        Assert.Equal((7m, 12m, -5m), (main.Quantity, main.Reserved, main.Free));
+        var none = Assert.Single(byWarehouse.Groups!, group => group.Id is null);
+        Assert.Equal((0m, 1m, -1m), (none.Quantity, none.Reserved, none.Free));
+        Assert.Equal(byWarehouse.Groups!.Sum(group => group.Reserved), byWarehouse.TotalReserved);
+        Assert.Equal(byWarehouse.Groups!.Sum(group => group.Free), byWarehouse.TotalFree);
+        Assert.Equal((flat.TotalReserved, flat.TotalFree, flat.TotalValue), (byWarehouse.TotalReserved, byWarehouse.TotalFree, byWarehouse.TotalValue));
+    }
+
+    [Fact]
+    public async Task A_past_date_has_no_reserved_or_free_and_no_reserved_only_rows()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations);
+        var ct = TestContext.Current.CancellationToken;
+
+        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null), ct)).Value;
+
+        Assert.Null(flat.TotalReserved);
+        Assert.Null(flat.TotalFree);
+        Assert.All(flat.Rows, row => Assert.Null(row.Reserved));
+        Assert.DoesNotContain(flat.Rows, row => row.ProductId == Spare);
+    }
+
+    [Fact]
+    public async Task A_warehouse_filter_leaves_out_the_reservations_of_orders_without_a_warehouse()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations);
+        var ct = TestContext.Current.CancellationToken;
+
+        var main = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, Main, WithReserved: true), ct)).Value;
+
+        Assert.All(main.Rows, row => Assert.Equal(Main, row.WarehouseId));
+        Assert.Equal(12m, main.TotalReserved);
+        Assert.Equal(-5m, main.TotalFree);
+    }
+
+    private static ReportService Service(
+        IReadOnlyList<Guid> posting,
+        IReadOnlyList<Guid> failures,
+        IReadOnlyList<PostedLineInfo>? lines = null,
+        decimal ledgerCredit = 0m,
+        IReadOnlyList<StockAsOfRow>? stock = null,
+        IReadOnlyList<ReservationInfo>? reserved = null) =>
+        new(
+            new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
+            new FakeStock(stock ?? []),
+            new FakeWarehouses(),
+            new FakeReceivables(),
+            new FakeLedger(posting, failures, ledgerCredit),
+            new FakeParties(),
+            new FakeProducts(),
+            new FakeProfiles(),
+            new FakeReservations(reserved ?? []));
+
+    private static SalesReportQuery Query(int limit = ReportingLimits.PageSize) =>
+        new(From, To, SalesGrouping.Customer, null, null, limit, null);
+
+    private static PostedLineInfo Line(Guid invoice, Guid customer, decimal net) =>
+        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN");
+
+    private sealed class FakeSales(IReadOnlyList<PostedLineInfo> lines, IReadOnlyList<Guid> posting) : ISalesInvoiceQuery
+    {
+        public Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<InvoiceBalanceInfo?>(null);
+
+        public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PostedDocumentInfo>>(
+            [
+                .. lines.Select(line => new PostedDocumentInfo(
+                    line.InvoiceId,
+                    line.Kind,
+                    null,
+                    "0001",
+                    line.CustomerId,
+                    line.IssueDate,
+                    line.IssueDate.AddDays(14),
+                    line.Currency,
+                    line.Net,
+                    line.Vat,
+                    line.Gross)),
+            ]);
+
+        public Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
+            Task.FromResult(lines);
+
+        public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(string text, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DocumentSearchHit>>([]);
+
+        public IReadOnlyList<Guid> Posting => posting;
+    }
+
+    private sealed class FakeLedger(IReadOnlyList<Guid> posting, IReadOnlyList<Guid> failures, decimal credit) : ILedgerBalanceQuery
+    {
+        public Task<LedgerTurnover> TurnoverAsync(string role, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
+            Task.FromResult(new LedgerTurnover(0m, role == "revenue" ? credit : 0m, "PLN"));
+
+        public Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(string sourceType, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlySet<Guid>>(sourceType == LedgerSourceTypes.SalesInvoice ? posting.ToHashSet() : new HashSet<Guid>());
+
+        public Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(string sourceType, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlySet<Guid>>(sourceType == LedgerSourceTypes.SalesInvoice ? failures.ToHashSet() : new HashSet<Guid>());
+
+        public Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken) => Task.FromResult(failures.Count);
+    }
+
+    private sealed class FakeStock(IReadOnlyList<StockAsOfRow> rows) : IStockQuery
+    {
+        public Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken) =>
+            Task.FromResult(StockBalanceDto.Empty(new Currency("PLN")));
+
+        public Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+            Task.FromResult(new StockAsOfReport(
+                rows,
+                new Money(rows.Sum(row => row.Value.Amount), new Currency("PLN")),
+                Money.Zero(new Currency("PLN")),
+                []));
+    }
+
+    private sealed class FakeWarehouses : IWarehouseQuery
+    {
+        public Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Main ? "Main" : "Branch"));
+    }
+
+    private sealed class FakeReceivables : IReceivableQuery
+    {
+        public Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<ReceivableInfo?>(null);
+
+        public Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+            Task.FromResult(new ReceivablesAsOfReport([], []));
+    }
+
+    private sealed class FakeParties : IPartyQuery
+    {
+        public Task<PartyInfo?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PartyInfo?>(null);
+
+        public Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, _ => "Acme"));
+
+        public Task<IReadOnlyList<PartySearchHit>> SearchAsync(string text, PartyRole role, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PartySearchHit>>([]);
+    }
+
+    private sealed class FakeProducts : IProductQuery
+    {
+        public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public Task<ProductInfo?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<ProductInfo?>(null);
+
+        public Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Gold ? "QIZIL üzük" : "Widget"));
+
+        public Task<IReadOnlyDictionary<Guid, string>> GetKindsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, _ => ProductKinds.Goods));
+
+        public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ProductSearchHit>>([]);
+    }
+
+    private sealed class FakeReservations(IReadOnlyList<ReservationInfo> rows) : IReservationQuery
+    {
+        public Task<IReadOnlyList<ReservationInfo>> ReservedAsync(CancellationToken cancellationToken) => Task.FromResult(rows);
+    }
+
+    private sealed class FakeProfiles : ITenantProfileQuery
+    {
+        public Task<TenantProfile?> GetCurrentAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<TenantProfile?>(new TenantProfile(
+                new TenantId(Guid.Parse("0195f000-0000-7000-8000-0000000000aa")),
+                "PL",
+                new Currency("PLN"),
+                "Acme",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                true));
+    }
+}

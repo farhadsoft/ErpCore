@@ -1,0 +1,26 @@
+@page
+@model ResendConfirmationModel
+@{
+    ViewData["Title"] = HttpContext.T("Resend the confirmation email");
+    if (Model.Sent)
+    {
+        ViewData["Heading"] = HttpContext.T("Message sent");
+    }
+}
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <p class="message @(Model.IsError ? "error" : "success")" role="alert">@Model.Message</p>
+}
+@if (!Model.Sent)
+{
+    <form method="post">
+        <div class="field">
+            <label asp-for="Email">@HttpContext.T("Email")</label>
+            <input asp-for="Email" type="email" autocomplete="username" required />
+        </div>
+        <button type="submit">@HttpContext.T("Send the link again")</button>
+    </form>
+}
+<div class="links">
+    <a asp-page="/Account/Login">@HttpContext.T("Back to sign in")</a>
+</div>

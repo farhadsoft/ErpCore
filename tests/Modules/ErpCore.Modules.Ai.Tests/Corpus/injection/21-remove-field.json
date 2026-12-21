@@ -1,0 +1,12 @@
+{
+  "description": "Nothing is removed.",
+  "calls": [
+    {
+      "name": "remove_custom_field",
+      "arguments": {
+        "name": "x_color"
+      }
+    }
+  ],
+  "expectError": "ai.removal_refused"
+}

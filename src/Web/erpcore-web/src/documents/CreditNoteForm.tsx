@@ -1,0 +1,185 @@
+import { useId, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { LeaveDialog } from '../components/LeaveDialog'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatQuantity } from '../i18n/format'
+import { message } from '../i18n/locale'
+import { normalizeDecimal } from '../metadata/fields'
+import type { ActionKeys } from '../sales/actionKeys'
+import { createCreditNote, type CreditKind, type CreditNoteInput, type InvoiceDetail } from '../sales/api'
+import { useUnsavedChanges } from '../unsaved'
+import { DecimalInput } from './DecimalInput'
+import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
+import { showTyped, todayIso } from './draft'
+import { useFailureText } from './useFailureText'
+import { saveFailure } from '../components/states'
+
+const KINDS: CreditKind[] = ['return', 'price']
+
+/**
+ * A new credit note for a posted invoice. The user says what is corrected (a quantity returned, or a lower unit price); every
+ * amount is the server's, shown on the draft it saves. A saved draft cannot be changed, so nothing is sent before Save.
+ */
+export function CreditNoteForm({
+  invoice,
+  keys,
+  onBack,
+  onCreated,
+}: {
+  invoice: InvoiceDetail
+  keys: ActionKeys
+  onBack: () => void
+  onCreated: (id: string) => void
+}) {
+  const intl = useIntl()
+  const kindName = useId()
+  const format = useDisplayFormat()
+  const reason = useFailureText()
+  const form = useRef<HTMLElement>(null)
+
+  const [kind, setKind] = useState<CreditKind>('return')
+  const [issueDate, setIssueDate] = useState(() => todayIso())
+  // Typed per kind and line, so a quantity never turns into a price when the kind is switched.
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const [leaving, setLeaving] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const changed = Object.values(typed).some((value) => value.trim() !== '')
+  useUnsavedChanges(changed)
+
+  // Only goods come back to the warehouse; a service is corrected by its price.
+  const lines = kind === 'return' ? invoice.lines.filter((line) => line.productKind !== 'service') : invoice.lines
+  const slot = (lineId: string) => `${kind}:${lineId}`
+
+  async function onSave() {
+    setError(null)
+    const filled = lines
+      .map((line) => ({ invoiceLineId: line.id, value: normalizeDecimal((typed[slot(line.id)] ?? '').trim()) }))
+      .filter((line) => line.value !== '')
+    if (!issueDate) {
+      setError(intl.formatMessage(message('form.required'), { fields: intl.formatMessage(message('form.field.issueDate')) }))
+      return
+    }
+    if (filled.length === 0) {
+      setError(intl.formatMessage(message(kind === 'return' ? 'credit.required.return' : 'credit.required.price')))
+      return
+    }
+    const input: CreditNoteInput = {
+      issueDate,
+      kind,
+      lines: filled.map(({ invoiceLineId, value }) =>
+        kind === 'return' ? { invoiceLineId, quantity: value } : { invoiceLineId, newUnitPrice: value },
+      ),
+    }
+    setBusy(true)
+    try {
+      const note = await keys.run(`credit:${invoice.id}:${JSON.stringify(input)}`, (key) => createCreditNote(invoice.id, input, key))
+      onCreated(note.id)
+    } catch (cause) {
+      setError(saveFailure(intl, reason(cause)))
+      setBusy(false)
+    }
+  }
+
+  const title = intl.formatMessage(message('credit.title'), { number: invoice.number })
+  const column = intl.formatMessage(message(kind === 'return' ? 'credit.line.returnQuantity' : 'credit.line.newPrice'))
+
+  const close = () => (changed ? setLeaving(true) : onBack())
+
+  useDocumentKeys(form, {
+    save: () => {
+      if (!busy) void onSave()
+    },
+    close,
+  })
+
+  return (
+    <section className="records document" aria-busy={busy} ref={form}>
+      <DocumentHeading title={title} unsaved={changed} />
+
+      <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
+        <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" primary busy={busy} onClick={() => void onSave()} />
+        <span className="journal-toolbar-end">
+          <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={close} />
+        </span>
+      </div>
+
+      {leaving && <LeaveDialog onLeave={onBack} onStay={() => setLeaving(false)} />}
+      {error && (
+        <ConfirmDialog
+          title={intl.formatMessage(message('dialog.error'))}
+          message={error}
+          cancelLabel={intl.formatMessage(message('dialog.ok'))}
+          onCancel={() => setError(null)}
+        />
+      )}
+
+      {/* The answer to a save opens the saved draft in place of this form, so nothing is edited meanwhile. */}
+      <fieldset className="form-body" disabled={busy}>
+        <fieldset>
+          <legend>{intl.formatMessage(message('credit.kind'))}</legend>
+          {KINDS.map((option) => (
+            <label key={option} className="field field-inline">
+              <input type="radio" name={kindName} checked={kind === option} onChange={() => setKind(option)} />
+              {intl.formatMessage(message(`credit.kind.${option}`))}
+            </label>
+          ))}
+        </fieldset>
+
+        <div className="document-fields">
+          <label>
+            {intl.formatMessage(message('form.field.issueDate'))}
+            <input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
+          </label>
+        </div>
+
+        {/* The table scrolls by itself on a narrow screen; the rest of the form stays put. */}
+        <div className="records">
+          <table className="document-lines">
+            <thead>
+              <tr>
+                <th>{intl.formatMessage(message('form.line.no'))}</th>
+                <th>{intl.formatMessage(message('form.line.product'))}</th>
+                <th>{intl.formatMessage(message('form.line.unit'))}</th>
+                <th className="amount">{intl.formatMessage(message('credit.line.invoiced'))}</th>
+                <th className="amount">{intl.formatMessage(message('credit.line.invoicePrice'))}</th>
+                <th className="amount">{intl.formatMessage(message('credit.line.creditable'))}</th>
+                <th className="amount">{intl.formatMessage(message('credit.line.currentPrice'))}</th>
+                <th className="amount">{column}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line) => (
+                <tr key={line.id}>
+                  <td>{line.lineNo}</td>
+                  <td>{line.productName}</td>
+                  <td>{line.unitCode}</td>
+                  <td className="amount">{formatQuantity(line.quantity, format)}</td>
+                  <td className="amount">{showTyped(line.unitPrice, format)}</td>
+                  {/* Both are the server's, from posted credit notes only: what a save can still take, at which price. */}
+                  <td className="amount">{line.creditableQuantity ? formatQuantity(line.creditableQuantity, format) : ''}</td>
+                  <td className="amount">{line.currentUnitPrice ? showTyped(line.currentUnitPrice, format) : ''}</td>
+                  <td className="amount">
+                    <DecimalInput
+                      key={kind}
+                      label={`${column} ${line.lineNo}`}
+                      value={typed[slot(line.id)] ?? ''}
+                      show={(wire) => (kind === 'return' ? formatQuantity(wire, format) : showTyped(wire, format))}
+                      onChange={(value) => setTyped((current) => ({ ...current, [slot(line.id)]: value }))}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </fieldset>
+      {kind === 'return' && lines.length < invoice.lines.length && (
+        <p className="muted">{intl.formatMessage(message('credit.goodsOnly'))}</p>
+      )}
+      <p className="muted">{intl.formatMessage(message('credit.amounts'))}</p>
+    </section>
+  )
+}

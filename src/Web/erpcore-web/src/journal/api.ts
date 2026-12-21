@@ -1,0 +1,130 @@
+import { apiFetch } from '../auth/apiFetch'
+import type { MessageKey } from '../i18n/locale'
+import { readProblem } from '../metadata/api'
+import type { JournalPage } from './useJournal'
+import type { PeriodRange } from './period'
+
+/**
+ * The lists behind the journals that are not sales documents. Each function reads one existing endpoint as it is;
+ * amounts and quantities stay the decimal strings the server sent.
+ */
+
+export const PAGE_SIZE = 50
+
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetch(url, { signal })
+  if (!response.ok) {
+    throw await readProblem(response)
+  }
+
+  return (await response.json()) as T
+}
+
+/** `path` with the parameters that have a value. */
+export function withQuery(path: string, params: Record<string, string | number | null | undefined>): string {
+  const query = new URLSearchParams()
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== null && value !== undefined && value !== '') query.set(name, String(value))
+  }
+
+  const text = query.toString()
+  return text ? `${path}?${text}` : path
+}
+
+export type SalesOrder = {
+  id: string
+  customerId: string
+  orderDate: string
+  status: 'draft' | 'invoiced'
+  customerName: string | null
+  markedForDeletion?: boolean
+  comment?: string | null
+  createdBy?: string | null
+  lines: unknown[]
+}
+
+export async function listOrders(
+  range: PeriodRange,
+  filter: { q?: string; customerId?: string; status?: string },
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<JournalPage<SalesOrder>> {
+  const rows = await getJson<SalesOrder[]>(
+    withQuery('/api/sales/orders', { limit: PAGE_SIZE, cursor, from: range.from, to: range.to, ...filter }),
+    signal,
+  )
+  return { rows, next: rows.length === PAGE_SIZE ? rows[rows.length - 1].id : null }
+}
+
+export type Payment = {
+  id: string
+  invoiceId: string
+  paymentDate: string
+  method: 'cash' | 'bank'
+  amount: string
+  currency: string
+}
+
+/** The endpoint has no paging: one answer carries every payment of the period. */
+export async function listPayments(range: PeriodRange, signal: AbortSignal): Promise<JournalPage<Payment>> {
+  const rows = await getJson<Payment[]>(
+    withQuery('/api/payments/payments', { from: range.from, to: range.to }),
+    signal,
+  )
+  return { rows, next: null }
+}
+
+export type Movement = {
+  id: string
+  kind: 'receipt' | 'issue' | 'transfer' | 'count_adjustment'
+  warehouseId: string
+  warehouseName: string | null
+  productId: string
+  quantity: string
+  unitCost: string
+  totalCost: { amount: string; currency: string }
+  occurredAt: string
+}
+
+/** `from` and `to` are UTC days on the server. */
+export async function listMovements(
+  range: PeriodRange,
+  warehouseId: string,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<JournalPage<Movement>> {
+  const page = await getJson<{ items: Movement[]; nextCursor: string | null }>(
+    withQuery('/api/inventory/movements', { limit: PAGE_SIZE, cursor, from: range.from, to: range.to, warehouseId }),
+    signal,
+  )
+  return { rows: page.items, next: page.nextCursor }
+}
+
+export type Warehouse = { id: string; code: string; name: string; isActive: boolean }
+
+export type Unit = { code: string }
+
+export type VatRate = {
+  code: string
+  /** A JSON number on this endpoint; shown through `formatPercent`, never computed with. */
+  percent: number
+  category: 'Taxable' | 'Exempt' | 'NotSubject'
+  label: string | null
+  validFrom: string
+  validTo: string | null
+  isEnabled: boolean
+  isDefault: boolean
+}
+
+export const VAT_CATEGORY_LABELS: Record<VatRate['category'], MessageKey> = {
+  Taxable: 'journal.vat.taxable',
+  Exempt: 'journal.vat.exempt',
+  NotSubject: 'journal.vat.notSubject',
+}
+
+export type PriceList = { id: string; name: string; isDefault: boolean; currency: string }
+
+/** A catalog that the server answers whole: one page. */
+export async function listAll<Row>(url: string, signal: AbortSignal): Promise<JournalPage<Row>> {
+  return { rows: await getJson<Row[]>(url, signal), next: null }
+}

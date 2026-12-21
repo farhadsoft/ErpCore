@@ -1,0 +1,826 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { LocaleProvider } from '../i18n/LocaleProvider'
+import { PRESETS } from '../i18n/presets'
+import en from '../locales/en.json'
+import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
+
+// This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
+// the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
+vi.setConfig({ testTimeout: 15_000 })
+
+/*
+ * Settings, tabs Company, Formats, Tax and Warehouse settings, through the real shell. The server is a fake that holds
+ * what was saved and applies the VAT rules of `VatRateSettingsService`, so a wrong order of saves fails here as it would there.
+ */
+
+const session = vi.hoisted(() => ({ tenantId: 't-a' }))
+
+vi.mock('../auth/AuthProvider', () => ({
+  AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useAuth: () => ({ user: { userId: 'u-1', email: 'admin@demo.example.com', tenantId: session.tenantId, permissions: ['*'] } }),
+}))
+vi.mock('../auth/TenantSwitcher', () => ({ TenantSwitcher: () => null }))
+vi.mock('../pages/DashboardPage', () => ({ DashboardPage: () => <p>page:dashboard</p> }))
+vi.mock('../pages/StudioPage', () => ({ StudioPage: () => <p>page:studio</p> }))
+
+const NBSP = ' '
+
+type Rate = {
+  code: string
+  percent: number
+  category: string
+  label: string | null
+  validFrom: string
+  validTo: string | null
+  isEnabled: boolean
+  isDefault: boolean
+}
+
+type Company = Record<string, string | boolean | null>
+
+const rate = (code: string, percent: number, over: Partial<Rate> = {}): Rate => ({
+  code,
+  percent,
+  category: 'Taxable',
+  label: code,
+  validFrom: '2026-01-01',
+  validTo: null,
+  isEnabled: true,
+  isDefault: false,
+  ...over,
+})
+
+type Server = {
+  companies: Record<string, Company>
+  formats: Record<string, unknown>
+  rates: Rate[]
+  inventory: { allowNegativeStock: boolean }
+  /** Requests answered 403, as `METHOD path`. */
+  denied: Set<string>
+  calls: { method: string; path: string; body: unknown }[]
+}
+
+let server: Server
+
+const company = (name: string): Company => ({
+  name,
+  taxId: '1234567891',
+  addressLine1: 'Nizami 1',
+  addressLine2: null,
+  city: 'Baku',
+  postalCode: 'AZ1000',
+  email: 'office@example.com',
+  phone: null,
+  hasLogo: false,
+  iban: null,
+  secondTaxId: null,
+  legalForm: null,
+  issueEQaime: true,
+})
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const noContent = () => new Response(null, { status: 204 })
+const problem = (status: number, title: string) => json({ title }, status)
+
+function answer(method: string, path: string, body: unknown): Response {
+  if (server.denied.has(`${method} ${path}`)) return problem(403, 'Forbidden')
+  const tenant = session.tenantId
+
+  if (path === '/api/identity/company') {
+    if (method === 'GET') return json(server.companies[tenant])
+    const next = body as Company
+    if (!next.name) return problem(400, 'The company name is required.')
+    // The profile request holds its eight fields only: the logo and the legal details stay as they are.
+    server.companies[tenant] = { ...server.companies[tenant], ...next }
+    return noContent()
+  }
+  if (path === '/api/identity/company/legal') {
+    const next = body as Company
+    // The server drops the spaces of a printed IBAN and upper-cases it.
+    const iban = typeof next.iban === 'string' ? next.iban.replace(/\s/g, '').toUpperCase() : null
+    if (iban === 'AZ00') return problem(400, 'The IBAN is not valid.')
+    server.companies[tenant] = { ...server.companies[tenant], ...next, iban }
+    return noContent()
+  }
+  if (path === '/api/identity/company/logo') {
+    server.companies[tenant] = { ...server.companies[tenant], hasLogo: true }
+    return noContent()
+  }
+  if (path === '/api/identity/company/display-format') {
+    if (method === 'GET') return json({ format: server.formats[tenant] ?? null })
+    server.formats[tenant] = (body as { format: unknown }).format
+    return noContent()
+  }
+  if (path === '/api/catalog/vat-rates') return json(server.rates)
+  if (path.startsWith('/api/catalog/vat-rates/')) {
+    const code = path.split('/').pop()
+    const wanted = body as { isEnabled: boolean; isDefault: boolean }
+    const target = server.rates.find((candidate) => candidate.code === code)!
+    if (wanted.isDefault && !wanted.isEnabled) return problem(422, 'The default rate must be offered.')
+    if (target.isDefault && !wanted.isEnabled) return problem(409, 'The default rate cannot be switched off.')
+    if (!wanted.isEnabled && server.rates.filter((other) => other.isEnabled && other !== target).length === 0) {
+      return problem(409, 'At least one rate must stay offered.')
+    }
+    if (wanted.isDefault) server.rates.forEach((other) => (other.isDefault = false))
+    Object.assign(target, wanted)
+    return json(target)
+  }
+  if (path === '/api/inventory/settings') {
+    if (method === 'PUT') server.inventory = body as Server['inventory']
+    return json(server.inventory)
+  }
+  return json([])
+}
+
+function memoryStorage(): Storage {
+  const items = new Map<string, string>()
+  return {
+    get length() {
+      return items.size
+    },
+    clear: () => items.clear(),
+    getItem: (key) => items.get(key) ?? null,
+    key: (index) => [...items.keys()][index] ?? null,
+    removeItem: (key) => void items.delete(key),
+    setItem: (key, value) => void items.set(key, String(value)),
+  }
+}
+
+const app = () => (
+  <LocaleProvider initialLocale="en" initialMessages={en} storage={memoryStorage()}>
+    <App />
+  </LocaleProvider>
+)
+
+beforeEach(() => {
+  resetUnsavedChanges()
+  session.tenantId = 't-a'
+  server = {
+    companies: { 't-a': company('Demo MMC'), 't-b': company('Second MMC') },
+    formats: {},
+    rates: [rate('VAT18', 18, { isDefault: true }), rate('VAT0', 0), rate('EXEMPT', 0, { isEnabled: false })],
+    inventory: { allowNegativeStock: false },
+    denied: new Set(),
+    calls: [],
+  }
+  vi.stubGlobal(
+    'matchMedia',
+    () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }),
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init: RequestInit = {}) => {
+      const method = init.method ?? 'GET'
+      const path = input.split('?')[0]
+      const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : init.body
+      if (method !== 'GET') server.calls.push({ method, path, body })
+      return answer(method, path, body)
+    }),
+  )
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+const save = () => click('Save')
+const input = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name })
+const select = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name })
+const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name })
+const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name })
+const change = (element: Element, value: string) => fireEvent.change(element, { target: { value } })
+// A message can be on screen a moment before the effect that drops the unsaved flag has run; a click then still asks to leave.
+const settled = () => waitFor(() => expect(hasUnsavedChanges()).toBe(false))
+const saved = async () => {
+  await screen.findByText('Saved.')
+  await settled()
+}
+const preview = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling!.textContent
+
+/** Settings, through the sidebar, on the tab named. */
+async function openSettings(tab: 'Company' | 'Legal details' | 'Formats' | 'Tax' | 'Warehouse settings') {
+  const view = render(app())
+  click('Settings')
+  click(tab === 'Formats' ? 'Formats' : 'Company')
+  if (tab === 'Legal details' || tab === 'Tax' || tab === 'Warehouse settings') openTab(tab)
+  return view
+}
+
+/** A reload of the page: everything mounts again and asks the server again. */
+async function reload(tab: Parameters<typeof openSettings>[0]) {
+  cleanup()
+  resetUnsavedChanges()
+  return openSettings(tab)
+}
+
+const loaded = {
+  Company: () => screen.findByRole('textbox', { name: 'Name' }),
+  'Legal details': () => screen.findByRole('textbox', { name: 'IBAN' }),
+  Formats: () => screen.findByRole('radio', { name: 'One format for the company' }),
+  Tax: () => screen.findByRole('checkbox', { name: 'VAT0: offered' }),
+  'Warehouse settings': () => screen.findByRole('checkbox', { name: 'Allow stock to go below zero' }),
+}
+
+describe('Company tab', () => {
+  it('shows the saved profile, saves every field and shows it after a reload', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+    expect(input('Name').value).toBe('Demo MMC')
+    expect(input('Address, second line').value).toBe('')
+
+    change(input('Name'), 'Demo Holding')
+    change(input('Phone'), '+994 12 000 00 00')
+    save()
+    await saved()
+
+    expect(server.calls).toEqual([
+      {
+        method: 'PUT',
+        path: '/api/identity/company',
+        body: {
+          name: 'Demo Holding',
+          taxId: '1234567891',
+          addressLine1: 'Nizami 1',
+          addressLine2: null,
+          city: 'Baku',
+          postalCode: 'AZ1000',
+          email: 'office@example.com',
+          phone: '+994 12 000 00 00',
+        },
+      },
+    ])
+    await reload('Company')
+    await loaded.Company()
+    expect(input('Name').value).toBe('Demo Holding')
+    expect(input('Phone').value).toBe('+994 12 000 00 00')
+  })
+
+  it('shows the server reason and keeps the typed values when a save is refused', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+
+    change(input('Name'), '')
+    fireEvent.submit(input('Name').closest('form')!)
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The company name is required.')
+    expect(input('Name').value).toBe('')
+  })
+
+  // The server answers an address only when it has both the first line and the city: half of one would be saved and never shown.
+  it.each([
+    ['City', 'Ganja'],
+    ['Address', 'Nizami 2'],
+    ['Postal code', 'AZ2000'],
+    ['Address, second line', 'floor 3'],
+  ])('does not save an address that has only %s', async (field, value) => {
+    server.companies['t-a'] = { ...company('Demo MMC'), addressLine1: null, city: null, postalCode: null }
+    await openSettings('Company')
+    await loaded.Company()
+
+    change(input(field), value)
+    save()
+
+    expect(server.calls).toEqual([])
+    change(input('Address'), 'Nizami 2')
+    change(input('City'), 'Ganja')
+    save()
+    await saved()
+    expect(server.calls).toHaveLength(1)
+  })
+
+  it('checks a half address on Ctrl+S as the Save button does', async () => {
+    server.companies['t-a'] = { ...company('Demo MMC'), addressLine1: null, city: null, postalCode: null }
+    await openSettings('Company')
+    await loaded.Company()
+    const ctrlS = () => fireEvent.keyDown(input('Address'), { key: 's', ctrlKey: true })
+
+    change(input('Address'), 'Nizami 2')
+    ctrlS()
+
+    expect(server.calls).toEqual([])
+    change(input('City'), 'Ganja')
+    ctrlS()
+    await saved()
+    expect(server.calls).toHaveLength(1)
+  })
+
+  it('saves a company with no address at all', async () => {
+    server.companies['t-a'] = { ...company('Demo MMC'), addressLine1: null, city: null, postalCode: null }
+    await openSettings('Company')
+    await loaded.Company()
+
+    change(input('Name'), 'Demo Holding')
+    save()
+
+    await saved()
+    expect(server.calls).toHaveLength(1)
+  })
+
+  it('uploads a logo and says one is saved', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+    screen.getByText('No logo yet.')
+
+    const file = new File(['x'], 'logo.png', { type: 'image/png' })
+    fireEvent.change(screen.getByLabelText(en['settings.company.logo.choose']), { target: { files: [file] } })
+
+    await screen.findByText('A logo is saved.')
+    expect(server.calls[0].path).toBe('/api/identity/company/logo')
+    expect((server.calls[0].body as FormData).get('file')).toBeInstanceOf(File)
+  })
+
+  it('shows the company of the session after a company switch', async () => {
+    const view = await openSettings('Company')
+    await loaded.Company()
+
+    session.tenantId = 't-b'
+    view.rerender(app())
+
+    await waitFor(() => expect(input('Name').value).toBe('Second MMC'))
+  })
+})
+
+describe('Legal details tab', () => {
+  const issues = () => box('The company issues e-qaimə')
+
+  it('saves all four details in their own request and shows them as the server holds them', async () => {
+    await openSettings('Legal details')
+    await loaded['Legal details']()
+    expect(input('IBAN').value).toBe('')
+    expect(issues().checked).toBe(true)
+
+    change(input('IBAN'), 'az21 nabz 0000 0000 1370 1000 1944')
+    change(input('Second tax number'), ' 1234567891 ')
+    change(input('Legal form'), 'MMC')
+    fireEvent.click(issues())
+    save()
+    await saved()
+
+    expect(server.calls).toEqual([
+      {
+        method: 'PUT',
+        path: '/api/identity/company/legal',
+        body: {
+          iban: 'az21 nabz 0000 0000 1370 1000 1944',
+          secondTaxId: '1234567891',
+          legalForm: 'MMC',
+          issueEQaime: false,
+        },
+      },
+    ])
+    expect(input('IBAN').value).toBe('AZ21NABZ00000000137010001944')
+    await reload('Legal details')
+    await loaded['Legal details']()
+    expect(input('Legal form').value).toBe('MMC')
+    expect(issues().checked).toBe(false)
+  })
+
+  it('sends an emptied box as no value and always says whether e-qaimə is issued', async () => {
+    server.companies['t-a'] = { ...company('Demo MMC'), legalForm: 'MMC', issueEQaime: false }
+    await openSettings('Legal details')
+    await loaded['Legal details']()
+
+    change(input('Legal form'), '  ')
+    save()
+    await saved()
+
+    expect(server.calls[0].body).toEqual({ iban: null, secondTaxId: null, legalForm: null, issueEQaime: false })
+  })
+
+  it('shows the server reason and keeps the typed values when a save is refused', async () => {
+    await openSettings('Legal details')
+    await loaded['Legal details']()
+
+    change(input('IBAN'), 'AZ00')
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The IBAN is not valid.')
+    expect(input('IBAN').value).toBe('AZ00')
+  })
+
+  it('reports no accessibility violation (axe)', async () => {
+    const { container } = await openSettings('Legal details')
+    await loaded['Legal details']()
+
+    const result = await axe.run(container.querySelector('main')!, { rules: { 'color-contrast': { enabled: false } } })
+
+    expect(result.violations.map((violation) => violation.id)).toEqual([])
+  })
+})
+
+describe('Formats tab', () => {
+  const custom = {
+    ...PRESETS.en,
+    number: { decimal: ',', group: '.' },
+    percent: { gap: 'space' },
+    date: { pattern: 'd/M/yy', hours: 12 },
+  }
+
+  it('shows the saved format in its controls and preview', async () => {
+    server.formats['t-a'] = custom
+    await openSettings('Formats')
+    await loaded.Formats()
+
+    expect(radio('One format for the company').checked).toBe(true)
+    expect(select('Decimal separator').value).toBe(',')
+    expect(select('Thousands separator').value).toBe('.')
+    expect(select('Date order').value).toBe('dMy')
+    expect(select('Date separator').value).toBe('/')
+    expect(preview('Amount')).toBe(`AZN${NBSP}12.480,00`)
+    expect(preview('Percent')).toBe(`18,5${NBSP}%`)
+    expect(preview('Date')).toBe('5/3/26')
+    expect(preview('Date and time')).toBe(`5/3/26 2:05${NBSP}PM`)
+  })
+
+  it('updates the preview on every edit without saving', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+
+    change(select('Negative amounts'), 'parentheses')
+    change(select('Currency shown as'), 'symbol')
+    change(select('Currency position'), 'after')
+    change(select('Date order'), 'dMy')
+    change(select('Date separator'), '.')
+
+    expect(preview('Negative amount')).toContain(`(12,480.50${NBSP}₼)`)
+    expect(preview('Zero')).toBe(`0.00${NBSP}₼`)
+    expect(preview('Unit price')).toBe(`0.0525${NBSP}₼`)
+    expect(preview('Date')).toBe('05.03.2026')
+    expect(server.calls).toEqual([])
+  })
+
+  it('never lets the thousands separator equal the decimal separator', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+
+    change(select('Decimal separator'), ',')
+
+    expect(select('Thousands separator').value).toBe('.')
+    expect(within(select('Thousands separator')).getByRole<HTMLOptionElement>('option', { name: 'Comma ( , )' }).disabled).toBe(true)
+  })
+
+  it('warns that fewer decimals round on screen', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+    expect(screen.queryByText(en['settings.formats.rounding'])).toBeNull()
+
+    change(select('Decimals'), '0')
+
+    screen.getByText(en['settings.formats.rounding'])
+    expect(preview('Unit price')).toBe(`AZN${NBSP}0`)
+  })
+
+  it('sends one PUT with the whole format, and every screen follows with no reload', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+    fireEvent.click(box('Space before %'))
+    save()
+    await saved()
+
+    expect(server.calls).toEqual([
+      {
+        method: 'PUT',
+        path: '/api/identity/company/display-format',
+        body: { format: { ...PRESETS.en, percent: { gap: 'space' } } },
+      },
+    ])
+    click('VAT rates')
+    // The matcher reads the no-break space of the format as a plain one.
+    await screen.findByText('18 %')
+  })
+
+  it('shows the saved format again after a reload', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+    fireEvent.click(box('Space before %'))
+    save()
+    await saved()
+
+    await reload('Formats')
+    await loaded.Formats()
+    expect(box('Space before %').checked).toBe(true)
+  })
+
+  it('saves "follow each user\'s language" as no format', async () => {
+    server.formats['t-a'] = custom
+    await openSettings('Formats')
+    await loaded.Formats()
+
+    fireEvent.click(radio('Follow each user’s language'))
+    expect(preview('Amount')).toBe(`AZN${NBSP}12,480.00`)
+    save()
+    await saved()
+
+    expect(server.calls[0].body).toEqual({ format: null })
+  })
+
+  it('restores the saved format on Discard', async () => {
+    server.formats['t-a'] = custom
+    await openSettings('Formats')
+    await loaded.Formats()
+
+    change(select('Decimal separator'), '.')
+    click('Discard changes')
+
+    expect(select('Decimal separator').value).toBe(',')
+    expect(select('Thousands separator').value).toBe('.')
+    expect(server.calls).toEqual([])
+  })
+
+  it('forgets discarded choices when the company format is picked again', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+    change(select('Decimal separator'), ',')
+
+    click('Discard changes')
+    fireEvent.click(radio('One format for the company'))
+
+    expect(select('Decimal separator').value).toBe('.')
+  })
+
+  it('loads the format of the company switched to, for the form and for every screen', async () => {
+    server.formats['t-b'] = custom
+    const view = await openSettings('Formats')
+    await loaded.Formats()
+    expect(radio('Follow each user’s language').checked).toBe(true)
+
+    session.tenantId = 't-b'
+    view.rerender(app())
+
+    await waitFor(() => expect(radio('One format for the company').checked).toBe(true))
+    click('VAT rates')
+    // The matcher reads the no-break space of the format as a plain one.
+    await screen.findByText('18 %')
+  })
+
+  it('reports no accessibility violation (axe)', async () => {
+    server.formats['t-a'] = custom
+    const { container } = await openSettings('Formats')
+    await loaded.Formats()
+
+    const result = await axe.run(container.querySelector('main')!, { rules: { 'color-contrast': { enabled: false } } })
+
+    expect(result.violations.map((violation) => violation.id)).toEqual([])
+  })
+})
+
+describe('Tax tab', () => {
+  it('shows the VAT category of each rate, which is what tells the 0% rates apart', async () => {
+    server.rates = [
+      rate('0', 0, { isDefault: true }),
+      rate('zw', 0, { category: 'Exempt' }),
+      rate('np', 0, { category: 'NotSubject' }),
+    ]
+    await openSettings('Tax')
+    await screen.findByRole('checkbox', { name: 'zw: offered' })
+
+    const rows = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => {
+        const cells = within(row).getAllByRole('cell')
+        // Name, percent, category: the offered tick and the percent stand before the name.
+        return [2, 1, 3].map((index) => cells[index].textContent)
+      })
+    expect(rows).toEqual([
+      ['0', '0%', 'Taxable'],
+      ['zw', '0%', 'Exempt'],
+      ['np', '0%', 'Not subject to VAT'],
+    ])
+  })
+
+  it('saves the open tab with Ctrl+S', async () => {
+    await openSettings('Tax')
+    await loaded.Tax()
+    fireEvent.click(box('EXEMPT: offered'))
+
+    fireEvent.keyDown(box('EXEMPT: offered'), { key: 's', ctrlKey: true })
+
+    await saved()
+  })
+
+  it('says saved when only the read after the save fails', async () => {
+    await openSettings('Tax')
+    await loaded.Tax()
+
+    fireEvent.click(box('EXEMPT: offered'))
+    server.denied.add('GET /api/catalog/vat-rates')
+    save()
+    await saved()
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box('EXEMPT: offered').checked).toBe(true)
+  })
+
+  it('moves the default, switches the old one off and offers another, in an order the server accepts', async () => {
+    await openSettings('Tax')
+    await loaded.Tax()
+    expect(radio('VAT18: default').checked).toBe(true)
+    expect(box('VAT18: offered').disabled).toBe(true)
+
+    fireEvent.click(radio('VAT0: default'))
+    fireEvent.click(box('VAT18: offered'))
+    fireEvent.click(box('EXEMPT: offered'))
+    save()
+    await saved()
+
+    await reload('Tax')
+    await loaded.Tax()
+    expect(radio('VAT0: default').checked).toBe(true)
+    expect(box('VAT18: offered').checked).toBe(false)
+    expect(box('EXEMPT: offered').checked).toBe(true)
+  })
+
+  it('offers a rate that is made the default', async () => {
+    await openSettings('Tax')
+    await loaded.Tax()
+
+    fireEvent.click(radio('EXEMPT: default'))
+    save()
+    await saved()
+
+    expect(server.rates.find((candidate) => candidate.code === 'EXEMPT')).toMatchObject({ isEnabled: true, isDefault: true })
+  })
+
+  it('shows the reason and what the server holds when a save is refused part way', async () => {
+    server.rates.forEach((candidate) => (candidate.isDefault = false))
+    await openSettings('Tax')
+    await loaded.Tax()
+
+    fireEvent.click(box('VAT18: offered'))
+    fireEvent.click(box('VAT0: offered'))
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('At least one rate must stay offered.')
+    // VAT18 is unticked before the values are read again too; VAT0 is what changes when the server's answer arrives.
+    await waitFor(() => expect(box('VAT0: offered').checked).toBe(true))
+    expect(box('VAT18: offered').checked).toBe(false)
+  })
+
+  it('stays locked after a refused save until what the server holds has been read again', async () => {
+    server.rates.forEach((candidate) => (candidate.isDefault = false))
+    await openSettings('Tax')
+    await loaded.Tax()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const answered = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init: RequestInit = {}) => {
+        if ((init.method ?? 'GET') === 'GET' && input === '/api/catalog/vat-rates') await held
+        return answered(input, init)
+      }),
+    )
+
+    fireEvent.click(box('VAT18: offered'))
+    fireEvent.click(box('VAT0: offered'))
+    save()
+
+    await screen.findByRole('alert')
+    // Anything changed now would be overwritten by the answer. A field is disabled by the fieldset around it.
+    expect(box('VAT0: offered').matches(':disabled')).toBe(true)
+    release()
+    await waitFor(() => expect(box('VAT0: offered').matches(':disabled')).toBe(false))
+    expect(box('VAT0: offered').checked).toBe(true)
+  })
+})
+
+describe('Warehouse settings tab', () => {
+  it('saves and shows the setting after a reload', async () => {
+    await openSettings('Warehouse settings')
+    await loaded['Warehouse settings']()
+
+    fireEvent.click(box('Allow stock to go below zero'))
+    save()
+    await saved()
+
+    expect(server.calls[0].body).toEqual({ allowNegativeStock: true })
+    await reload('Warehouse settings')
+    await loaded['Warehouse settings']()
+    expect(box('Allow stock to go below zero').checked).toBe(true)
+  })
+
+  it('shows only the no-permission message when the setting may not be read', async () => {
+    server.denied.add('GET /api/inventory/settings')
+    await openSettings('Warehouse settings')
+
+    expect((await screen.findByRole('alert')).textContent).toBe(en['settings.forbidden.view'])
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+})
+
+describe('No permission to change (403)', () => {
+  const cases: [Parameters<typeof openSettings>[0], string, () => void, () => void][] = [
+    [
+      'Company',
+      'PUT /api/identity/company',
+      () => change(input('Name'), 'Mine'),
+      () => expect(input('Name').value).toBe('Demo MMC'),
+    ],
+    [
+      'Legal details',
+      'PUT /api/identity/company/legal',
+      () => change(input('Legal form'), 'MMC'),
+      () => expect(input('Legal form').value).toBe(''),
+    ],
+    [
+      'Formats',
+      'PUT /api/identity/company/display-format',
+      () => fireEvent.click(radio('One format for the company')),
+      () => expect(radio('Follow each user’s language').checked).toBe(true),
+    ],
+    [
+      'Tax',
+      'PUT /api/catalog/vat-rates/VAT0',
+      () => fireEvent.click(radio('VAT0: default')),
+      () => expect(radio('VAT18: default').checked).toBe(true),
+    ],
+    [
+      'Warehouse settings',
+      'PUT /api/inventory/settings',
+      () => fireEvent.click(box('Allow stock to go below zero')),
+      () => expect(box('Allow stock to go below zero').checked).toBe(false),
+    ],
+  ]
+
+  it.each(cases)('%s says so, locks the form and shows the saved values', async (tab, request, edit, restored) => {
+    server.denied.add(request)
+    await openSettings(tab)
+    await loaded[tab]()
+
+    edit()
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toBe(en['settings.forbidden'])
+    restored()
+    expect(screen.getByRole('button', { name: 'Save' }).closest('form')!.querySelector('fieldset')!.disabled).toBe(true)
+    // Nothing is left unsaved, so leaving does not ask.
+    await settled()
+    click('Studio')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    screen.getByText('page:studio')
+  })
+})
+
+describe('Leaving with unsaved changes', () => {
+  const answerDialog = (name: string) => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }))
+
+  it('does not ask on a click in the sidebar; the window keeps the edit (GH #477)', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+    change(input('Name'), 'Typed')
+
+    click('Studio')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    screen.getByText('page:studio')
+
+    click('Company')
+    expect(input('Name').value).toBe('Typed')
+  })
+
+  it('asks on another tab too', async () => {
+    await openSettings('Formats')
+    await loaded.Formats()
+    fireEvent.click(radio('One format for the company'))
+
+    openTab('Tax')
+    answerDialog('Stay')
+    expect(radio('One format for the company').checked).toBe(true)
+
+    openTab('Tax')
+    answerDialog('Leave')
+    await loaded.Tax()
+    openTab('Formats')
+    await loaded.Formats()
+    expect(radio('Follow each user’s language').checked).toBe(true)
+  })
+
+  it('does not ask after a save or a discard', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+    change(input('Name'), 'Typed')
+    click('Discard changes')
+    openTab('Tax')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    openTab('Company')
+    await loaded.Company()
+    change(input('Name'), 'Typed again')
+    save()
+    await saved()
+    openTab('Tax')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+})

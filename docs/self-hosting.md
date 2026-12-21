@@ -1,0 +1,868 @@
+# Self-hosting ErpCore
+
+## Requirements
+
+- A Linux host with about 2 GB RAM (the compose file caps the app at 768 MB and PostgreSQL at 512 MB).
+- Git, bash, OpenSSL, Docker and Docker Compose v2.
+- An SMTP server (see [Email](#email)).
+- HTTPS in front of the app, through a reverse proxy (see [Public URL and the reverse proxy](#public-url-and-the-reverse-proxy)).
+
+To try ErpCore on your own computer with demo data first, run `scripts/local-up.sh --seed`. It needs no certificates and no mail server. It is for local testing only.
+
+## Quick start
+
+Before you start, check that the tools are there and that Docker starts when the server reboots (the containers use `restart: unless-stopped`):
+
+```sh
+git --version; openssl version; docker compose version
+sudo systemctl enable --now docker     # on a systemd host
+```
+
+Get the code with `git clone <repository address> erpcore && cd erpcore`. Keep this folder: it holds your settings (`.env`), certificates (`certs/`) and uploaded files (`data/files/`). Run every command from its root.
+
+1. Create the settings file:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Edit `.env`. Use letters and digits in passwords and secrets (`openssl rand -hex 32` gives a good one). Set every value in the [preflight table](#preflight-before-docker-compose-up).
+3. Create the three certificates in `certs/`. See [OpenIddict certificates](#openiddict-certificates) and [Data Protection keys](#data-protection-keys). Load `.env` first, so the commands get the passwords:
+
+   ```sh
+   set -a; . ./.env; set +a
+   ```
+
+   These values stay in the shell and override `.env` in later `docker compose` commands. If you edit `.env` afterwards, open a new shell.
+
+4. Let the app's user write to `data/files/`:
+
+   ```sh
+   sudo chown -R 1654:1654 data/files
+   ```
+
+   The container runs as the non-root user `app` (`deploy/docker/Dockerfile`), which has user id 1654 in Microsoft's .NET images. The compose file mounts `./data/files` from the host, and the app stores uploaded files and issued documents there.
+
+5. Build and start:
+
+   ```sh
+   docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
+   ```
+
+6. Check that it is healthy: `curl http://localhost:8080/health` (use your `ERPCORE_PORT` if you changed it).
+   If it does not answer, look at the containers and the app's log:
+
+   ```sh
+   docker compose -f deploy/docker-compose.yml --env-file .env ps
+   docker compose -f deploy/docker-compose.yml --env-file .env logs --tail=100 erpcore-app
+   ```
+
+7. Point your reverse proxy at that port. Open your `https://` address at `/Account/SignUp`, create your company, and confirm the address with the link sent by email.
+
+The app listens on `http://localhost:${ERPCORE_PORT:-8080}`. Health endpoints: `/health`, `/alive`. OpenAPI: `/openapi/v1.json`.
+
+> **`/mcp` requires a bearer token.** MCP clients authenticate through the device/authorization-code flow of the token server; the browser session is not accepted. `/openapi/v1.json` is open in Development and needs a token in production.
+
+### Where you need sudo
+
+The app writes to `data/files/` as user id 1654, not as you. So these steps need `sudo`:
+
+| Step | Command |
+|---|---|
+| [Quick start](#quick-start), step 4 | `sudo chown -R 1654:1654 data/files` |
+| [Backup](#backup): packing the files | `sudo tar ...`, then `sudo chown` to make the archive yours |
+| [Restore](#restore): unpacking the files | `sudo tar ...`, then `sudo chown -R 1654:1654 data/files` |
+
+Outside file ownership, `sudo` is also used once for `systemctl enable --now docker`, and to edit `/etc/docker/daemon.json` if you set up log rotation. The `docker compose` commands on this page are written without `sudo`: run them as a user who may use Docker, or add `sudo` yourself. Do not run `git` with `sudo`.
+
+### An error in the logs of a first install
+
+An upgrade test of this release saw this in a new install. It does not stop ErpCore.
+
+- **`relation "public.__ef_history_identity" does not exist`**, and the same for every other module. Each module keeps its own list of applied migrations in `public.__ef_history_<module>`. On an empty database the table is not there yet when it is first read.
+
+Check the result, not these lines: `erpcore-migrate` must exit with code 0 and `/health` must answer. Any other error is worth reading.
+
+The shipped connection strings end with `GSS Encryption Mode=Disable`, because ErpCore signs in to PostgreSQL with a password. A connection string of your own without it prints two harmless `libgssapi_krb5.so.2` lines at start; add the keyword to remove them.
+
+## Preflight: before docker compose up
+
+Every row is checked at startup. A missing certificate prints one line to stderr and exits with code 1; fix the setting and start again.
+
+| In `.env` | Configuration key | What fails without it |
+|---|---|---|
+| `POSTGRES_PASSWORD` | `ConnectionStrings__erpcore_migrations` (compose, `erpcore-migrate` only) | migrations cannot connect as the owner; `erpcore-migrate` exits 1 and the app is not started |
+| `ERPCORE_APP_PASSWORD` | `ConnectionStrings__erpcore` (compose) | the app cannot connect as `erpcore_app`; the init script sets this password only on an empty data volume |
+| `certs/signing.pfx` and `OPENIDDICT_SIGNING_CERT_PASSWORD` | `Identity:SigningCertificate:Path` and `:Password` (compose) | `OpenIddict signing certificate not found at /certs/signing.pfx — see docs/self-hosting.md#openiddict-certificates`, exit 1 |
+| `certs/encryption.pfx` and `OPENIDDICT_ENCRYPTION_CERT_PASSWORD` | `Identity:EncryptionCertificate:Path` and `:Password` (compose) | the same error for the encryption certificate, exit 1 |
+| `certs/dataprotection.pfx` and `DATA_PROTECTION_CERT_PASSWORD` | `DataProtection:Certificate:Path` and `:Password` (compose) | `Data Protection certificate (DataProtection:Certificate:Path) not found at /certs/dataprotection.pfx — see docs/self-hosting.md#data-protection-keys`, exit 1; with the setting unset, `DataProtection:Certificate:Path is required outside Development — see docs/self-hosting.md#data-protection-keys` |
+| `ERPCORE_PUBLIC_URL` | `Identity:PublicOrigin` (compose) | startup exits 1 unless it is an origin: scheme, host and optional port, no path |
+| `BFF_CLIENT_SECRET` | `Identity:Bff:ClientSecret` (compose) | the host refuses to start outside Development (`OpenIddictClientSeeder.cs`); the code checks only that it is not empty, so use 32 or more random characters yourself |
+| `SMTP_HOST` | `Email:Smtp:Host` (compose) | the host refuses to start outside Development |
+| `EMAIL_FROM` | `Email:From` (compose) | required whenever `Email:Smtp:Host` is set |
+
+The certificate *paths* are fixed in `deploy/docker-compose.yml` (`/certs/signing.pfx`, `/certs/encryption.pfx`, `/certs/dataprotection.pfx`); the files themselves live in `./certs` on the host. Generate them as described under [OpenIddict certificates](#openiddict-certificates) and [Data Protection keys](#data-protection-keys).
+
+## Database roles and connection strings
+
+ErpCore uses PostgreSQL row-level security (RLS) for tenant isolation. Superusers and table owners bypass RLS, so the running application never connects as one. Two roles, two connection strings:
+
+| Role | Setting | Used for |
+|---|---|---|
+| `erpcore_app` (LOGIN, NOSUPERUSER, NOBYPASSRLS, not a table owner) | `ConnectionStrings__erpcore` | runtime queries; RLS applies |
+| `POSTGRES_USER` (owner/superuser) | `ConnectionStrings__erpcore_migrations` | schema migrations only; the running app does not get it |
+
+`deploy/postgres/init/01-roles.sql` creates `erpcore_app` (password from `ERPCORE_APP_PASSWORD`) and the `wolverine` schema (messaging outbox) owned by it. Migrations grant the role access to each table; they never create the role.
+
+> **Warning: the init script runs only when the PostgreSQL data volume is empty.** Changing `ERPCORE_APP_PASSWORD` in `.env` later does not change the role's password. Change it in the database (psql asks for the new password, so it stays out of your shell history) and then in `.env`:
+>
+> ```sh
+> docker compose -f deploy/docker-compose.yml --env-file .env exec postgres \
+>   sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password erpcore_app"'
+> ```
+
+## Connection pool
+
+Both connection strings are capped per process by `Database:MaximumPoolSize` (the Npgsql `Maximum Pool Size`): **25** by default, set in `appsettings.json` and `docker-compose.yml` (`Database__MaximumPoolSize`). The app process opens two bounded pools, and the migration step one while it runs:
+
+| Pool | Role | Maximum connections |
+|---|---|---|
+| EF Core: every module `DbContext` shares one pool, because they all use the same runtime string | `erpcore_app` | 25 |
+| Wolverine outbox (its own `NpgsqlDataSource` on the same runtime string) | `erpcore_app` | 25 |
+| Migrations (`ConnectionStrings:erpcore_migrations`, the `erpcore-migrate` step only) | owner/superuser | 25 |
+| **Total per app process** | | **50** |
+
+PostgreSQL's default `max_connections` is 100, three of them reserved for superusers. 50 for the app, plus up to 25 while migrations run, leaves room for `psql` and the healthcheck; callers queue for a connection instead of taking the server's last slots.
+
+If you raise `max_connections`, raise this with it. With more than one app instance, divide the budget between them: each app process can open 50 connections.
+
+Connect the app straight to PostgreSQL or through a session-mode pooler only. A transaction-mode pooler (PgBouncer `pool_mode = transaction`) and Npgsql `Multiplexing` are unsupported: the company setting and the lock that holds an `Idempotency-Key` live on the server session, so each request needs one session from start to end. The app refuses to start with `Multiplexing=true`.
+
+## OpenIddict certificates
+
+The token server signs and encrypts tokens with two certificates. **Outside `Development` the host refuses to start without them**; the error names the missing setting. Development uses in-memory keys, so tokens there do not survive a restart.
+
+| Setting | Compose value |
+|---|---|
+| `Identity:SigningCertificate:Path` | `/certs/signing.pfx` |
+| `Identity:SigningCertificate:Password` | `${OPENIDDICT_SIGNING_CERT_PASSWORD}` |
+| `Identity:EncryptionCertificate:Path` | `/certs/encryption.pfx` |
+| `Identity:EncryptionCertificate:Password` | `${OPENIDDICT_ENCRYPTION_CERT_PASSWORD}` |
+
+Generate the PFX files from the repository root, with both passwords exported (`export OPENIDDICT_SIGNING_CERT_PASSWORD=...`):
+
+```sh
+mkdir -p certs
+
+openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore signing" \
+  -addext "keyUsage=critical,digitalSignature" -keyout signing.key -out signing.crt
+openssl pkcs12 -export -inkey signing.key -in signing.crt -out certs/signing.pfx \
+  -passout pass:"$OPENIDDICT_SIGNING_CERT_PASSWORD"
+
+openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore encryption" \
+  -addext "keyUsage=critical,keyEncipherment" -keyout encryption.key -out encryption.crt
+openssl pkcs12 -export -inkey encryption.key -in encryption.crt -out certs/encryption.pfx \
+  -passout pass:"$OPENIDDICT_ENCRYPTION_CERT_PASSWORD"
+
+chmod 644 certs/*.pfx     # the container runs as the non-root user `app`
+rm signing.key signing.crt encryption.key encryption.crt
+```
+
+The certificate files are readable by every user of the host. Run this server on a machine you alone administer, and keep `.env` and `certs/` out of backups you share. To restrict them, give the files to uid 1654 with `chown` and `chmod 600`.
+
+- Keep `certs/*.pfx` across upgrades. Replacing them invalidates every issued token, so clients must sign in again.
+- Back the PFX files up together with the database: restoring one without the other invalidates the tokens stored in it.
+- `certs/` is ignored by git and excluded from the Docker build context; it is mounted read-only at `/certs`.
+
+## Email
+
+ErpCore emails account messages: the sign-up confirmation link, password reset and company invitations. **Outside `Development` the host refuses to start without an SMTP server**; the error names the missing setting.
+
+| Setting | Compose variable | Meaning |
+|---|---|---|
+| `Email:From` | `EMAIL_FROM` | sender address; required whenever a host is set |
+| `Email:Smtp:Host` | `SMTP_HOST` | SMTP server; required outside Development |
+| `Email:Smtp:Port` | `SMTP_PORT` (default `587`) | submission port |
+| `Email:Smtp:Username`, `Email:Smtp:Password` | `SMTP_USERNAME`, `SMTP_PASSWORD` | login; leave empty for an unauthenticated relay |
+| `Email:Smtp:EnableSsl` | `SMTP_ENABLE_SSL` (default `true`) | STARTTLS on the connection; `false` only for a trusted local relay |
+
+The transport is `System.Net.Mail.SmtpClient`: STARTTLS on port 587, not implicit TLS on 465. In `Development` without a host, the messages (and the confirmation links in them) are written to the log instead of being sent.
+
+## Invitations
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Identity:Invitations:ExpiryDays` | `14` | days an invitation stays acceptable, 1 to 30; sending it again starts the count anew |
+| `Identity:Invitations:DefaultTimeZone` | `Asia/Baku` | the IANA time zone the invitation email and the invitations page state the expiry in |
+| `Identity:Invitations:PerCompanyPerDay` | `50` | different addresses one company may send invitations to in a rolling 24 hours, 1 to 10000; it counts addresses, not emails |
+| `Identity:Invitations:RecipientCooldownMinutes` | `60` | minutes before one company may email the same address again, 1 to 10080 |
+
+All are checked at startup: a value out of range, an unknown zone or a Windows zone id (`Azerbaijan Standard Time`) stops the host.
+A send over either limit is refused with `429` and the code `identity.invitation_rate_limited`; nothing is emailed or changed.
+The two limits work together: `PerCompanyPerDay` caps how many different addresses a company invites in a day, and
+`RecipientCooldownMinutes` caps how often each of them is emailed. Both are measured from the expiry, so after lowering
+`ExpiryDays` invitations sent earlier can count for up to the difference in days longer; after raising it they count for less.
+As environment variables they are `Identity__Invitations__ExpiryDays`, `Identity__Invitations__DefaultTimeZone`,
+`Identity__Invitations__PerCompanyPerDay` and `Identity__Invitations__RecipientCooldownMinutes`, added to the app's `environment` in
+the compose file.
+
+## Closing public sign-up
+
+`Identity:SignUp:Enabled` (default `true`) decides whether anyone may create a company at `/Account/SignUp`. Set it to `false`
+once your companies exist: with the shipped compose file, `SIGNUP_ENABLED=false` in `.env` (`Identity__SignUp__Enabled=false` there
+works too); elsewhere, the environment variable `Identity__SignUp__Enabled=false`. Write `true` or `false` only, under either name; with the compose file an empty value (`SIGNUP_ENABLED=`) counts as not set and leaves sign-up open, so write `false` to close it. The page then says the server takes no new company accounts, a posted
+form is refused with `403` without creating or emailing anything, and the sign-in page no longer links to it. Existing companies,
+invitations and the demo seeder are unaffected. Create your first company before closing it.
+
+## Public URL and the reverse proxy
+
+`Identity:PublicOrigin` (`ERPCORE_PUBLIC_URL`) is the origin browsers use, **including the scheme**: it is the token issuer, the base of every redirect and of the links in emails. A wrong value shows up as a login that bounces back to the sign-in page, or as links pointing at `localhost`.
+
+Behind a reverse proxy, name the proxy so the app can trust what it says:
+
+| Setting | Compose variable | Meaning |
+|---|---|---|
+| `ForwardedHeaders:KnownProxies` | `FORWARDED_KNOWN_PROXY` | the proxy's IP address |
+| `ForwardedHeaders:KnownNetworks` | `FORWARDED_KNOWN_NETWORK` | a CIDR network, e.g. `172.16.0.0/12` for a Docker bridge |
+| `Identity:Bff:BackchannelBaseUrl` | set in the compose file | where the host calls the token server itself (`http://localhost:8080` inside the container) |
+
+An unlisted proxy means `X-Forwarded-For` is ignored: every client then looks like the proxy, the per-address rate limits share one bucket, and the app sees `http` where the browser used `https`. The proxy must send `X-Forwarded-For` and `X-Forwarded-Proto`, and terminate TLS itself.
+
+### Example: nginx on the same server
+
+This is a starting point for the site's `server` block. Use your own host name and certificate files.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name erp.example.com;
+    ssl_certificate     /etc/ssl/erp/fullchain.pem;
+    ssl_certificate_key /etc/ssl/erp/privkey.pem;
+    client_max_body_size 30m;          # nginx refuses request bodies over 1 MB by default
+    proxy_buffer_size 16k;             # headroom for long sign-in response headers; kept from when the session cookie was large
+    proxy_buffers 4 16k;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+The app runs in a container, so it sees the proxy as the Docker network's gateway, not as `127.0.0.1`. After the first start, read the network's range and put it in `FORWARDED_KNOWN_NETWORK`, then run `up -d` again:
+
+```sh
+docker network inspect deploy_default -f '{{(index .IPAM.Config 0).Subnet}}'
+```
+
+The network is called `deploy_default` unless you set your own Compose project name.
+
+The compose file publishes the port on every network interface, so other machines can reach the app without the proxy. With the proxy on the same server, set `ERPCORE_PORT=127.0.0.1:8080` in `.env` to publish it on the server only; the health check is then `curl http://127.0.0.1:8080/health`.
+
+### Browser security headers
+
+Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: frame-ancestors 'none'` (no other site can show ErpCore in a frame). Neither needs configuring.
+
+`Strict-Transport-Security` (HSTS) tells a browser to use only HTTPS for this host name for a while. The app sends `Strict-Transport-Security: max-age=31536000` (one year) only when all of these hold:
+
+- the app runs as `Production` (the compose file does);
+- the request reached it over HTTPS: either TLS straight to the app, or a proxy listed in `FORWARDED_KNOWN_PROXY`/`FORWARDED_KNOWN_NETWORK` that sent `X-Forwarded-Proto: https`;
+- the host name is not `localhost`, `127.0.0.1` or `[::1]`.
+
+Once a browser has seen it, that browser refuses plain `http://` for the host name until the time runs out, even if you later turn HTTPS off. So:
+
+- get HTTPS working and stable first; if you are not sure, start with `HSTS_MAX_AGE_SECONDS=300` (five minutes) and raise it to `31536000` once all is well;
+- list the proxy in `FORWARDED_KNOWN_PROXY`, or the app sees `http` and sends no HSTS;
+- have the proxy pass the browser's original host name (nginx: `proxy_set_header Host $host;`), so the loopback rule does not hide it;
+- HSTS applies to the host name, every port included, not only the port ErpCore is on;
+- send it from one place only: if your proxy already adds `Strict-Transport-Security`, set `HSTS_ENABLED=false` here (or remove it there), so browsers never get two different values.
+
+| Setting | Compose variable | Default | Meaning |
+|---|---|---|---|
+| `SecurityHeaders:Hsts:Enabled` | `HSTS_ENABLED` | `true` | `false` stops sending HSTS; browsers keep what they already remember |
+| `SecurityHeaders:Hsts:MaxAgeSeconds` | `HSTS_MAX_AGE_SECONDS` | `31536000` | seconds a browser remembers the rule; `0` sends `max-age=0`, which makes browsers forget it; a negative value stops the host at startup |
+
+To undo HSTS, keep it enabled with `HSTS_MAX_AGE_SECONDS=0` for a while, so each browser forgets the rule on its next HTTPS visit, and only then set `HSTS_ENABLED=false`.
+
+## Data Protection keys
+
+The keys that protect the session cookie and the email-confirmation, password-reset and invitation links are encrypted with a certificate of their own before they are stored, so a copy of the database (or of the key folder) does not hand them over. **Outside `Development` the host refuses to start without it.** A missing file, a wrong password or a certificate without its private key stops the start with one line that names `DataProtection:Certificate:Path`. Development without the setting keeps the keys unencrypted.
+
+| Setting | Compose value |
+|---|---|
+| `DataProtection:Certificate:Path` | `/certs/dataprotection.pfx` |
+| `DataProtection:Certificate:Password` | `${DATA_PROTECTION_CERT_PASSWORD}` |
+
+It is a separate certificate from the two OpenIddict ones, so replacing one never touches the other. Generate it from the repository root, with the password exported (`export DATA_PROTECTION_CERT_PASSWORD=...`):
+
+```sh
+mkdir -p certs
+
+openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore data protection" \
+  -addext "keyUsage=critical,keyEncipherment" -keyout dataprotection.key -out dataprotection.crt
+openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
+  -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
+
+chmod 644 certs/dataprotection.pfx     # the container runs as the non-root user `app`
+rm dataprotection.key dataprotection.crt
+```
+
+The certificate files are readable by every user of the host. Run this server on a machine you alone administer, and keep `.env` and `certs/` out of backups you share. To restrict them, give the files to uid 1654 with `chown` and `chmod 600`.
+
+- The PFX must contain the private key: without it, keys written today could not be read after a restart, so the host refuses such a file.
+- The certificate's end date does not stop anything: keys encrypted with it are still read after that date. Keep the same file.
+- **Losing or replacing the PFX ends every session and makes every link not yet used unreadable**: everyone signs in again and the links are sent again. No business data is lost. This release does not support replacing it with a second certificate side by side.
+- Every instance on the same database needs the same PFX.
+
+## The host's OpenID Connect client
+
+The host is a backend-for-frontend: it signs in against the token server and keeps the tokens in an HttpOnly cookie, so the browser never holds one. Its client is seeded at every start from `Identity:Bff:ClientSecret` (`BFF_CLIENT_SECRET`; the code does not check its length, so use 32 or more random characters). The token server stores only the hash of the secret; changing it and restarting is enough, and every existing session ends.
+
+## Session keys
+
+The keys that protect the session cookie and the one-time email tokens live in `identity.data_protection_keys`, in the same database, under the application name `ErpCore`, each one encrypted with the [Data Protection certificate](#data-protection-keys). A restart keeps every session, a second instance with the same PFX accepts a cookie the first one issued, and the links already sent keep working. The database alone no longer restores them: a restored database needs the same `certs/dataprotection.pfx` and its password, or everyone signs in again.
+
+If you prefer files, set `DataProtection:KeysPath` (for example `/data/keys` with `../data/keys` mounted there) and the key ring is written to that folder instead, encrypted with the same certificate; it must then be writable by the container user and backed up together with the database.
+
+### Signed-in sessions
+
+The browser's session cookie is small: it names a random session id and holds no token. The session itself, with the refresh token, is a row in `identity.bff_sessions`, encrypted with the key ring above under a key that also needs the session id, which only the browser has. The row is keyed by the SHA-256 of the id, never the id. Signing out deletes the row, so a copied cookie stops working on its next request; a session is refused 8 hours after its last renewal, or once its company's session lifetime from the sign-in has passed (24 hours by default, 1 to 720 set by a company administrator; activity does not extend it), and its row deleted, and an hourly sweep removes the rest. After the lifetime the host session ends and the user signs in again; the sign-in page asks for the password unless its own login cookie, which a visit to an account page can renew, is still younger than the lifetime, which holds for as long as the browser keeps visiting those pages (GH #727). Signing in and switching company each start a new session id, and a user keeps at most 20 sessions: a new one ends the oldest. A row that cannot be decrypted (for example after the key ring was replaced by mistake) signs nobody in but is kept until it expires, so restoring the right key ring brings the sessions back; the log then says so at most once a minute. The same holds for a row whose `user_id` or `tenant_id` no longer matches its ticket (edited in the database): no session, row kept, one warning a minute. A session's user and company are written once, when it starts; a renewal never changes them. Disabling a member, or ending their sessions from the member API, deletes their rows in that company at once; a password reset deletes all of the user's rows and revokes their tokens.
+
+Every request that carries the cookie reads one row, static files included; with the database down, signed-in browsers get 500 (a generic problem, no detail) and signed-out ones are not affected. The log categories `OpenIddict.Server` and `Microsoft.AspNetCore.DataProtection` stay at `Information` or above whatever `Logging` says, because below it they write tokens, email addresses and the raw session id; a stricter level (`Warning`, `Error`) still applies.
+
+The key ring is encrypted with the Data Protection certificate (see [Data Protection keys](#data-protection-keys)), so a database backup alone opens no session. A backup together with `certs/` and `.env` does: keep them apart and as safe as each other. The sessions table is part of every backup.
+
+## Migrations
+
+In `docker-compose.yml` the one-shot service `erpcore-migrate` applies migrations and exits (exit code 0 on success, 1 on failure). `erpcore-app` starts only after it succeeded. Only `erpcore-migrate` gets `ConnectionStrings__erpcore_migrations`. To run the migrations by hand:
+
+```sh
+docker compose -f deploy/docker-compose.yml --env-file .env run --rm erpcore-migrate
+```
+
+`Database:MigrateOnStartup` is `false` by default. A deployment that sets it to `true` has to give the app process the owner's connection string; prefer a separate `--migrate` step.
+
+The role in `ConnectionStrings__erpcore_migrations` must be a superuser or hold `BYPASSRLS`, and the migrator checks it before applying anything: a role that row-level security filters is refused with `migrations require a role that bypasses row-level security`. The permission grants (`INSERT … SELECT … FROM identity.tenant_roles`, which is `FORCE RLS`) would otherwise read no company, insert nothing, and report success, leaving existing companies without the new module's permissions. The compose file's `${POSTGRES_USER}` is the image's bootstrap superuser, so it passes; a least-privilege role needs `BYPASSRLS` explicitly. It also needs a superuser or `CREATEROLE`: the migrations create the cluster roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper`. Both are `NOLOGIN` and `NOBYPASSRLS`; the second one owns the functions that delete expired idempotency keys, which the app calls every hour.
+
+### A database owner that is not a superuser
+
+The compose file runs migrations as `${POSTGRES_USER}`, the image's superuser, and needs nothing from this section. The audit and
+idempotency-sweep migrations hand database functions to the NOLOGIN roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper` (cluster-wide, created
+once). On PostgreSQL 16 and later, a migration role that is not a superuser needs:
+
+- `LOGIN`, `BYPASSRLS` (above) and ownership of the database;
+- `erpcore_app` created beforehand, as `deploy/postgres/init/01-roles.sql` does;
+- for each of the two roles, one of:
+  - `CREATEROLE`, with the role not yet in the cluster: the migration creates it and so holds `ADMIN` on it; it takes `SET` on the
+    role only inside its own transaction and drops it before commit;
+  - `SET` on a role a superuser created, granted once:
+    `GRANT erpcore_audit_maintainer, erpcore_idempotency_sweeper TO <owner> WITH SET TRUE, INHERIT FALSE;` (`INHERIT` is not needed).
+
+The migration checks the result itself: it fails, and nothing of it stays, unless the role owns its functions, `PUBLIC` cannot
+execute them, `erpcore_app` can execute only the key sweeps, and the migration role holds its own `EXECUTE` grant on the four
+audit entry points (`erase_subject`, `erase_global_subject`, `purge_before`, `erase_network_before`). A role
+that can neither `SET` nor grant a custodian role stops with `the migration role … can neither SET ROLE … nor grant it` and a
+hint with the `GRANT` above. Each migration runs in its own transaction, so the modules before it stay migrated and the failed one
+leaves nothing behind: grant as the hint says and migrate again; the run continues from the failed migration. The app does not
+start while a migration fails.
+
+## Sending documents and managed PostgreSQL
+
+`Sales:Send:PerTenantPerHour` (default 20) and `Sales:Send:GlobalDailyCap` (default 500) cap invoice email. The per-tenant cap is
+counted through row-level security; the instance-wide daily cap reads `sales.instance_sends_since(timestamptz)`, a `SECURITY DEFINER`
+function owned by the migration role, because the app role sees only its own company's rows. `EXECUTE` is revoked from
+`PUBLIC` and granted to `erpcore_app` alone.
+
+The function sees every company only because its owner bypasses row-level security. The migration role must therefore be a superuser
+or hold `BYPASSRLS`; RDS, Cloud SQL, Azure Database and Supabase do that for the user that runs migrations. A provider that runs
+migrations as an ordinary table owner makes the call succeed while it returns only the current company's rows: the global cap then
+silently degrades to a per-company cap, with no error, and the test suite cannot catch it because the test database migrates as a
+superuser. After `--migrate`, verify it once two companies have sent that day:
+
+```sql
+SELECT sales.instance_sends_since(now() - interval '1 day');
+```
+
+The result must exceed either company's own count. If it does not, the owner lacks `BYPASSRLS`: grant it. The other way is to count per
+tenant through the RLS-scoped table, which needs a code change and makes the instance cap a per-company cap.
+
+Managed services run migrations as a user that is not a superuser. Besides `BYPASSRLS`, that user needs, for
+`erpcore_audit_maintainer` and `erpcore_idempotency_sweeper`, `CREATEROLE` (when the roles do not exist yet) or `SET` on them:
+see [A database owner that is not a superuser](#a-database-owner-that-is-not-a-superuser). Whether `INHERIT` is granted does not
+matter; the migration fails with the `GRANT` to run if neither is there.
+
+## Failed background messages
+
+Documents post to the ledger through the message outbox, not inside the request that posted them: the invoice is saved, its outbox
+row commits with it, and a background listener writes the journal entry. A message that cannot be delivered is retried briefly and
+then parked in `wolverine.wolverine_dead_letters`, a table with no company of its own, so draining it is the instance operator's job.
+
+- `GET /health` degrades (`Degraded`, still HTTP 200) while that table holds a row. The body is JSON, and the dead-letter check
+  carries the count in `checks[].data.count`:
+
+  ```bash
+  curl -fsS http://localhost:8080/health
+  ```
+
+  ```json
+  {
+    "status": "Degraded",
+    "checks": [
+      { "name": "self", "status": "Healthy" },
+      { "name": "postgres", "status": "Healthy" },
+      { "name": "dead_letters", "status": "Degraded",
+        "description": "1 message(s) are parked in wolverine.wolverine_dead_letters",
+        "data": { "count": 1 } }
+    ]
+  }
+  ```
+
+  Alert on **`erpcore_dead_letters > 0`**. The gauge reaches a collector only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the same
+  endpoint that receives traces); without it the metric stays in-process and `/health` is the only place the count appears.
+- Each parked message logs an `Error` with its message id and the exception's type and stack frames. A business refusal is not parked: it lands in
+  `ledger.posting_failures`, the accountant sees it on `/api/ledger/posting-failures`, fixes the chart and retries it there.
+- To drain the queue, replay with the `wolverine` CLI against the runtime connection string (see the Wolverine "dead letter queue"
+  guide); every handler is idempotent per `(source_type, source_event_id)`, so a replay cannot post twice.
+
+## Volumes and limits
+
+| Path | Purpose |
+|---|---|
+| volume `pgdata` | PostgreSQL data |
+| `./plugins` (mounted read-only at `/plugins`) | plugins, one subfolder per plugin: `plugins/<name>/<name>.dll`. An empty folder is fine. |
+| `./data/files` (mounted at `/data/files`) | uploaded files and issued documents (`Storage__Path`). On Linux it must be writable by user id 1654, see [Quick start](#quick-start) |
+| `./certs` (mounted read-only at `/certs`) | OpenIddict signing and encryption PFX files |
+
+Data Protection keys are rows in `identity.data_protection_keys`, not files, unless `DataProtection:KeysPath` is set.
+
+Other settings in `.env` (`.env.example`, `deploy/docker-compose.yml`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHCR_OWNER` | empty (`farhadsoft`) | owner in the image name `ghcr.io/<owner>/erpcore:latest`; `up -d --build` builds the image locally under that name |
+| `APP_BUILD_ID` | `local` | build id shown by `/api/build`; pass `APP_BUILD_ID=$(git rev-parse --short HEAD)` when building so an open browser tab notices a new version |
+| `METADATA_MAX_CUSTOM_FIELDS` | `200` | custom fields on one entity, per company |
+| `METADATA_MAX_CUSTOM_ENTITIES` | `50` | a company's own entities |
+| `METADATA_MAX_OVERLAY_BYTES` | `262144` | size of one overlay in bytes |
+
+Paths in the compose file are relative to `deploy/`, so they point to the repo-root `plugins/` and `data/files/`. `mem_limit`: app 768m, PostgreSQL 512m (`shared_buffers=128MB`).
+
+## AI assistant
+
+The assistant is off until you configure a model provider. Settings, a local Ollama example and what leaves the server: [AI configuration assistant](ai-configurator.md).
+
+## AI assistant limits
+
+`POST /api/ai/configuration/proposals` is limited per signed-in user (one proposal in flight, `Ai__Limits__ProposalsPerUserPerHour`, default 10 per rolling hour), per company (`Ai__Limits__ProposalsPerCompanyPerDay`, default 60 per rolling day) and for all companies of the instance together (`Ai__Limits__ProposalsPerInstancePerDay`, default 500 per rolling day). A slot counts whatever the outcome, a refused proposal or a failed provider call included.
+
+**Known limit:** these counters live in the memory of each app instance (`ProposalLimiter`). They reset when the app restarts, and they are not shared between replicas: with two instances behind a load balancer a user, a company or the whole installation gets up to twice the allowance. Run one app instance, or lower the limits by the number of instances, if the provider bill must stay within the configured numbers. Without a configured provider the answer is `ai.not_configured`. Those requests use up the allowance too: the eleventh in an hour from one user answers `429 ai.rate_limited`.
+
+## Licence files in the image
+
+The application image carries `LICENSE`, `LICENSE-EXCEPTION.md` and `THIRD-PARTY-NOTICES.md` in `/app` (`deploy/docker/Dockerfile`). The notices file lists the third-party fonts and packages that ship. It has not been reviewed by a lawyer.
+
+The development compose file (`deploy/docker-compose.dev.yml`) publishes PostgreSQL on `127.0.0.1:5432` only, so other machines cannot reach it.
+
+## Optional Redis
+
+HybridCache uses a distributed cache only when a Redis connection string is set, e.g. `ConnectionStrings__redis=redis:6379` in the app's environment. Redis is not part of the compose file.
+
+## Backup
+
+A full backup is more than the database. Keep these together, from the same moment:
+
+| What | Where |
+|---|---|
+| Database (also holds the session keys, encrypted, and the signed-in sessions, see [Session keys](#session-keys); treat it as a credential) | volume `pgdata`, saved with `pg_dump` |
+| Uploaded files and issued documents | `data/files/` |
+| Certificates | `certs/` |
+| Settings and passwords | `.env` |
+| Plugins, if you installed any | `plugins/` |
+| Version of ErpCore | `git rev-parse HEAD` |
+
+Stop the app while you copy, so the database and the files match. PostgreSQL stays up. Run as a user who may use `sudo` and `docker`:
+
+```sh
+B=$HOME/erpcore-backup/$(date +%Y-%m-%d-%H%M)
+dc() { docker compose -f deploy/docker-compose.yml --env-file .env "$@"; }
+
+(
+  umask 077          # new files are readable by you only; applies only inside ( )
+  mkdir -p "$B"
+  dc stop erpcore-app
+  dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$B/erpcore.dump"
+  sudo tar -czf "$B/files.tar.gz" data/files plugins
+  sudo tar -czf "$B/secrets.tar.gz" certs .env
+  sudo chown "$(id -u):$(id -g)" "$B/files.tar.gz" "$B/secrets.tar.gz"
+  chmod 600 "$B/files.tar.gz" "$B/secrets.tar.gz"   # in case sudo ignored the umask
+  git rev-parse HEAD > "$B/version.txt"
+  dc start erpcore-app
+)
+
+dc exec -T postgres pg_restore --list < "$B/erpcore.dump" > /dev/null &&
+  tar -tzf "$B/files.tar.gz" > /dev/null && tar -tzf "$B/secrets.tar.gz" > /dev/null && ls -lh "$B"
+```
+
+**A database backup is a credential.** It holds every user's password hash, every company's data and the encrypted session keys; `secrets.tar.gz` holds the certificates that decrypt those keys and sign tokens, and the database passwords. Whoever has both can read sessions and forge links. Keep `secrets.tar.gz` where a reader of the dump cannot reach it: in a separate store (a password manager or vault, another machine), or encrypted before it leaves the server (for example `gpg --symmetric "$B/secrets.tar.gz"`, then delete the unencrypted file).
+
+The last command must end without an error, list a dump that is not empty, and show every file as `-rw-------` (yours only): on a shared server a world-readable `secrets.tar.gz` or dump gives the credential to every local user. Copy the folder to another machine: a backup on the same disk is lost with the disk. Back up every day, and before every update.
+
+## Restore
+
+Restore onto a new server, or onto an empty database volume. TODO(verify): these steps were written from the compose file, `deploy/postgres/init/01-roles.sql` and the migrations, and have not been run end to end. Try them on a spare machine before you rely on them.
+
+1. Get the code and switch to the version of the backup: `git checkout <commit in version.txt>`.
+2. Unpack the files, the certificates and `.env` into the clone, then give `data/files/` back to the app's user:
+
+   ```sh
+   sudo tar -xzf <backup folder>/files.tar.gz
+   sudo tar -xzf <backup folder>/secrets.tar.gz     # decrypt it first if you encrypted it
+   sudo chown -R 1654:1654 data/files
+   ```
+
+   A backup made before the Data Protection certificate release (GH #7) has no `secrets.tar.gz`, so the second `tar` fails: `certs/` and `.env` are inside `files.tar.gz`, which the first `tar` already unpacked. That backup has no `certs/dataprotection.pfx` either; the version in its `version.txt` does not need one, but from this release on (restored with a newer version, or upgraded later) the host refuses to start without it: add `DATA_PROTECTION_CERT_PASSWORD` to `.env`, create the file as described under [Data Protection keys](#data-protection-keys), and expect everyone to sign in again, because the migration deletes the backup's unencrypted keys.
+
+3. Start PostgreSQL only. On an empty volume it creates the `erpcore_app` role with the password from `.env`:
+
+   ```sh
+   dc() { docker compose -f deploy/docker-compose.yml --env-file .env "$@"; }
+   dc up -d postgres
+   dc logs -f postgres      # wait for "PostgreSQL init process complete", then Ctrl+C
+   ```
+
+4. Create the audit role and the idempotency sweep role. They belong to the whole PostgreSQL server, so the dump does not contain them, and the restore needs them:
+
+   ```sh
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE ROLE erpcore_audit_maintainer NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE"'
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE ROLE erpcore_idempotency_sweeper NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE"'
+   ```
+
+5. Load the dump:
+
+   ```sh
+   dc exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error' < <backup folder>/erpcore.dump
+   ```
+
+6. Empty the restored sessions, so a session that was signed out after the backup cannot come back, then start the app with `dc up -d --build`, check `/health`, sign in, and open a recent document and its PDF. Everyone signs in again.
+
+   ```sh
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM identity.bff_sessions"'
+   ```
+
+## Audit retention and erasure
+
+The audit trail (`audit.entries` per company, `audit.global_entries` for users and companies themselves) is append-only. The one
+exception is a set of functions that migrations `AddAuditMaintenance` and `AddAuditNetworkRetention` create, owned by
+the role `erpcore_audit_maintainer` (the script calls four of them: `erase_subject`, `erase_global_subject`, `purge_before` and `erase_network_before`): it cannot log in, no role is a member of it, and only the migration role may execute the
+functions; `erpcore_app` never can. Run them
+through `scripts/audit-maintenance.sh` from the repository root; it calls `psql` in the `postgres` container as `POSTGRES_USER`
+(`--compose-file` and `--env-file` reach `docker compose`).
+
+### Erasing a data subject (GDPR art. 17)
+
+The trail already stores personal fields as `[personal]`; erasure removes what other values carry (a name in a note, an email in a
+record's custom field, an upper-cased copy). The operator names the identifiers (email, phone, name, tax id: one per line, at least five
+characters) in a file readable by its owner only, or on stdin; the script never takes them as arguments.
+
+```sh
+printf '%s\n' 'jan.kowalski@example.com' '+48 600 100 200' > subject.txt && chmod 600 subject.txt
+scripts/audit-maintenance.sh erase --tenant <company id> --identifiers-file subject.txt          # dry run: counts per entity type
+scripts/audit-maintenance.sh erase --tenant <company id> --identifiers-file subject.txt --apply --reason "GDPR request 2026-031"
+# every company of the user, then the rows of no company:
+scripts/audit-maintenance.sh erase-user --user <user id> --all-companies --identifiers-file subject.txt
+```
+
+- A value matches when it contains an identifier as a whole token, ignoring case: `anna@x.pl` does not touch `joanna@x.pl`, but dots,
+  underscores, `+` and `-` are boundaries, so it does touch `j.anna@x.pl`. The dry run's counts show this before anything changes.
+- A matching value becomes `[erased]`. The row, its company, actor, time, entity, action and field names stay: the maintainer may change
+  the `changes` column only, and an erasure stays inside the company it names (row-level security binds it).
+- Each applied erasure writes one `AuditErasure` row with the counts, the reason and the database role that ran it, never an identifier;
+  a reason that contains one is refused. These rows, and the `AuditRetention` rows of purges and network erasure, can be neither erased nor purged.
+- The script hands the identifiers to PostgreSQL as bind parameters, so a failed or cancelled erasure logs a placeholder (`$2`) in its
+  `STATEMENT:` line, never a value. Statement logging that records bind values still would: keep `log_statement` at `none` or `ddl`,
+  `log_min_duration_statement` and `auto_explain` off, and `log_parameter_max_length_on_error` at 0 while you erase.
+- Who may ask for an erasure across every company of a user (`erase-user --all-companies`) is the owner's decision; the script only
+  insists the flag is explicit.
+
+### Retention
+
+There is no default period and no default mode; both are a legal decision (they differ between Poland, Germany, Ukraine and
+Azerbaijan). `purge` refuses while any of these is unset:
+
+| Variable | Meaning |
+|---|---|
+| `AUDIT_RETENTION_DAYS` | rows of `audit.entries` older than this many days are due |
+| `AUDIT_GLOBAL_RETENTION_DAYS` | rows of `audit.global_entries` older than this many days are due |
+| `AUDIT_RETENTION_MODE` | `delete` removes a due row; `blank` keeps it and empties its values |
+
+```sh
+AUDIT_RETENTION_DAYS=... AUDIT_GLOBAL_RETENTION_DAYS=... AUDIT_RETENTION_MODE=delete scripts/audit-maintenance.sh purge   # dry run
+AUDIT_RETENTION_DAYS=... AUDIT_GLOBAL_RETENTION_DAYS=... AUDIT_RETENTION_MODE=delete \
+  scripts/audit-maintenance.sh purge --apply --reason "yearly retention"
+```
+
+`--tenant <company id>` narrows a run to one company, for a period per company or per country. A purge works in batches
+(`--batch`, default 10 000 rows per table per call) and loops until nothing is due, so it never locks the table; each call writes one
+`AuditRetention` row whose correlation id is the run id.
+
+A company under a legal hold is skipped by every purge until it is released:
+
+```sh
+scripts/audit-maintenance.sh hold --tenant <company id> --reason "litigation 2026/14"
+scripts/audit-maintenance.sh release --tenant <company id>
+```
+
+### Network data retention
+
+Security events (session, invitation and company changes) store the client address and the user agent **raw** under the fixed fields
+`ip` and `userAgent` in their changes: personal data, not the `[personal]` placeholder of entity properties. `erase-network` blanks
+exactly those values to `[erased]` once they are older than the cutoff; the row, its company, actor, time and every other field stay.
+The user agent is cut to 256 characters before it is stored. A sign-in refused by the rate limit writes no row, and failed sign-ins for
+addresses that have no account write at most one row per client address every `Audit:UnknownLoginDedupeSeconds` (default 300).
+The period defaults to 90 days (`AUDIT_NETWORK_RETENTION_DAYS`); `Audit:NetworkDataRetentionDays` in `appsettings.json` documents the
+same policy and the two must agree. The application never erases anything itself: the owner runs the script, by hand or on a daily
+schedule (see [Scheduling the erasure](#scheduling-the-erasure)).
+
+```sh
+scripts/audit-maintenance.sh erase-network                          # dry run: counts per table
+scripts/audit-maintenance.sh erase-network --apply --reason "network retention 2026-12"
+AUDIT_NETWORK_RETENTION_DAYS=30 scripts/audit-maintenance.sh erase-network --apply --reason "shorter policy"
+```
+
+Like a purge, it works in batches (`--batch`, default 10 000 rows per table per call), skips companies on legal hold, and each applied
+call writes one `AuditRetention` row (action `NetworkErased`) whose correlation id is the run id. `--tenant <company id>` narrows a run
+to one company. A subject erasure (`erase`) also blanks an address or agent when it matches an identifier.
+
+#### Scheduling the erasure
+
+The period only holds if the script runs every day. Schedule it with one cron line; nothing inside the application runs it.
+
+1. **First run by hand.** Run the dry run above, then one `--apply` run, off-peak. A long backlog is erased in batches of 10 000 rows
+   per table per call and the script loops until nothing is due, so the first run can take a while; later runs only find one day.
+2. **Install the line.** Open `crontab -e` as the account that already runs `docker compose` for this install. That account is in the
+   `docker` group, which is root-equivalent on the host: use it and create no new account or secret. The line carries no password;
+   compose reads the secrets from `--env-file`. Cron's environment is minimal, so the paths are absolute and `PATH` is set (the paths
+   below are examples):
+
+   ```cron
+   PATH=/usr/local/bin:/usr/bin:/bin
+   30 3 * * * /opt/erpcore/scripts/audit-maintenance.sh erase-network --apply --reason "scheduled network retention" --env-file /opt/erpcore/.env >> "$HOME/erpcore-network-retention.log" 2>&1
+   ```
+
+   It runs daily at 03:30 host time for every company; companies on legal hold are skipped as in a manual run.
+3. **Changing the period.** The line sets no period, so the script's default (90 days) is the policy. To change it, put
+   `AUDIT_NETWORK_RETENTION_DAYS=<days>` in front of the script path in the line, and set `Audit:NetworkDataRetentionDays` in
+   `appsettings.json` to the same number so the documented policy stays true.
+4. **Seeing that it ran.** Each run appends two lines to the log file:
+
+   ```text
+   audit.entries: N row(s) erased before <cutoff> (ip, userAgent), H company(ies) on legal hold skipped
+   audit.global_entries: N row(s) erased before <cutoff> (ip, userAgent), H company(ies) on legal hold skipped
+   ```
+
+   Every applied call also writes an `AuditRetention` row with action `NetworkErased`, even when nothing was due, so a healthy install
+   always has one from the last day. From the repository root:
+
+   ```sh
+   docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   SELECT occurred_at, correlation_id FROM audit.global_entries
+   WHERE entity_type = 'AuditRetention' AND action = 'NetworkErased' ORDER BY occurred_at DESC LIMIT 3;
+   SQL
+   ```
+
+   The correlation id is the run id, `erase-network-<UTC timestamp>-<pid>`.
+5. **Failure and silence.** The redirect keeps no exit code and no cron mail is used, so the query above is the alarm: if the newest
+   `NetworkErased` row is older than a day, the schedule did not run or failed; read the log. Cron uses the host's local time, so a
+   daylight-saving change can skip or repeat one run a year, which is harmless because a run only erases what is due. Autovacuum
+   cleans up the old row versions afterwards.
+
+### What erasure and retention do not reach
+
+- **Dead tuples.** PostgreSQL keeps the old row versions until vacuum. Run `VACUUM audit.entries; VACUUM audit.global_entries;` after an
+  erasure (`docker compose -f deploy/docker-compose.yml --env-file .env exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "VACUUM audit.entries"'`, then the same with `audit.global_entries`).
+- **Backups.** A dump taken before the erasure still holds the values until it rotates out; record the erasure and repeat it after a
+  restore.
+- **Idempotency answers.** A remembered response body (`payments`, `sales`, `inventory` `idempotency_keys`) can hold a buyer's data for
+  up to 25 hours (24 hours plus the hourly sweep), and no audit row copies it. The sweep runs on the app's own
+  `ConnectionStrings__erpcore` connection. Deleting a body earlier would let a retried payment run twice.
+- **Business tables.** Accounting records are never deleted or anonymised by these functions: they change `audit.entries` and
+  `audit.global_entries` only. A posted invoice or credit note (`sales.invoices`, `sales.invoice_lines`, the buyer snapshot included),
+  a payment (`payments.payments`), the journal (`ledger.journal_entries`, `ledger.journal_lines`) and the number series
+  (`numbering.number_series`) keep their rows, amounts and numbers byte for byte (test `Erasure_and_purge_never_touch_accounting_records`).
+  Anonymising them once their statutory retention period has passed is not built yet. Stored PDFs and `sales.invoice_deliveries` are not
+  part of the audit trail either.
+- **Application logs.** ErpCore writes its log to the container's stdout (the .NET console logger, no log file), one JSON object per
+  line (`Logging:Console:FormatterName` is `erpcore`; `Development` keeps the plain text format). Every request outside `/health` and
+  `/alive` writes one line with `time`, `level`, `category` (`ErpCore.Requests`), `eventId`, `message`, `traceId`, `companyId` and
+  `userId` (when signed in), `route`, `method`, `status` and `ms`. `route` is the endpoint's template, such as
+  `/api/sales/invoices/{id:guid}/post`, or `unmatched`: the path, the query and the ids in them are not logged. Logger scopes are not
+  printed. With the shipped levels (`appsettings.json`: `Information`, but `Warning` for `Microsoft.AspNetCore`, `OpenIddict`,
+  `System.Net.Http`, EF Core commands and Wolverine) ErpCore's own messages name documents and companies by number and id, never by
+  buyer: an invoice sent to its buyer logs its number and id, not the address; a ledger refusal logs the source, event id and company
+  id. A message handler's lines carry the trace id of the request that sent the message, and its company and user.
+  - **Exceptions** are logged as their type and stack frames (`exceptionType`, `stack`, `inner`), not their message, which can quote
+    the value that was refused. For a debugging session set `ERPCORE_LOG_EXCEPTION_MESSAGES=true` in `.env`: messages are then written
+    too (`exceptionMessage`), the app logs a `Warning` at start, and `/health` shows `"exceptionMessagesLogged": true` until it is off
+    again. A failure at start and a failed `--migrate` keep their message, since nothing else says what went wrong.
+  - **Settings that put request or row data back into the log** each log a `Warning` at start (category `ErpCore.Logging`):
+    `Microsoft.AspNetCore.Hosting.Diagnostics` (or `Microsoft.AspNetCore`) lowered to `Information`, which writes the whole URL with
+    its query, and a connection string that sets `Include Error Detail`, which carries a constraint violation's row values. Do not lower
+    `Microsoft.AspNetCore` outside a debugging session.
+  - **The trace id** links a request's line, its handlers' lines and the audit rows it wrote (`audit.entries.correlation_id`). It helps
+    diagnosis; it is not audit evidence, since a client chooses it with its `traceparent` header. Only that header's trace id is used:
+    `tracestate` and `baggage` are never logged.
+  - in `Development` only: every email (recipient, subject and body, so the address and the one-time link of a sign-up confirmation,
+    a password reset or an invitation) when no SMTP host is set, the request line of every call (`Microsoft.AspNetCore` at
+    `Information`: the path and query, with document ids), and the demo seed's two logins.
+  - **Traces and log records**, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`OTEL_EXPORTER_OTLP_PROTOCOL` is `grpc` by default): the
+    request, message and ErpCore spans keep a fixed list of tags (method, route template, status, message type and id); the path, the
+    query, the user agent and `tracestate` are removed, and a span that recorded an exception is not sent. The database driver's and the
+    HTTP client's spans are not exported. Log records go with the same fields as the console line and without the exception's message.
+    The collector keeps them under its own retention.
+  - metrics, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: the `erpcore_dead_letters` gauge and the ASP.NET Core, HTTP client and
+    runtime meters go to the same collector; they carry counts and durations, not buyer data. The HTTP client meter names the host it
+    called.
+  - **The database's own log** (the `postgres` container) is server-side only. The compose file starts PostgreSQL with
+    `log_error_verbosity=terse` and `log_min_error_statement=panic`, so an error line names the error, not the statement or its values.
+  - **The dead-letter table** (`wolverine.wolverine_dead_letters`) holds each parked message's body and its exception text. It stays in
+    the database: never paste it into mail, a digest or a support bundle.
+
+  Erasure does not reach any of it; rotation is the only retention. The compose file rotates every service's log (`json-file`,
+  `max-size: 10m`, `max-file: 5`, the `x-logging` block); a service you add in an override file needs the same `logging:` block, or
+  set `"log-opts": {"max-size": "10m", "max-file": "5"}` in `/etc/docker/daemon.json` (it applies to containers created afterwards:
+  `docker compose up -d --force-recreate`). A removed container takes its log with it.
+
+### Who can still bypass it
+
+The design adds no new bypass, and removes none: a superuser or the table owner can `SET ROLE erpcore_audit_maintainer`, run
+`ALTER TABLE … DISABLE TRIGGER`, or drop the table, exactly as before. The trail is protected against the application and against
+mistakes, not against the database owner; tamper evidence (a hash chain or a write-once sink) is not built yet.
+
+Creating the role needs a superuser or `CREATEROLE` (see [A database owner that is not a superuser](#a-database-owner-that-is-not-a-superuser)).
+A non-superuser with `CREATEROLE` receives `ADMIN` on the role it creates and could grant itself membership; check after the
+migration that no role can become the maintainer:
+
+```sql
+SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+WHERE m.roleid = 'erpcore_audit_maintainer'::regrole AND (m.set_option OR m.inherit_option);
+-- expect no rows, or only the database owner if you granted it SET as described above
+```
+
+Memberships do not show who may run the functions; check that too:
+
+```sql
+SELECT p.oid::regprocedure FROM pg_proc p
+WHERE p.proowner = 'erpcore_audit_maintainer'::regrole
+  AND (has_function_privilege('erpcore_app', p.oid, 'EXECUTE')
+       OR p.proacl IS NULL OR EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee = 0));   -- expect no rows
+```
+
+## Upgrading
+
+1. Read the new entries in `CHANGELOG.md` and the notes below.
+2. Make a [backup](#backup). It records the version you run now.
+3. Get the new version, build it while the old one still runs, then switch:
+
+   ```sh
+   git pull
+   docker compose -f deploy/docker-compose.yml --env-file .env build --pull
+   docker compose -f deploy/docker-compose.yml --env-file .env up -d
+   ```
+
+4. Compare `.env.example` with your `.env` for new settings.
+5. Check `curl http://localhost:8080/health`, the app's log and a sign-in.
+
+`erpcore-migrate` applies the new version's migrations before the new app container starts. If you run your own compose file, move `ConnectionStrings__erpcore_migrations` and `Database__MigrateOnStartup` from the app service to a one-shot `--migrate` service in the same way.
+
+**Going back.** The migrations change the database, so do not start an older version on the upgraded database. Check out the commit in the backup's `version.txt`, empty the database volume and [restore](#restore) that backup. Work entered after the backup is lost. `docker compose -f deploy/docker-compose.yml --env-file .env down -v` empties the volume: it **deletes the database**, so copy a fresh backup somewhere safe first.
+
+### Server-side sessions (GH #6)
+
+The update moves the signed-in session from the cookie to the database (migration `AddHostSessions`, table `identity.bff_sessions`; see [Signed-in sessions](#signed-in-sessions)). Old cookies are not read, so **everyone signs in once after the update**; their old refresh tokens expire on their own. Nothing to configure.
+
+### Session lifetime and ending sessions (GH #6, part 2)
+
+Migration `AddSessionLifetime` adds `identity.tenants.session_lifetime_hours` (default 24, held between 1 and 720 by a check) and, on `identity.bff_sessions`, the sign-in time and the absolute end. Existing sessions count from when they were stored, so one already older than a day ends at its next request. Nothing to configure.
+
+### Data Protection certificate (GH #7)
+
+From this release the host encrypts its session and email-link keys with `certs/dataprotection.pfx` and does not start without it.
+
+1. Before the upgrade, add `DATA_PROTECTION_CERT_PASSWORD` to `.env` and create the file as described under [Data Protection keys](#data-protection-keys).
+2. Stop the app first (`docker compose -f deploy/docker-compose.yml --env-file .env stop erpcore-app`), then upgrade as above. An old instance that keeps running, with its key ring emptied by the migration, writes a new unencrypted key, and the migration does not run again to delete it.
+3. The migration `RetireUnencryptedDataProtectionKeys` deletes the old unencrypted keys from the database. **Everyone signs in once more**, and email-confirmation, password-reset and invitation links that were not used yet must be sent again.
+4. With `DataProtection:KeysPath`, the migration does not touch the folder: stop the app, delete the old `key-*.xml` files in it, then start with the certificate.
+
+Older backups still contain the old unencrypted keys; after the upgrade the server accepts nothing protected with them. Treat those backups as credentials and keep them as described under [Backup](#backup).
+
+### Migrations in their own service
+
+From this release only `erpcore-migrate` holds the database owner's connection string; the app runs on `erpcore_app` alone. Earlier
+versions gave the owner's password to the app container, so treat it as exposed and change it once the upgrade has finished:
+
+```sh
+docker compose -f deploy/docker-compose.yml --env-file .env exec postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password $POSTGRES_USER"'
+```
+
+Then put the new password in `POSTGRES_PASSWORD` in `.env` (the image reads it only when the volume is first created, so `.env` alone
+does not change it) and run `docker compose -f deploy/docker-compose.yml --env-file .env up -d`. A managed database: change the
+owner's password with the provider and update `ConnectionStrings__erpcore_migrations`.
+
+**Expect a few seconds of errors.** The new value in `.env` changes the settings of the `postgres` container, so `up -d` restarts
+PostgreSQL but not the app. While the database is away, `/health` answers `503` and a sign-in answers `500` (seen in an upgrade test).
+Do this at a quiet time, then check `/health` and sign in again.
+
+### Key maintenance role
+
+This release adds a second cluster role, `erpcore_idempotency_sweeper` (NOLOGIN), next to `erpcore_audit_maintainer`. The migrations
+create it. The compose setup needs nothing. A migration role that is not a superuser needs `CREATEROLE`, or a role that a superuser
+created beforehand and granted to it `WITH SET TRUE`, for **both** roles: see
+[A database owner that is not a superuser](#a-database-owner-that-is-not-a-superuser).
+
+### Invitations
+
+Invitation links sent before this release no longer work; resend them from the members API
+(`POST /api/identity/members/{membershipId}/invitation/resend`). Pending invitations get an expiry of 14 days from the upgrade.
+
+### Audit maintenance
+
+The migration creates the cluster role `erpcore_audit_maintainer` (NOLOGIN), so `ConnectionStrings__erpcore_migrations` needs a
+superuser or what [A database owner that is not a superuser](#a-database-owner-that-is-not-a-superuser) lists; the compose
+file's `POSTGRES_USER` is a superuser. It also builds two indexes on the audit tables' `occurred_at`,
+which takes a moment on a large trail. Nothing is purged or erased until you run `scripts/audit-maintenance.sh` (see
+[Audit retention and erasure](#audit-retention-and-erasure)).
+
+### Network data retention: upgrade note
+
+The migration `AddAuditNetworkRetention` adds one more function of the same role (`audit.erase_network_before`); the application role
+gets no new privilege. Nothing is erased until you run or schedule `scripts/audit-maintenance.sh erase-network` (see
+[Scheduling the erasure](#scheduling-the-erasure)). `Audit:NetworkDataRetentionDays` in `appsettings.json` (90) documents the
+policy; keep `AUDIT_NETWORK_RETENTION_DAYS` in agreement when you run the script.
+
+### Audit function grants
+
+The migration `EnforceAuditFunctionCustody` sets the grants of the functions `erpcore_audit_maintainer` owns to what a new install
+gets, and checks them; it changes no data. A superuser migration role needs nothing. A migration role that is not a superuser
+needs `SET` on `erpcore_audit_maintainer` (or `ADMIN`, if it created the role): see
+[A database owner that is not a superuser](#a-database-owner-that-is-not-a-superuser). Without it the migration stops before it
+changes anything, and the app does not start until it is granted.
+
+### Identity packages and .NET 10.0.16 runtime
+
+The dependency update (`Directory.Packages.props`, `src/Modules/Identity/ErpCore.Modules.Identity/ErpCore.Modules.Identity.csproj`) moves
+`Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.Extensions.Identity.Core` from `10.0.15` to `10.0.16`
+(`GHSA-47j5-f64q-w7xc`) and pins `Microsoft.Bcl.Cryptography` at `10.0.16` (`GHSA-jhxf-6qff-p2jg`, overriding `10.0.2` reached
+through `OpenIddict` → `Microsoft.IdentityModel.Tokens`). There is no migration, no `.env` change, and no behaviour change.
+
+**Deployments built before 2026-12-10 must be rebuilt.** Pass `--pull` when rebuilding so Docker also refreshes the floating
+`mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra` runtime image (`deploy/docker/Dockerfile`), not only the restored NuGet
+packages:
+
+```sh
+git pull
+docker compose -f deploy/docker-compose.yml --env-file .env build --pull
+docker compose -f deploy/docker-compose.yml --env-file .env up -d
+```

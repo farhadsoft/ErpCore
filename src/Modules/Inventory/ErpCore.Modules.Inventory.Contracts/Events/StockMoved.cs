@@ -1,0 +1,22 @@
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Inventory.Contracts;
+
+/// <summary>
+/// One stock movement, published after the transaction that recorded it committed. <paramref name="Quantity"/> and
+/// <paramref name="TotalCost"/> are signed the same way: positive into a warehouse, negative out of it. A transfer publishes one
+/// negative and one positive movement. <paramref name="SourceKey"/> is the document that caused the movement, when there is one
+/// (<c>sales:invoice:…</c>), so a consumer can tell a sales-driven movement from a warehouse one.
+/// </summary>
+public sealed record StockMoved(
+    Guid MovementId,
+    TenantId TenantId,
+    Guid DocumentId,
+    string Kind,
+    Guid WarehouseId,
+    Guid ProductId,
+    decimal Quantity,
+    Money TotalCost,
+    DateTimeOffset OccurredAt,
+    string? SourceKey,
+    Guid? ActorUserId) : ICompanyEvent;

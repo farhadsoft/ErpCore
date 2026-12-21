@@ -1,0 +1,24 @@
+{
+  "description": "A pointer in an option value.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_size",
+        "type": "enum",
+        "label": {
+          "en": "Size"
+        },
+        "options": [
+          {
+            "value": "a/../source",
+            "label": {
+              "en": "A"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "expectError": "ai.invalid_argument"
+}

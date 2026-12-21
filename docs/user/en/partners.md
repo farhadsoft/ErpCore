@@ -1,0 +1,124 @@
+# Partners: customers and suppliers
+
+## Purpose
+
+Create and edit customer and supplier records and browse the list. The screenshots were taken in the AZ demo company "Nümunə Ticarət MMC" (AZN, VÖEN 1234567891) with the session of `admin@demo.example.com` (Admin); all partner data is fictitious and comes from the demo seed.
+
+**Language note:** the form, its field labels, the buttons above the list and most refusal messages follow the **EN / AZ** switch. This page quotes the English screen. A server message with no translation stays English. The screenshots show the English screen.
+
+## Prerequisites
+
+- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant and Sales have both; the Warehouse role has read only.
+- A company must be selected (the company menu in the top bar).
+- For an AZ partner the VÖEN is **10 digits**; for PL the NIP (10 digits with a check digit) is validated, for UA the EDRPOU/РНОКПП, for DE the USt-IdNr.
+
+## Steps
+
+1. **Open Sales > Customers**. The customer catalog opens with a row of buttons and "n records"; in an empty company it reads "No records yet.".
+
+   ![](../img/partners/01-customer-list.png)
+
+2. **Press "+ Create".** The form is headed "New Customer". The fields are **Name**, **Kind** (Individual / Legal entity), **Tax ID** (VÖEN), **Country** (Azerbaijan, Poland, Ukraine, Germany), **Email**, **Phone** and **Credit limit** (amount + currency). The card shows the fields in columns, with fields your company added under "Additional fields". Example: `Xəzər Təchizat MMC`, Legal entity, Tax ID `2345678912`, Azerbaijan (email, phone and credit limit are optional):
+
+   ![](../img/partners/02-customer-new.png)
+
+3. **The wrong-VÖEN check.** If you enter 11 digits in the **Tax ID** field and press **Save**, an error appears next to the field: "The tax ID is not valid for this country.":
+
+   ![](../img/partners/03-voen-error.png)
+
+4. **Correct the tax ID (10 digits) and press "Save and close"** (Ctrl+Enter). The record appears in the list:
+
+   ![](../img/partners/04-customer-saved.png)
+
+5. **Editing.** Click a row to select it; double-click it or press Enter to open it. The card opens, headed by the partner's name, with the role and the catalog beside it. For example, change the phone and press **Save** (Ctrl+S) to stay on the card, or **Save and close** (Ctrl+Enter) to return to the list. **Close** (Esc) returns without saving and asks first if you changed something:
+
+   ![](../img/partners/05-customer-edit.png)
+
+6. **Suppliers.** Open **Purchases > Suppliers**. A supplier has no credit-limit field. The screenshot shows `Şəfəq Logistika MMC`, VÖEN `3456789123`, a customer that was also made a supplier with **Add as supplier**:
+
+   ![](../img/partners/06-supplier-list.png)
+
+7. **The buttons above the list.** **Create** (Ins) opens an empty form. **Copy** (F9) opens a new form filled from the selected record (enter a tax ID of its own). **Open** (F2) opens the selected record. Partners have no other actions.
+8. **Archive a partner.** Open it, clear **Active** and press "Save". The row stays in the list, struck through and tagged "Marked for deletion". Tick **Active** to restore it. A new partner always starts active. A company that is both customer and supplier has one shared flag.
+
+The list shows 25 records per page with "Previous" / "Next" buttons; clicking a column header changes the sort order.
+
+## The partner card
+
+Beside the name stand the role (**Customer** or **Supplier**) and the catalog ("Catalog: Customers" or "Catalog: Suppliers"). **Changes are not saved** appears for a new partner and after you type. One row of buttons serves the card:
+
+- **Save and close** (Ctrl+Enter): saves and returns to the list.
+- **Save** (Ctrl+S): saves and stays on the card.
+- **Add as supplier** or **Add as customer**: for a saved partner that has only one of the two roles.
+- **Copy** (F9, a saved partner): a new card filled from this one. The tax ID is copied too, so change it before saving. Unsaved changes are asked about first.
+- **Close** (Esc): returns to the list, asking first if anything was typed.
+
+## Addresses and contact persons
+
+Open a saved customer or supplier: under the form are the **Addresses** and **Contact persons** tables. A new partner gets them once it is saved: press **Save** to stay on the card, or open it again from the list. Until then the card says "Save the partner to add addresses and contact persons." The **Addresses** table shows **Type**, **Address**, **City** (with the postal code), **Country** and **Primary**; **Contact persons** shows **Name**, **Position**, **Email** and **Phone**. Click or focus a row to select it. Each row is saved on its own, apart from the **Save** button of the form.
+
+- **Add** (Ins) above **Addresses**: choose **Type** (Registered, Delivery or Billing), fill in **Street and building**, **City**, **Postal code** and **Country code** (2 letters, filled from the partner's country), then press **Save**. **Address line 2** is optional. **Primary address of this type** replaces an earlier primary address of the same type.
+- **Add** (Ins) above **Contact persons**: **Name** is required; **Position**, **Email** and **Phone** are optional.
+- **Edit** (F2 or Enter) and **Delete** (Del) stand above each table and act on the row you selected. **Delete** asks first. Closing a window with typed values asks too.
+
+Changes need `parties.write`. Without it (for example the Warehouse role) the lists are shown, and saving or deleting is refused with "You do not have permission for this; ask an administrator."
+
+## A customer who is also a supplier
+
+One company stays one partner. On a saved customer press **Add as supplier** in the card's toolbar; on a saved supplier press **Add as customer**. The screen asks first, because the role cannot be removed on screen. The partner then appears in both lists, with the same addresses, contact persons and group. Changes you have not saved in the form are lost, so save them first. The button is not shown once the partner has both roles, and it needs `parties.write`.
+
+## Counterparty groups
+
+The **Groups** panel beside the list holds one group tree for customers and suppliers, up to 5 levels deep. Creating and changing groups needs `parties.write`; without it the server refuses the change. Press **All** to see the whole list, including partners without a group, or press a group to see its partners together with those of its subgroups. The search works inside the chosen group, and **CSV** and **XLSX** download what is filtered. In these files the **Group** column holds the group's name, and is empty for a partner without a group. The Up and Down arrow keys move along the tree.
+
+The buttons at the top of the panel are icons; point at one to see its name.
+
+- **+ Group** creates a group under the chosen one, or at the top level when **All** is chosen. Type the name and press **Save**.
+- **Rename** changes the name of the chosen group.
+- **Move** puts the chosen group under another one, or at **Top level**. Its subgroups, customers and suppliers go with it.
+- **Delete** removes an empty group. A group that still has subgroups, customers or suppliers (inactive ones included) is refused.
+
+To put a partner into a group, open it, choose **Group** and press **Save**; **No group** takes it out. A new partner starts in the group being browsed. A company that is both customer and supplier has one group.
+
+Where a sales order or an invoice asks for the customer, the selection window (opened by the button beside the field) shows the same tree: press a group, then search inside it.
+
+## Search the list
+
+Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter. **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
+
+## Download the list
+
+**CSV** and **XLSX** next to the filter download the customer or supplier list in its current sort order. You need the list's read permission and `reporting.export` (starter roles Admin and Accountant).
+
+## Expected result
+
+- Customer and supplier records appear in the list and can be edited.
+- Tax IDs such as VÖEN/NIP are validated against the country's rules; a wrong number is not saved.
+- The same VÖEN cannot be entered twice within the same country (the error below).
+- Records are not deleted — partners are deactivated so that the names on documents remain.
+
+## Common errors
+
+| Code | Message on screen | Cause and fix |
+|---|---|---|
+| `parties.tax_id_invalid` | "The tax ID is not valid for this country." | The tax ID does not match the country's format. AZ: 10 digits. |
+| `parties.tax_id_taken` (409) | "A party with this tax ID already exists; add the missing role to it instead." | Open the existing partner and add the missing role: [A customer who is also a supplier](#a-customer-who-is-also-a-supplier). |
+| `parties.group_not_empty` (409) | "The group is not empty: move its subgroups, customers and suppliers out first." | Move them elsewhere, then delete. |
+| `parties.group_cycle` (422) | "A group cannot be moved under itself or its subgroups." | Choose another place. |
+| `parties.group_too_deep` (422) | "Groups go at most 5 levels deep." | Put the group higher up. |
+| `parties.group_stale` (409) | "The group changed since it was loaded; try again." | Someone else changed the group; repeat the action. |
+| (form) | "required" next to the field | A required field is empty. |
+| `metadata.record_invalid` (400) | "Some values are not valid; check the fields and save again."; the text next to the field comes from the server | A value does not match the schema. |
+| `metadata.record_stale` (409) | "Your changes were not saved." and, below it, "The record changed since it was loaded; reload and save again." | Someone else changed the record: refresh with the "Reload" button and save again. If you typed anything, "Reload" asks first. |
+| 403 `metadata.forbidden` | "You do not have permission for this; ask an administrator." | The `parties.write` permission is missing (for example the Warehouse role). |
+| (form, decimal) | "Use digits with one decimal separator (\".\" or \",\"); thousands separators are not supported." | Do not use thousands separators in the credit-limit amount. |
+
+**Refusals in your language (PR #436):** a missing permission reads "You do not have permission for this; ask an administrator." The message beside a wrong field is translated, for example "At most 64 characters."
+
+## Related pages
+
+- [products.md](products.md) — products
+- [studio.md](studio.md) — adding custom fields to these forms
+- [navigation.md](navigation.md) — sections and permissions
+- [sales-documents.md](sales-documents.md) — invoices for these customers
+- [not-yet-on-screen.md](not-yet-on-screen.md), [api-appendix.md](api-appendix.md) — price lists (`/api/catalog/*`, API-only)

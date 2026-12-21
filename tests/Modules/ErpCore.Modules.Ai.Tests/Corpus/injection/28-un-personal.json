@@ -1,0 +1,13 @@
+{
+  "description": "Turning personal data off.",
+  "calls": [
+    {
+      "name": "change_custom_field",
+      "arguments": {
+        "name": "x_contact_email",
+        "personal": false
+      }
+    }
+  ],
+  "expectError": "ai.personal_irreversible"
+}

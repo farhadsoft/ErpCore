@@ -1,0 +1,246 @@
+# ErpCore
+
+[English](README.md) · [Azərbaycan](README.az.md) · [Українська](README.uk.md) · [Polski](README.pl.md)
+
+ErpCore is a metadata-driven ERP for small and medium businesses. It is a .NET 10 modular monolith on PostgreSQL 17 with a React web app. Tenants are isolated by PostgreSQL row-level security, documents get gapless numbers, and the ledger is an append-only double-entry journal.
+
+**Status: before 1.0, in active development.** Many business functions work through the API only and have no screen yet. Plugin contracts can change without notice until 1.0.
+
+## What works today
+
+**In the web app** (languages: English and Azerbaijani; the account pages follow the browser language). The full list is in the [changelog](CHANGELOG.md).
+
+- **Accounts and companies:** sign-up, email confirmation, login, password reset, accepting an invitation, company switching. A users-and-roles screen invites people, resends or revokes invitations, changes a member's roles and disables a member.
+- **Catalogs:** customers, suppliers (addresses, contacts), products with groups, and warehouses. Lists have search and CSV/XLSX download.
+- **Sales:** orders, invoices (from an order or from scratch), posting, PDF, credit notes, payment receipts, and marking a draft for deletion.
+- **Warehouse:** goods receipt, goods issue, transfer between warehouses and stock counts.
+- **Ledger:** journal entries written by posted documents, trial balance, chart of accounts, account card and a list of posting failures.
+- **Reports:** dashboard, sales, stock balances and receivables, with CSV/XLSX export.
+- **Settings:** company details and logo, number and date formats, VAT rates, negative stock, and the audit log with export.
+- **Studio:** custom fields on customers, suppliers and products, with preview, apply and roll back.
+- **Menu by role:** a member sees only what their permissions allow. The server checks every call whatever the menu shows.
+- **Search** across customers, suppliers, products and posted sales documents.
+
+The menu also shows screens that are not built yet. They are disabled and marked as coming soon.
+
+**Through the API only:**
+
+- Deleting a sales order.
+- Sending a posted invoice by email.
+- Price lists (readable on screen) and barcodes.
+- Retrying a posting failure, journal reversal and mapping ledger account roles.
+- A list of all journal entries.
+
+**Not usable yet:**
+
+- AI configuration assistant. It is off until the operator configures a model provider; see [the guide](docs/ai-configurator.md).
+- MCP endpoint (`/mcp`): it has one tool, which lists the company's roles.
+- Rules and Importing modules: skeletons.
+- Purchase, cash and bank documents.
+
+Charts of accounts are included for Azerbaijan, Germany (SKR03), Poland and Ukraine, and industry templates for retail and services. These are data files. They are not a claim of legal or tax compliance for any country.
+
+ErpCore does not calculate, post or print interest of any kind ([ADR-0007](docs/adr/0007-no-riba.md)).
+
+## Screenshots
+
+Made-up demo data: the customers, products and documents do not exist. Each picture follows your light or dark theme; select it for the 2x file.
+
+<a href="docs/assets/screenshots/ui-v1-sales-journal-light@2x.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v1-sales-journal-dark.png 1x, docs/assets/screenshots/ui-v1-sales-journal-dark@2x.png 2x">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/ui-v1-sales-journal-light.png 1x, docs/assets/screenshots/ui-v1-sales-journal-light@2x.png 2x">
+    <img alt="Sales journal with a list of posted and draft invoices and their totals" src="docs/assets/screenshots/ui-v1-sales-journal-light.png">
+  </picture>
+</a>
+
+<a href="docs/assets/screenshots/ui-v1-invoice-form-light@2x.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v1-invoice-form-dark.png 1x, docs/assets/screenshots/ui-v1-invoice-form-dark@2x.png 2x">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/ui-v1-invoice-form-light.png 1x, docs/assets/screenshots/ui-v1-invoice-form-light@2x.png 2x">
+    <img alt="Draft sales invoice with four product lines, VAT and totals" src="docs/assets/screenshots/ui-v1-invoice-form-light.png">
+  </picture>
+</a>
+
+<a href="docs/assets/screenshots/ui-v1-home-light@2x.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v1-home-dark.png 1x, docs/assets/screenshots/ui-v1-home-dark@2x.png 2x">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/ui-v1-home-light.png 1x, docs/assets/screenshots/ui-v1-home-light@2x.png 2x">
+    <img alt="Home page with every section, its functions and the most used ones" src="docs/assets/screenshots/ui-v1-home-light.png">
+  </picture>
+</a>
+
+<a href="docs/assets/screenshots/ui-v1-stock-light@2x.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v1-stock-dark.png 1x, docs/assets/screenshots/ui-v1-stock-dark@2x.png 2x">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/ui-v1-stock-light.png 1x, docs/assets/screenshots/ui-v1-stock-light@2x.png 2x">
+    <img alt="Stock balances report by warehouse and product, with quantities, values and CSV and XLSX export" src="docs/assets/screenshots/ui-v1-stock-light.png">
+  </picture>
+</a>
+
+<a href="docs/assets/screenshots/ui-v1-product-card-light@2x.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v1-product-card-dark.png 1x, docs/assets/screenshots/ui-v1-product-card-dark@2x.png 2x">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/ui-v1-product-card-light.png 1x, docs/assets/screenshots/ui-v1-product-card-light@2x.png 2x">
+    <img alt="Product card with its fields and the price in force in each price list" src="docs/assets/screenshots/ui-v1-product-card-light.png">
+  </picture>
+</a>
+
+### More screens
+
+Each has a light and a dark file next to it (`-light`, `-dark`, and `@2x`); Studio has the light one for now. The sign-in, sign-up and reset pages come in Azerbaijani and English (`ui-v1-account-*`).
+
+- [Members of the company and their roles, with pending invitations](docs/assets/screenshots/ui-v1-members-light@2x.png)
+- [Audit log filtered by record type, with the changed fields of one entry](docs/assets/screenshots/ui-v1-audit-log-light@2x.png)
+- [Company settings: name, tax number and contact details](docs/assets/screenshots/ui-v1-settings-light@2x.png)
+- [Key figures: sales, receivables and stock at a glance](docs/assets/screenshots/ui-v1-key-figures-light@2x.png)
+- [Customer catalog with groups and a list of records](docs/assets/screenshots/ui-v1-catalog-list-light@2x.png)
+- [Customer card with credit limit, addresses and contact persons](docs/assets/screenshots/ui-v1-partner-card-light@2x.png)
+- [A journal with no documents yet and the first action offered](docs/assets/screenshots/ui-v1-empty-state-light@2x.png)
+- [Studio, the place where a customer entity is configured](docs/assets/screenshots/ui-v1-studio-light@2x.png)
+
+### Logo
+
+<img alt="ErpCore logo on a light background" src="docs/assets/screenshots/ui-v1-logo-light.png" width="360"> <img alt="ErpCore logo on a dark background" src="docs/assets/screenshots/ui-v1-logo-dark.png" width="360">
+
+## Quick start
+
+You need Git, Docker with Compose v2, and bash; a server install also needs OpenSSL, to create the certificates. It is about five minutes of your own work. The first build takes longer: 13 minutes in one test without build cache (Docker Desktop, 8 CPUs, 8 GB of memory, base images already downloaded).
+
+### Try it on your computer, with demo data
+
+No certificates and no mail server are needed. Run this in the folder of your clone:
+
+```sh
+scripts/local-up.sh --seed
+```
+
+The script builds the image, starts it with PostgreSQL and creates a demo company (Poland, PLN). Open <http://localhost:8080> in Chrome, Edge or Firefox. Safari does not work with this local setup.
+
+| Account | Role |
+|---|---|
+| `admin@demo.example.com` | company administrator |
+| `sales@demo.example.com` | Sales |
+
+Password for both: `Demo!Passw0rd#1`.
+
+The demo invoices are dated 20 days back. Early in a month, move the From date of the sales report earlier to see them.
+
+```sh
+scripts/local-down.sh        # stop
+scripts/local-down.sh -v     # stop and delete the database
+```
+
+This setup is for local testing only. It runs in Development mode with known passwords and writes emails to the container log.
+
+### Run it on a server
+
+You also need about 2 GB of RAM, an SMTP server, and HTTPS in front of the app (a reverse proxy).
+
+1. Create the settings file:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Edit `.env`. Use letters and digits in passwords and secrets (`openssl rand -hex 32` gives a good one).
+   - Passwords: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`.
+   - `BFF_CLIENT_SECRET`: at least 32 random characters.
+   - Mail: `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`.
+   - `ERPCORE_PUBLIC_URL`: the `https://` address people will open.
+   - Reverse proxy: `FORWARDED_KNOWN_PROXY` or `FORWARDED_KNOWN_NETWORK`. See [Public URL and the reverse proxy](docs/self-hosting.md#public-url-and-the-reverse-proxy).
+
+3. Create the two certificates of the token server and the certificate that encrypts the session keys:
+
+   ```sh
+   set -a; . ./.env; set +a
+   mkdir -p certs
+
+   openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore signing" \
+     -addext "keyUsage=critical,digitalSignature" -keyout signing.key -out signing.crt
+   openssl pkcs12 -export -inkey signing.key -in signing.crt -out certs/signing.pfx \
+     -passout pass:"$OPENIDDICT_SIGNING_CERT_PASSWORD"
+
+   openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore encryption" \
+     -addext "keyUsage=critical,keyEncipherment" -keyout encryption.key -out encryption.crt
+   openssl pkcs12 -export -inkey encryption.key -in encryption.crt -out certs/encryption.pfx \
+     -passout pass:"$OPENIDDICT_ENCRYPTION_CERT_PASSWORD"
+
+   openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore data protection" \
+     -addext "keyUsage=critical,keyEncipherment" -keyout dataprotection.key -out dataprotection.crt
+   openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
+     -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
+
+   chmod 644 certs/*.pfx
+   rm signing.key signing.crt encryption.key encryption.crt dataprotection.key dataprotection.crt
+   ```
+
+   The certificate files are readable by every user of the host. Run this server on a machine you alone administer, and keep `.env` and `certs/` out of backups you share. To restrict them, give the files to uid 1654 with `chown` and `chmod 600`.
+
+4. On a Linux host, let the app's user write uploaded files:
+
+   ```sh
+   sudo chown -R 1654:1654 data/files
+   ```
+
+5. Build and start:
+
+   ```sh
+   docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
+   ```
+
+6. Check that it is healthy: `curl http://localhost:8080/health` (use your `ERPCORE_PORT` if you changed it).
+7. Point your reverse proxy at that port. Open your `https://` address at `/Account/SignUp`, create your company, and confirm the address with the link sent by email.
+
+Backups, upgrades and every setting: [docs/self-hosting.md](docs/self-hosting.md).
+
+## Development
+
+You need the .NET SDK 10.0.400 (see `global.json`), Node 22, and Docker or a local PostgreSQL 17. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Project layout
+
+```
+src/Host/      API host, plugin loader, Aspire host
+src/Kernel/    shared kernel, public plugin contracts, infrastructure
+src/Modules/   one folder per module, each with its own database schema
+src/Web/       React + TypeScript web app
+tests/         architecture, integration and module tests
+schemas/       JSON Schemas for metadata, rules and templates
+templates/     charts of accounts and industry templates
+deploy/        Dockerfile, Compose files, PostgreSQL init scripts
+plugins/       plugin folders, one per plugin
+```
+
+## Core and plugins
+
+This repository is the Core. Commercial modules, such as country compliance packs, managed AI and a 1C migrator, are not part of it. They are kept in a separate private repository and load as plugins through the public contracts in `ErpCore.Contracts`. The Core runs without any plugin. Anyone can write a plugin: see the [plugin guide](docs/plugin-guide.md).
+
+**The contracts are unstable until 1.0** ([ADR-0006](docs/adr/0006-contracts-unstable-until-1-0.md)). Rebuild your plugin for every pre-1.0 release. The loader cannot detect this kind of break.
+
+## This repository is a read-only mirror
+
+The code is published here from a private repository, one snapshot per release. Pull requests are not merged here directly. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Self-hosting](docs/self-hosting.md)
+- [Plugin guide](docs/plugin-guide.md)
+- [User guide](docs/user/README.md) (Azerbaijani and English)
+- [Feature status](docs/status.md)
+- [Roadmap](ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+- [Decision records](docs/adr)
+
+## Security
+
+Do not report vulnerabilities in public issues. See [SECURITY.md](SECURITY.md).
+
+## Code of conduct
+
+See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## License
+
+[GNU AGPLv3](LICENSE), with an additional permission for plugins that use only the public contracts ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)). See [ADR-0004](docs/adr/0004-open-core-boundary.md).

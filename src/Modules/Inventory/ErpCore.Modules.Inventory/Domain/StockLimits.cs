@@ -1,0 +1,51 @@
+using System.Globalization;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Inventory.Domain;
+
+/// <summary>
+/// The bounds a posting or a count is checked against where it enters, so input the columns cannot hold answers 400 with
+/// the field to fix, never a database error and a 500, and one request cannot lock the balances of an unbounded number of products.
+/// Each refusal is <c>inventory.posting_invalid</c> with the field's pointer and a <c>limit</c> extension: the <c>rule</c> broken
+/// (<c>source_key_length</c>, <c>line_count</c> or <c>amount_range</c>) and the <c>max</c> it names, as text.
+/// </summary>
+internal static class StockLimits
+{
+    /// <summary>The <c>source_key varchar(100)</c> column.</summary>
+    public const int SourceKeyLength = 100;
+
+    /// <summary>Lines per posting and per count; the same cap an invoice has.</summary>
+    public const int Lines = 500;
+
+    /// <summary>The largest quantity or unit cost a <c>numeric(18,4)</c> column holds.</summary>
+    public const decimal Amount = 99_999_999_999_999.9999m;
+
+    /// <summary>The largest movement cost a <c>numeric(18,2)</c> column holds.</summary>
+    public const decimal Total = 9_999_999_999_999_999.99m;
+
+    public static Error SourceKeyTooLong() =>
+        Refusal($"A source key is at most {SourceKeyLength} characters.", "/sourceKey", "source_key_length", SourceKeyLength);
+
+    public static Error TooManyLines() =>
+        Refusal($"A document has at most {Lines} lines.", "/lines", "line_count", Lines);
+
+    public static Error OutOfRange(string field) =>
+        Refusal($"The value is larger than {Format(Amount)}.", field, "amount_range", Amount);
+
+    public static Error CostOutOfRange(string field) =>
+        Refusal($"The quantity times the unit cost is larger than {Format(Total)}.", field, "amount_range", Total);
+
+    public static Error BalanceOutOfRange() =>
+        Refusal($"The stock this leaves is larger than {Format(Amount)} units or {Format(Total)} in cost.", "/lines", "amount_range", Amount);
+
+    public static bool InRange(decimal value) => Math.Abs(value) <= Amount;
+
+    private static Error Refusal(string message, string field, string rule, decimal max) =>
+        new(
+            "inventory.posting_invalid",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { [field] = [message] },
+            new Dictionary<string, object?> { ["limit"] = new Dictionary<string, string> { ["rule"] = rule, ["max"] = Format(max) } });
+
+    private static string Format(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+}

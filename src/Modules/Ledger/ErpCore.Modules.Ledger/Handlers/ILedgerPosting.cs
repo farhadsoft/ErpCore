@@ -1,0 +1,27 @@
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Ledger.Handlers;
+
+/// <summary>
+/// Posts a business event to the journal: the one dependency the handlers take, and nothing more.
+///
+/// It is public for the same reason the handlers are (rule 4's handler exception): a public method cannot take an internal parameter,
+/// and Wolverine resolves a handler dependency through dependency injection instead of letting the handler locate a service, which the
+/// default policy refuses. It lives beside the handlers, not in <c>Ledger.Contracts</c>, because a contracts assembly references only
+/// the shared kernel and this port names other modules' events.
+///
+/// Every method is idempotent per (source type, source event id), so a redelivered event posts once.
+/// </summary>
+public interface ILedgerPosting
+{
+    Task<Result> PostAsync(SalesInvoicePosted message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(SalesCreditNotePosted message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(StockMoved message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(PaymentRecorded message, CancellationToken cancellationToken);
+}

@@ -1,0 +1,379 @@
+import type { ConfirmDetail } from '../components/ConfirmDialog'
+import { documentName } from '../documents/documentName'
+import { useEffect, useState } from 'react'
+import { useIntl } from 'react-intl'
+import { ListExportLinks } from '../components/ListExportLinks'
+import { saveBlob } from '../download'
+import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate } from '../i18n/format'
+import { message } from '../i18n/locale'
+import { LIST_EXPORTS } from '../reporting/api'
+import {
+  INVOICE_PAGE_SIZE,
+  downloadInvoicePdf,
+  listInvoices,
+  listWarehouses,
+  markInvoice,
+  postInvoice,
+  type InvoiceSummary,
+} from '../sales/api'
+import { ActionKeys } from '../sales/actionKeys'
+import { ColumnChooser } from './ColumnChooser'
+import { CommentText } from './CommentText'
+import { COLUMNS, useHiddenColumns, type ColumnId } from './columns'
+import {
+  CustomerFilter,
+  PeriodPopover,
+  STATUS_OPTIONS,
+  SearchField,
+  StatusSelect,
+  WarehouseSelect,
+} from './JournalFilters'
+import type { JournalActions } from './JournalToolbar'
+import { JournalView, type JournalColumn } from './JournalView'
+import { MarkConfirm } from './MarkConfirm'
+import { PostConfirm } from './PostConfirm'
+import { PageTotals } from './PageTotals'
+import { ALL_TIME, periodRange, type PeriodChoice } from './period'
+import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
+import { useMemberNames } from './useMemberNames'
+import { useWindowState } from '../components/windowContext'
+
+type Props = {
+  /** `invoice` is Satış sənədləri; `credit_note` is Qaytarmalar (read-only). */
+  kind: InvoiceSummary['kind']
+  /** Opens a document; without it the number is shown but cannot open anything yet. */
+  onOpen?: (row: InvoiceSummary) => void
+  /** + Yarat; without it there is no such button. */
+  onCreate?: () => void
+  /** Kopyala of the selected row; without it there is no such button. */
+  onCopy?: (row: InvoiceSummary) => void
+  /** Opens the order an invoice was made from. */
+  onOpenOrder?: (orderId: string) => void
+  /** Whose column choice to remember in this browser. */
+  userId?: string
+}
+
+/**
+ * The journal over sales documents. The server filters and pages (50 rows at a time). Amounts are shown as
+ * the server sent them; the only sum is the page total, added digit by digit.
+ */
+export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, userId }: Props) {
+  const { visit } = useWindowState()
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const missing = intl.formatMessage(message('sales.missing'))
+
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
+  const [text, setText] = useState('')
+  const [status, setStatus] = useState<'draft' | 'posted' | 'marked' | ''>('')
+  const [warehouseId, setWarehouseId] = useState('')
+  const [customer, setCustomer] = useState({ id: '', label: '' })
+  // The row the deletion question is about.
+  const [asking, setAsking] = useState<InvoiceSummary | null>(null)
+  const [warehouses, setWarehouses] = useState<ReadonlyMap<string, string>>(() => new Map())
+  // The row the post confirmation asks about; the confirmation shows only while that row is still the selected, visible one.
+  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const [postKeys] = useState(() => new ActionKeys())
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set())
+  const readOnly = kind === 'credit_note'
+  // A credit note never carries an order or a comment, so Qaytarmalar has no such columns.
+  const columns = COLUMNS.filter(([id]) => !readOnly || (id !== 'order' && id !== 'comment'))
+  const [hidden, toggleColumn] = useHiddenColumns(kind, userId)
+  const reason = useReason('sales.forbidden')
+  const range = periodRange(period)
+  const needle = useDebounced(text).trim()
+  const filter = {
+    kind,
+    status: status || undefined,
+    from: range.from ?? undefined,
+    to: range.to ?? undefined,
+    q: needle || undefined,
+    warehouseId: warehouseId || undefined,
+    customerId: customer.id || undefined,
+  }
+  const journal = useJournal<InvoiceSummary>(
+    JSON.stringify(filter),
+    async (cursor, signal) => {
+      const page = await listInvoices(cursor, signal, filter)
+      return { rows: page, next: page.length === INVOICE_PAGE_SIZE ? page[page.length - 1].id : null }
+    },
+    'sales.forbidden',
+  )
+  const { rows, reload } = journal
+
+  useEffect(() => {
+    const abort = new AbortController()
+    listWarehouses(abort.signal).then(
+      (list) => !abort.signal.aborted && setWarehouses(new Map(list.map((warehouse) => [warehouse.id, warehouse.name]))),
+      () => undefined, // an unknown or unreadable warehouse shows "—"
+    )
+    return () => abort.abort()
+  }, [visit])
+
+  const members = useMemberNames(!hidden.has('responsible'))
+
+  const customerOf = (row: InvoiceSummary) => row.buyerName ?? (row.customerName || null)
+  /** What a question about this row says it is about. */
+  const factsOf = (row: InvoiceSummary): ConfirmDetail[] => [
+    [intl.formatMessage(message('confirm.detail.document')), documentName(intl, row.kind, row.number)],
+    [intl.formatMessage(message('confirm.detail.date')), formatDate(row.issueDate, format)],
+    [intl.formatMessage(message('form.field.customer')), customerOf(row)],
+    [intl.formatMessage(message('confirm.detail.amount')), <MoneyText amount={row.gross} currency={row.currency} />],
+  ]
+  const shows = (id: ColumnId) => !hidden.has(id) && columns.some(([column]) => column === id)
+
+  // Only a row on screen can be acted on: a filtered-out one is not selected.
+  const selected = rows.find((row) => row.id === selectedId) ?? null
+  const confirmRow = selected && selected.id === confirmId ? selected : null
+  const filtered = range.from !== null || range.to !== null || needle !== '' || status !== '' || warehouseId !== '' || customer.id !== ''
+
+  /** Selecting another row drops a pending post confirmation. */
+  function choose(id: string) {
+    setSelectedId(id)
+    if (id !== confirmId) setConfirmId(null)
+  }
+
+  function clearFilters() {
+    setPeriod(ALL_TIME)
+    setText('')
+    setStatus('')
+    setWarehouseId('')
+    setCustomer({ id: '', label: '' })
+  }
+
+  function markBusy(id: string, on: boolean) {
+    setBusy((current) => {
+      const next = new Set(current)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  async function print(row: InvoiceSummary) {
+    setActionError(null)
+    markBusy(row.id, true)
+    try {
+      const pdf = await downloadInvoicePdf(row)
+      saveBlob(pdf.blob, pdf.fileName)
+    } catch (cause) {
+      setActionError(
+        intl.formatMessage(message('sales.pdf.failed'), { number: row.number ?? missing, reason: reason(cause) }),
+      )
+    } finally {
+      markBusy(row.id, false)
+    }
+  }
+
+  async function mark(row: InvoiceSummary) {
+    setConfirmId(null)
+    setActionError(null)
+    markBusy(row.id, true)
+    try {
+      await markInvoice(row.id, !row.markedForDeletion)
+      reload()
+    } catch (cause) {
+      setActionError(intl.formatMessage(message('journal.mark.failed'), { reason: reason(cause) }))
+    } finally {
+      markBusy(row.id, false)
+    }
+  }
+
+  async function post(row: InvoiceSummary) {
+    setConfirmId(null)
+    setActionError(null)
+    markBusy(row.id, true)
+    try {
+      await postKeys.run(row.id, (key) => postInvoice(row.id, key))
+      reload()
+    } catch (cause) {
+      setActionError(intl.formatMessage(message('journal.post.failed'), { reason: reason(cause) }))
+    } finally {
+      markBusy(row.id, false)
+    }
+  }
+
+  const select = intl.formatMessage(message('journal.reason.select'))
+  // A credit note is made from its invoice: Qaytarmalar has no create, copy or post of its own.
+  const actions: JournalActions = {
+    create: !readOnly && onCreate ? { kind: 'live', onClick: onCreate } : undefined,
+    copy:
+      readOnly || !onCopy
+        ? undefined
+        : selected
+          ? { kind: 'live', onClick: () => onCopy(selected) }
+          : { kind: 'off', reason: select },
+    post: readOnly
+      ? undefined
+      : !selected
+        ? { kind: 'off', reason: select }
+        : selected.status !== 'draft'
+          ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.draftOnly')) }
+          : selected.markedForDeletion
+            ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.markedNoPost')) }
+            : { kind: 'live', onClick: () => setConfirmId(selected.id), busy: busy.has(selected.id) },
+    // A credit note's draft can be marked too.
+    markDeleted: !selected
+      ? { kind: 'off', reason: select }
+      : selected.status !== 'draft'
+        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.markDraftOnly')) }
+        : {
+            kind: 'live',
+            label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
+            onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
+            busy: busy.has(selected.id),
+          },
+    print: !selected
+      ? { kind: 'off', reason: select }
+      : selected.status !== 'posted'
+        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.printPosted')) }
+        : { kind: 'live', onClick: () => void print(selected), busy: busy.has(selected.id) },
+  }
+
+  function cell(id: ColumnId, row: InvoiceSummary) {
+    switch (id) {
+      case 'customer':
+        return customerOf(row) ?? missing
+      case 'warehouse':
+        return (row.warehouseId && warehouses.get(row.warehouseId)) || missing
+      case 'amount':
+        return <MoneyText amount={row.gross} currency={row.currency} />
+      case 'currency':
+        return row.currency
+      case 'order':
+        return row.orderId ? (
+          <button
+            type="button"
+            className="journal-number"
+            onClick={(event) => {
+              event.stopPropagation()
+              onOpenOrder?.(row.orderId!)
+            }}
+          >
+            {intl.formatMessage(message('journal.column.order'))}
+          </button>
+        ) : (
+          missing
+        )
+      case 'comment':
+        return row.comment ? <CommentText text={row.comment} /> : missing
+      case 'responsible':
+        return (row.createdBy && members.get(row.createdBy)) || missing
+      default:
+        return null
+    }
+  }
+
+  const table: JournalColumn<InvoiceSummary>[] = [
+    { label: 'journal.column.date', className: 'date', own: true, card: 'aside', cell: (row) => formatDate(row.issueDate, format) },
+    {
+      label: 'journal.column.number',
+      card: 'title',
+      cell: (row) => (
+        <>
+          <button
+            type="button"
+            className="journal-number plain"
+            aria-disabled={onOpen ? undefined : 'true'}
+            title={onOpen ? undefined : intl.formatMessage(message('nav.soon'))}
+            onClick={(event) => {
+              event.stopPropagation()
+              choose(row.id)
+              onOpen?.(row)
+            }}
+          >
+            {row.number ?? missing}
+          </button>
+          {row.kind === 'credit_note' && <span className="tag">{intl.formatMessage(message('sales.kind.creditNote'))}</span>}
+        </>
+      ),
+    },
+    // The state has its own first column.
+    ...columns
+      .filter(([id]) => id !== 'status' && shows(id))
+      .map(([id, label]) => ({
+        label,
+        numeric: id === 'amount',
+        // The amount on the card is written with its currency.
+        card: id === 'currency' && shows('amount') ? ('skip' as const) : undefined,
+        cell: (row: InvoiceSummary) => cell(id, row),
+        total:
+          id === 'amount'
+            ? (shown: ReadonlyArray<InvoiceSummary>) => (
+                <PageTotals items={shown.map((row) => ({ amount: row.gross, currency: row.currency }))} />
+              )
+            : undefined,
+      })),
+  ]
+
+  return (
+    <>
+      <JournalView<InvoiceSummary>
+        title={kind === 'invoice' ? 'journal.title.invoice' : 'journal.title.credit_note'}
+        count="journal.count.documents"
+        seen={seenCount(journal)}
+        actions={actions}
+        selected={selected?.number}
+        filters={
+          <>
+            <PeriodPopover value={period} onChange={setPeriod} />
+            <CustomerFilter value={customer.id} label={customer.label} onChange={(id, label) => setCustomer({ id, label })} />
+            <StatusSelect value={status} options={STATUS_OPTIONS.documents} onChange={setStatus} />
+            <WarehouseSelect
+              value={warehouseId}
+              options={[...warehouses].map(([id, name]) => ({ id, name }))}
+              onChange={setWarehouseId}
+            />
+            <SearchField value={text} onChange={setText} />
+          </>
+        }
+        chooser={<ColumnChooser columns={columns} hidden={hidden} onToggle={toggleColumn} />}
+        exports={<ListExportLinks list={LIST_EXPORTS.invoices} filters={filter} />}
+        actionError={actionError}
+        columns={table}
+        rows={rows}
+        rowKey={(row) => row.id}
+        state={{
+          of: (row) => (row.status === 'posted' ? 'posted' : row.markedForDeletion ? 'marked' : 'draft'),
+          legend: ['posted', 'draft', 'marked'],
+          iconOnly: hidden.has('status'),
+        }}
+        selection={{ key: selectedId, onSelect: (row) => choose(row.id), onOpen: (row) => onOpen?.(row) }}
+        loading={journal.loading}
+        error={journal.error}
+        cause={journal.cause}
+        onRetry={reload}
+        pager={pagerOf(journal)}
+        filtered={filtered}
+        onClear={clearFilters}
+        empty={{
+          none: 'journal.empty.title',
+          filtered: 'journal.empty.filtered',
+          hint: readOnly ? undefined : 'journal.empty.hint',
+        }}
+        hint="journal.hint.open"
+      />
+      {confirmRow && (
+        <PostConfirm
+          details={factsOf(confirmRow)}
+          consequence="journal.post.confirm"
+          onCancel={() => setConfirmId(null)}
+          onConfirm={() => void post(confirmRow)}
+        />
+      )}
+      {asking && (
+        <MarkConfirm
+          details={factsOf(asking)}
+          onCancel={() => setAsking(null)}
+          onConfirm={() => {
+            setAsking(null)
+            void mark(asking)
+          }}
+        />
+      )}
+    </>
+  )
+}

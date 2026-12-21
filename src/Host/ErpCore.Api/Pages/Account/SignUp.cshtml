@@ -1,0 +1,83 @@
+@page
+@model SignUpModel
+@{
+    ViewData["Title"] = HttpContext.T("Create a company account");
+    if (Model.IsClosed)
+    {
+        ViewData["Heading"] = HttpContext.T("Sign-up is closed");
+    }
+    else if (Model.Sent)
+    {
+        ViewData["Heading"] = HttpContext.T("Check your email");
+    }
+    else
+    {
+        ViewData["Heading"] = HttpContext.T("Create company and account");
+    }
+}
+@if (Model.IsClosed)
+{
+    <p class="message info" role="alert">@HttpContext.T("This server does not take new company accounts. Ask an administrator of your company for an invitation.")</p>
+    <div class="links">
+        <a asp-page="/Account/Login">@HttpContext.T("I already have an account")</a>
+        <a asp-page="/Account/Invitations">@HttpContext.T("My invitations")</a>
+    </div>
+}
+else if (Model.Sent)
+{
+    <p class="message success" role="alert">@Model.Message</p>
+    <p class="note">@HttpContext.T("The link is valid for 24 hours.")</p>
+    <div class="links">
+        <a asp-page="/Account/ResendConfirmation">@HttpContext.T("No email? Send it again")</a>
+        <a asp-page="/Account/Login">@HttpContext.T("Back to sign in")</a>
+    </div>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(Model.Message))
+    {
+        <p class="message @(Model.IsError ? "error" : "info")" role="alert">@Model.Message</p>
+    }
+    <form method="post">
+        <div class="field">
+            <label asp-for="CompanyName">@HttpContext.T("Company name")</label>
+            <input asp-for="CompanyName" required />
+        </div>
+        <div class="field">
+            <label asp-for="CountryCode">@HttpContext.T("Country (ISO 3166, e.g. PL)")</label>
+            <input asp-for="CountryCode" maxlength="2" list="countries" required />
+            <datalist id="countries">
+                <option value="AZ"></option>
+                <option value="PL"></option>
+                <option value="UA"></option>
+                <option value="DE"></option>
+            </datalist>
+        </div>
+        <div class="field">
+            <label asp-for="BaseCurrency">@HttpContext.T("Base currency (ISO 4217, e.g. PLN)")</label>
+            <input asp-for="BaseCurrency" maxlength="3" list="currencies" required />
+            <datalist id="currencies">
+                <option value="AZN"></option>
+                <option value="PLN"></option>
+                <option value="UAH"></option>
+                <option value="EUR"></option>
+            </datalist>
+        </div>
+        <div class="field">
+            <label asp-for="TaxId">@HttpContext.T("Tax ID (optional)")</label>
+            <input asp-for="TaxId" maxlength="50" />
+        </div>
+        <div class="field">
+            <label asp-for="Email">@HttpContext.T("Your email")</label>
+            <input asp-for="Email" type="email" autocomplete="username" required />
+        </div>
+        <div class="field">
+            <label asp-for="Password">@HttpContext.T("Password (at least 12 characters)")</label>
+            <input asp-for="Password" type="password" autocomplete="new-password" required />
+        </div>
+        <button type="submit">@HttpContext.T("Create account")</button>
+    </form>
+    <div class="links">
+        <a asp-page="/Account/Login">@HttpContext.T("I already have an account")</a>
+    </div>
+}

@@ -1,0 +1,18 @@
+@page
+@model ConfirmEmailModel
+@{
+    ViewData["Title"] = HttpContext.T("Confirm your email address");
+    ViewData["Heading"] = Model.IsError ? HttpContext.T("Confirmation failed") : HttpContext.T("Email confirmed");
+}
+<p class="message @(Model.IsError ? "error" : "success")" role="alert">@Model.Message</p>
+@if (Model.IsError)
+{
+    <a class="button secondary" asp-page="/Account/ResendConfirmation">@HttpContext.T("Send a new link")</a>
+    <div class="links">
+        <a asp-page="/Account/Login">@HttpContext.T("Sign in")</a>
+    </div>
+}
+else
+{
+    <a class="button" asp-page="/Account/Login">@HttpContext.T("Sign in")</a>
+}

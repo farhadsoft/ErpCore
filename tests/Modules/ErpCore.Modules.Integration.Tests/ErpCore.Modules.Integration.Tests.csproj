@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Modules\Integration\ErpCore.Modules.Integration\ErpCore.Modules.Integration.csproj" />
+  </ItemGroup>
+
+</Project>

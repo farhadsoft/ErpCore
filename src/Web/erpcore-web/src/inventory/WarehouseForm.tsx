@@ -1,0 +1,149 @@
+import { useId, useState, type FormEvent } from 'react'
+import { useIntl } from 'react-intl'
+import { LeaveDialog } from '../components/LeaveDialog'
+import type { Warehouse } from '../journal/api'
+import { message } from '../i18n/locale'
+import { ProblemError } from '../metadata/api'
+import type { FieldErrors } from '../metadata/types'
+import { useUnsavedChanges } from '../unsaved'
+import { saveWarehouse, type WarehouseInput } from './api'
+import { useInventoryFailure } from './useInventoryFailure'
+
+const inputOf = (warehouse: Warehouse | null): WarehouseInput => ({
+  code: warehouse?.code ?? '',
+  name: warehouse?.name ?? '',
+  isActive: warehouse?.isActive ?? true,
+})
+
+/** One warehouse: code, name and whether it is in use. The journal's row is the whole record, so opening loads nothing. */
+export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null; onClose: () => void }) {
+  const intl = useIntl()
+  const reason = useInventoryFailure()
+  const errorId = useId()
+  const [warehouse, setWarehouse] = useState(initial)
+  const [draft, setDraft] = useState(() => inputOf(initial))
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(warehouse))
+  useUnsavedChanges(changed)
+
+  function edit(patch: Partial<WarehouseInput>) {
+    setNotice(null)
+    setDraft((current) => ({ ...current, ...patch }))
+  }
+
+  async function onSave(event: FormEvent) {
+    event.preventDefault()
+    setNotice(null)
+    setError(null)
+    setFieldErrors({})
+    const gaps = [
+      !draft.code.trim() && intl.formatMessage(message('journal.column.code')),
+      !draft.name.trim() && intl.formatMessage(message('journal.column.name')),
+    ].filter(Boolean)
+    if (gaps.length > 0) {
+      setError(intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }))
+      return
+    }
+    setBusy(true)
+    try {
+      const next = await saveWarehouse(warehouse?.id ?? null, draft)
+      setWarehouse(next)
+      setDraft(inputOf(next))
+      setNotice(intl.formatMessage(message('form.saved')))
+    } catch (cause) {
+      // A field's message is shown under the field, and only there; anything else above the form.
+      const fields = cause instanceof ProblemError ? cause.errors : {}
+      setFieldErrors(fields)
+      const placed = '/code' in fields || '/name' in fields
+      setError(
+        placed
+          ? intl.formatMessage(message('warehouse.error.fields'))
+          : intl.formatMessage(message('warehouse.error'), { reason: reason(cause) }),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const title = warehouse
+    ? intl.formatMessage(message('warehouse.title'), { code: warehouse.code })
+    : intl.formatMessage(message('warehouse.title.new'))
+
+  const field = (name: 'code' | 'name', maxLength: number) => {
+    const wrong = fieldErrors[`/${name}`]
+    const describedBy = `${errorId}-${name}`
+    return (
+      <div>
+        <label>
+          {intl.formatMessage(message(`journal.column.${name}`))}
+          <input
+            type="text"
+            autoComplete="off"
+            maxLength={maxLength}
+            value={draft[name]}
+            aria-invalid={wrong ? true : undefined}
+            aria-describedby={wrong ? describedBy : undefined}
+            onChange={(event) => edit({ [name]: event.target.value })}
+          />
+        </label>
+        {wrong && (
+          <p id={describedBy} className="error">
+            {wrong.join(' ')}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <section className="records document" aria-busy={busy}>
+      <div className="journal-heading">
+        <button
+          type="button"
+          className="journal-button"
+          onClick={() => (changed ? setConfirmLeave(true) : onClose())}
+        >
+          {intl.formatMessage(message('form.back'))}
+        </button>
+        <h2>{title}</h2>
+      </div>
+
+      {confirmLeave && <LeaveDialog onLeave={onClose} onStay={() => setConfirmLeave(false)} />}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="muted">
+          {notice}
+        </p>
+      )}
+
+      <form noValidate onSubmit={(event) => void onSave(event)}>
+        <div className="journal-toolbar">
+          <button type="submit" className="journal-button" disabled={busy}>
+            {intl.formatMessage(message('form.action.save'))}
+          </button>
+        </div>
+        {/* Locked while saving: the answer replaces the draft, so anything typed meanwhile would be lost. */}
+        <fieldset className="form-body" disabled={busy}>
+          <div className="document-header">
+            {field('code', 32)}
+            {field('name', 200)}
+          </div>
+          {/* Outside the header grid, whose labels stack their text over the control. */}
+          <label className="journal-toggle">
+            <input type="checkbox" checked={!draft.isActive} onChange={(event) => edit({ isActive: !event.target.checked })} />
+            {intl.formatMessage(message('journal.notActive'))}
+          </label>
+        </fieldset>
+      </form>
+    </section>
+  )
+}

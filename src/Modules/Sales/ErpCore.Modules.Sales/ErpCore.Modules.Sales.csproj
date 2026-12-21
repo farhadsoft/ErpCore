@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.SharedKernel\ErpCore.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\ErpCore.Modules.Sales.Contracts\ErpCore.Modules.Sales.Contracts.csproj" />
+    <ProjectReference Include="..\..\Reporting\ErpCore.Modules.Reporting.Contracts\ErpCore.Modules.Reporting.Contracts.csproj" />
+    <ProjectReference Include="..\..\Audit\ErpCore.Modules.Audit.Contracts\ErpCore.Modules.Audit.Contracts.csproj" />
+    <ProjectReference Include="..\..\Numbering\ErpCore.Modules.Numbering.Contracts\ErpCore.Modules.Numbering.Contracts.csproj" />
+    <ProjectReference Include="..\..\Catalog\ErpCore.Modules.Catalog.Contracts\ErpCore.Modules.Catalog.Contracts.csproj" />
+    <ProjectReference Include="..\..\Inventory\ErpCore.Modules.Inventory.Contracts\ErpCore.Modules.Inventory.Contracts.csproj" />
+    <ProjectReference Include="..\..\Parties\ErpCore.Modules.Parties.Contracts\ErpCore.Modules.Parties.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\ErpCore.Modules.Identity.Contracts\ErpCore.Modules.Identity.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="PDFsharp-MigraDoc" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
+
+  <!-- The chiseled runtime image has no fonts: the invoice renders from these two faces and nothing else. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Infrastructure\Pdf\Fonts\LiberationSans-Regular.ttf" />
+    <EmbeddedResource Include="Infrastructure\Pdf\Fonts\LiberationSans-Bold.ttf" />
+    <EmbeddedResource Include="Infrastructure\Pdf\Fonts\OFL.txt" />
+    <EmbeddedResource Include="Infrastructure\Pdf\Fonts\SOURCES.md" />
+  </ItemGroup>
+
+</Project>

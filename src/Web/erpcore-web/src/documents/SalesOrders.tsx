@@ -1,0 +1,31 @@
+import { useState } from 'react'
+import { OrdersJournal } from '../journal/RegisterJournals'
+import { InvoiceForm } from './InvoiceForm'
+import { OrderForm } from './OrderForm'
+
+type View = { mode: 'list' } | { mode: 'order'; id: string | null } | { mode: 'invoice'; id: string }
+
+/** Müştəri sifarişləri: the journal, the order form, and the invoice an order was turned into. */
+export function SalesOrders({ userId }: { userId?: string }) {
+  const [view, setView] = useState<View>({ mode: 'list' })
+  const list = () => setView({ mode: 'list' })
+
+  if (view.mode === 'invoice') return <InvoiceForm id={view.id} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} />
+  if (view.mode === 'order') {
+    return (
+      <OrderForm
+        key={view.id ?? 'new'}
+        id={view.id}
+        onClose={list}
+        onOpenInvoice={(id) => setView({ mode: 'invoice', id })}
+      />
+    )
+  }
+  return (
+    <OrdersJournal
+      userId={userId}
+      onOpen={(order) => setView({ mode: 'order', id: order.id })}
+      onCreate={() => setView({ mode: 'order', id: null })}
+    />
+  )
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Words the AI configuration assistant refuses in a field name, label or option (owner rule, ADR-0007: ErpCore contains no riba). Each pattern is a .NET regular expression matched case-insensitively between non-letters. Groups are separate so that relaxing one is a data edit plus a test edit. Every Azerbaijani 'faiz' form is refused, the bare word included, although it also means percent: no exemption in any sense (owner, 2026-12-10); labels write '(%)' instead, as in 'Endirim (%)'. The architecture guard tests/ErpCore.ArchitectureTests/NoInterestTests.cs keeps its own list for chart templates and code names; the two lists are not unified yet.",
+  "groups": [
+    { "name": "en", "patterns": ["interest\\p{L}*", "riba", "usur\\p{L}*", "late[\\s_-]*(?:payment[\\s_-]*)?fees?", "late[\\s_-]*charges?", "finance[\\s_-]*charges?", "penalt\\p{L}*"] },
+    { "name": "az-faiz", "patterns": ["faiz\\p{L}*"] },
+    { "name": "az", "patterns": ["sələm\\p{L}*", "sudxor\\p{L}*"] },
+    { "name": "pl", "patterns": ["odsetk\\p{L}*", "lichw\\p{L}*"] },
+    { "name": "uk", "patterns": ["відсот\\p{L}*", "проценти", "лихв\\p{L}*", "пен[яіею]\\p{L}*"] },
+    { "name": "ru", "patterns": ["процент\\p{L}*", "ростовщ\\p{L}*", "пен[яиею]\\p{L}*"] },
+    { "name": "de", "patterns": ["zins\\p{L}*", "verzugs\\p{L}*", "wucher\\p{L}*"] }
+  ]
+}

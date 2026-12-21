@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.SharedKernel\ErpCore.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\ErpCore.Modules.Ai.Contracts\ErpCore.Modules.Ai.Contracts.csproj" />
+    <ProjectReference Include="..\..\Metadata\ErpCore.Modules.Metadata.Contracts\ErpCore.Modules.Metadata.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="JsonPatch.Net" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Application\prohibited-terms.json" LogicalName="ErpCore.Modules.Ai.prohibited-terms.json" />
+  </ItemGroup>
+
+</Project>

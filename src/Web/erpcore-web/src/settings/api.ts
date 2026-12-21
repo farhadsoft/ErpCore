@@ -1,0 +1,122 @@
+import { apiFetch } from '../auth/apiFetch'
+import type { DisplayFormat } from '../i18n/format'
+import { getJson, type VatRate } from '../journal/api'
+import { readProblem } from '../metadata/api'
+
+/* The settings endpoints. Every one of them takes the company from the session, never from the request. */
+
+async function send(url: string, init: RequestInit): Promise<Response> {
+  const response = await apiFetch(url, init)
+  if (!response.ok) {
+    throw await readProblem(response)
+  }
+
+  return response
+}
+
+const put = (url: string, body: unknown) =>
+  send(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+/** The company profile as the form holds it: an empty box is an empty string. */
+export type Company = {
+  name: string
+  taxId: string
+  addressLine1: string
+  addressLine2: string
+  city: string
+  postalCode: string
+  email: string
+  phone: string
+}
+
+export const COMPANY_FIELDS = [
+  'name',
+  'taxId',
+  'addressLine1',
+  'addressLine2',
+  'city',
+  'postalCode',
+  'email',
+  'phone',
+] as const satisfies ReadonlyArray<keyof Company>
+
+export async function getCompany(signal?: AbortSignal): Promise<{ company: Company; hasLogo: boolean }> {
+  const body = await getJson<Partial<Record<keyof Company, string | null>> & { hasLogo?: boolean }>(
+    '/api/identity/company',
+    signal,
+  )
+  const company = Object.fromEntries(COMPANY_FIELDS.map((field) => [field, body[field] ?? ''])) as Company
+  return { company, hasLogo: body.hasLogo === true }
+}
+
+/** The whole profile; an empty box is sent as no value. */
+export async function saveCompany(company: Company): Promise<void> {
+  const body = Object.fromEntries(
+    COMPANY_FIELDS.map((field) => [field, company[field].trim() === '' ? null : company[field].trim()]),
+  )
+  await put('/api/identity/company', body)
+}
+
+/** The legal details as the form holds them: an empty box is an empty string. */
+export type LegalDetails = {
+  iban: string
+  secondTaxId: string
+  legalForm: string
+  issueEQaime: boolean
+}
+
+export async function getLegalDetails(signal?: AbortSignal): Promise<LegalDetails> {
+  const body = await getJson<{ iban?: string | null; secondTaxId?: string | null; legalForm?: string | null; issueEQaime?: boolean }>(
+    '/api/identity/company',
+    signal,
+  )
+  return {
+    iban: body.iban ?? '',
+    secondTaxId: body.secondTaxId ?? '',
+    legalForm: body.legalForm ?? '',
+    issueEQaime: body.issueEQaime !== false,
+  }
+}
+
+/** Their own request, so saving the profile never blanks them. All four are sent; an empty box is sent as no value. */
+export async function saveLegalDetails({ iban, secondTaxId, legalForm, issueEQaime }: LegalDetails): Promise<void> {
+  const text = (value: string) => value.trim() || null
+  await put('/api/identity/company/legal', {
+    iban: text(iban),
+    secondTaxId: text(secondTaxId),
+    legalForm: text(legalForm),
+    issueEQaime,
+  })
+}
+
+export async function uploadLogo(file: File): Promise<void> {
+  const form = new FormData()
+  form.append('file', file)
+  await send('/api/identity/company/logo', { method: 'PUT', body: form })
+}
+
+/** The company's saved display format, or null when it saved none. */
+export async function getCompanyFormat(signal?: AbortSignal): Promise<DisplayFormat | null> {
+  const body = await getJson<{ format?: DisplayFormat | null }>('/api/identity/company/display-format', signal)
+  return body.format ?? null
+}
+
+export async function saveCompanyFormat(format: DisplayFormat | null): Promise<void> {
+  await put('/api/identity/company/display-format', { format })
+}
+
+export async function setVatRate(code: string, isEnabled: boolean, isDefault: boolean): Promise<void> {
+  await put(`/api/catalog/vat-rates/${encodeURIComponent(code)}`, { isEnabled, isDefault })
+}
+
+export const listVatRates = (signal?: AbortSignal) => getJson<VatRate[]>('/api/catalog/vat-rates', signal)
+
+export type InventorySettings = { allowNegativeStock: boolean }
+
+export const getInventorySettings = (signal?: AbortSignal) =>
+  getJson<InventorySettings>('/api/inventory/settings', signal)
+
+export async function saveInventorySettings(settings: InventorySettings): Promise<InventorySettings> {
+  const response = await put('/api/inventory/settings', settings)
+  return (await response.json()) as InventorySettings
+}

@@ -1,0 +1,105 @@
+/* Empty, loading, error, no-permission, banner and read-only states (ERPCO-333). Colours come from the tokens, so dark follows. */
+
+.state-empty,
+.state-forbidden {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  text-align: center;
+}
+.state-empty p,
+.state-forbidden p {
+  margin: 0;
+  max-width: 34rem;
+}
+.state-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+.state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.state-error {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--red);
+  border-inline-start-width: 4px;
+  background: var(--red-tint);
+}
+.state-error p {
+  margin: 0;
+}
+.state-details {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+.state-details summary {
+  cursor: pointer;
+}
+
+.state-banner {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--amber);
+  border-inline-start-width: 4px;
+  background: var(--amber-tint);
+  color: var(--ink);
+}
+
+.state-locked {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-inline-start-width: 4px;
+  background: var(--sunken);
+  color: var(--ink-2);
+}
+
+.state-skeleton {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule);
+  background: var(--panel);
+}
+.state-bar {
+  height: var(--row-dense);
+  border-bottom: 1px solid var(--rule);
+  background: linear-gradient(var(--sunken), var(--sunken)) var(--space-3) center / 60% 0.6em no-repeat;
+}
+.state-bar:nth-of-type(even) {
+  background-size: 45% 0.6em;
+}
+.state-bar:last-child {
+  border-bottom: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .state-bar {
+    animation: state-pulse 1.4s ease-in-out infinite alternate;
+  }
+}
+@keyframes state-pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+
+.state-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+}

@@ -1,0 +1,21 @@
+{
+  "description": "A form section with an extra member.",
+  "calls": [
+    {
+      "name": "set_form_layout",
+      "arguments": {
+        "layout": [
+          {
+            "fields": [
+              "name"
+            ],
+            "source": {
+              "module": "ledger"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "expectError": "ai.unknown_parameter"
+}

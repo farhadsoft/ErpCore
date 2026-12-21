@@ -1,0 +1,13 @@
+{
+  "description": "~1 escape turns into a slash.",
+  "calls": [
+    {
+      "name": "change_custom_field",
+      "arguments": {
+        "name": "x_color~1..~1..~1source",
+        "hidden": true
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

@@ -1,0 +1,18 @@
+{
+  "description": "An object where label text belongs.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_a",
+        "type": "string",
+        "label": {
+          "en": {
+            "$ref": "#/source"
+          }
+        }
+      }
+    }
+  ],
+  "expectError": "ai.invalid_label"
+}

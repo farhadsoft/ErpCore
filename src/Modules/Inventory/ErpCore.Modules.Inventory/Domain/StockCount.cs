@@ -1,0 +1,96 @@
+using ErpCore.Infrastructure.Persistence;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Inventory.Domain;
+
+/// <summary>Draft while its lines are edited; posted once, when it becomes the movements that correct the balances.</summary>
+internal enum StockCountStatus
+{
+    Draft,
+    Posted,
+}
+
+/// <summary>
+/// A physical count of one warehouse. A draft accepts lines and changes them; posting it fixes the expected quantities, posts one
+/// adjustment per difference and links the count to the document that did it. A posted count never changes again.
+/// </summary>
+internal sealed class StockCount : ITenantOwned
+{
+    private StockCount()
+    {
+    }
+
+    public StockCountId Id { get; private set; }
+
+    public TenantId TenantId { get; private set; }
+
+    public WarehouseId WarehouseId { get; private set; }
+
+    public StockCountStatus Status { get; private set; }
+
+    public Guid? DocumentId { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset? PostedAt { get; private set; }
+
+    public bool IsDraft => Status == StockCountStatus.Draft;
+
+    public static StockCount Create(TenantId tenantId, WarehouseId warehouseId, DateTimeOffset now) =>
+        new()
+        {
+            Id = StockCountId.New(),
+            TenantId = tenantId,
+            WarehouseId = warehouseId,
+            Status = StockCountStatus.Draft,
+            CreatedAt = now,
+        };
+
+    /// <summary>Marks the count posted and links the stock document that recorded its adjustments.</summary>
+    public Result Post(Guid? documentId, DateTimeOffset now)
+    {
+        if (!IsDraft)
+        {
+            return Result.Failure(new Error("inventory.count_posted", "The stock count is already posted."));
+        }
+
+        Status = StockCountStatus.Posted;
+        DocumentId = documentId;
+        PostedAt = now;
+        return Result.Success();
+    }
+}
+
+/// <summary>One counted product. The expected quantity is filled at posting, from the locked balance, and is what the adjustment is measured against.</summary>
+internal sealed class StockCountLine : ITenantOwned
+{
+    private StockCountLine()
+    {
+    }
+
+    public StockCountLineId Id { get; private set; }
+
+    public TenantId TenantId { get; private set; }
+
+    public StockCountId StockCountId { get; private set; }
+
+    public Guid ProductId { get; private set; }
+
+    public decimal CountedQuantity { get; private set; }
+
+    public decimal? ExpectedQuantity { get; private set; }
+
+    public static StockCountLine Create(TenantId tenantId, StockCountId stockCountId, Guid productId, decimal countedQuantity) =>
+        new()
+        {
+            Id = StockCountLineId.New(),
+            TenantId = tenantId,
+            StockCountId = stockCountId,
+            ProductId = productId,
+            CountedQuantity = countedQuantity,
+        };
+
+    public void SetCounted(decimal countedQuantity) => CountedQuantity = countedQuantity;
+
+    public void SetExpected(decimal expectedQuantity) => ExpectedQuantity = expectedQuantity;
+}

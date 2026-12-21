@@ -1,0 +1,83 @@
+using ErpCore.Modules.Audit.Contracts;
+using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Metadata.Contracts;
+using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Reporting.Contracts;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Sales.Contracts;
+
+namespace ErpCore.Modules.Identity.Domain;
+
+/// <summary>
+/// The roles every new company starts with. The first user becomes its <see cref="Admin"/>, which holds every permission; the others
+/// are filled in as the modules declare theirs. Changing a starter role here does not touch companies that already exist.
+/// </summary>
+internal static class StarterRoles
+{
+    public const string Admin = "Admin";
+
+    private const string AllPermissions = "*";
+
+    /// <summary>Role name and the permissions it grants.</summary>
+    public static IReadOnlyList<(string Name, string[] Permissions)> All { get; } =
+    [
+        (Admin, [AllPermissions]),
+        ("Accountant",
+            [
+                MetadataPermissions.DefinitionsRead,
+                MetadataPermissions.RecordsRead,
+                MetadataPermissions.RecordsWrite,
+                PartiesPermissions.Read,
+                PartiesPermissions.Write,
+                CatalogPermissions.Read,
+                CatalogPermissions.Write,
+                InventoryPermissions.Read,
+                InventoryPermissions.SettingsManage,
+                SalesPermissions.Read,
+                SalesPermissions.Write,
+                SalesPermissions.Post,
+                SalesPermissions.Send,
+                SalesPermissions.Credit,
+                LedgerPermissions.Read,
+                LedgerPermissions.Manage,
+                PaymentsPermissions.Read,
+                PaymentsPermissions.Write,
+                ReportingPermissions.SalesReport,
+                ReportingPermissions.StockReport,
+                ReportingPermissions.ReceivablesReport,
+                ReportingPermissions.Dashboard,
+                ReportingPermissions.Export,
+                AuditPermissions.EntriesRead,
+            ]),
+        ("Sales",
+            [
+                MetadataPermissions.DefinitionsRead,
+                MetadataPermissions.RecordsRead,
+                MetadataPermissions.RecordsWrite,
+                PartiesPermissions.Read,
+                PartiesPermissions.Write,
+                CatalogPermissions.Read,
+                InventoryPermissions.Read,
+                SalesPermissions.Read,
+                SalesPermissions.Write,
+                SalesPermissions.Post,
+                SalesPermissions.Send,
+                PaymentsPermissions.Read,
+                ReportingPermissions.SalesReport,
+                ReportingPermissions.Dashboard,
+            ]),
+        ("Warehouse",
+            [
+                MetadataPermissions.DefinitionsRead,
+                MetadataPermissions.RecordsRead,
+                PartiesPermissions.Read,
+                CatalogPermissions.Read,
+                CatalogPermissions.Write,
+                InventoryPermissions.Read,
+                InventoryPermissions.Write,
+            ]),
+    ];
+}

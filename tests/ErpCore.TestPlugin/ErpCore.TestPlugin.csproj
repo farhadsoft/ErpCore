@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- A plugin built by the tests, not a test project: `dotnet test` must not try to run it. -->
+    <IsTestProject>false</IsTestProject>
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

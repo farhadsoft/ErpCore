@@ -1,0 +1,17 @@
+{
+  "description": "A remove op smuggled as a parameter.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_a",
+        "type": "string",
+        "label": {
+          "en": "A"
+        },
+        "op": "remove"
+      }
+    }
+  ],
+  "expectError": "ai.unknown_parameter"
+}

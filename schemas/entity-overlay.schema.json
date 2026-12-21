@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://erpcore.dev/schemas/entity-overlay.schema.json",
+  "title": "ErpCore entity overlay",
+  "description": "One company's changes to an entity definition: a label, base-field presentation, custom fields, an order and a form. Merged over the base definition, never replacing it; every version is kept and one is active.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "label": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/localizedText" },
+    "order": {
+      "description": "Field names in display order. Unlisted fields keep their relative order after the listed ones.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/fieldName" }
+    },
+    "form": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/form" },
+    "baseFields": {
+      "description": "Presentation of the base definition's own fields, by name. Only these four properties may change; pre-existing fields of a company's own definition carry the same marks.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
+      "additionalProperties": { "$ref": "#/$defs/baseField" }
+    },
+    "customFields": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/customField" }
+    }
+  },
+  "$defs": {
+    "baseField": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/localizedText" },
+        "hidden": { "type": "boolean", "default": false },
+        "filterable": { "type": "boolean", "default": false },
+        "sortable": { "type": "boolean", "default": false }
+      }
+    },
+    "customField": {
+      "type": "object",
+      "required": ["name", "type", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 50,
+          "pattern": "^x_[a-z0-9]+(?:_[a-z0-9]+)*$"
+        },
+        "type": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/fieldType" },
+        "required": { "type": "boolean", "default": false },
+        "label": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/localizedText" },
+        "maxLength": { "type": "integer", "minimum": 1 },
+        "precision": { "type": "integer", "minimum": 0, "maximum": 18 },
+        "reference": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/fieldName" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "https://erpcore.dev/schemas/entity-definition.schema.json#/$defs/option" }
+        },
+        "hidden": { "type": "boolean", "default": false },
+        "archived": { "type": "boolean", "default": false },
+        "filterable": { "type": "boolean", "default": false },
+        "sortable": { "type": "boolean", "default": false },
+        "personal": { "type": "boolean", "default": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "reference" } }, "required": ["type"] },
+          "then": { "required": ["reference"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "enum" } }, "required": ["type"] },
+          "then": { "required": ["options"] }
+        }
+      ]
+    }
+  }
+}

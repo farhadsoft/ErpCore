@@ -1,0 +1,2484 @@
+/*
+ * Components (ADR-0013): the app shell, the sidebar and the menu. Token names only; colour values live in
+ * `tokens.css`. Ported from the design's sidebar deliberately, rule by rule, not copied.
+ */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* The section menu in the dark header: seven sections in a row; the current one is filled yellow. */
+.section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.section-item {
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--on-chrome);
+  font: inherit;
+  cursor: pointer;
+}
+
+.section-item:hover {
+  background: var(--chrome-line);
+  filter: none;
+}
+
+.section-item[aria-current='page'] {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+/* A company-switch failure is said in the header, on its own tint: the red ink alone is too faint on the dark ground. */
+.topbar .error {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--red-tint);
+}
+
+/* The open-windows strip: the screens opened since sign-in, the current one raised out of it. */
+.window-strip {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--strip);
+}
+
+.window-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-top: 2px solid transparent;
+}
+
+.window-tab[data-current] {
+  border-top-color: var(--mark);
+  background: var(--paper);
+}
+
+.window-open,
+.window-close {
+  min-height: var(--row);
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.window-open {
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+}
+
+/* The strip scrolls, which would clip a ring drawn outside a tab. */
+.window-strip :focus-visible {
+  outline-offset: -2px;
+}
+
+.window-open:not(:only-child) {
+  padding-inline-end: var(--space-1);
+}
+
+.window-open[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.window-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  margin-inline-end: var(--space-1);
+  padding: 0;
+}
+
+@media (pointer: coarse) {
+  .window-close {
+    min-width: var(--touch);
+  }
+}
+
+.window-close .ico {
+  width: 12px;
+  height: 12px;
+}
+
+/* The status bar: the keys that work on this screen, and who is signed in. It stays at the foot of the window. */
+.status-bar {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  padding: 6px var(--space-4);
+  border-top: 1px solid var(--rule-strong);
+  background: var(--strip);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.status-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-user {
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+}
+
+kbd {
+  display: inline-block;
+  margin-inline-end: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-1);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 600 11px/16px var(--font-ui);
+}
+
+.app-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 208px minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.app-columns-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.side-nav {
+  box-sizing: border-box;
+  padding: var(--space-3) 0;
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+}
+
+.nav-group + .nav-group {
+  margin-top: var(--space-4);
+}
+
+.nav-group-title {
+  padding: var(--space-1) var(--space-4);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.brand-button {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  cursor: pointer;
+}
+
+.topbar-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.topbar-ai {
+  color: var(--on-primary);
+  cursor: pointer;
+}
+
+/* The search box and the list of hits under it. */
+.search {
+  position: relative;
+}
+
+.topbar-search {
+  width: 240px;
+}
+
+.brand-logo {
+  width: 88px;
+  height: 22px;
+}
+
+.brand-ink {
+  fill: var(--on-chrome);
+}
+
+.brand-bookmark {
+  fill: var(--primary);
+}
+
+.search-panel {
+  color: var(--ink);
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + var(--space-1));
+  /* From the box's left edge: the controls after the box leave room to its right at every width above the narrow layout. */
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(70vh, 480px);
+  padding: 6px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+}
+
+.search-note {
+  margin: 0;
+  padding: 6px 10px;
+}
+
+/* Visually hidden, still read by a screen reader. */
+.visually-hidden,
+.search-count {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.search-group-title {
+  padding: 6px 10px 2px;
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+
+.search-option {
+  display: grid;
+  align-content: center;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-radius: var(--radius-1);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.search-option[aria-selected='true'] {
+  background: var(--sunken);
+}
+
+.search-option-detail {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+
+
+
+
+.ico {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+
+/* The company switcher: a menu button showing the current company. */
+.company {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.company[data-hovered] {
+  border-color: var(--field);
+}
+
+.company[data-disabled] {
+  color: var(--ink-3);
+  cursor: progress;
+}
+
+.company-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.side-nav ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--row-dense);
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-item:not([aria-disabled='true']):hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.nav-item[aria-current='page'] {
+  background: var(--current);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nav-item[aria-current='page'] .ico {
+  color: var(--accent);
+}
+
+/* A screen still being built: visible in its place, not operable. Its text keeps the third ink, not an opacity, for contrast. */
+.nav-item[aria-disabled='true'] {
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+
+.company[data-focus-visible],
+.menu-item[data-focus-visible],
+.seg-choice[data-focus-visible],
+.user[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/*
+ * Focus in the header. The ring is drawn inside the control, so it has to stand out from the control's own ground: yellow on the
+ * dark header, dark on the yellow and light fills, blue in the search box and its list. After the rule above, which it overrides.
+ */
+.topbar :focus-visible,
+.topbar [data-focus-visible] {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.topbar .section-item[aria-current='page']:focus-visible,
+.topbar .topbar-ai:focus-visible,
+.topbar .seg-choice[data-selected]:focus-visible {
+  outline-color: var(--chrome);
+}
+
+.topbar .topbar-search:focus-visible,
+.topbar .search-panel :focus-visible {
+  outline-color: var(--focus);
+}
+
+/* Menus: the company switcher and the user menu. */
+.menu-popover {
+  min-width: 224px;
+  max-width: 320px;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  box-shadow: var(--elevation-2);
+  outline: none;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--row);
+  box-sizing: border-box;
+  padding: var(--space-1) 10px;
+  border-radius: var(--radius-1);
+  color: var(--ink);
+  cursor: pointer;
+  outline: none;
+}
+
+.menu-item[data-focused],
+.menu-item[data-hovered] {
+  background: var(--sunken);
+}
+
+.menu-item[data-selected] {
+  font-weight: 600;
+}
+
+.menu-header {
+  padding: 6px 10px 2px;
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--rule);
+}
+
+/* The dark header: logo and section menu at the start; search, assistant, company, language and user menu at the end. */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  align-items: center;
+  justify-content: flex-start;
+  min-height: var(--touch);
+  box-sizing: border-box;
+  padding: 0 var(--space-4);
+  background: var(--chrome);
+  color: var(--on-chrome);
+}
+
+.topbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-inline-start: auto;
+  padding-block: var(--space-1);
+}
+
+.seg {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--chrome-line);
+  border-radius: var(--radius-1);
+}
+
+.seg-choice {
+  min-width: 32px;
+  min-height: var(--input);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--chrome-line);
+  background: transparent;
+  color: var(--on-chrome);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg-choice:last-child {
+  border-right: 0;
+}
+
+.seg-choice[data-hovered] {
+  background: var(--chrome-line);
+}
+
+.seg-choice[data-selected] {
+  background: var(--on-chrome);
+  color: var(--chrome);
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control);
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--on-chrome);
+  font: inherit;
+  cursor: pointer;
+}
+
+.user[data-hovered] {
+  border-color: var(--chrome-line);
+}
+
+.user-name {
+  display: none;
+}
+
+.avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-1);
+  background: var(--on-chrome);
+  color: var(--chrome);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.topbar .company[data-disabled] {
+  color: var(--on-chrome);
+}
+
+.topbar .company {
+  width: auto;
+  min-height: var(--control);
+  padding: 0 var(--space-2);
+  background: transparent;
+  border-color: var(--chrome-line);
+  color: var(--on-chrome);
+}
+
+@media (max-width: 900px) {
+  .app-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  /* A row of its own, so the list of hits is as wide as the box and never runs off the screen. */
+  .topbar-end {
+    width: 100%;
+  }
+
+  .search {
+    flex: 1 1 100%;
+  }
+
+  .topbar-search {
+    width: 100%;
+  }
+
+  .search-panel {
+    inset-inline: 0;
+    width: auto;
+  }
+}
+
+/* A phone or a touch screen has no keys to name, and the hints would take three lines of it. */
+@media (max-width: 600px), (pointer: coarse) {
+  .status-keys {
+    display: none;
+  }
+}
+
+/* Journals (one list pattern): a white toolbar, the filter row, a dense table and what is under it. */
+/* `.records` scrolls sideways, which also clips downwards: keep room for an open panel or suggestion list under a short table. */
+.records.journal {
+  min-block-size: 28rem;
+}
+
+.journal-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+/* The page's own padding spaces the title; the browser's heading margin would add to it. */
+.journal-heading h2 {
+  margin: 0;
+}
+
+/* A fieldset used only to disable what is in it: it draws nothing of its own. */
+fieldset.form-body {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.journal-toolbar,
+.journal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.journal-toolbar {
+  margin-block: var(--space-3);
+}
+
+/* A journal's own bar; forms and reports keep their plain button row. */
+.list-toolbar {
+  margin-block: var(--space-3) var(--space-2);
+  padding: 6px var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+/* In a journal's bar "Yarat" is the one yellow button: the downloads look like the rest. */
+.list-toolbar .exports a {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding-block: 0;
+  border-color: var(--field);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+/* Print stands apart from the actions that change a record. */
+.journal-separator {
+  width: 1px;
+  height: 20px;
+  background: var(--rule);
+}
+
+.journal-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.journal-filters {
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-2);
+  font-size: var(--text-13);
+}
+
+.journal-filters > label,
+.journal-filter-reference,
+.journal-filters .journal-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.journal-filters .journal-search {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.journal-filters :is(select, input) {
+  min-height: var(--input);
+}
+
+.journal-filter-reference input {
+  inline-size: 12rem;
+}
+
+/* The filter row starts at the left, so its panel opens to the right of the button. */
+.journal-filters .popover-panel {
+  inset-inline: 0 auto;
+}
+
+.journal-count {
+  margin-inline-start: auto;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-1);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Close reads as a link at the end of a form's bar, as in the design. */
+.journal-button.close-link {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+
+.journal-button.close-link:hover {
+  text-decoration: underline;
+}
+
+.journal-button.primary {
+  border-color: var(--primary-border);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.journal-button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+/* The yellow fill stays when the button is off, so its label keeps 4.5:1 on it in both themes. */
+.journal-button.primary:disabled {
+  color: var(--on-primary-disabled);
+}
+
+.journal-button kbd {
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-13);
+  font-weight: 400;
+}
+
+.journal-button.primary kbd {
+  border-color: var(--primary-border);
+  background: transparent;
+  color: var(--on-primary);
+}
+
+/* No keys to name on a phone or a touch screen. */
+@media (max-width: 600px), (pointer: coarse) {
+  .journal-button kbd {
+    display: none;
+  }
+}
+
+.journal-button[aria-disabled='true'] {
+  border-color: var(--rule);
+  background: var(--sunken);
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.journal-button[aria-disabled='true'] kbd {
+  color: var(--ink-3);
+}
+
+.journal-button:disabled {
+  color: var(--ink-3);
+  cursor: progress;
+}
+
+/* A pager button at the end of the list is visibly off, not busy. */
+.journal-pager .journal-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.journal-button:focus-visible,
+.journal-number:focus-visible,
+.journal tbody tr:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.journal tbody tr:focus-visible {
+  outline-offset: -2px;
+}
+
+.journal-number {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.journal-number[aria-disabled='true'] {
+  color: var(--ink);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* A record's number in a list reads as text, as in the design; it shows it is clickable under the pointer and focus. */
+.journal-number.plain {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.journal-number.plain:not([aria-disabled='true']):is(:hover, :focus-visible) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* The dense table: boxed, ruled both ways, a sunken header, striped rows. */
+.journal .journal-table {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: var(--text-13);
+}
+
+.journal .journal-table :is(th, td) {
+  height: calc(var(--row-dense) - var(--space-2));
+  padding: 6px var(--space-2);
+  border-bottom: 1px solid var(--rule);
+  border-inline-end: 1px solid var(--rule);
+  text-align: start;
+}
+
+.journal .journal-table :is(th, td).amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.journal .journal-table thead th {
+  height: 18px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.journal .journal-table tbody tr {
+  cursor: default;
+}
+
+.journal .journal-table tbody tr:nth-child(even) {
+  background: var(--sunken);
+}
+
+.journal .journal-table tbody tr:hover {
+  background: var(--panel);
+}
+
+.journal .journal-table tbody tr.selected {
+  background: var(--accent-tint);
+}
+
+.journal .journal-table tbody tr.selected > td {
+  border-bottom-color: var(--mark);
+}
+
+.journal .journal-table tfoot :is(th, td) {
+  background: var(--sunken);
+  font-weight: 600;
+}
+
+.journal .journal-table .state-cell {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* One line for each currency. */
+.journal-total {
+  display: block;
+}
+
+/* Inactive is greyed; only a record marked for deletion is struck through, and never its state. */
+.journal .journal-table tbody tr.inactive td {
+  color: var(--ink-3);
+}
+
+.journal .journal-table tbody tr.marked td:not(.state-cell) {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.journal tbody tr.marked td .tag {
+  text-decoration: none;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.state-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.state-icon .state-draft {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-dasharray: 2.4 2;
+}
+
+.state-icon .state-sign {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.state[data-state='posted'],
+.state[data-state='invoiced'] {
+  color: var(--green);
+}
+
+.state[data-state='draft'] {
+  color: var(--ink-2);
+}
+
+.state[data-state='marked'] {
+  color: var(--red);
+}
+
+.journal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-2);
+  font-size: var(--text-13);
+}
+
+.journal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.journal-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-pager .journal-button {
+  width: var(--control);
+  padding: 0;
+}
+
+.tag {
+  text-decoration: none;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.state-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.state-icon .state-draft {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-dasharray: 2.4 2;
+}
+
+.state-icon .state-sign {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.state[data-state='posted'],
+.state[data-state='invoiced'] {
+  color: var(--green);
+}
+
+.state[data-state='draft'] {
+  color: var(--ink-2);
+}
+
+.state[data-state='marked'] {
+  color: var(--red);
+}
+
+.journal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-2);
+  font-size: var(--text-13);
+}
+
+.journal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.journal-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-pager .journal-button {
+  width: var(--control);
+  padding: 0;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.status-dot[data-status='posted'] {
+  background: var(--green);
+}
+
+.status-dot[data-status='marked'] {
+  background: var(--red);
+}
+
+.tag {
+  margin-inline-start: var(--space-2);
+  padding: 1px var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-1);
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.journal-hint,
+.journal-toggle {
+  font-size: var(--text-13);
+}
+
+.popover {
+  position: relative;
+}
+
+.popover-panel {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  display: grid;
+  gap: var(--space-3);
+  min-width: 240px;
+  padding: var(--space-4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+}
+
+.popover-panel label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* A checkbox keeps its name beside it, not above. */
+.popover-panel label.journal-toggle {
+  display: flex;
+}
+
+.popover-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.popover-presets [aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.journal-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.inline-action {
+  margin-inline-start: var(--space-3);
+}
+
+/* Document form (PR C). */
+.document-header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+  margin-block: var(--space-4);
+}
+
+/* A header with a field or two keeps them field-sized instead of stretching across the page. */
+.document-header.narrow {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.document-header label {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.document-tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.document-tabs [role='tab'] {
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.document-tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.document-tabs [role='tab']:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Paging is not the screen's action either; at either end of the list its button is visibly off. */
+.pager > button:not([class]) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--field);
+  color: var(--ink);
+}
+
+.pager > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Document form (UI redesign v1, step 3): title line, fields, tabs, line table, comment beside the totals. */
+.document-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.document-title {
+  display: flex;
+  align-items: baseline;
+  font-size: var(--text-20);
+  font-weight: 600;
+}
+
+.document-title h2 {
+  margin: 0;
+}
+
+.document-status {
+  min-height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  background: var(--sunken);
+  font-size: var(--text-13);
+}
+
+.document-status .state-sign {
+  stroke: var(--sunken);
+}
+
+.document-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+  margin-block: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.document-fields > :is(label, div) {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.document-fields > div > button {
+  justify-self: start;
+}
+
+.document-fields input[readonly] {
+  background: var(--sunken);
+}
+
+.document .document-tabs {
+  gap: 2px;
+  border-bottom-color: var(--rule);
+}
+
+.document .document-tabs [role='tab'] {
+  min-height: 32px;
+  border: 1px solid transparent;
+  border-top-width: 2px;
+  border-bottom: 0;
+  border-radius: var(--radius-2) var(--radius-2) 0 0;
+}
+
+.document .document-tabs [role='tab'][aria-selected='true'] {
+  border-color: var(--mark) var(--rule) transparent;
+  background: var(--surface);
+}
+
+.line-panel {
+  margin-block: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.document [role='tabpanel'] {
+  margin-block: 0 var(--space-3);
+  border: 1px solid var(--rule);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-2) var(--radius-2);
+  background: var(--surface);
+}
+
+.document [role='tabpanel'] .line-panel {
+  margin: 0;
+  border: 0;
+}
+
+.line-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.line-toolbar .journal-button:disabled {
+  cursor: default;
+}
+
+.line-position {
+  margin-inline-start: auto;
+  font-size: var(--text-13);
+}
+
+.document-lines :is(thead th, tfoot th, tfoot td) {
+  background: var(--sunken);
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+
+.document-lines thead th {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.document-lines tfoot th {
+  text-align: start;
+}
+
+.document-lines :is(th, td):not(.amount) {
+  text-align: start;
+}
+
+/* The line grid reads at the journals' size and is ruled between columns like them. */
+.document-lines {
+  font-size: var(--text-13);
+}
+
+.document-lines :is(th, td):not(:last-child) {
+  border-inline-end: 1px solid var(--rule);
+}
+
+/* Quantities and money line up on the right, typed ones too. */
+.document-lines :is(th, td).amount,
+.document-lines td.amount input {
+  text-align: end;
+}
+
+.document-lines tbody tr[aria-current='true'] {
+  background: var(--accent-tint);
+}
+
+.document-lines tbody tr[aria-current='true'] > td {
+  border-bottom-color: var(--mark);
+}
+
+.document-lines tbody tr:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.document-lines td[data-current] {
+  box-shadow: inset 0 0 0 1px var(--field);
+}
+
+.document-lines td:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.document-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-6);
+  margin-block: var(--space-3);
+}
+
+.document-foot > fieldset {
+  flex: 1 1 360px;
+  max-width: 640px;
+}
+
+.document-foot textarea {
+  width: 100%;
+}
+
+.document-foot > .document-totals {
+  margin: 0;
+  margin-inline-start: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+/* The number columns are narrow so the line table, with its remove button, fits a laptop screen. */
+.document-lines td.amount input {
+  width: 6rem;
+}
+
+.document-totals {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  justify-content: end;
+  gap: var(--space-1) var(--space-4);
+  margin-block: var(--space-4);
+}
+
+.document-totals dd {
+  margin: 0;
+  text-align: end;
+  font-weight: 600;
+}
+
+/* The modals over a document: payment receipt, invoice from an order, movements. */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--overlay);
+}
+
+.modal {
+  max-width: min(760px, 100%);
+  max-height: 100%;
+  min-width: min(360px, 100%);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  box-shadow: var(--elevation-2);
+}
+
+.modal-dialog {
+  padding: var(--space-4);
+  outline: none;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+}
+
+/* The global table rule aligns every cell after the first to the end; in a movements table only the numbers go there. */
+.movements :is(caption, th:not(.amount), td:not(.amount)) {
+  text-align: start;
+}
+
+.movements .amount {
+  text-align: end;
+}
+
+/* Document structure: order → invoice → credit notes and payments, one indented row per document. */
+.document-structure,
+.document-structure ul {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  list-style: none;
+}
+
+.document-structure {
+  padding-inline-start: 0;
+}
+
+.structure-row {
+  display: flex;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.structure-row .amount {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.structure-totals {
+  display: grid;
+  gap: var(--space-1);
+  margin-block: var(--space-4) 0;
+}
+
+.structure-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.structure-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings. */
+.settings-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings .journal-button:disabled {
+  cursor: default;
+}
+
+.settings-formats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.settings-formats > :first-child {
+  flex: 2 1 420px;
+  min-width: 0;
+}
+
+.settings-preview {
+  flex: 1 1 260px;
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--sunken);
+}
+
+.settings-preview h3 {
+  margin-block-start: 0;
+}
+
+.settings-preview dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.settings-preview dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-warning {
+  padding: var(--space-3);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius-2);
+  background: var(--amber-tint);
+}
+
+.settings-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.settings-file {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+/* A file input is as wide as its button and file name: it must not push a narrow page sideways. */
+.settings-file input {
+  max-width: 100%;
+}
+
+.settings [role='tabpanel'] {
+  padding-block-start: var(--space-4);
+}
+
+/* Reference fields: the quick matches lie over the page and never push the fields below them. */
+.picker {
+  position: relative;
+}
+
+.picker-row {
+  display: flex;
+  gap: var(--space-1);
+}
+
+/* The field and its "…" button are one control, as in the design. */
+.picker > .picker-row {
+  gap: 0;
+}
+
+.picker > .picker-row input:not(:last-child) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.picker > .picker-row .journal-button {
+  min-height: var(--input);
+  margin-inline-start: -1px;
+  background: var(--sunken);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.picker-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker [role='listbox'] {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-start: 0;
+  min-width: 100%;
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+  font-weight: 400;
+  text-align: start;
+}
+
+.picker [role='option'] {
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+
+.picker [role='option']:hover,
+.picker [role='option'][aria-selected='true'] {
+  background: var(--accent-tint);
+}
+
+/* The selection window of a reference field (ERPCO-270): dark title bar, tools, rows, footer, edge to edge. */
+.modal.selection {
+  width: min(44rem, 100%);
+  border-color: var(--rule-strong);
+}
+
+.modal-dialog.selection-dialog,
+.modal-dialog.confirm-dialog {
+  padding: 0;
+}
+
+.selection-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-block-end: 2px solid var(--mark);
+  background: var(--chrome);
+  color: var(--on-chrome);
+}
+
+.selection-title h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font-size: var(--text-15);
+}
+
+.selection-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  box-shadow: none;
+  color: var(--on-chrome);
+  cursor: pointer;
+}
+
+.selection-close:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.selection-tools,
+.selection-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+}
+
+.selection-tools {
+  border-block-end: 1px solid var(--rule);
+}
+
+.selection-foot {
+  border-block-start: 1px solid var(--rule);
+}
+
+.selection-find {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.selection-search {
+  box-sizing: border-box;
+  width: 12.5rem;
+}
+
+.selection-rows {
+  min-width: 0;
+  height: min(20rem, 45vh);
+  overflow: auto;
+}
+
+.selection-rows table {
+  width: 100%;
+  margin: 0;
+  font-size: var(--text-13);
+}
+
+/* The global table rule aligns every cell after the first to the end; a selection table holds text only. */
+.selection-rows :is(th, td) {
+  border-inline-end: 1px solid var(--rule);
+  text-align: start;
+}
+
+.selection-rows thead th {
+  position: sticky;
+  top: 0;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.selection-rows tbody tr {
+  cursor: pointer;
+}
+
+.selection-rows tbody tr:nth-child(even) {
+  background: var(--panel);
+}
+
+.selection-rows tbody tr[aria-selected='true'] {
+  background: var(--accent-tint);
+  outline: 1px solid var(--mark);
+  outline-offset: -1px;
+}
+
+.selection-rows tr[aria-selected='true'] .selection-name {
+  font-weight: 600;
+}
+
+.selection-dialog :is(.error, .muted) {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.selection-new {
+  padding: var(--space-3);
+}
+
+.selection-hints {
+  display: flex;
+  gap: var(--space-3);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+.selection-count {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.selection-answers {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* No keys to name on a phone or a touch screen. */
+@media (max-width: 600px), (pointer: coarse) {
+  .selection-hints {
+    display: none;
+  }
+}
+
+/* The confirm dialog (ERPCO-270): mark, question, the record, what follows, then the answers. */
+.modal.confirm {
+  width: min(29.5rem, 100%);
+  border-color: var(--rule-strong);
+  border-block-start: 3px solid var(--mark);
+}
+
+.confirm-body {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5) var(--space-4);
+}
+
+.dialog-mark {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+}
+
+.dialog-mark circle {
+  fill: var(--primary);
+}
+
+.dialog-mark path {
+  fill: none;
+  stroke: var(--on-primary);
+  stroke-linecap: round;
+  stroke-width: 2.6;
+}
+
+.confirm-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-text h2 {
+  margin: 0;
+  font-size: var(--text-17);
+}
+
+.confirm-text p {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-2);
+}
+
+.confirm-details {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-1);
+  background: var(--panel);
+}
+
+.confirm-details div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.confirm-details dt {
+  color: var(--ink-2);
+}
+
+.confirm-details dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirm .modal-actions {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-block-start: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.toast {
+  position: fixed;
+  z-index: 110;
+  inset-block-end: var(--space-4);
+  inset-inline-end: var(--space-4);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+}
+
+/* Chart of accounts: the global table rule aligns every cell after the first to the end; these cells are text. */
+.accounts :is(th, td) {
+  text-align: start;
+}
+
+.accounts tbody tr:hover {
+  cursor: auto;
+}
+
+.account-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.account-form label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.account-form :is(input[type='text'], select) {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.account-form input[readonly] {
+  color: var(--ink-3);
+}
+
+.account-form [aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.account-form label.account-active {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The comment with its hint under it. */
+.comment-field {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+/* A comment column stays one line. */
+.journal-comment {
+  display: block;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The group tree beside a list and inside the selection window. */
+.grouped {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.group-panel h3 {
+  margin-block: 0 var(--space-2);
+}
+
+.group-actions,
+.group-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-end: var(--space-2);
+}
+
+.group-name label {
+  inline-size: 100%;
+}
+
+.group-name input {
+  inline-size: 100%;
+}
+
+.group-tree {
+  --group-indent: 1rem;
+  --group-inset: 0.5rem;
+
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.group-node {
+  inline-size: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  padding-block: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.group-node[aria-current='true'] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.modal.selection.browse {
+  inline-size: min(56rem, 100%);
+}
+
+.selection-browse {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  min-block-size: 0;
+}
+
+.selection-browse .group-tree {
+  max-block-size: min(20rem, 45vh);
+  border-inline-end: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+@media (width <= 40rem) {
+  .grouped,
+  .selection-browse {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The report pattern (UI redesign v1, Report.dc.html): title, parameters with "Yarat", then the paper with its summary line. */
+.report-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.report-tabs button {
+  /* A button without a class is drawn with an inner outline; a tab has only its underline. */
+  box-shadow: none;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.report-tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--mark);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.report-parameters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  font-size: var(--text-13);
+}
+
+.report-parameters > label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.report-parameters .journal-toolbar-end {
+  margin-inline-start: 0;
+}
+
+.report-parameters .popover-panel {
+  inset-inline: 0 auto;
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* "Yarat" is the one yellow button: the downloads look like "Çap". */
+.report-actions .exports a {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding-block: 0;
+  border-color: var(--field);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.report-paper {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.report-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  list-style: none;
+}
+
+/* A report table is ruled both ways; its first column is the name, every other one a figure unless marked text. */
+.report-page .report-paper table {
+  font-size: var(--text-13);
+}
+
+.report-page .report-paper :is(th, td) {
+  border-inline: 1px solid var(--rule);
+}
+
+.report-page .report-paper :is(th, td):not(:first-child) {
+  text-align: end;
+}
+
+.report-page .report-paper :is(th, td).text {
+  text-align: start;
+}
+
+.report-page .report-paper thead th {
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+/* Group lines sunken, the grand total dark. */
+.report-page .report-paper :is(tr.total, tr.total:hover) :is(th, td),
+.report-page .report-paper tfoot :is(th, td) {
+  border-color: var(--chrome);
+  background: var(--chrome);
+  color: var(--on-chrome);
+  font-weight: 600;
+}
+
+.report-page .report-paper tr.group :is(th, td) {
+  background: var(--sunken);
+}
+
+.report-page .report-paper tr.total td.negative {
+  color: var(--red-on-chrome);
+}
+
+/* The product card (Product.dc.html): its buttons, then three columns of labelled fields, then the prices. */
+.product-card .card-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 0 var(--space-6, 2rem);
+  margin-bottom: var(--space-4);
+  padding: 0 var(--space-4) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.product-card .card-form > :is(.list-toolbar, .error) {
+  grid-column: 1 / -1;
+}
+
+.product-card .card-form > .list-toolbar {
+  margin-inline: calc(-1 * var(--space-4));
+  margin-block: 0 var(--space-3);
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.product-card .card-form fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.product-card .card-form .field {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-13);
+}
+
+.product-card .card-form .field > input[type='checkbox'] {
+  justify-self: start;
+}
+
+.product-card .card-form .field-error {
+  grid-column: 2;
+}
+
+.field-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+.field-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.product-prices {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.product-prices h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.product-prices-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+/* The card is not a list: it needs no room for a panel under it. */
+.records.journal.product-card {
+  min-block-size: 0;
+}
+
+.price-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.price-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* Home (Home.dc.html): a card for every section of the program, and the most-used list beside them. */
+.home-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.home-heading h2 {
+  margin: 0;
+}
+
+.home-date {
+  margin-inline-start: auto;
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+.home-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.home-sections {
+  display: grid;
+  flex: 3 1 540px;
+  grid-template-columns: repeat(auto-fit, minmax(min(264px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.home-card,
+.home-used {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.home-card {
+  padding-bottom: var(--space-3);
+}
+
+.home-card-heading {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.home-card-heading h3,
+.home-used h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.home-card-heading kbd {
+  margin-inline: auto 0;
+}
+
+.home-card-icon {
+  box-sizing: border-box;
+  border: 1px solid var(--mark);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-1);
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+
+.home-group h4 {
+  margin: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.home-group ul,
+.home-used ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-link {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(var(--control) - var(--space-1));
+  padding: var(--space-1) var(--space-3);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: start;
+}
+
+.home-link:hover:not([aria-disabled='true']) {
+  background: var(--accent-tint);
+  filter: none;
+}
+
+.home-card-heading .home-link {
+  width: auto;
+  padding-inline: 0;
+  font-weight: 600;
+}
+
+.home-group .home-link[aria-disabled='true'] {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.home-used {
+  flex: 1 1 260px;
+  padding-bottom: var(--space-3);
+}
+
+.home-used-heading {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 2px solid var(--mark);
+}
+
+.home-used li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--rule);
+}
+
+.home-used-open {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  /* Taller than a section's menu line, as in the design. */
+  min-height: calc(var(--control) + var(--space-1));
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.home-used-actions {
+  display: flex;
+  gap: var(--space-1);
+  padding-inline-end: var(--space-2);
+}
+
+.home-used-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.home-used-tools select {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.home-used > p {
+  margin: var(--space-3) var(--space-3) 0;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .home-card-heading kbd {
+    display: none;
+  }
+}
+
+/* On paper a report is the report alone: no shell, no parameters. */
+@media print {
+  .topbar,
+  .window-strip,
+  .side-nav,
+  .status-bar,
+  .update-banner,
+  .report-page :is(.report-tabs, .report-parameters) {
+    display: none;
+  }
+
+  .app-columns {
+    display: block;
+  }
+
+  .report-paper {
+    padding: 0;
+    border: 0;
+    overflow: visible;
+  }
+
+  .report-page .report-paper :is(tr.total th, tr.total td, tfoot th, tfoot td) {
+    print-color-adjust: exact;
+  }
+}

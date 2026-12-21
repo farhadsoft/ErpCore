@@ -1,0 +1,49 @@
+# Key figures
+
+## Purpose
+
+See the company's state on one screen: the sales of a month and of the month before, open and overdue receivables, the stock value, the sales of the last twelve months, what needs attention and the largest customers. The screenshots were taken on the **PL demo company "Demo Sp. z o.o."** (currency **PLN**, VAT 23%) — the demo documents live in that company; a new AZ company has no documents, so its sales figures are zero.
+
+**Language note:** the navigation and the screen follow the chosen interface language. The screenshots are older and show the earlier layout.
+
+## Prerequisites
+
+- Permission: `reporting.dashboard`. Admin, Accountant and Sales have it.
+- The cards depend on separate permissions: the sales cards on `reporting.sales`, the receivables cards on `reporting.receivables`, the stock cards on `reporting.stock`. A card whose permission you lack is **not shown at all** — the server decides.
+- The data belongs to the selected company (the company menu in the top bar).
+
+## Steps
+
+1. **Open Reports > Key figures** (under **Overview**). **Home** lists the sections and functions and shows no figures ([navigation](navigation.md)). The heading is "Key figures". Beside it are **Period** (this month and the eleven before it; a past month is read as of its last day), **Refresh**, and the line "As of <date> · PLN" with the time of the last update. In an Admin session all parts are visible:
+   - four cards: the sales of the chosen month and of the month before (without VAT), "Open receivables" with the overdue part, and "Stock value" with the number of products out of stock (products that moved and now hold nothing);
+   - "Sales, last 12 months": a bar chart of posted documents without VAT, negative months in a different colour. "Show as table" gives the same figures as a table. On a phone the chart scrolls sideways and opens on the newest months;
+   - "Needs attention": draft invoices not posted and operations missing from the journal, each leading to its screen;
+   - "Top customers": the five largest by sales in the chosen month, with their share, and one line for the others.
+
+   ![](../img/dashboard/01-admin.png)
+
+2. **Compare with a limited role.** The demo company's user `sales@demo.example.com` (Sales role, the public demo password `Demo!Passw0rd#1`) opens the same panel: it has `reporting.sales` and `reporting.dashboard` but not `reporting.receivables` or `reporting.stock` — so the receivables and stock cards are not shown. Any other part the role may not read is left out too:
+
+   ![](../img/dashboard/02-sales-role.png)
+
+## Expected result
+
+- Admin sees everything; Sales does not see the receivables and stock cards.
+- Amounts are shown in the company's currency (demo: PLN) with two decimal places.
+- The cards and the chart come from the `/api/reporting/dashboard` request; the data is computed in real time.
+
+## Common errors
+
+| Code / message | Meaning | Fix |
+|---|---|---|
+| 403, "Forbidden" | The `reporting.dashboard` permission is missing; the panel page shows "Forbidden" as the error message. | Ask an Admin for the permission. |
+| "Loading the key figures..." | The data is still loading. | Wait; if it persists, refresh the page. |
+| Some cards are missing | This is not an error: the role lacks that card's permission. | Check the role's permissions. |
+
+Note: the panel's figures come from the same source as the reports; the reconciliation banners are explained on the [reports](reports.md) page.
+
+## Related pages
+
+- [reports.md](reports.md) — the sales, stock and receivables reports
+- [navigation.md](navigation.md) — switching companies
+- [not-yet-on-screen.md](not-yet-on-screen.md) — managing roles (API)

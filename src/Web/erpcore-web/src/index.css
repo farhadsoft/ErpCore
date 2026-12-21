@@ -1,0 +1,363 @@
+@import './styles/tokens.css';
+@import './styles/fonts.css';
+@import './styles/components.css';
+@import './styles/catalog.css';
+@import './styles/admin.css';
+@import './styles/states.css';
+@import './styles/dialog.css';
+@import './styles/dashboard.css';
+@import './styles/studio.css';
+@import './styles/phone.css';
+
+/*
+ * The alias layer: the stylesheet below still speaks the pre-Calm-Ledger token names, and each maps to a
+ * redesign token here, so the whole app repaints without a selector or layout edit. Later PRs move rules onto the new names; PR7b
+ * deletes this block. Colour values live only in `styles/tokens.css`.
+ */
+:root {
+  --bg: var(--paper);
+  --surface-alt: var(--sunken);
+  --fg: var(--ink);
+  --muted: var(--ink-3);
+  --border: var(--rule);
+  --accent-fg: var(--on-accent);
+  --accent-soft: var(--accent-tint);
+  --success: var(--green);
+  --warning: var(--amber);
+  --warning-surface: var(--amber-tint);
+  --warning-border: var(--amber);
+  --warning-fg: var(--amber);
+  --error: var(--red);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-13);
+  line-height: var(--line-13);
+}
+
+a {
+  color: var(--accent);
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+:focus-visible,
+[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Money and quantities line up digit under digit. */
+table,
+input {
+  font-variant-numeric: tabular-nums;
+}
+
+main h2 {
+  font-size: var(--text-20);
+  line-height: var(--line-20);
+  letter-spacing: -0.01em;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+}
+legend {
+  font-weight: 600;
+  padding: 0 0.4rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+.field-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+input[type='text'],
+input[type='number'],
+input[type='date'],
+input[type='search'],
+input[type='email'],
+select,
+textarea {
+  box-sizing: border-box;
+  min-height: var(--input);
+  font: inherit;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-1);
+  background: var(--surface);
+  color: var(--ink);
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 0;
+  border-radius: var(--radius-1);
+  padding: 6px var(--space-3);
+  cursor: pointer;
+}
+/* The outline of a plain (unclassed) action; a shadow, so a rule that restyles a button keeps its own box. */
+:where(button:not([class])) {
+  box-shadow: inset 0 0 0 1px var(--primary-border);
+}
+button:hover {
+  filter: brightness(0.96);
+}
+pre {
+  background: var(--surface-alt);
+  padding: 0.75rem;
+  overflow: auto;
+}
+.error {
+  color: var(--error);
+}
+.field-error {
+  color: var(--error);
+  font-size: 0.85rem;
+  margin: 0;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+.toolbar h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.records {
+  overflow-x: auto;
+}
+.journal-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.journal-search input {
+  font: inherit;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-1);
+}
+.records table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.records th,
+.records td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.records tbody tr:hover {
+  background: var(--surface-alt);
+  cursor: pointer;
+}
+.invoices tbody tr:hover {
+  cursor: default;
+}
+.invoices .amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.invoices .load-more {
+  margin-top: 0.75rem;
+}
+.records button.sort {
+  box-shadow: none;
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-weight: 600;
+}
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.picker-row input {
+  flex: 1;
+}
+.money {
+  display: flex;
+  gap: 0.5rem;
+}
+.money input:first-child {
+  flex: 1;
+}
+.money input:last-child {
+  width: 5rem;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+/* Reports (phase 5). */
+.muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.exports {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.exports a {
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-1);
+  font-weight: 600;
+  padding: var(--space-1) var(--space-3);
+  text-decoration: none;
+}
+.availability-warning,
+.report-page .banner {
+  border-left: 4px solid var(--warning-border);
+  background: var(--warning-surface);
+  color: var(--warning-fg);
+  padding: 0.5rem 0.75rem;
+}
+.report-page .note {
+  border-left: 4px solid var(--muted);
+  background: var(--surface-alt);
+  color: var(--fg);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9rem;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+th,
+td {
+  text-align: right;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+/* A date or an amount is one token: a narrow table scrolls rather than breaking it in two. */
+td.date,
+td.amount {
+  white-space: nowrap;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+tr.total td {
+  font-weight: 600;
+  border-top: 2px solid var(--border);
+}
+/* The stock report: a group line with its subtotal, its rows indented under it. */
+.stock-report tr.group :is(th, td) {
+  font-weight: 600;
+  background: var(--surface-alt);
+}
+.stock-report tr.group th {
+  text-align: start;
+}
+.stock-report tr.group button {
+  box-shadow: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.stock-report tr.detail td:first-child {
+  padding-inline-start: 2rem;
+}
+.stock-report td.negative {
+  color: var(--error);
+}
+.stock-settings form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.stock-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.stock-settings fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+}
+.stock-settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.availability-warning p,
+.availability-warning ul {
+  margin: 0;
+}
+
+/* The build the tab runs is older than the server's: a status, never a dialog, so it cannot interrupt typing. */
+.update-banner {
+  position: fixed;
+  right: 1rem;
+  bottom: 3rem;
+  z-index: 10;
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  max-width: 32rem;
+  border-left: 4px solid var(--warning-border);
+  background: var(--warning-surface);
+  color: var(--warning-fg);
+  padding: 0.5rem 0.75rem;
+  box-shadow: var(--elevation-2);
+}
+
+.app-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.entity-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+/* One open window (GH #477). Every one stays mounted; the shown one adds no box of its own, and `hidden` takes the rest out. */
+.window-pane:not([hidden]) {
+  display: contents;
+}
+
+main {
+  min-width: 0;
+  padding: var(--space-4);
+}

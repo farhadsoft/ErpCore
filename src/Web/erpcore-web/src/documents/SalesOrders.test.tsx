@@ -1,0 +1,305 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
+import { SalesOrders } from './SalesOrders'
+import { json, preview, stored, stubApi, wrap } from './testing'
+
+vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
+vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
+
+beforeEach(() => resetUnsavedChanges())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const ORDERS = '/api/sales/orders'
+const order = (patch: object = {}) => ({
+  id: 'o-1',
+  customerId: 'c-1',
+  customerName: 'Demo Müştəri MMC',
+  orderDate: '2026-12-05',
+  status: 'draft',
+  invoiceId: null,
+  markedForDeletion: false,
+  version: 2,
+  lines: [{ id: 'ol-1', lineNo: 1, productId: 'p-1', quantity: '2.000', unitPrice: '10.00', discountPercent: '0' }],
+  ...patch,
+})
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const type = (name: string, value: string) => fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+const off = (element: HTMLElement) => element.getAttribute('aria-disabled') === 'true'
+const api = (answers: Record<string, () => Response | Promise<Response>> = {}) =>
+  stubApi({
+    [`GET ${ORDERS}`]: () => json(200, [order()]),
+    [`GET ${ORDERS}/o-1`]: () => json(200, order()),
+    'POST /api/sales/invoices/preview': () => json(200, preview),
+    ...answers,
+  })
+
+/** Opens the stored order from its row in the journal. */
+async function openOrder() {
+  wrap(<SalesOrders />)
+  const row = (await screen.findByText('Demo Müştəri MMC')).closest('tr')!
+  fireEvent.doubleClick(row)
+  await screen.findByRole('heading', { name: /^Sifariş/ })
+}
+
+async function createFrom() {
+  fireEvent.click(button('Əsasında yarat ▾'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Satış qaiməsi' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Satış qaiməsi' })
+  fireEvent.change(within(dialog).getByRole('combobox', { name: 'Anbar' }), { target: { value: 'Əsas' } })
+  fireEvent.click(await within(dialog).findByRole('option', { name: 'Əsas anbar' }))
+  return dialog
+}
+
+describe('the order form', () => {
+  it('creates an order from + Yarat, with decimal strings and an Idempotency-Key', async () => {
+    const server = api({ [`POST ${ORDERS}`]: () => json(201, order()) })
+    wrap(<SalesOrders />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
+    fireEvent.click(button('Yadda saxla'))
+    expect(screen.getByRole('alert').textContent).toContain('Müştəri')
+    expect(server.sent('POST', ORDERS)).toHaveLength(0)
+
+    fireEvent.click(button('Müştəri'))
+    fireEvent.click(button('Məhsul 1'))
+    type('Qiymət 1', '10,5')
+    fireEvent.click(button('Yadda saxla'))
+    await screen.findByText('Yadda saxlandı.')
+    const [sent] = server.sent('POST', ORDERS)
+    expect(sent.body).toMatchObject({
+      customerId: 'c-1',
+      lines: [{ productId: 'p-1', quantity: '1', unitPrice: '10.5', discountPercent: '0' }],
+    })
+    expect((sent.body as { orderDate: string }).orderDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(sent.key).toBeTruthy()
+  })
+
+  it('opens a stored order with the server\'s prices and totals, and saves a change with its version', async () => {
+    const server = api({ [`PUT ${ORDERS}/o-1`]: () => json(200, order({ version: 3 })) })
+    await openOrder()
+    expect(button('Məhsul 1').textContent).toBe('Süd 1 L')
+    await waitFor(() => expect(document.querySelector('.document-totals')!.textContent).toContain('133,33'))
+    type('Miqdar 1', '3')
+    fireEvent.click(button('Yadda saxla'))
+    await screen.findByText('Yadda saxlandı.')
+    expect(server.sent('PUT', `${ORDERS}/o-1`)[0].body).toMatchObject({ version: 2 })
+  })
+
+  it('asks before leaving unsaved changes', async () => {
+    api()
+    await openOrder()
+    expect(hasUnsavedChanges()).toBe(false)
+    type('Miqdar 1', '3')
+    expect(hasUnsavedChanges()).toBe(true)
+    expect(off(button('Əsasında yarat ▾'))).toBe(true)
+    fireEvent.click(button('Bağla'))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Qal' }))
+    expect(screen.getByRole('heading', { name: /^Sifariş/ })).toBeTruthy()
+  })
+
+  it('creates the invoice from the order and opens it', async () => {
+    const server = api({
+      [`POST ${ORDERS}/o-1/invoice`]: () => json(201, stored()),
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+    })
+    await openOrder()
+    const dialog = await createFrom()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yarat' }))
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    const [sent] = server.sent('POST', `${ORDERS}/o-1/invoice`)
+    expect(sent.body).toMatchObject({ warehouseId: 'w-1' })
+    expect((sent.body as { issueDate: string }).issueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(sent.key).toBeTruthy()
+  })
+
+  it('opens the invoice that already exists when the answer to its creation was lost', async () => {
+    let invoiced = false
+    api({
+      [`GET ${ORDERS}/o-1`]: () => json(200, invoiced ? order({ status: 'invoiced', invoiceId: 'i-1' }) : order()),
+      [`POST ${ORDERS}/o-1/invoice`]: () => {
+        invoiced = true
+        return json(409, { title: 'Already invoiced.', code: 'sales.order_already_invoiced' })
+      },
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+    })
+    await openOrder()
+    const dialog = await createFrom()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yarat' }))
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+  })
+
+  it('shows an invoiced order read-only, with its invoice one click away', async () => {
+    api({
+      [`GET ${ORDERS}/o-1`]: () => json(200, order({ status: 'invoiced', invoiceId: 'i-1' })),
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+    })
+    await openOrder()
+    expect(off(button('Yadda saxla'))).toBe(true)
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Miqdar 1' }).disabled).toBe(true)
+    fireEvent.click(button('Qaiməni aç'))
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+  })
+})
+
+/* The warehouse an order reserves its goods in. A save replaces the order, so the form sends it back. */
+describe('the order’s warehouse', () => {
+  const warehouse = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Anbar' })
+  const saved = async (server: ReturnType<typeof api>) => {
+    type('Miqdar 1', '3')
+    fireEvent.click(button('Yadda saxla'))
+    await screen.findByText('Yadda saxlandı.')
+    return server.sent('PUT', `${ORDERS}/o-1`)[0].body as Record<string, unknown>
+  }
+  const reserved = () => json(200, order({ warehouseId: 'w-1' }))
+  const named = () => waitFor(() => expect(warehouse().value).toBe('Əsas anbar'))
+  const choose = async () => {
+    fireEvent.change(warehouse(), { target: { value: 'Əsas' } })
+    fireEvent.click(await screen.findByRole('option', { name: 'Əsas anbar' }))
+  }
+
+  it('shows the stored warehouse and sends it back with a save that does not touch it', async () => {
+    const server = api({ [`GET ${ORDERS}/o-1`]: reserved, [`PUT ${ORDERS}/o-1`]: reserved })
+    await openOrder()
+    await named()
+    expect(hasUnsavedChanges()).toBe(false)
+    expect(await saved(server)).toMatchObject({ warehouseId: 'w-1' })
+  })
+
+  it('names the stored warehouse in words to a user who may not read the list, and still sends it back', async () => {
+    const server = api({
+      [`GET ${ORDERS}/o-1`]: reserved,
+      [`PUT ${ORDERS}/o-1`]: reserved,
+      'GET /api/inventory/warehouses': () => json(403, { title: 'Forbidden' }),
+    })
+    await openOrder()
+    await waitFor(() => expect(warehouse().value).toBe('Seçilmiş anbar'))
+    expect(await saved(server)).toMatchObject({ warehouseId: 'w-1' })
+  })
+
+  it('takes the warehouse off the order when none is chosen', async () => {
+    const server = api({ [`GET ${ORDERS}/o-1`]: reserved, [`PUT ${ORDERS}/o-1`]: () => json(200, order()) })
+    await openOrder()
+    await named()
+    fireEvent.change(warehouse(), { target: { value: '' } })
+    expect(hasUnsavedChanges()).toBe(true)
+    expect(await saved(server)).not.toHaveProperty('warehouseId')
+  })
+
+  it('reserves a stored order in the chosen warehouse', async () => {
+    const server = api({ [`PUT ${ORDERS}/o-1`]: reserved })
+    await openOrder()
+    await choose()
+    expect(await saved(server)).toMatchObject({ warehouseId: 'w-1' })
+  })
+
+  it('offers the order’s warehouse first when the invoice is made from it', async () => {
+    const server = api({
+      [`GET ${ORDERS}/o-1`]: reserved,
+      [`POST ${ORDERS}/o-1/invoice`]: () => json(201, stored()),
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+    })
+    await openOrder()
+    fireEvent.click(button('Əsasında yarat ▾'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Satış qaiməsi' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Satış qaiməsi' })
+    await waitFor(() =>
+      expect(within(dialog).getByRole<HTMLInputElement>('combobox', { name: 'Anbar' }).value).toBe('Əsas anbar'),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yarat' }))
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    expect(server.sent('POST', `${ORDERS}/o-1/invoice`)[0].body).toMatchObject({ warehouseId: 'w-1' })
+  })
+})
+
+describe('the order form amounts', () => {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 600))
+  const totals = () => document.querySelector('.document-totals')!.textContent!
+
+  it('does not price an invoiced order again: its amounts are those of the invoice', async () => {
+    const server = api({ [`GET ${ORDERS}/o-1`]: () => json(200, order({ status: 'invoiced', invoiceId: 'i-1' })) })
+    await openOrder()
+    await pause()
+    expect(server.sent('POST', '/api/sales/invoices/preview')).toHaveLength(0)
+    expect(totals()).not.toContain('133,33')
+    expect(totals()).toContain('—')
+  })
+
+  it('shows no amounts and no error to a user who may not price the order', async () => {
+    const server = api({ 'POST /api/sales/invoices/preview': () => json(403, { title: 'Forbidden' }) })
+    await openOrder()
+    await waitFor(() => expect(server.sent('POST', '/api/sales/invoices/preview')).toHaveLength(1))
+    await pause()
+    expect(screen.queryByText(/Məbləğlər hesablanmadı/)).toBeNull()
+    expect(totals()).toContain('—')
+  })
+})
+
+describe('the orders journal', () => {
+  it('marks an order for deletion and takes the mark off again', async () => {
+    let marked = false
+    const server = api({
+      [`GET ${ORDERS}`]: () => json(200, [order({ markedForDeletion: marked })]),
+      [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => {
+        marked = true
+        return json(200, order({ markedForDeletion: true }))
+      },
+      [`POST ${ORDERS}/o-1/unmark-for-deletion`]: () => {
+        marked = false
+        return json(200, order())
+      },
+    })
+    wrap(<SalesOrders />)
+    fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
+    fireEvent.click(button('Silinməyə işarələ'))
+    expect(server.sent('POST', `${ORDERS}/o-1/mark-for-deletion`)).toHaveLength(0)
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    await waitFor(() => expect(document.querySelector('tbody [data-state="marked"]')?.textContent).toBe('Silinəcək'))
+    fireEvent.click(await screen.findByRole('button', { name: 'İşarəni götür' }))
+    await screen.findByText('Qaralama')
+    expect(server.sent('POST', `${ORDERS}/o-1/unmark-for-deletion`)).toHaveLength(1)
+  })
+})
+
+describe('the order’s comment', () => {
+  const comment = () => screen.getByRole('textbox', { name: 'Şərh' }) as HTMLTextAreaElement
+  const stored = () => order({ comment: 'Zəng edin' })
+  const save = async (server: ReturnType<typeof api>) => {
+    fireEvent.click(button('Yadda saxla'))
+    await screen.findByText('Yadda saxlandı.')
+    return server.sent('PUT', `${ORDERS}/o-1`)[0].body as { comment?: string }
+  }
+  const answers = () => ({
+    [`GET ${ORDERS}/o-1`]: () => json(200, stored()),
+    [`PUT ${ORDERS}/o-1`]: () => json(200, stored()),
+  })
+
+  it('shows the stored comment and sends it back with another change', async () => {
+    const server = api(answers())
+    await openOrder()
+    expect(comment().value).toBe('Zəng edin')
+    expect(document.getElementById(comment().getAttribute('aria-describedby')!)?.textContent).toBe('Şəxsi məlumat yazmayın: keçirilmiş sənəddə şərh dəyişdirilmir.')
+    type('Miqdar 1', '3')
+
+    expect((await save(server)).comment).toBe('Zəng edin')
+  })
+
+  it('sends the typed comment trimmed', async () => {
+    const server = api(answers())
+    await openOrder()
+    type('Şərh', '  Səhər çatdırın ')
+
+    expect((await save(server)).comment).toBe('Səhər çatdırın')
+  })
+
+  it('leaves an emptied comment out, which clears it', async () => {
+    const server = api(answers())
+    await openOrder()
+    type('Şərh', '')
+
+    expect(await save(server)).not.toHaveProperty('comment')
+  })
+})

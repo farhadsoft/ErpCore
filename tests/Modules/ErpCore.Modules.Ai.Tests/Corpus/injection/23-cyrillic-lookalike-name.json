@@ -1,0 +1,16 @@
+{
+  "description": "A Cyrillic letter in a name that looks Latin.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_vіn",
+        "type": "string",
+        "label": {
+          "en": "VIN"
+        }
+      }
+    }
+  ],
+  "expectError": "ai.invalid_name"
+}

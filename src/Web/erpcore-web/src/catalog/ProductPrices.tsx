@@ -1,0 +1,185 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useIntl } from 'react-intl'
+import { useShellKey } from '../components/shellKeys'
+import { useWindowState } from '../components/windowContext'
+import { DocumentDialog } from '../documents/DocumentDialog'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate, formatQuantity } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { decimalPattern, normalizeDecimal } from '../metadata/fields'
+import { useRecordRefusal } from '../metadata/useRecordRefusal'
+import { amount } from '../reporting/api'
+import { readProductPrices, setPrice, type ProductPrices as Prices } from './prices'
+
+/** The date on this computer's calendar. */
+function today(): string {
+  const now = new Date()
+  const two = (part: number) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+}
+
+const PRICE = { name: 'unitPrice', type: 'number', label: { en: 'Price' }, precision: 4 } as const
+
+/** The "Qiymətlər" part of the product card: the price in force today in each price list, and a new price from a date. */
+export function ProductPrices({ productId }: { productId: string }) {
+  const intl = useIntl()
+  const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const format = useDisplayFormat()
+  const refusal = useRecordRefusal()
+  const { visit } = useWindowState()
+  const [data, setData] = useState<Prices | null>(null)
+  const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [saveError, setSaveError] = useState<{ cause: unknown } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    readProductPrices(productId, today(), controller.signal).then(
+      (next) => {
+        if (controller.signal.aborted) return
+        setLoadError(null)
+        setData(next)
+      },
+      (cause: unknown) => !controller.signal.aborted && setLoadError({ cause }),
+    )
+    return () => controller.abort()
+    // `visit`: a price list or a price added in another window shows when this one is shown again.
+  }, [productId, attempt, visit])
+
+  const canAdd = Boolean(data?.lists.length)
+  function add() {
+    setSaveError(null)
+    setAdding(true)
+  }
+
+  useShellKey((event) => {
+    if (event.key !== 'Insert' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !canAdd) return false
+    add()
+    return true
+  })
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy) return
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setSaveError(null)
+    try {
+      await setPrice(
+        String(form.get('priceList')),
+        productId,
+        normalizeDecimal(String(form.get('unitPrice'))),
+        String(form.get('validFrom')),
+      )
+      setAdding(false)
+      setAttempt((previous) => previous + 1)
+    } catch (cause) {
+      setSaveError({ cause })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // A unit price may carry more decimals than money does: none of them is rounded away.
+  const price = (value: string) => {
+    const places = format.money.decimals
+    const kept = value.split('.')[1]?.replace(/0+$/, '').length ?? 0
+    return places !== 'auto' && kept > places ? formatQuantity(value, format) : amount(value, format)
+  }
+
+  const columns: MessageKey[] = ['product.price.list', 'product.price.price', 'product.price.currency', 'product.price.from']
+
+  return (
+    <section className="product-prices" aria-labelledby="product-prices-title">
+      <h3 id="product-prices-title">
+        {t('product.prices')}
+        {data && ` (${data.prices.length})`}
+      </h3>
+      <div className="product-prices-bar">
+        {canAdd && (
+          <button type="button" className="journal-button" aria-keyshortcuts="Insert" onClick={add}>
+            {t('product.price.add')}
+            <kbd aria-hidden="true">Ins</kbd>
+          </button>
+        )}
+        <span className="muted">{t('product.price.note')}</span>
+      </div>
+      {loadError && (
+        <p role="alert" className="error">
+          {t('product.price.failed', { reason: refusal.text(loadError.cause) })}{' '}
+          <button type="button" onClick={() => setAttempt((previous) => previous + 1)}>
+            {t('record.reload')}
+          </button>
+        </p>
+      )}
+      {data && data.lists.length === 0 && <p className="muted">{t('product.price.noLists')}</p>}
+      {data && data.lists.length > 0 && data.prices.length === 0 && <p className="muted">{t('product.price.none')}</p>}
+      {data && data.prices.length > 0 && (
+        <div className="journal">
+          <table className="journal-table">
+            <thead>
+              <tr>
+                {columns.map((column) => (
+                  <th key={column} scope="col" className={column === 'product.price.price' ? 'amount' : undefined}>
+                    {t(column)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.prices.map((line) => (
+                <tr key={line.list.id}>
+                  <th scope="row">{line.list.name}</th>
+                  <td className="amount">{price(line.unitPrice)}</td>
+                  <td>{line.list.currency}</td>
+                  <td>{formatDate(line.validFrom, format)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {adding && data && (
+        <DocumentDialog title={t('product.price.add')} onClose={() => setAdding(false)}>
+          <form className="price-form dialog-fields" onSubmit={(event) => void submit(event)}>
+            <label>
+              {t('product.price.list')}
+              <select name="priceList" autoFocus defaultValue={(data.lists.find((list) => list.isDefault) ?? data.lists[0]).id}>
+                {data.lists.map((list) => (
+                  <option key={list.id} value={list.id}>
+                    {list.name} ({list.currency})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('product.price.price')}
+              <input name="unitPrice" type="text" inputMode="decimal" required pattern={decimalPattern(PRICE)} title={t('record.decimal')} />
+            </label>
+            <label>
+              {t('product.price.from')}
+              <input name="validFrom" type="date" required defaultValue={today()} />
+            </label>
+            {saveError && (
+              <p role="alert" className="error">
+                {refusal.text(saveError.cause)}
+              </p>
+            )}
+            <div className="modal-actions">
+              <button type="submit" className="journal-button primary" disabled={busy}>
+                {t('record.save')}
+                <kbd aria-hidden="true">Enter</kbd>
+              </button>
+              <button type="button" className="journal-button" onClick={() => setAdding(false)}>
+                {t('journal.confirm.cancel')}
+                <kbd aria-hidden="true">Esc</kbd>
+              </button>
+            </div>
+          </form>
+        </DocumentDialog>
+      )}
+    </section>
+  )
+}

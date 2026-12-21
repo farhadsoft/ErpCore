@@ -1,0 +1,96 @@
+import { useState, type ReactNode } from 'react'
+import { useIntl } from 'react-intl'
+import { ProductActions } from '../catalog/ProductActions'
+import { MetadataForm } from '../components/MetadataForm'
+import { message, type MessageKey } from '../i18n/locale'
+import { activeFields, pick } from '../metadata/fields'
+import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
+import { PartyDetails } from '../parties/PartyDetails'
+
+/** The partner card's two columns (PartnerCard.dc.html) for a definition without a form layout. */
+const CARD_COLUMNS = [
+  ['name', 'kind', 'taxId', 'country'],
+  ['group', 'email', 'phone', 'creditLimit', 'isActive'],
+]
+
+function cardLayout(definition: EntityDefinition, extraTitle: string): EntityDefinition {
+  // A company's own layout (set_form_layout, ADR-0008) wins; what it does not place makes one more column.
+  const columns = definition.form?.layout ?? CARD_COLUMNS.map((fields) => ({ fields }))
+  const placed = new Set(columns.flatMap((column) => column.fields))
+  const extra = activeFields(definition)
+    .map((field) => field.name)
+    .filter((name) => !placed.has(name))
+  const layout = [...columns, ...(extra.length > 0 ? [{ title: { en: extraTitle }, fields: extra }] : [])]
+  return { ...definition, form: { layout } }
+}
+
+/** A customer or a supplier: the record's buttons and fields, then its addresses and contact persons side by side. */
+export function PartnerCard({
+  role,
+  definition,
+  record,
+  formKey,
+  form,
+  notices,
+  typed,
+  onTyped,
+  onCopy,
+  onClose,
+  onRoleAdded,
+}: {
+  role: 'customer' | 'supplier'
+  definition: EntityDefinition
+  /** Null for a new partner, which has no address book yet. */
+  record: RecordView | null
+  formKey: string
+  form: {
+    initial?: Record<string, unknown>
+    fieldErrors: FieldErrors
+    onSubmit: (data: Record<string, unknown>, submitter?: string) => void
+    busy: boolean
+    locale: string
+  }
+  notices: ReactNode
+  typed: boolean
+  onTyped: () => void
+  onCopy?: () => void
+  onClose: () => void
+  onRoleAdded: () => void
+}) {
+  const intl = useIntl()
+  const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
+  // The party's "add as the other role" button sits in the toolbar, which is part of the form.
+  const [roleSlot, setRoleSlot] = useState<HTMLElement | null>(null)
+  const name = record && typeof record.data.name === 'string' ? record.data.name : ''
+
+  return (
+    <section className="records journal product-card partner-card">
+      <div className="journal-heading">
+        <h2>{name || t(record ? 'record.title.edit' : 'record.title.new', { name: pick(definition.label, form.locale) })}</h2>
+        <span className="role-badge">{t(`partner.role.${role}`)}</span>
+        {(!record || typed) && <span className="tag">{t('form.unsaved')}</span>}
+        <span className="muted">{t(`partner.catalog.${role}`)}</span>
+      </div>
+      {notices}
+      <MetadataForm
+        key={formKey}
+        definition={cardLayout(definition, t('partner.extraFields'))}
+        {...form}
+        className="card-form"
+        onChanged={onTyped}
+        actions={<ProductActions busy={form.busy} onCopy={onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
+      />
+      {record ? (
+        <PartyDetails
+          key={record.id}
+          partyId={record.id}
+          country={typeof record.data.country === 'string' ? record.data.country : ''}
+          onRoleAdded={onRoleAdded}
+          roleSlot={roleSlot}
+        />
+      ) : (
+        <p className="muted">{t('partner.saveFirst')}</p>
+      )}
+    </section>
+  )
+}

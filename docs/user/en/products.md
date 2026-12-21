@@ -1,0 +1,108 @@
+# Products: goods and services
+
+## Purpose
+
+Create and edit product and service records: code, article, group, name, kind, unit of measure and VAT rate. The screenshots were taken in the company "Az Demo Trading MMC" (AZN) with the session of `owner@az-demo.example.com` (Admin); the data is fictitious.
+
+**Language note:** the form, its field labels and most refusal messages follow the **EN / AZ** switch. This page quotes the English screen. A server message with no translation stays English. The screenshots are older and show Azerbaijani field labels.
+
+## Prerequisites
+
+- Permissions: `catalog.read` to read, `catalog.write` to create/edit. Admin, Accountant and Warehouse have both (`StarterRoles.cs:28-81`); **the Sales role has only `catalog.read`** — writing is refused (the screenshot below).
+- The VAT rate must be one of the legal rates of the company's country that the company has not switched off (an Admin can do that on the **Tax** tab of **Settings > Company**, see [settings.md](settings.md); a product that uses such a rate is refused with `catalog.vat_rate_disabled`). For AZ: `18`, `0`, `zw` (VAT-exempt), `np` (not subject to VAT). For PL: `23`, `8`, `5`, `0`, `zw`, `np`. The rates are a fixed table in the code — a company cannot add its own rates.
+
+## Steps
+
+1. **Open Sales > Products** (also under Purchases and Warehouse). The product catalog opens with a row of buttons. The screenshots on this page show the earlier layout (old sidebar and a "New" button):
+
+   ![](../img/products/01-list.png)
+
+2. **Press Create** (Ins). The card is headed "New Product". The fields are **Code**, **Article** (optional: the vendor's number, up to 64 characters, need not be unique; the list search finds it; the screenshot below predates this field), **Name**, **Group** (once the company has groups), **Kind** (Goods / Service), **Unit** (Piece, Kilogram, Gram, Litre, Metre, Square metre, Hour, Day, Set, Kilometre), **VAT rate** and **Active**. The card shows them in columns, without section headings. Example: code `MHS-001`, name `Çay dəsti` (tea set), kind Goods, unit Piece, VAT rate `18`, Active checked:
+
+   ![](../img/products/02-form.png)
+
+3. **The wrong-VAT check.** If you enter `19` in an AZ company and press "Save", an error appears next to the field: "The VAT rate is not valid." (19% is Germany's rate; the screenshot is older and shows the server's longer message):
+
+   ![](../img/products/03-validation-error.png)
+
+4. **Change the rate to `18` and press "Save and close".** The product appears in the list (**Save** alone saves and stays on the card):
+
+   ![](../img/products/04-saved.png)
+
+5. **Editing.** Click a row to select it; double-click it or press Enter to open the product card; change a value and save.
+6. **Copy and Mark for deletion.** **Copy** opens a new form filled from the selected product, with an empty code. **Mark for deletion** puts the tag "Marked for deletion" on the selected product and strikes it through. **Remove deletion mark** takes it off. Nothing is deleted, and the mark does not change **Active**. The **Show records marked for deletion** box hides or shows marked products. To retire a product without the mark, clear **Active** in the form.
+
+## The product card
+
+The card shows names and codes, then kind, unit, VAT rate and **Active**, then the group and the company's own fields. **Changes are not saved** beside the name marks a new record or one with changes. Its buttons:
+
+- **Save and close** (Ctrl+Enter): saves and returns to the list.
+- **Save** (Ctrl+S): saves and stays on the card.
+- **Copy** (F9, a saved product): a new card filled from this one, with an empty code.
+- **Close** (Esc): returns to the list, asking first if anything was typed.
+
+**Prices** lists the price in force today in each price list, without VAT, with its currency and start date. **Add price** (Ins) asks for the price list, the price (up to 4 decimals) and the date it applies from. It needs a saved product and at least one price list.
+
+## Product groups
+
+The **Groups** panel beside the list holds the company's group tree, up to 5 levels deep. Press **All** to see every product, including those without a group, or press a group to see its products together with those of its subgroups. The search works inside the chosen group, and **CSV** and **XLSX** download what is filtered. In these files the **Group** column holds the group's name, and is empty for a product without a group. The Up and Down arrow keys move along the tree.
+
+The buttons at the top of the panel are icons; point at one to see its name.
+
+- **+ Group** creates a group under the chosen one, or at the top level when **All** is chosen. Type the name and press **Save**.
+- **Rename** changes the name of the chosen group.
+- **Move** puts the chosen group under another one, or at **Top level**. Its subgroups and products go with it.
+- **Delete** removes an empty group. A group that still has subgroups or products is refused.
+
+These buttons need the `catalog.write` permission.
+
+To put a product into a group, open it, choose **Group** and press **Save**; **No group** takes it out. A new product starts in the group being browsed.
+
+Where a document asks for a product, the selection window (opened by the button beside the field) shows the same tree: press a group, then search inside it.
+
+## The list buttons
+
+Above the list are **Create** (Ins), **Copy** (F9), **Open** (F2) and **Mark for deletion** (Del). The last three need a selected row, whose name is shown beside them ("Selected: …"). Marking asks for confirmation first; removing the mark does not.
+
+## Search the list
+
+Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter. **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
+
+## Download the list
+
+**CSV** and **XLSX** next to the filter download the list in its current sort order. Records marked for deletion are in the file only while **Show records marked for deletion** is ticked. You need the list's read permission and `reporting.export` (starter roles Admin and Accountant).
+
+## Expected result
+
+- The product appears in the list; its code must be unique.
+- The VAT rate and the unit of measure are validated: a wrong value is not saved, and the error is shown next to the field.
+- A product that is inactive or marked for deletion cannot be put on a new sales order or invoice. A new product is always created active.
+
+## Common errors
+
+| Code | Message on screen | Cause and fix |
+|---|---|---|
+| `catalog.vat_rate_invalid` (400) | "The VAT rate is not valid." | The rate is not in the country's table. AZ: 18, 0, zw, np. |
+| `catalog.vat_rate_disabled` | "The company does not offer this VAT rate; choose another one or switch it on." | The rate is switched off on the **Tax** tab of **Settings > Company**. |
+| `catalog.unit_invalid` (400) | "The unit of measure is not valid." | The unit was not chosen from the list. |
+| `catalog.code_taken` (409) | "Another product already has this code." | Choose a different code. |
+| `catalog.group_not_empty` (409) | "The group is not empty: move its subgroups and products out first." | Move the products and subgroups elsewhere, then delete. |
+| `catalog.group_cycle` (422) | "A group cannot be moved under itself or its subgroups." | Choose another place. |
+| `catalog.group_too_deep` (422) | "Groups go at most 5 levels deep." | Put the group higher up. |
+| `catalog.group_stale` (409) | "The group changed since it was loaded; try again." | Someone else changed the group; repeat the action. |
+| (form) | "required" next to the field | A required field is empty. |
+| `metadata.record_stale` (409) | "Your changes were not saved." and, below it, "The record changed since it was loaded; reload and save again." | Someone else changed the record; refresh with "Reload". If you typed anything, "Reload" asks first. |
+| 403 `metadata.forbidden` | "You do not have permission for this; ask an administrator." | The `catalog.write` permission is missing. |
+
+**Refusals in your language (PR #436):** a missing permission reads "You do not have permission for this; ask an administrator." The message beside a wrong field is translated, for example "At most 64 characters."
+
+**Permission example — the Sales role.** The demo company's user `sales@demo.example.com` (Sales role) can read the product list but cannot save: the `catalog.write` permission is missing, the save request returns 403 and the screen shows "You do not have permission for this; ask an administrator." (the screenshot is older and shows "Forbidden"):
+
+![](../img/permissions/02-sales-records.png)
+
+## Related pages
+
+- [partners.md](partners.md) — customers and suppliers
+- [studio.md](studio.md) — custom fields on the product form
+- [reports.md](reports.md) — the sales and stock reports
+- [not-yet-on-screen.md](not-yet-on-screen.md) — price lists, barcodes (API)

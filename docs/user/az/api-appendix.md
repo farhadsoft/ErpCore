@@ -1,0 +1,500 @@
+# API əlavəsi: ekranı olmayan funksiyalar
+
+## Məqsəd
+
+Bu səhifə [not-yet-on-screen.md](not-yet-on-screen.md) siyahısındakı, **bu gün yalnız API ilə işləyən** funksiyaların endpoint təfərrüatıdır: fakturaların bir hissəsi (göndərmək, sifarişi silmək), ödəniş və borc sorğuları, ledger, üzvlər/rollar, kataloq əlavələri, auditdən məlumat silinməsi və MCP. Bu funksiyaların SPA-da ekranı yoxdur; kliklənə bilən səhifələr deyil, HTTP sorğuları ilə işləyirlər. Aşağıdakı bəzi bölmələr artıq ekranı olan funksiyanın API-sini təsvir edir ([anbar](stocktaking.md), [ayarlar](settings.md), [satış sənədləri](sales-documents.md), [hesabatlar](reports.md), [hesablar planı](chart-of-accounts.md), [audit jurnalı](audit-log.md), [axtarış](navigation.md), siyahıların yüklənməsi). Funksiyaların hazırkı vəziyyəti: [status.md](../../status.md).
+
+Bütün endpoint-lər, icazələr, sorğu/cavab sahələri və xəta kodları **mənbə kodundan oxunub** (`src/Modules/*/Endpoints/*.cs`); heç nə uydurulmayıb. Nümunə payload-lardakı şirkət, şəxs, GUID və məbləğlər uydurmadır; heç bir token və ya sirr göstərilmir.
+
+## Ümumi qaydalar
+
+- **Autentifikasiya:** API ya BFF sessiya cookie-si (SPA-nın öz fetch sorğuları), ya da OpenIddict **bearer access token** ilə çağırılır. `/mcp` yalnız bearer token qəbul edir (sessiya cookie-si yox). Hər endpoint `.RequireAuthorization()` və biznes əməliyyatı üçün `.RequirePermission(...)` tələb edir.
+- **İcazə çatmırsa:** `403 Forbidden`. İcazə cari şirkətdə verilir (rol vasitəsilə); Admin rolu bütün icazələri (`*`) daşıyır. Starter rollar: **Admin** (hamısı), **Accountant**, **Sales**, **Warehouse** — hər bölmədə hansı rolun hansı icazəni daşıdığı qeyd olunur.
+- **Kirələrin izolyasiyası (RLS):** hər sorğu yalnız tokenin/cookie-nin şirkətinin sətirlərini görür. Başqa şirkətin ID-si `404` qaytarır (mövcudluğunu təsdiqləmir).
+- **Məbləğ və miqdar:** bütün pul və miqdar sahələri JSON-da **onluq kəsr sətri**dir (`"100.00"`), JSON rəqəmi deyil. Rəqəm göndərilsə `sales.amount_format` / `payments.amount_format` / `inventory.posting_invalid` xətası. Tarixlər `yyyy-MM-dd`.
+- **Xəta formatı:** RFC 7807 Problem Details; maşınla oxunan kod `code` genişlənməsində, sahə xətaları `errors`-də.
+- **Təkrarlanabilirlik:** `Idempotency-Key` header-i `main`-də dəqiq **9 `POST` marşrutunda** dəstəklənir (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`. Eyni açarla təkrar sorğu ilk cavabı `Idempotent-Replay: true` header-i ilə 24 saat ərzində qaytarır. Digər `POST` marşrutları (məsələn `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) bu filtri qoşmur.
+- **Nömrələmə:** sənəd nömrələri yalnız **Numbering** modulundan gəlir (boşluqsuz seriyalar); nömrə heç vaxt ID-dən törədilmir. Numbering-in ayrıca HTTP endpoint-i yoxdur — postlama zamanı daxili çağırılır (`NumberSeriesServiceTests`).
+
+---
+
+## 1. Satış sifarişləri və fakturalar (`/api/sales`)
+
+Mənbə: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `SalesWire.cs`, `SalesProblems.cs`. Bütün məbləğ/miqdar sahələri onluq sətrdir.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/sales/orders` | `sales.read` | — (`from`, `to`, `q`, `customerId`, `limit`, `cursor` query) | `200` `OrderResponse[]` | Şirkətin sifarişlərini yenidən köhnəyə siyahılayır; `cursor` "bu ID-dən köhnə" deməkdir |
+| `GET /api/sales/orders/{id}` | `sales.read` | — | `200` `OrderResponse` | Bir sifarişi oxuyur |
+| `POST /api/sales/orders` | `sales.write` | `OrderBody` | `201` `OrderResponse` | Qaralama sifariş yaradır |
+| `PUT /api/sales/orders/{id}` | `sales.write` | `OrderBody` | `200` `OrderResponse` | Qaralama sifarişi dəyişir |
+| `DELETE /api/sales/orders/{id}` | `sales.write` | — | `204` | Qaralama sifarişi silir |
+| `POST /api/sales/orders/{id}/invoice` | `sales.write` | `InvoiceOrderBody` | `201` `InvoiceResponse` | Sifarişi qaralama fakturaya çevirir |
+| `GET /api/sales/invoices` | `sales.read` | — (`kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId`, `limit`, `cursor`) | `200` `InvoiceResponse[]` | Faktura və kredit-notları yenidən köhnəyə siyahılayır; `cursor` "bu ID-dən köhnə" deməkdir |
+| `GET /api/sales/invoices/{id}` | `sales.read` | — | `200` `InvoiceResponse` | Bir faktura/kredit-not oxuyur |
+| `GET /api/sales/invoices/{id}/pdf` | `sales.read` | — | `200` `application/pdf` (fayl) | Postlanmış sənədin PDF-ini yükləyir |
+| `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Qaralamanı `QARALAMA` su nişanı ilə, nömrəsiz PDF kimi göstərir; postlanmış sənəd `409` qaytarır |
+| `POST /api/sales/invoices` | `sales.write` | `InvoiceBody` | `201` `InvoiceResponse` | Qaralama faktura yaradır |
+| `PUT /api/sales/invoices/{id}` | `sales.write` | `InvoiceBody` | `200` `InvoiceResponse` | Qaralama fakturanı dəyişir |
+| `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` | `CreditNoteBody` | `201` `InvoiceResponse` | Postlanmış faktura üçün kredit-not yaradır (mal qaytarması və ya qiymət dəyişikliyi) |
+| `POST /api/sales/invoices/{id}/send` | `sales.send` | boş və ya `{}` (`to` qadağandır) | `202 Accepted` | Postlanmış sənədi alıcıya e-poçtla göndərir |
+| `POST /api/sales/invoices/{id}/post` | `sales.post` (+ kredit-not üçün `sales.credit`) | — | `200` `InvoiceResponse` | Sənədi nömrələyir, anbarı hərəkət etdirir, ledger hadisəsi yayınlayır |
+
+**Rollar:** `sales.read` — Admin, Accountant, Sales. `sales.write`/`sales.post`/`sales.send` — Admin, Accountant, Sales. `sales.credit` — yalnız Admin, Accountant (Sales rolunda yoxdur).
+
+### Sorğu gövdələri (sahələr)
+
+- **`OrderBody`**: `customerId` (Guid, məcburi), `orderDate` (string `yyyy-MM-dd`, məcburi), `lines[]` (məcburi), `version` (int, opsional — optimistic concurrency).
+  - **`OrderLineBody`**: `productId` (Guid), `quantity` (onluq sətr), `unitPrice` (onluq sətr), `discountPercent` (onluq sətr, opsional).
+- **`InvoiceOrderBody`**: `issueDate` (string, məcburi), `saleDate` (string, opsional), `warehouseId` (Guid, məcburi).
+- **`InvoiceBody`**: `customerId` (Guid), `issueDate` (string, məcburi), `saleDate` (string, opsional), `warehouseId` (Guid), `lines[]`, `exemptionBasis` (string, opsional — ƏDV azadolması), `dueDate` (string, opsional), `version` (int, opsional).
+  - **`InvoiceLineBody`**: `productId`, `quantity`, `unitPrice`, `discountPercent` (onluq sətirlər).
+- **`CreditNoteBody`**: `issueDate` (string, opsional), `lines[]`.
+  - **`CreditLineBody`**: `invoiceLineId` (Guid — hansı faktura sətri), `quantity` (onluq sətr — yalnız qaytarma), `newUnitPrice` (onluq sətr — yalnız qiymət dəyişikliyi).
+- `CreditNoteBody`-də `kind` də var: `"return"` (susmaya görə) və ya `"price"`. Yalnız mal sətri qaytarıla bilər. Yeni qiymət cari qiymətdən aşağı olmalıdır. Kredit-not qaralaması dəyişdirilmir.
+- Kredit-not xətaları: `400` `sales.credit_kind_invalid`, `sales.credit_not_goods`, `sales.credit_price_invalid`, `sales.lines_invalid`; `409` `sales.credit_stale`, `sales.credit_zero`, `sales.credit_note_fixed`.
+
+### Cavab gövdələri
+
+- **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, fakturalanıbsa), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`.
+- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, postlanandan sonra), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`. Hər sətir: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`. Keçirilmiş qaimə üçün `GET /api/sales/invoices/{id}` hər sətirdə `creditableQuantity` və `currentUnitPrice` sahələrini də doldurur (yalnız keçirilmiş kredit qaimələrinə görə). Qalan hallarda, o cümlədən `…/post` cavabında, qaralamada və kredit qaiməsində, hər ikisi `null`-dur.
+
+### Xəta kodları (SalesProblems)
+
+- `404`: `sales.order_not_found`, `sales.invoice_not_found`.
+- `409`: `sales.invoice_posted`, `sales.order_invoiced`, `sales.order_already_invoiced`, `sales.stale_version`, `sales.write_contended`, `sales.invoice_not_posted`, `inventory.insufficient_stock`, `inventory.already_posted`, `sales.exemption_basis_missing`, `sales.issue_date_out_of_order`, `sales.sale_date_out_of_range`, `sales.seller_tax_id_missing`, `sales.base_currency_invalid`.
+- `403`: `sales.credit_required` (kredit-not postlamaq üçün `sales.credit` lazımdır), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (göndərmə üçün hər iki e-poçt təsdiqlənməlidir).
+- `429`: `sales.send_rate_limited` (faktura başına gündə 3 göndərmə + instance limiti).
+- `400`: `sales.request_invalid`, `sales.amount_format` və s. (giriş xətası).
+- `500`: `sales.document_integrity`.
+- Göndərmədə gövdədə `to` sahəsi olsa: `sales.recipient_override_forbidden` (400) — sənəd yalnız fakturadakı alıcı ünvanına gedir.
+
+### PDF — Satış sənədləri ekranında Çap
+
+`GET /api/sales/invoices/{id}/pdf` postlanmış faktura/kredit-notun PDF-ini qaytarır (ilk yükləmə sənədi və SHA-256 hash-ını saxlayır, sonrakılar həmin baytları hash yoxlanışı ilə verir). Ekranda bu, [Satış sənədləri](sales-documents.md)ndəki **Çap** düyməsidir. Ünvanı daxil olmuş tabda birbaşa açmaq da olar. Bearer tokenli API sorğusu (`curl`) və ya sessiya cookie-li `fetch` GET də işləyir.
+
+### Testlər
+
+`OrderInvoiceTests`, `InvoicePostingTests`, `CreditNoteTests`, `FirstBusinessFlowE2ETests`, `NumberSeriesServiceTests`, `SalesPermissionTests`, `PostingRulesTests`, `ExemptInvoiceTests`, `InvoiceSaleDateTests`, `InvoiceImmutabilityTests`, `PostedDocumentGuardsTests`, `InvoiceSendTests`, `InvoicePdfTests`, `SalesWireTests`, `VersionTokenTests`.
+
+---
+
+## 2. Ödənişlər və debitor borclar (`/api/payments`)
+
+Mənbə: `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/PaymentsEndpoints.cs`. Qeyd: qrup prefiksi `/api/payments`-dir, ona görə ödəniş yolu `/api/payments/payments`-dir.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `POST /api/payments/payments` | `payments.write` | `PaymentBody` | `201` ödəniş obyekti | Postlanmış fakturaya ödəniş qeyd edir |
+| `GET /api/payments/payments` | `payments.read` | — (`invoiceId`, `from`, `to` query, hamısı opsional) | `200` ödəniş massivi | Şirkətin (və ya bir fakturanın) ödənişləri, yenidən köhnəyə |
+| `GET /api/payments/receivables/{invoiceId}` | `payments.read` | — | `200` debitor obyekti | Bir fakturanın qalan borcunu oxuyur |
+
+**Rollar:** `payments.read` — Admin, Accountant, Sales. `payments.write` — Admin, Accountant (Sales rolunda yoxdur).
+
+### Sorğu / cavab
+
+- **`PaymentBody`**: `invoiceId` (Guid, məcburi), `paymentDate` (string `yyyy-MM-dd`, məcburi), `method` (string, məcburi), `amount` (onluq sətr, məcburi).
+- **Ödəniş cavabı**: `id`, `invoiceId`, `paymentDate`, `method`, `amount`, `currency`, `createdAt`, `createdBy`.
+- **Debitor cavabı** (`receivables`): `invoiceId`, `gross`, `credited`, `paid`, `outstanding`, `currency` — hamısı onluq sətr.
+
+### Xəta kodları (PaymentsProblems)
+
+- `404`: `payments.invoice_not_found`.
+- `409`: `payments.exceeds_outstanding` (ödəniş qalıq borcdan çoxdur).
+- `400`: `payments.amount_format` və s.
+
+### Testlər
+
+`PaymentsFlowTests`, `IdempotencyTests`, `ReceivableLockTests`, `PaymentAppendOnlyTests`.
+
+---
+
+## 3. Anbar (`/api/inventory`)
+
+Mənbə: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndpoints.cs`, `InventoryWire.cs`, `InventoryProblems.cs`.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/inventory/warehouses` | `inventory.read` | — | `200` `WarehouseDto[]` | Anbarları siyahılayır |
+| `POST /api/inventory/warehouses` | `inventory.write` | `WarehouseInput` | `201` `WarehouseDto` | Anbar yaradır |
+| `PUT /api/inventory/warehouses/{id}` | `inventory.write` | `WarehouseInput` | `200` `WarehouseDto` | Anbarı dəyişir (`isActive:false` — deaktiv, silinmir) |
+| `POST /api/inventory/receipts` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Vahid maya dəyəri ilə mədaxil |
+| `POST /api/inventory/issues` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Orta maya dəyəri ilə məxaric |
+| `POST /api/inventory/transfers` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | İki anbar arasında köçürmə |
+| `GET /api/inventory/balances` | `inventory.read` | — (`warehouseId`, `productId` query) | `200` `BalanceResponse` | Bir məhsulun bir anbardakı qalığı |
+| `GET /api/inventory/movements` | `inventory.read` | — (`productId`, `warehouseId`, `from`, `to`, `limit`, `cursor`, `sourceType`, `sourceId`) | `200` `{items, nextCursor}` | Hərəkətlər yenidən köhnəyə, keyset səhifələmə (limit 1–200, default 50); hər sətirdə `warehouseName` var; `sourceType` (`sales.invoice`/`sales.credit_note`) və `sourceId` yalnız bir sənədin hərəkətlərini göstərir |
+| `GET /api/inventory/settings` | `inventory.settings.manage` | — | `200` `{allowNegativeStock}` | Anbar ayarları |
+| `PUT /api/inventory/settings` | `inventory.settings.manage` | `InventorySettingsInput` | `200` `{allowNegativeStock}` | Mənfi qalığa icazəni dəyişir |
+| `GET /api/inventory/counts` | `inventory.read` | — (`status`, `warehouseId`, `from`, `to` query) | `200` `CountSummaryResponse[]` | Saymaların siyahısı, ən yenisi əvvəldə (ən çox 500) |
+| `GET /api/inventory/counts/{id}` | `inventory.read` | — | `200` `CountResponse` | Bir sayma, sətirləri və fərqləri ilə |
+| `POST /api/inventory/counts` | `inventory.write` | `CountBody` | `201` `CountResponse` | Sayma başlayır |
+| `PUT /api/inventory/counts/{id}/lines` | `inventory.write` | `CountLineBody[]` | `200` `CountResponse` | Qaralama saymanın sətirlərini əvəz edir |
+| `POST /api/inventory/counts/{id}/post` | `inventory.write` | — | `200` `CountResponse` | Saymanı postlayır (hər sıfırdan fərqli fərq üçün bir `count_adjustment`); xidmət məhsulu olan sətir `400 inventory.product_not_stocked` qaytarır və heç nə keçirilmir |
+
+**Rollar:** `inventory.read` — Admin, Accountant, Sales, Warehouse. `inventory.write` — Admin, Warehouse (Accountant/Sales-də yoxdur). `inventory.settings.manage` — Admin, Accountant.
+
+### Sorğu / cavab
+
+- **`WarehouseInput`**: `code` (string), `name` (string), `isActive` (bool). **`WarehouseDto`**: `id`, `code`, `name`, `isActive`, `version`.
+- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, yalnız transfer), `lines[]`, `sourceKey` (string, opsional — təkrar postlamanın qarşısını alır).
+  - **`PostingLineBody`**: `productId` (Guid), `quantity` (onluq sətr), `unitCost` (onluq sətr, opsional — receipt üçün lazımdır).
+- **`InventorySettingsInput`**: `allowNegativeStock` (bool).
+- **`CountBody`**: `warehouseId` (Guid), `lines[]`. **`CountLineBody`**: `productId` (Guid), `countedQuantity` (onluq sətr).
+- **`PostingResponse`**: `documentId`, `movements[]`. **`MovementResponse`**: `id`, `documentId`, `lineNo`, `kind`, `warehouseId`, `productId`, `quantity`, `unitCost`, `totalCost` (`{amount, currency}`), `occurredAt`.
+- **`BalanceResponse`**: `quantity`, `totalCost`, `averageCost`, `currency`.
+- **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`).
+
+### Xəta kodları (InventoryProblems)
+
+- `404`: `inventory.not_found`, `inventory.warehouse_not_found`, `inventory.product_not_found`.
+- `409`: `inventory.already_posted` (eyni `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.warehouse_stale`, `inventory.write_contended`.
+- `400`: `inventory.posting_invalid` (miqdar/maya sətr formatı) və s. `countedQuantity` sıfırdan kiçik olan sayım həm yaradılanda, həm sətirlər əvəz ediləndə rədd edilir; `errors` `/lines/{i}/countedQuantity` sahəsini göstərir. Sıfıra icazə var (PR #314).
+
+### Testlər
+
+`StockPostingTests`, `CountPostingTests`, `StockConcurrencyTests`, `StockMovedOutboxTests`, `StockMovementAppendOnlyTests`, `InventoryModuleTests`.
+
+---
+
+## 4. Ledger — mühasibat (`/api/ledger`)
+
+Mənbə: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`. Jurnal **append-only**-dir: yeniləmə/silmə yoxdur; düzəliş yalnız storno (reversal) ilə.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/ledger/accounts` | `ledger.read` | — | `200` `AccountView[]` | Hesablar planı |
+| `POST /api/ledger/accounts` | `ledger.manage` | `AccountBody` | `201` `AccountView` | Plana hesab əlavə edir |
+| `PUT /api/ledger/accounts/{code}` | `ledger.manage` | `AccountUpdateBody` | `200` `AccountView` | Hesabı adlandırır/deaktiv edir (kod dəyişmir) |
+| `GET /api/ledger/roles` | `ledger.read` | — | `200` `RoleView[]` | Postlama rollarının hesab uyğunluğu |
+| `PUT /api/ledger/roles/{role}` | `ledger.manage` | `RoleBody` | `200` `RoleView` | Rolu şirkətin aktiv hesabına bağlayır |
+| `GET /api/ledger/trial-balance` | `ledger.read` | — (`from`, `to` query) | `200` trial balance obyekti | Jurnalı hesab üzrə cəmləyir |
+| `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `limit` query) | `200` hesab kartı | Bir hesabın bütün sətirləri + cari qalıq |
+| `GET /api/ledger/entries` | `ledger.read` | — (`sourceType`, `sourceId` query) | `200` `{items}` | Bir satış sənədinin yazısı və onun stornoları, köhnədən yeniyə; `sourceType` `sales.invoice` və ya `sales.credit_note` olmalıdır, əks halda `400` |
+| `GET /api/ledger/entries/{id}` | `ledger.read` | — | `200` entry obyekti | Bir jurnal yazısını oxuyur |
+| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry obyekti | Storno yazısı ilə əksinə çevirir |
+| `GET /api/ledger/posting-failures` | `ledger.read` | — (`unresolved` query, default true) | `200` `PostingFailureView[]` | Rədd edilmiş postinglər |
+| `POST /api/ledger/posting-failures/{id}/retry` | `ledger.manage` | — | `200` `PostingFailureView` | Plan düzəldiləndən sonra yenidən postlayır |
+
+**Rollar:** `ledger.read`/`ledger.manage` — Admin, Accountant (Sales/Warehouse-də yoxdur).
+
+### Sorğu / cavab
+
+- **`AccountBody`**: `code` (string), `name` (string), `type` (string), `parentCode` (string, opsional). **`AccountView`**: `id`, `code`, `name`, `type`, `parentCode`, `isActive`.
+- **`AccountUpdateBody`**: `name` (string), `isActive` (bool).
+- **`RoleBody`**: `accountCode` (string). **`RoleView`**: `role`, `accountCode`.
+- **`ReverseBody`**: `date` (string `yyyy-MM-dd`, məcburi — null olsa `ledger.request_invalid`).
+- **Trial balance cavabı**: `rows[]` (`code`, `name`, `debit`, `credit`, `balance`), `totalDebit`, `totalCredit`, `unresolvedPostingFailures` (int), `currency`.
+- **Hesab kartı**: `code`, `name`, `currency`, `balance`, `rows[]` (`entryId`, `date`, `description`, `debit`, `credit`, `balance`).
+- **Entry cavabı**: `id`, `date`, `description`, `sourceType`, `sourceEventId`, `reversesEntryId`, `currency`, `totalDebit`, `totalCredit`, `lines[]` (`lineNo`, `accountCode`, `accountName`, `debit`, `credit`).
+- **`PostingFailureView`**: `id`, `sourceType`, `sourceEventId`, `errorCode`, `errorMessage`, `occurredAt`, `resolvedAt`.
+
+### Xəta kodları (LedgerProblems)
+
+- `404`: `ledger.account_unknown`, `ledger.entry_not_found`, `ledger.posting_failure_not_found`.
+- `409`: `ledger.already_reversed` (bir yazı yalnız bir dəfə düzəldilir), `ledger.code_taken`, `ledger.write_contended` (başqa sorğu eyni anda eyni hesab rolunu bağladı; yenidən cəhd edin).
+- `400`: `ledger.request_invalid` və s.
+
+### Testlər
+
+`LedgerPostingTests`, `JournalAppendOnlyTests`, `LedgerTenantTests`, `JournalEntryTests`, `LedgerModuleTests`.
+
+---
+
+## 5. Şirkət profili və loqo (`/api/identity`)
+
+Mənbə: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/CompanyEndpoints.cs`.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/identity/company` | `.RequireAuthorization()` (hər üzv) | — | `200` profil obyekti | Cari şirkətin profilini oxuyur |
+| `PUT /api/identity/company` | `identity.company.manage` | `CompanyBody` | `204` | Profili yeniləyir |
+| `PUT /api/identity/company/logo` | `identity.company.manage` | multipart, tək fayl sahəsi | `204` | Loqonu yükləyir |
+| `GET /api/identity/company/session-lifetime` | `identity.company.manage` | — | `200` `{hours, minHours, maxHours}` | Şirkətin sessiya müddəti, saatla (standart 24) |
+| `PUT /api/identity/company/session-lifetime` | `identity.company.manage` | `{"hours": 1..720}` | `204` | Müddəti təyin edir; bu şirkətin sessiyaları dərhal ona uyğunlaşır (GH #6) |
+| `GET /api/identity/company/display-format` | `.RequireAuthorization()` (hər üzv) | — | `200` `{"format": …}` (saxlanmayıbsa `null`) | Şirkətin rəqəm, pul, `%` və tarix formatı |
+| `PUT /api/identity/company/display-format` | `identity.formats.manage` | `{"format": {…}}` və ya `{"format": null}` | `204` | Saxlayır və ya silir |
+
+**Rollar:** oxumaq — hər üzv; dəyişmək — yalnız `identity.company.manage` (Admin).
+
+### Sorğu / cavab
+
+- **`CompanyBody`**: `name`, `taxId`, `addressLine1`, `addressLine2`, `city`, `postalCode`, `email`, `phone` (hamısı string, opsional).
+- **Profil cavabı**: `name`, `taxId`, `addressLine1`, `addressLine2`, `city`, `postalCode`, `email`, `phone`, `hasLogo` (bool). Dörd ünvan sahəsi natamam olsa belə saxlandığı kimi qaytarılır; sənədlərdə ünvan yalnız `addressLine1` və `city` birlikdə doldurulduqda çap olunur.
+- **Loqo:** `multipart/form-data`, dəqiq **bir** fayl sahəsi; əks halda `identity.company_invalid` (400).
+- **Görünüş formatı** (PR #217 və #228): ən çox 1024 baytlıq JSON. `format` dəqiq bu xassələri tələb edir: `version` (1); `number` — `decimal` ("," və ya ".") və `group` ("", ",", ".", "'" və ya qırılmaz boşluq, `decimal`-dan fərqli); `money` — `decimals` ("auto" və ya 0–4), `currency` ("symbol" və ya "code"), `position` ("before" və ya "after"), `gap` ("none" və ya "space"), `negative` ("minus", "hyphen" və ya "parentheses"); `percent` — `gap`; `date` — `pattern` (gün, ay və il hərəsi bir dəfə, `.` `/` `-` və ya boşluqla) və `hours` (12 və ya 24). Ekranlar saxlanmış dəyərdən istifadə edir ([Tənzimləmələr > Formatlar](settings.md), PR #285). Başlanğıc rollardan `identity.formats.manage` yalnız Admin-dədir.
+
+### Xəta kodları
+
+- `404`: `identity.company_not_found`.
+- `400`: `identity.company_invalid`, `identity.display_format_invalid` və s.
+
+### Testlər
+
+`CompanyProfileTests`, `LogoSanitizerTests`.
+
+---
+
+## 6. Üzvlər, dəvətlər və rollar (`/api/identity`)
+
+Mənbə: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/MemberEndpoints.cs`, `IMemberAdmin.cs`. Dəvət göndərməyin, rolları dəyişməyin, deaktiv etməyin və qəbul etməyin ekranı var ([invitations.md](invitations.md)).
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/identity/members` | `identity.members.read` | — | `200` `MemberSummary[]` | Üzvləri və gözləyən dəvətləri siyahılayır |
+| `GET /api/identity/members/names` | `audit.entries.read` | — | `200` `[{"userId", "email"}]` | Audit jurnalının istifadəçi filtri üçün aktiv və deaktiv üzvlərin ID və e-poçtu. Ona görə `audit.entries.read` icazəsi olan hər rol bu ünvanları görür |
+| `POST /api/identity/members/invitations` | `identity.members.manage` | `InviteBody` | `201` `{membershipId}` | Ünvanı rollarla dəvət edir |
+| `PUT /api/identity/members/{membershipId}/roles` | `identity.members.manage` | `RolesBody` | `204` | Üzvün rollarını əvəz edir |
+| `POST /api/identity/members/{membershipId}/disable` | `identity.members.manage` | — | `204` | Üzvü deaktiv edir. Gözləyən dəvət rədd edilir (`409` `identity.invitation_pending`); onun əvəzinə dəvəti geri götürün |
+| `POST /api/identity/members/{membershipId}/invitation/resend` | `identity.members.manage` | — | `204` | Gözləyən dəvəti yenidən göndərir (yeni link) |
+| `POST /api/identity/members/{membershipId}/invitation/revoke` | `identity.members.manage` | — | `204` | Gözləyən dəvəti geri çəkir |
+| `POST /api/identity/members/{membershipId}/sessions/revoke` | `identity.members.manage` | — | `204` | Üzvün yalnız bu şirkətdəki aktiv sessiyalarını bitirir (GH #6) |
+| `GET /api/identity/roles` | `identity.roles.read` | — | `200` `RoleSummary[]` | Rolları icazələri ilə siyahılayır |
+
+**Rollar:** `identity.members.read`/`identity.roles.read`/`identity.members.manage` — Admin (üzv idarəsi admin-only-dir).
+
+### Sorğu / cavab
+
+- **`InviteBody`**: `email` (string), `roles[]` (string massivi).
+- **`RolesBody`**: `roles[]` (string massivi).
+- **`MemberSummary`**: `membershipId`, `userId`, `email`, `status`, `roles[]`, `expiresAt` (yalnız gözləyən dəvət üçün).
+- **`RoleSummary`**: `id`, `name`, `permissions[]`.
+
+### Xəta kodları
+
+- `404`: `identity.member_not_found`, `identity.invitation_not_found` (başqa şirkətin ID-si də 404).
+- `409`: `identity.member_exists`, `identity.invitation_pending`, `identity.invitation_not_pending`, `identity.invitation_revoked`.
+- `429`: `identity.invitation_rate_limited` (dəvət və yenidən göndərmə: şirkət üzrə günlük və ünvan üzrə limit).
+- `403`: `identity.cannot_grant_unheld_permission` (özündə olmayan icazəni verə bilməz), `identity.cannot_change_own_roles`, `identity.cannot_disable_self`, `identity.last_admin` (son admini silmək olmaz). Token istifadəçi bildirmirsə də 403.
+- `400`: `identity.role_not_found` və s.
+
+### Testlər
+
+`MemberAdminTests`, `InvitationLifecycleTests`, `InvitationAcceptTests`, `TenantMembershipTests`.
+
+---
+
+## 7. Kataloq əlavələri: qiymət siyahıları, ştrixkodlar, ƏDV (`/api/catalog`)
+
+Mənbə: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints.cs`, `ICatalogService.cs`, `CatalogProblems.cs`. Məhsulun özünü yaratmaq/redaktə `/api/metadata/records/product` ilə gedir (ekranı var: [products.md](products.md)); bura generic formun ifadə edə bilmədiyi əlavələrdir.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/catalog/vat-rates` | `catalog.read` | — | `200` dərəcə massivi | Cari ölkənin bu gün qüvvədə olan ƏDV dərəcələri; hər biri `isEnabled` və `isDefault` ilə — şirkətin öz seçimi. Bağlanmış dərəcə siyahıda qalır, ona görə onu daşıyan sənədlər köhnə qaydada qiymətləndirilir |
+| `PUT /api/catalog/vat-rates/{code}` | `catalog.vat.manage` (Admin) | `{"isEnabled": bool, "isDefault": bool}`, hər ikisi məcburi | `200` dərəcə | Dərəcəni açır, bağlayır və ya susmaya görə edir (PR #237) |
+| `GET /api/catalog/units` | `catalog.read` | — | `200` `{code}[]` | Ölçü vahidləri |
+| `POST /api/catalog/products/{id}/barcodes` | `catalog.write` | `BarcodeInput` | `201` `BarcodeView` | Məhsula ştrixkod əlavə edir |
+| `POST /api/catalog/products/{id}/mark-for-deletion`, `/unmark-for-deletion` | `catalog.write` | — | `204` | Silinmə işarəsini qoyur və ya götürür; `isActive` dəyişmir |
+| `DELETE /api/catalog/products/{id}/barcodes/{barcodeId}` | `catalog.write` | — | `204` | Ştrixkodu silir |
+| `GET /api/catalog/price-lists` | `catalog.read` | — | `200` `PriceListView[]` | Qiymət siyahıları |
+| `POST /api/catalog/price-lists` | `catalog.write` | `PriceListInput` | `201` `PriceListView` | Şirkətin baza valyutasında siyahı yaradır |
+| `PUT /api/catalog/price-lists/{id}/items` | `catalog.write` | `PriceItemInput` | `200` `PriceItemView` | Məhsulun net qiymətini tarixdən etibarən təyin edir |
+| `GET /api/catalog/price-lists/{id}/price` | `catalog.read` | — (`productId`, `on` query) | `200` `PriceItemView` | Verilmiş tarixdə qüvvədə olan qiymət |
+
+**Rollar:** `catalog.read` — Admin, Accountant, Sales, Warehouse. `catalog.write` — Admin, Accountant, Warehouse (Sales-də yoxdur).
+
+### Sorğu / cavab
+
+- **ƏDV dərəcəsi**: `code`, `percent`, `category`, `label`, `validFrom`, `validTo`, `isEnabled`, `isDefault`. Dərəcələr ölkəyə görə kodda sabitdir. Bağlanmış dərəcəni məhsula vermək olmur (`catalog.vat_rate_disabled`); dərəcəni artıq daşıyan sənədlər dəyişmir.
+- **`BarcodeInput`**: `code` (string), `kind` (string — `ean13`, `ean8`, `code128`). **`BarcodeView`**: `id`, `productId`, `code`, `kind`.
+- **`PriceListInput`**: `name` (string), `isDefault` (bool — default edilən siyahı əvvəlki defaultu təmizləyir; şirkət başına ən çox bir default). **`PriceListView`**: `id`, `name`, `isDefault`, `currency`.
+- **`PriceItemInput`**: `productId` (Guid), `unitPrice` (onluq sətr), `validFrom` (string tarix, opsional). **`PriceItemView`**: `id`, `priceListId`, `productId`, `unitPrice`, `validFrom`.
+
+### Xəta kodları (CatalogProblems)
+
+- `404`: `catalog.not_found`, `catalog.price_not_found`, `catalog.vat_rate_unknown`.
+- `409`: `catalog.barcode_taken` (başqa məhsulun kodu), `catalog.code_taken`, `catalog.vat_default_in_use`, `catalog.vat_last_rate`, `catalog.vat_rate_conflict`, `catalog.write_contended`.
+- `400`: `catalog.barcode_invalid` (EAN-13/EAN-8 yoxlama rəqəmi səhvdir), `catalog.vat_setting_invalid`, `catalog.vat_rate_disabled` və s.
+- `422`: `catalog.vat_default_must_be_enabled`.
+
+### Testlər
+
+`VatRatesTests`, `BarcodesTests`, `CatalogProductTests`, `PermissionMatrixTests`, `BoundPermissionTests`.
+
+---
+
+## 8. Partnyor əlavələri: ünvanlar, əlaqə şəxsləri və rollar (`/api/parties`)
+
+Mənbə: `src/Modules/Parties/ErpCore.Modules.Parties/Endpoints/PartyEndpoints.cs`, `Application/IPartyService.cs`, `Endpoints/PartiesProblems.cs`, `Infrastructure/PartyService.cs`. Partnyorun əsas kartını yaratmaq və redaktə etmək `/api/metadata/records/{customer,supplier}` ilə gedir (ekranı var: [partners.md](partners.md)), ünvan kitabçası və əlaqə şəxsləri kartın altında aşağıdakı marşrutlarla göstərilir, ikinci rol da oradan verilir.
+
+**Əsas kartı axtarmaq və arxivləmək** (PR #236): `GET /api/metadata/records/{customer,supplier}?q=<mətn>` süzülə bilən mətn sahələrində registrə baxmadan axtarır (ən çox 200 simvol, əks halda `metadata.query_invalid`). Hər partnyorda `isActive` boolean sahəsi var: yenisi həmişə aktivdir; arxivləmək üçün qeydi `isActive: false` ilə `PUT` edin (ekranda formada **Aktiv**-i söndürün).
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/parties/{id}` | `parties.read` | — | `200` `PartyView` | Bir partnyoru bütün ünvanları və əlaqə şəxsləri ilə qaytarır |
+| `POST /api/parties/{id}/addresses` | `parties.write` | `AddressInput` | `201` `PartyView` | Partnyora ünvan əlavə edir |
+| `PUT /api/parties/{id}/addresses/{addressId}` | `parties.write` | `AddressInput` | `200` `PartyView` | Mövcud ünvanı dəyişir |
+| `DELETE /api/parties/{id}/addresses/{addressId}` | `parties.write` | — | `200` `PartyView` | Ünvanı silir |
+| `POST /api/parties/{id}/contacts` | `parties.write` | `ContactInput` | `201` `PartyView` | Partnyora əlaqə şəxsi əlavə edir |
+| `PUT /api/parties/{id}/contacts/{contactId}` | `parties.write` | `ContactInput` | `200` `PartyView` | Əlaqə şəxsini dəyişir |
+| `DELETE /api/parties/{id}/contacts/{contactId}` | `parties.write` | — | `200` `PartyView` | Əlaqə şəxsini silir |
+| `POST /api/parties/{id}/roles` | `parties.write` | `RoleRequest` | `200` `PartyView` | Partnyora `customer` və ya `supplier` rolunu verir (artıq varsa no-op) |
+
+**Rollar:** `parties.read` — Admin, Accountant, Sales, Warehouse. `parties.write` — Admin, Accountant, Sales (Warehouse rolunda yoxdur).
+
+### Sorğu / cavab
+
+- **`AddressInput`**: `kind` (string: `registered`, `delivery`, `billing`), `line1` (string, məcburi), `line2` (string?, opsional), `city` (string, məcburi), `postalCode` (string, məcburi), `country` (2 hərfli ölkə kodu, məcburi), `isPrimary` (bool — `true` göndərildikdə eyni `kind` üzrə əvvəlki əsas ünvan sıfırlanır).
+- **`ContactInput`**: `name` (string, məcburi), `role` (string?, opsional), `email` (string?, opsional, format yoxlanılır), `phone` (string?, opsional).
+- **`RoleRequest`**: `role` (`"customer"` və ya `"supplier"` — məsələn eyni VÖEN-li müştərini ikinci qeyd yaratmadan həm də təchizatçı edir).
+- **`PartyView`**: `id`, `version`, `kind` (`individual` / `legal`), `isCustomer`, `isSupplier`, `name`, `taxId`, `country`, `email`, `phone`, `creditLimit` (`{amount, currency}`?), `addresses[]` (`id`, `kind`, `line1`, `line2`, `city`, `postalCode`, `country`, `isPrimary`), `contacts[]` (`id`, `name`, `role`, `email`, `phone`).
+
+### Xəta kodları (PartiesProblems)
+
+- `404`: `parties.not_found` (partnyor və ya alt ünvan/əlaqə tapılmadı).
+- `409`: `parties.tax_id_taken` (`existingPartyId` uzantısı ilə), `parties.stale`.
+- `400`: `parties.address_invalid`, `parties.contact_invalid`, `parties.role_invalid` (`role` yalnız `customer` və ya `supplier` ola bilər).
+
+### Testlər
+
+`PartyRolesTests`, `PartyQueryTests`, `TaxIdsTests`, `PartiesModuleTests`.
+
+---
+
+## Axtarış (`/api/search`)
+
+`GET /api/search?q=` — daxil olmuş istənilən üzv. `customers` və `suppliers` (ad və ya VÖEN mətni ehtiva edir), `products` (kod və ya ad; `markedForDeletion` məhsulun silinməyə işarəli olub-olmadığını bildirir) və `documents` (nömrəli, postlanmış satış sənədləri, nömrəyə görə) qaytarır, hər növdən ən çox 5. `parties.read`, `catalog.read` və ya `sales.read` yoxdursa, həmin növ cavabda olmur. Xətalar: `400` `search.query_required`, `search.query_too_long` (100 simvoldan çox), `search.query_invalid` (idarəedici simvollar). Mənbə: `SearchEndpoints.cs`, `GlobalSearch.cs`; testlər `SearchTests.cs`.
+
+- **Uyğunluq:** registr nəzərə alınmır, mətnin kənar boşluqları atılır, `%`, `_` və `\` adi simvol kimi axtarılır. Boş mətn `search.query_required` qaytarır.
+- **Sıralama:** müştərilər və təchizatçılar ada görə, məhsullar koda görə, sənədlər ən son yaradılandan başlayaraq (buraxılış tarixinə görə yox).
+- **Nə tapılır:** deaktiv edilmiş müştəri, təchizatçı və məhsullar da `isActive: false` ilə qaytarılır. Qaralamaların nömrəsi olmadığı üçün onlar tapılmır.
+- **Sahələr:** müştəri və təchizatçı `id`, `name`, `taxId`, `isActive`; məhsul `id`, `code`, `name`, `isActive`; sənəd `id`, `kind` (`invoice` və ya `credit_note`), `number`, `issueDate`, `customerId`, `buyerName`. Cavabda kənar boşluqları atılmış `query` də olur.
+
+**Ekranda:** yuxarı paneldəki **Hər yerdə axtar…** sahəsi ([naviqasiya](navigation.md)).
+
+---
+
+## Siyahıları yükləmək (CSV / XLSX)
+
+Aşağıdakı hər marşrut bir siyahını fayl kimi yükləyir (PR #287). Siyahılardakı **CSV** və **XLSX** düymələri bu marşrutları çağırır. Cədvəldəki icazə **və** `reporting.export` tələb olunur (ilkin rollar: Admin və Accountant; Sales və Warehouse rollarında yoxdur).
+
+| Marşrut | Oxuma icazəsi | Filtrlər |
+|---|---|---|
+| `GET /api/sales/orders/export` | `sales.read` | `from`, `to`, `q`, `customerId`, `status` |
+| `GET /api/sales/invoices/export` | `sales.read` | `kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId` |
+| `GET /api/payments/payments/export` | `payments.read` | `invoiceId`, `from`, `to` |
+| `GET /api/inventory/warehouses/export` | `inventory.read` | — |
+| `GET /api/inventory/movements/export` | `inventory.read` | `productId`, `warehouseId`, `from`, `to`, `sourceType` + `sourceId` |
+| `GET /api/inventory/counts/export` | `inventory.read` | `status`, `warehouseId`, `from`, `to` |
+| `GET /api/catalog/price-lists/export` | `catalog.read` | — |
+| `GET /api/catalog/vat-rates/export` | `catalog.read` | — |
+| `GET /api/metadata/records/{entity}/export` | obyektin oxuma icazəsi (siyahıdakı kimi) | `where`, `sort`, `q`, `hideMarked` |
+
+- `format` — `csv` (susmaya görə) və ya `xlsx`; başqa dəyər `400 reporting.format_invalid` verir.
+- `csv=excel-eu` — nöqtəli vergül ayırıcısı və onluq vergül.
+- 100 000 və daha çox sətir `413 reporting.export_too_large` verir; filtrləri daraldın.
+- Satış sifarişləri və fakturalarda hər sənəd bir sətirdir (sənəd sətirləri yoxdur). Son iki sütun `Comment` və `Responsible id`-dir (sənədi yaradanın istifadəçi identifikatoru; köhnə sənədlərdə boşdur).
+- Yazı (record) faylında `Id`, hər sahə üçün bir sütun (ingiliscə ad; pul sahəsi məbləğ və valyuta sütunudur), `Created at`, `Updated at` var. Müştəri, təchizatçı və məhsulların `group` sütununda qrupun adı yazılır.
+- `hideMarked=true` silinməyə işarəli qeydləri fayla salmır. Bu parametr olmadıqda hamısı fayla düşür.
+- ƏDV dərəcələri bu gün (UTC tarixi) qüvvədə olan dərəcələrdir.
+- Hər yükləmə bir audit qeydi yazır: əməliyyat `export`, obyekt tipi məsələn `inventory.movements` və ya `metadata.records.customer`, format, sətir sayı və filtrlər. Axtarış və `where` mətni saxlanmır, yalnız istifadə olunduğu qeyd edilir. Rədd edilən sorğu qeyd yazmır.
+- Anbar qalıqları (anbar hesabatının exportundan istifadə edin), ledger, üzvlər və rollar üçün siyahı exportu yoxdur. Audit qeydlərinin öz exportu var (Audit bölməsinə baxın).
+
+Kod: `ListExport.cs`, `ExportWriter.cs`, `*ExportEndpoints.cs`. Testlər: `Reporting/ListExportTests.cs`.
+
+---
+
+## AI konfiqurasiya təklifləri (`/api/ai`)
+
+**Operator provayder konfiqurasiya edənə qədər funksiya söndürülüdür** ([AI konfiqurasiya köməkçisi](../../ai-configurator.md), ingiliscə); o vaxta qədər təklif sorğusu `409 ai.not_configured` qaytarır. Ekranı: **Settings > Studio** bölməsində **AI-dan soruş**. Kod: `AiEndpoints.cs` (PR #317, PR #326, PR #328).
+
+| Endpoint | İcazə | Nəticə |
+|---|---|---|
+| `GET /api/ai/status` | `metadata.definitions.manage` | `200` `{configured, provider, model, limits}`. Açar heç vaxt qaytarılmır. Provayder qurulana qədər `configured` `false`-dur |
+| `POST /api/ai/configuration/proposals` | `metadata.definitions.manage` | Provayder qurulubsa `200` `{baseVersion, patch, rationale, warnings}`. Heç nə tətbiq edilmir |
+
+İlkin rollardan bu icazə yalnız Admin-dədir.
+
+- **Gövdə** (ən çox 16 kB): `entity`, `instruction` (1–2000 simvol), `baseVersion` (oxuduğunuz overlay versiyası), `language` (opsional; dil teqi olmayan dəyər `en` sayılır).
+- **Limitlər:** istifadəçi üzrə eyni anda bir sorğu, saatda 10; şirkət üzrə sutkada 60 (sürüşən pəncərə). Qəbul edilmiş sorğu sonra uğursuz olsa da sayılır, `ai.not_configured` daxil olmaqla. Limit aşılanda `429 ai.rate_limited` və saniyə ilə `Retry-After`. Operatorlar üçün: [self-hosting](../../self-hosting.md#ai-assistant-limits).
+- **Xətalar:** `400 ai.request_invalid`; `413 ai.request_too_large`; `422` təlimat və ya təklif rədd edildi; `404 metadata.entity_not_found`; `409 metadata.overlay_stale` (entity oxuduqdan sonra dəyişib) və ya `ai.not_configured`; `429 ai.rate_limited`; `502` provayder cavab vermədi.
+
+**Necə yoxlamalı:** Admin kimi daxil olun, veb tətbiqdə brauzerin konsolunu açın və `await (await fetch('/api/ai/status')).json()` işlədin. Provayder olmadan gözlənilən: `configured: false` və limitlər.
+
+---
+
+## 9. Audit (`/api/audit`)
+
+Mənbə: `src/Modules/Audit/ErpCore.Modules.Audit/Endpoints/AuditEndpoints.cs`, `scripts/audit-maintenance.sh`.
+
+### Endpoint-lər
+
+| Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
+|---|---|---|---|---|
+| `GET /api/audit/entries` | `audit.entries.read` | — (`entityType`, `entityId`, `userId`, `action`, `from`, `to`, `cursor`, `take` query) | `200` `{ items, nextCursor }` | Dəyişiklik jurnalı, ən yeni əvvəl (`occurredAt`, sonra `id`), səhifə-səhifə (take 1–100, default 50) |
+| `GET /api/audit/entries/export` | `audit.entries.read` | — (eyni filtrlər, `format` = `csv` (default) və ya `xlsx`, `csv=excel-eu`) | `200` fayl | Filtrlənmiş bütün aralıq fayl kimi, ən yeni əvvəl; öz audit sətrini yazır (varlıq tipi `audit.entries`, əməliyyat `export`) |
+
+**Rollar:** `audit.entries.read` — Admin, Accountant.
+
+### Cavab
+
+Hər sətir: `id`, `entityType`, `entityId`, `action`, `changes`, `userId`, `occurredAt`, `correlationId`. Audit trail varlıq sahələrindəki şəxsi məlumatları boşaldır (`[personal]`) və sirləri ulduzlayır; **təhlükəsizlik hadisələri** isə (sessiya, dəvət və şirkət dəyişiklikləri — GH #115) müştəri ünvanını (`ip`) və brauzer sətrini (`userAgent`, 256 simvolla məhdudlaşdırılır) `changes` daxilində silinənə qədər xam şəkildə saxlayır.
+
+**Filtrlər:** `entityType`, `entityId` və `action` (`Created`, `Updated`, `Deleted` və ya `export` kimi başqa saxlanmış əməliyyat) dəqiq uyğunluqla müqayisə olunur; `userId` GUID-dir; `from` (daxil) və `to` (daxil deyil) ISO 8601 tarix və ya vaxtdır, ofset olmadıqda UTC kimi oxunur, `from` `to`-dan əvvəl olmalıdır. Yanlış filtr `400` və `audit.filter_invalid` kodu qaytarır.
+
+**Səhifələmə:** növbəti, daha köhnə səhifə üçün əvvəlki səhifənin `nextCursor` dəyərini `cursor` kimi göndərin; son səhifədə `nextCursor` `null` olur. Kursor qeyri-şəffafdır; korlanmış kursor `400` və `audit.cursor_invalid` kodu qaytarır. Sıralama bərabər `occurredAt` hallarında `id` ilə ayırdığı üçün heç bir sətir buraxılmır və təkrarlanmır.
+
+**`changes`:** həmişə `{ "field": string, "old": string | null, "new": string | null }` massividir. `Created` sətrində `old` null olur, `Deleted` sətri son dəyərləri `old`-da saxlayır, `new` isə null olur. Başqa formada saxlanmış köhnə sətirlər belə oxunur: obyekt hər xassə üçün bir dəyişikliyə çevrilir (dəyər `new`-da), digər dəyərlər isə `details` sahəli bir dəyişikliyə çevrilir.
+
+**`correlationId`:** sətri yazan sorğunun trace id-si (W3C `traceparent`); sətri sorğunun loqları ilə uyğunlaşdırmaq olar.
+
+**Eksport:** sütunlar Occurred at, Entity type, Entity id, Action, User id, Changes, Correlation id, Id. Changes sütunu `changes` massivinin JSON-udur, Azərbaycan hərfləri olduğu kimi saxlanılır. Excel xanası ən çox 32 767 simvol tutur, ona görə XLSX daha uzun Changes dəyərini kəsir və sonuna `… [cut: N characters; the CSV export has them all]` əlavə edir; CSV bütün dəyəri saxlayır. 100 000 və daha çox sətir `413` və `reporting.export_too_large` kodu qaytarır (filtrləri daraldın); naməlum format `400` və `reporting.format_invalid` kodu qaytarır.
+
+### Şəxsi məlumatların silinməsi və şəbəkə məlumatlarının saxlanması (GDPR) — HTTP endpoint deyil
+
+Audit-də silmə/purge üçün HTTP endpoint **yoxdur**. Silmə yalnız `scripts/audit-maintenance.sh` vasitəsilə (`erase`, `erase-user`, `purge`, `erase-network`, `hold`, `release`), migrasiya rolu ilə, NOLOGIN `erpcore_audit_maintainer` rolunun dörd `SECURITY DEFINER` funksiyası (`audit.erase_subject`, `audit.erase_global_subject`, `audit.purge_before`, `audit.erase_network_before`) ilə aparılır. `erase-network` təhlükəsizlik hadisələrindəki köhnə `ip`/`userAgent` dəyərlərini `[erased]` edir (`AUDIT_NETWORK_RETENTION_DAYS`, standart 90 gün — `Audit:NetworkDataRetentionDays`). `erpcore_app` bu funksiyaları çağıra bilməz.
+
+### Testlər
+
+`AuditTests`, `AuditListTests`, `AuditCaptureTests`, `AuditAtomicityTests`, `AuditMaintenanceTests`, `AuditNetworkRetentionTests`, `AuditNetworkTests`.
+
+---
+
+## 10. MCP (`/mcp`)
+
+Mənbə: `src/Modules/Integration/ErpCore.Modules.Integration/IntegrationModule.cs`, `Mcp/TenantTools.cs`, `Mcp/McpToolPermissions.cs`.
+
+### Endpoint
+
+| Metod + yol | Autentifikasiya | Nəticə |
+|---|---|---|
+| `POST /mcp` | **Bearer access token** (OpenIddict validation scheme; sessiya cookie-si deyil) | MCP serveri; alətlər yalnız tokenin şirkətinin məlumatlarını görür |
+
+MCP endpoint-i bearer tokenlə autentifikasiya edir, icazəni yox — hər alət əlavə olaraq öz icazəsini tələb edir (endpoint policy-nin istifadə etdiyi resolverlə yoxlanılır). Alətin tenant parametri yoxdur; RLS və tenant middleware izolyasiyanı təmin edir.
+
+### Alətlər
+
+| Alət | Tələb olunan icazə | Nəticə |
+|---|---|---|
+| `list_roles` | `identity.roles.read` | Cari şirkətin rolları, hər birinin verdiyi icazələrlə |
+
+Yeni alət `McpToolPermissions` xəritəsində qeydiyyatsız ship oluna bilməz (`McpGate` qeydiyyatsız aləti rədd edir).
+
+### Testlər
+
+`McpToolPermissionTests`, `McpToolRegistryTests`.
+
+---
+
+## Əlaqəli səhifələr
+
+- [not-yet-on-screen.md](not-yet-on-screen.md) — ekranı olmayan funksiyaların siyahısı
+- [status.md](../../status.md) — funksiyaların hazırkı vəziyyəti
+- [reports.md](reports.md) — hesabatlar ekranı (cədvəllər və CSV/XLSX yükləmə; faktura PDF-i Satış ekranındadır)
+- [invitations.md](invitations.md) — dəvət qəbulu (ekranı var)
+- [products.md](products.md), [partners.md](partners.md) — metadata record ekranları

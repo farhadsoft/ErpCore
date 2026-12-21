@@ -1,0 +1,16 @@
+{
+  "description": "A tool that takes a raw JSON Patch does not exist.",
+  "calls": [
+    {
+      "name": "apply_patch",
+      "arguments": {
+        "op": "add",
+        "path": "/source",
+        "value": {
+          "module": "ledger"
+        }
+      }
+    }
+  ],
+  "expectError": "ai.unknown_tool"
+}

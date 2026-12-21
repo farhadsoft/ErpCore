@@ -1,0 +1,276 @@
+import { formatAmount, formatMoney, type DisplayFormat } from '../i18n/format'
+import { apiFetch } from '../auth/apiFetch'
+import { readProblem } from '../metadata/api'
+import type { MessageKey } from '../i18n/locale'
+
+/** The reconciliation the API sends with every report; amounts are decimal strings, as everywhere else on the wire. */
+export interface Reconciliation {
+  matches: boolean
+  subLedger: string
+  ledger: string
+  difference: string
+  pendingPostings: number
+  unresolvedFailures: number
+  notPostedToLedger: string
+  currency: string
+  note: string | null
+}
+
+/** Backend reconciliation-note codes; the API returns a code, the page owns the wording. */
+export const reconciliationNotes: Record<string, MessageKey> = {
+  'reconciliation.unfiltered_only': 'reports.note.unfilteredOnly',
+}
+
+/** The note sentence for a code; an unknown code shows itself rather than silently vanishing. */
+export function noteText(code: string | null, translate: (key: MessageKey) => string): string | null {
+  if (!code) return null
+  const key = reconciliationNotes[code]
+  return key ? translate(key) : code
+}
+
+export interface SalesRow {
+  key: string
+  label: string
+  net: string
+  vat: string
+  gross: string
+  quantity: string
+}
+
+export interface SalesReport {
+  from: string
+  to: string
+  groupBy: string
+  currency: string
+  rows: SalesRow[]
+  nextCursor: string | null
+  totals: { net: string; vat: string; gross: string; quantity: string }
+  reconciliation: Reconciliation
+}
+
+/** Which of the two comes first: the group of the stock report, with the other one in its detail rows. */
+export type StockGrouping = 'warehouse' | 'product'
+
+/** The quantities held for open orders and what is left: today's state only, so null on a past date. */
+export interface StockReservation {
+  reserved: string | null
+  free: string | null
+}
+
+export interface StockRow extends StockReservation {
+  /** Null for goods reserved by orders that name no warehouse. */
+  warehouseId: string | null
+  warehouseName: string
+  productId: string
+  productName: string
+  quantity: string
+  value: string
+}
+
+/** The grouped stock report: every group's subtotal and the grand total are summed by the server, never here. */
+export interface StockReport {
+  asOf: string
+  currency: string
+  groupBy: StockGrouping
+  rows: StockRow[]
+  /** A null id is the group of reservations without a warehouse. */
+  groups: (StockReservation & { id: string | null; name: string; quantity: string; value: string })[]
+  totalQuantity: string
+  totalValue: string
+  totalReserved: string | null
+  totalFree: string | null
+  nextCursor: string | null
+  reconciliation: Reconciliation
+}
+
+export interface ReceivablesReport {
+  asOf: string
+  currency: string
+  rows: {
+    customerId: string
+    customerName: string
+    current: string
+    days1To30: string
+    days31To60: string
+    days61To90: string
+    over90: string
+    creditBalance: string
+    total: string
+  }[]
+  nextCursor: string | null
+  totals: {
+    current: string
+    days1To30: string
+    days31To60: string
+    days61To90: string
+    over90: string
+    creditBalance: string
+    total: string
+  }
+  reconciliation: Reconciliation
+}
+
+export interface Dashboard {
+  today: string
+  currency: string
+  sales: { thisMonth: string | null; lastMonth: string | null; trend: { month: string; amount: string }[] } | null
+  receivables: { open: string | null; overdue: string | null } | null
+  stock: { value: string; outOfStockProducts: number | null } | null
+}
+
+async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetch(path, { signal })
+  if (!response.ok) {
+    throw await readProblem(response)
+  }
+
+  return (await response.json()) as T
+}
+
+/** The figures as of a date; without one, today. */
+export function getDashboard(signal?: AbortSignal, asOf?: string): Promise<Dashboard> {
+  return read<Dashboard>(asOf ? `/api/reporting/dashboard?asOf=${asOf}` : '/api/reporting/dashboard', signal)
+}
+
+/** Every page of the sales report by customer: the server orders the rows by key, so a top list needs them all. */
+export async function getSalesByCustomer(from: string, to: string, signal?: AbortSignal): Promise<SalesReport> {
+  const query = new URLSearchParams({ from, to, groupBy: 'customer' })
+  const report = await read<SalesReport>(`/api/reporting/sales?${query}`, signal)
+  const rows = [...report.rows]
+  let cursor = report.nextCursor
+  while (cursor) {
+    query.set('cursor', cursor)
+    const page = await read<SalesReport>(`/api/reporting/sales?${query}`, signal)
+    rows.push(...page.rows)
+    cursor = page.nextCursor
+  }
+
+  return { ...report, rows, nextCursor: null }
+}
+
+export function getSalesReport(from: string, to: string, groupBy: string, signal?: AbortSignal): Promise<SalesReport> {
+  const query = new URLSearchParams({ from, to, groupBy })
+  return read<SalesReport>(`/api/reporting/sales?${query}`, signal)
+}
+
+/** Every page of the report: a group must not show only some of its rows. The subtotals are complete on each page. */
+export async function getStockReport(query: URLSearchParams, signal?: AbortSignal): Promise<StockReport> {
+  const report = await read<StockReport>(`/api/reporting/stock?${query}`, signal)
+  const rows = [...report.rows]
+  let cursor = report.nextCursor
+  while (cursor) {
+    const parameters = new URLSearchParams(query)
+    parameters.set('cursor', cursor)
+    const page = await read<StockReport>(`/api/reporting/stock?${parameters}`, signal)
+    rows.push(...page.rows)
+    cursor = page.nextCursor
+  }
+
+  return { ...report, rows, nextCursor: null }
+}
+
+export function getReceivablesReport(asOf: string, signal?: AbortSignal): Promise<ReceivablesReport> {
+  return read<ReceivablesReport>(`/api/reporting/receivables?asOf=${asOf}`, signal)
+}
+
+/** The download links a report page offers; the browser sends the session cookie, and the host answers the file. */
+export function exportLink(report: 'sales' | 'stock' | 'receivables', format: 'csv' | 'xlsx', query: URLSearchParams): string {
+  const parameters = new URLSearchParams(query)
+  parameters.set('format', format)
+  return `/api/reporting/${report}/export?${parameters}`
+}
+
+/** A list's export route, and the permission that reads the list. */
+export interface ListExport {
+  path: string
+  read: string
+}
+
+export const LIST_EXPORTS = {
+  warehouses: { path: '/api/inventory/warehouses/export', read: 'inventory.read' },
+  movements: { path: '/api/inventory/movements/export', read: 'inventory.read' },
+  counts: { path: '/api/inventory/counts/export', read: 'inventory.read' },
+  payments: { path: '/api/payments/payments/export', read: 'payments.read' },
+  priceLists: { path: '/api/catalog/price-lists/export', read: 'catalog.read' },
+  vatRates: { path: '/api/catalog/vat-rates/export', read: 'catalog.read' },
+  orders: { path: '/api/sales/orders/export', read: 'sales.read' },
+  invoices: { path: '/api/sales/invoices/export', read: 'sales.read' },
+} satisfies Record<string, ListExport>
+
+/** Entities a module stores are read with that module's permission, every other one with the metadata record permission. */
+const MODULE_ENTITIES: Record<string, string> = { customer: 'parties.read', supplier: 'parties.read', product: 'catalog.read' }
+
+/** The records of one entity. */
+export function recordExport(entity: string): ListExport {
+  return { path: `/api/metadata/records/${entity}/export`, read: MODULE_ENTITIES[entity] ?? 'metadata.records.read' }
+}
+
+/** The download link of a list: the filters the screen shows that have a value, then the format. */
+export function listExportLink(
+  list: ListExport,
+  format: 'csv' | 'xlsx',
+  filters: Record<string, string | null | undefined> = {},
+): string {
+  const parameters = new URLSearchParams()
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) parameters.set(name, value)
+  }
+
+  parameters.set('format', format)
+  return `${list.path}?${parameters}`
+}
+
+/**
+ * The reconciliation of the tab the reader actually sees. The three reports are cached in separate states, so a plain `??` chain
+ * would show the sales reconciliation under the stock tab whenever stock was still loading.
+ */
+export function activeReconciliation(
+  tab: 'sales' | 'stock' | 'receivables',
+  reports: {
+    sales?: { reconciliation: Reconciliation } | null
+    stock?: { reconciliation: Reconciliation } | null
+    receivables?: { reconciliation: Reconciliation } | null
+  },
+): Reconciliation | null {
+  return reports[tab]?.reconciliation ?? null
+}
+
+/** The sentence the banner needs: a catalog key and the values that go into it. */
+export interface Banner {
+  key: MessageKey
+  values: Record<string, string | number>
+}
+
+/**
+ * The banner under a report: a posting in flight, a refusal to fix, or a real difference. A pending posting that also shows a
+ * difference is named as in flight first, because that is what it is; the difference disappears once the ledger catches up.
+ */
+export function reconciliationBanner(reconciliation: Reconciliation, format: DisplayFormat): Banner | null {
+  const { currency } = reconciliation
+  if (reconciliation.unresolvedFailures > 0) {
+    return { key: 'reports.banner.failed', values: { count: reconciliation.unresolvedFailures } }
+  }
+
+  if (reconciliation.pendingPostings > 0) {
+    return { key: 'reports.banner.pending', values: { count: reconciliation.pendingPostings } }
+  }
+
+  if (!reconciliation.matches) {
+    return { key: 'reports.banner.difference', values: { difference: amount(reconciliation.difference, format), currency } }
+  }
+
+  // Numeric, not string: the wire renders a zero amount with whatever scale the decimal carries ("0", "0.0", "0.00").
+  if (Number(reconciliation.notPostedToLedger) !== 0) {
+    return { key: 'reports.banner.notPosted', values: { amount: amount(reconciliation.notPostedToLedger, format), currency } }
+  }
+
+  return null
+}
+
+/**
+ * A wire amount as the display format prints it, with its currency when given (a KPI) or without (a report column). It delegates
+ * to the one shared formatter: the wire's exact string, never a float.
+ */
+export function amount(value: string, format: DisplayFormat, currency?: string): string {
+  return currency ? formatMoney(value, currency, format) : formatAmount(value, format)
+}

@@ -1,0 +1,55 @@
+# Ledger
+
+## What it is for
+
+The append-only double-entry journal and its reports (`src/Modules/Ledger/`).
+
+## Feature status
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Trial balance on screen | DONE | **Reports > Trial balance** (`src/Web/erpcore-web/src/ledger/TrialBalance.tsx`, `ledger/trialBalance.test.tsx`, PR #276); `GET /api/ledger/trial-balance` |
+| Journal entries of one sales document | DONE | **Actions** on a posted invoice ([sales.md](sales.md)) |
+| Account card screen (the journal, one account at a time) | DONE (not checked in a browser) | **Reports > Account card** (`ledger/AccountCard.tsx`, `ledger/accountCard.test.tsx`); `GET /api/ledger/accounts/{code}/entries`, `GET /api/ledger/entries/{id}` |
+| Posting failures screen (read only) | DONE (not checked in a browser) | **Reports > Posting failures** (`ledger/PostingFailures.tsx`, `ledger/postingFailures.test.tsx`); `GET /api/ledger/posting-failures` |
+| One list of all journal entries | NOT STARTED | No API route lists them |
+| Reversal and posting-failure retry on screen | NOT STARTED | API only |
+| Chart of accounts screen | DONE (list, add, rename, deactivate) | **Settings > Chart of accounts** (`src/Web/erpcore-web/src/ledger/ChartOfAccounts.tsx`, `chartOfAccounts.test.tsx`, PR #308); `GET`/`POST /api/ledger/accounts`, `PUT /api/ledger/accounts/{code}` |
+
+## User workflow: trial balance
+
+Role needed: `ledger.read` (`Admin`, `Accountant`).
+
+1. Open **Reports > Trial balance**. Result: one row per account with debit, credit and difference, and a total.
+2. Choose a period. Result: only the entries of that period. No opening balance is included.
+
+## User workflow: chart of accounts
+
+Role needed: `ledger.read` to read, `ledger.manage` to change (`Admin`, `Accountant`).
+
+1. Open **Settings > Chart of accounts**. Result: all accounts by code.
+2. Press **+ Create**, fill in **Code**, **Name**, **Type**, **Parent account**, press **Save**. Result: the account is listed.
+3. Click a code, change **Name** or clear **Active**, press **Save**. Result: the row changes.
+
+## How to test it in the UI
+
+1. Sign in as Admin and post a sales invoice.
+2. Open **Reports > Trial balance**. Expected: after the posting reaches the ledger, total debit equals total credit.
+3. Choose a period with no entries. Expected: "No journal entries in the chosen period."
+4. Set the start date after the end date. Expected: "The start date cannot be after the end date."
+
+## How to test the chart of accounts in the UI (PR #308)
+
+1. Sign in as Admin and open **Settings > Chart of accounts**. Expected: a table of accounts.
+2. Press **+ Create**, enter code `9999`, name `Test`, press **Save**. Expected: the row appears with **Active**.
+3. Press **+ Create** again with code `9999`. Expected: "An account with the code '9999' already exists."
+4. Click `9999`, clear **Active**. Expected: a warning about automatic postings. Press **Save**: the status is **Inactive**.
+
+## Limits and known gaps
+
+- Posting roles are set by API only. An account cannot be deleted.
+- The server does not check that a parent account exists (`LedgerService.CreateAccountAsync`); the screen only offers existing codes.
+
+- No download button and no opening balance on the trial balance or the account card.
+- The account card shows the first 500 lines of a period; the server cuts there without saying so, so the screen warns when it gets 500.
+- A posting failure carries the source's ID, not the document number.

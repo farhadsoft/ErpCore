@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#2B2B2F" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#2B2B2F" media="(prefers-color-scheme: dark)" />
+    <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180.png" />
+    <title>ErpCore</title>
+    <script>
+      // Paints the theme before the stylesheet's first frame, so a dark-theme user never sees a light flash. Kept inline on purpose:
+      // a module runs after the CSS has already painted. src/theme.ts uses the same key and query (a parity test holds them
+      // together): a stored 'light' or 'dark' wins; anything else, or no key at all, is Auto and follows the system.
+      ;(function () {
+        var theme = 'light'
+        try {
+          var stored = localStorage.getItem('erpcore.theme')
+          theme =
+            stored === 'light' || stored === 'dark'
+              ? stored
+              : window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+        } catch (error) {
+          theme = 'light'
+        }
+        document.documentElement.dataset.theme = theme
+        document.documentElement.style.colorScheme = theme
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

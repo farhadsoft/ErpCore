@@ -1,0 +1,303 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using ErpCore.Infrastructure.Storage;
+using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Sales.Application;
+using ErpCore.Modules.Sales.Domain;
+using ErpCore.Modules.Sales.Infrastructure.Pdf;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace ErpCore.Modules.Sales.Infrastructure;
+
+/// <summary>
+/// The posted document's PDF, rendered once and served from storage afterwards. The first download holds an advisory lock on the
+/// invoice, adopts a file an earlier attempt left behind or renders a new one, records its SHA-256 in the same transaction and only
+/// then commits; every serve re-hashes the bytes, so a tampered file is an integrity error, never a plausible invoice.
+/// </summary>
+internal sealed partial class InvoiceDocuments(
+    SalesDbContext db,
+    IFileStorage storage,
+    ITenantProfileQuery profiles,
+    IPartyQuery parties,
+    IClock clock,
+    ILogger<InvoiceDocuments> log) : IInvoiceDocuments
+{
+    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
+
+    public async Task<Result<InvoiceFile>> GetPdfAsync(Guid invoiceId, CancellationToken cancellationToken)
+    {
+        var id = new InvoiceId(invoiceId);
+        var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        if (invoice is null)
+        {
+            return Result.Failure<InvoiceFile>(new Error(
+                "sales.invoice_not_found",
+                $"No invoice has the id {invoiceId}."));
+        }
+
+        if (invoice.Status != InvoiceStatus.Posted || invoice.Number is null)
+        {
+            return Result.Failure<InvoiceFile>(new Error(
+                "sales.invoice_not_posted",
+                "A draft has no document; post the invoice first."));
+        }
+
+        var fileName = invoice.Number.Replace('/', '-') + ".pdf";
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // One first render per invoice: a second download waits here and then sees the row instead of rendering and overwriting.
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext({"sales.document:" + invoiceId}))",
+            cancellationToken);
+
+        var document = await db.InvoiceDocuments.AsNoTracking()
+            .FirstOrDefaultAsync(entity => entity.InvoiceId == id, cancellationToken);
+
+        byte[] content;
+        if (document is null)
+        {
+            var path = $"tenants/{invoice.TenantId.Value:N}/invoices/{invoice.Id.Value:N}.pdf";
+            var adopted = await TryReadAsync(path, cancellationToken);
+            if (adopted is null)
+            {
+                content = await RenderAsync(invoice, Seller(invoice), Buyer(invoice), isDraft: false, cancellationToken);
+                await using var source = new MemoryStream(content, writable: false);
+                await storage.SaveAsync(path, source, cancellationToken);
+            }
+            else
+            {
+                // An earlier attempt saved the file but its transaction rolled back: adopt those bytes instead of re-rendering.
+                content = adopted;
+            }
+
+            db.InvoiceDocuments.Add(InvoiceDocument.Create(
+                invoice.TenantId,
+                invoice.Id,
+                path,
+                Hash(content),
+                InvoicePdfRenderer.Version,
+                clock.UtcNow));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        else
+        {
+            var stored = await TryReadAsync(document.Path, cancellationToken);
+            if (stored is null)
+            {
+                return Result.Failure<InvoiceFile>(Integrity(invoiceId, "the stored file is missing"));
+            }
+
+            content = stored;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        var expected = document?.Sha256;
+        if (expected is not null && !string.Equals(Hash(content), expected, StringComparison.Ordinal))
+        {
+            return Result.Failure<InvoiceFile>(Integrity(invoiceId, "the stored bytes do not match the recorded SHA-256"));
+        }
+
+        return Result.Success(new InvoiceFile(content, fileName));
+    }
+
+    public async Task<Result<InvoiceFile>> GetDraftPreviewAsync(Guid invoiceId, CancellationToken cancellationToken)
+    {
+        var id = new InvoiceId(invoiceId);
+        var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        if (invoice is null)
+        {
+            return Result.Failure<InvoiceFile>(new Error(
+                "sales.invoice_not_found",
+                $"No invoice has the id {invoiceId}."));
+        }
+
+        if (!invoice.IsDraft)
+        {
+            return Result.Failure<InvoiceFile>(new Error(
+                "sales.invoice_posted",
+                "A posted invoice has its issued document; download its PDF instead of a preview."));
+        }
+
+        // A draft has no snapshot yet: it prints the customer and the company as they are now, which is what posting would freeze.
+        var buyer = await parties.GetAsync(invoice.CustomerId, cancellationToken);
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var seller = new DocumentParty(profile?.Name, profile?.TaxId, AddressLines(
+            profile?.Address?.Line1,
+            profile?.Address?.Line2,
+            profile?.Address is { } company ? Postal(company.PostalCode, company.City) : null,
+            null));
+        var buyerParty = new DocumentParty(buyer?.Name, buyer?.TaxId, AddressLines(
+            buyer?.Address?.Line1,
+            buyer?.Address?.Line2,
+            buyer?.Address is { } address ? Postal(address.PostalCode, address.City) : null,
+            buyer?.Address?.Country));
+
+        // Rendered fresh on every request and never written to storage or the document table: only posting issues a document.
+        var content = await RenderAsync(invoice, seller, buyerParty, isDraft: true, cancellationToken);
+        return Result.Success(new InvoiceFile(content, InvoicePdfRenderer.DraftWatermark + ".pdf"));
+    }
+
+    /// <summary>The bytes of the stored file, or null when nothing is stored at that key yet.</summary>
+    private async Task<byte[]?> TryReadAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = await storage.OpenReadAsync(path, cancellationToken);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer, cancellationToken);
+            return buffer.ToArray();
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Nothing has been stored at this key yet: the tenant directory itself may not exist before the first render.
+            return null;
+        }
+    }
+
+    private async Task<byte[]> RenderAsync(
+        Invoice invoice,
+        DocumentParty seller,
+        DocumentParty buyer,
+        bool isDraft,
+        CancellationToken cancellationToken)
+    {
+        var lines = await db.InvoiceLines.AsNoTracking()
+            .Where(line => line.InvoiceId == invoice.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+
+        string? correctedNumber = null;
+        if (invoice.CorrectsInvoiceId is { } correctedId)
+        {
+            correctedNumber = await db.Invoices.AsNoTracking()
+                .Where(entity => entity.Id == correctedId)
+                .Select(entity => entity.Number)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var model = new InvoiceDocumentModel(
+            invoice.Kind == InvoiceKind.CreditNote ? "KOREKTA" : "FAKTURA VAT",
+            invoice.IsPriceChange ? "Credit note (price reduction)" : invoice.Kind == InvoiceKind.CreditNote ? "Credit note" : "Invoice",
+            isDraft ? string.Empty : invoice.Number!,
+            invoice.IssueDate,
+            invoice.SaleDate,
+            invoice.DueDate,
+            correctedNumber,
+            invoice.Currency,
+            invoice.PostedAt?.UtcDateTime ?? clock.UtcNow.UtcDateTime,
+            seller,
+            buyer,
+            lines.Select(line => new InvoiceLineModel(
+                line.LineNo,
+                line.ProductName,
+                line.Quantity,
+                line.UnitCode,
+                line.UnitPrice,
+                line.DiscountPercent,
+                line.NetAmount,
+                line.VatPercent,
+                line.VatAmount,
+                line.GrossAmount,
+                line.NewUnitPrice)).ToList(),
+            // One row per rate code, not per percent: PL zero-rated (0) and exempt (zw) are both 0 % and must never print as one row,
+            // or the printed exempt-sales total would not reconcile with the table (art. 106e ust. 1 pkt 13 and 19).
+            lines.GroupBy(line => new { line.VatRateCode, line.VatPercent })
+                .OrderBy(group => group.Key.VatPercent)
+                .ThenBy(group => group.Key.VatRateCode, StringComparer.Ordinal)
+                .Select(group => new VatSummaryModel(
+                    group.Key.VatRateCode,
+                    group.Key.VatPercent,
+                    group.Sum(line => line.NetAmount),
+                    group.Sum(line => line.VatAmount)))
+                .ToList(),
+            invoice.NetAmount,
+            invoice.VatAmount,
+            invoice.GrossAmount,
+            // A draft's exempt total is not stored yet: it is the same sum posting computes (Q14). A posted document prints only
+            // what posting stored, as before.
+            isDraft
+                ? lines.Where(line => line.VatCategory == VatCategory.Exempt).Sum(line => line.NetAmount)
+                : invoice.ExemptAmount ?? 0m,
+            invoice.ExemptionBasis,
+            isDraft);
+
+        return InvoicePdfRenderer.Render(model, await LogoAsync(cancellationToken));
+    }
+
+    private async Task<byte[]?> LogoAsync(CancellationToken cancellationToken)
+    {
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (profile?.LogoPath is not { Length: > 0 } path)
+        {
+            return null;
+        }
+
+        var logo = await TryReadAsync(path, cancellationToken);
+        if (logo is null)
+        {
+            // A missing logo is not a reason to withhold the document: it renders without it, and the operator sees why.
+            LogMissingLogo(log, path);
+        }
+
+        return logo;
+    }
+
+    private static DocumentParty Seller(Invoice invoice)
+    {
+        var address = Parse<CompanyAddress>(invoice.SellerAddress);
+        return new DocumentParty(invoice.SellerName, invoice.SellerTaxId, AddressLines(
+            address?.Line1,
+            address?.Line2,
+            address is null ? null : Postal(address.PostalCode, address.City),
+            null));
+    }
+
+    private static DocumentParty Buyer(Invoice invoice)
+    {
+        var address = Parse<PartyAddressInfo>(invoice.BuyerAddress);
+        return new DocumentParty(invoice.BuyerName, invoice.BuyerTaxId, AddressLines(
+            address?.Line1,
+            address?.Line2,
+            address is null ? null : Postal(address.PostalCode, address.City),
+            address?.Country));
+    }
+
+    private static List<string> AddressLines(params string?[] parts) =>
+        parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()).ToList();
+
+    private static string? Postal(string? postalCode, string city) =>
+        string.IsNullOrWhiteSpace(postalCode) ? city : $"{postalCode.Trim()} {city.Trim()}";
+
+    /// <summary>The snapshot is our own JSON, but an older row or a hand edit must not turn a download into a crash.</summary>
+    private static T? Parse<T>(string? json)
+        where T : class
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string Hash(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The company logo at {Path} is missing; the invoice is rendered without it")]
+    private static partial void LogMissingLogo(ILogger logger, string path);
+
+    private static Error Integrity(Guid invoiceId, string reason) =>
+        new("sales.document_integrity", $"The stored document of invoice {invoiceId} failed its integrity check: {reason}.");
+}

@@ -1,0 +1,23 @@
+{
+  "id": "retail",
+  "name": {
+    "en": "Retail",
+    "pl": "Handel detaliczny",
+    "uk": "Роздрібна торгівля",
+    "de": "Einzelhandel",
+    "az": "Pərakəndə satış"
+  },
+  "description": {
+    "en": "Products, warehouses and point-of-sale invoices."
+  },
+  "chartOfAccounts": "DE",
+  "entities": [
+    "customer",
+    "product",
+    "warehouse",
+    "salesInvoice"
+  ],
+  "rules": [
+    "invoiceRequiresCustomer"
+  ]
+}

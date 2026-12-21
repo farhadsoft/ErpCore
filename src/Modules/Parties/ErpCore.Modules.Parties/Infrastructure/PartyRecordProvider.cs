@@ -1,0 +1,425 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using ErpCore.Infrastructure.Records;
+using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Parties.Domain;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Wolverine.EntityFrameworkCore;
+
+namespace ErpCore.Modules.Parties.Infrastructure;
+
+/// <summary>
+/// The <c>customer</c> and <c>supplier</c> record providers: one class, two registrations, one table. Both views of a party read the
+/// same rows and differ only in the role they filter on, so a company that is a customer and then becomes a supplier keeps one party,
+/// one tax ID and one address book.
+/// </summary>
+internal sealed class PartyRecordProvider(
+    PartiesDbContext db,
+    ITenantContext tenant,
+    IClock clock,
+    IDbContextOutbox<PartiesDbContext> outbox,
+    bool customer) : IRecordProvider
+{
+    /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
+    private static readonly HashSet<string> BaseFields =
+        new(["name", "kind", "taxId", "country", "email", "phone", "creditLimit", "isActive", "group"], StringComparer.Ordinal);
+
+    /// <summary>The party's group. The list filter on it reads the group and every subgroup below it.</summary>
+    private const string GroupField = "group";
+
+    private const string UniqueTaxIdIndex = "ux_parties_tenant_country_tax_id";
+
+    public string Entity => customer ? "customer" : "supplier";
+
+    public string ReadPermission => PartiesPermissions.Read;
+
+    public string WritePermission => PartiesPermissions.Write;
+
+    public async Task<RecordSnapshot?> GetAsync(Guid id, CancellationToken ct)
+    {
+        var party = await ForRole().FirstOrDefaultAsync(entity => entity.Id == new PartyId(id), ct);
+        return party is null ? null : Snapshot(party);
+    }
+
+    public Task<bool> ExistsAsync(Guid id, CancellationToken ct) =>
+        ForRole().AnyAsync(entity => entity.Id == new PartyId(id), ct);
+
+    public async Task<string?> HeldCustomValueAsync(string field, IReadOnlyCollection<string> values, CancellationToken ct)
+    {
+        string[] wanted = [.. values];
+        return await db.Database.SqlQuery<string>($"""
+            SELECT custom ->> {field} AS "Value" FROM parties.parties
+             WHERE ({customer} AND is_customer OR NOT {customer} AND is_supplier) AND custom ->> {field} = ANY({wanted})
+            """).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<RecordSnapshot>> QueryAsync(
+        RecordQuerySpec spec,
+        IReadOnlyDictionary<string, string> fieldTypes,
+        int take,
+        CancellationToken ct)
+    {
+        // The projection is the same jsonb document the generic API presents; the role filter is the only difference between the
+        // customer and supplier views. The balance of a party is never here, only the party's own fields and its custom values.
+        var source = $$"""
+            SELECT id,
+                   jsonb_strip_nulls(jsonb_build_object(
+                       'name', name,
+                       'kind', kind,
+                       'taxId', tax_id,
+                       'country', country,
+                       'email', email,
+                       'phone', phone,
+                       'creditLimit', CASE WHEN credit_limit_amount IS NULL THEN NULL
+                                          ELSE jsonb_build_object('amount', credit_limit_amount::text,
+                                                                  'currency', credit_limit_currency) END,
+                       'isActive', is_active,
+                       'group', group_id::text)) || (custom - 'isActive') AS data,
+                   version, created_at, updated_at
+              FROM parties.parties
+             WHERE {{(customer ? "is_customer" : "is_supplier")}}
+            """;
+
+        spec = await WithSubgroupsAsync(spec, ct);
+        var (sql, parameters) = RecordSql.Build(source, [], spec, fieldTypes, take);
+        var rows = await db.Database.SqlQueryRaw<PartyRow>(sql, parameters).ToListAsync(ct);
+        return [.. rows.Select(row => new RecordSnapshot(
+            row.Id,
+            row.Version,
+            JsonNode.Parse(row.Data) as JsonObject ?? [],
+            row.CreatedAt,
+            row.UpdatedAt))];
+    }
+
+    public async Task<Result<RecordSnapshot>> CreateAsync(
+        JsonObject data,
+        IReadOnlyCollection<string> personalCustomFields,
+        CancellationToken ct)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<RecordSnapshot>(new Error("parties.tenant_required", "A party is created inside a company."));
+        }
+
+        var group = await GroupAsync(data, stored: null, ct);
+        if (group.IsFailure)
+        {
+            return Result.Failure<RecordSnapshot>(group.Error!);
+        }
+
+        var created = Party.Create(
+            tenantId,
+            Kind(data),
+            Text(data, "name") ?? string.Empty,
+            Text(data, "taxId"),
+            Text(data, "country") ?? string.Empty,
+            Text(data, "email"),
+            Text(data, "phone"),
+            Money(data),
+            customer,
+            !customer,
+            clock.UtcNow,
+            tenant.UserId);
+
+        if (created.IsFailure)
+        {
+            return Result.Failure<RecordSnapshot>(created.Error!);
+        }
+
+        var party = created.Value;
+        party.SetGroup(group.Value);
+        // isActive in the create data is ignored: the web form sends an unchecked box as false, and a new party is always active.
+        // Archiving is an edit (Update), which bumps the version and is audited like any other change.
+        party.PersonalFieldNames = PersonalFields(personalCustomFields);
+        party.SetCustom(MergeCustom("{}", data));
+
+        db.Parties.Add(party);
+        await outbox.PublishAsync(new PartyCreated(party.Id.Value, tenantId, party.IsCustomer, party.IsSupplier, tenant.UserId));
+        return await SaveAsync(party, ct);
+    }
+
+    public async Task<Result<RecordSnapshot>> UpdateAsync(
+        Guid id,
+        int version,
+        JsonObject data,
+        IReadOnlyCollection<string> personalCustomFields,
+        CancellationToken ct)
+    {
+        var party = await ForRole().FirstOrDefaultAsync(entity => entity.Id == new PartyId(id), ct);
+        if (party is null)
+        {
+            return Result.Failure<RecordSnapshot>(new Error("metadata.record_not_found", $"No {Entity} record has the id {id}."));
+        }
+
+        if (party.Version != version)
+        {
+            return Result.Failure<RecordSnapshot>(new Error(
+                "metadata.record_stale",
+                "The record changed since it was loaded; reload and save again."));
+        }
+
+        var group = await GroupAsync(data, party.GroupId, ct);
+        if (group.IsFailure)
+        {
+            return Result.Failure<RecordSnapshot>(group.Error!);
+        }
+
+        var updated = party.Update(
+            Kind(data),
+            Text(data, "name") ?? string.Empty,
+            Text(data, "taxId"),
+            Text(data, "country") ?? string.Empty,
+            Text(data, "email"),
+            Text(data, "phone"),
+            Money(data),
+            clock.UtcNow,
+            tenant.UserId,
+            Flag(data, "isActive"));
+
+        if (updated.IsFailure)
+        {
+            return Result.Failure<RecordSnapshot>(updated.Error!);
+        }
+
+        party.SetGroup(group.Value);
+        party.PersonalFieldNames = PersonalFields(personalCustomFields);
+        party.SetCustom(MergeCustom(party.Custom, data));
+        return await SaveAsync(party, ct);
+    }
+
+    /// <summary>
+    /// Saves the party and flushes PartyCreated through the outbox in one transaction. Two database failures are the caller's to act on:
+    /// a duplicate tax ID, which names the existing party so the form can offer to add the missing role instead of a new party, and a
+    /// group deleted after it was read (party saves do not take the tree lock, so the restricting key is what refuses the stale id).
+    /// </summary>
+    private async Task<Result<RecordSnapshot>> SaveAsync(Party party, CancellationToken ct)
+    {
+        try
+        {
+            await outbox.SaveChangesAndFlushMessagesAsync(ct);
+            return Result.Success(Snapshot(party));
+        }
+        catch (DbUpdateException exception) when (UniqueTaxId(exception))
+        {
+            db.ChangeTracker.Clear();
+            var existing = party.TaxId is null
+                ? null
+                : await db.Parties.AsNoTracking()
+                    .Where(other => other.Country == party.Country && other.TaxId == party.TaxId)
+                    .Select(other => (Guid?)other.Id.Value)
+                    .FirstOrDefaultAsync(ct);
+
+            var message = $"A party with tax ID {party.TaxId} already exists; add the missing role to it instead.";
+            return Result.Failure<RecordSnapshot>(new Error(
+                "parties.tax_id_taken",
+                message,
+                new Dictionary<string, IReadOnlyList<string>> { ["/taxId"] = [message] },
+                existing is null ? null : new Dictionary<string, object?> { ["existingPartyId"] = existing }));
+        }
+        catch (DbUpdateException exception) when (PartyGroupKeys.Violated(exception, PartyGroupKeys.PartyGroupForeignKey))
+        {
+            db.ChangeTracker.Clear();
+            return Result.Failure<RecordSnapshot>(GroupNotFound("The counterparty group does not exist."));
+        }
+    }
+
+    /// <summary>
+    /// The group the saved party sits in. A form that does not send <c>group</c> (the field is hidden until the tree panel lands) keeps
+    /// <paramref name="stored"/>; an explicit null takes the party out of every group. A sent id is read through the context, under
+    /// row-level security, before it is used.
+    /// </summary>
+    private async Task<Result<PartyGroupId?>> GroupAsync(JsonObject data, PartyGroupId? stored, CancellationToken ct)
+    {
+        if (!data.TryGetPropertyValue(GroupField, out var node))
+        {
+            return Result.Success(stored);
+        }
+
+        if (node is null)
+        {
+            return Result.Success<PartyGroupId?>(null);
+        }
+
+        if (Text(data, GroupField) is not { } text || !Guid.TryParse(text, out var id))
+        {
+            return Result.Failure<PartyGroupId?>(GroupNotFound("'group' is not a counterparty group id."));
+        }
+
+        var groupId = new PartyGroupId(id);
+        return await db.PartyGroups.AnyAsync(group => group.Id == groupId, ct)
+            ? Result.Success<PartyGroupId?>(groupId)
+            : Result.Failure<PartyGroupId?>(GroupNotFound("The counterparty group does not exist."));
+    }
+
+    /// <summary>
+    /// The list query with every <c>group</c> condition widened to the group and its subgroups, so browsing a folder shows what is
+    /// below it, and with <c>group</c> taken out of the free-text search, whose text is never a group id. The subtree is read under
+    /// row-level security: another company's group widens to nothing and matches no party. The role filter of the source stays.
+    /// </summary>
+    private async Task<RecordQuerySpec> WithSubgroupsAsync(RecordQuerySpec spec, CancellationToken ct)
+    {
+        var conditions = new List<RecordCondition>(spec.Conditions.Count);
+        foreach (var condition in spec.Conditions)
+        {
+            if (condition.Field != GroupField || condition.Op is not ("eq" or "in"))
+            {
+                conditions.Add(condition);
+                continue;
+            }
+
+            var roots = condition.Op == "in"
+                ? condition.Value!.AsArray().Select(value => value!.GetValue<string>())
+                : [condition.Value!.GetValue<string>()];
+            var ids = new HashSet<Guid>();
+            foreach (var root in roots)
+            {
+                if (Guid.TryParse(root, out var rootId))
+                {
+                    ids.UnionWith(await SubtreeAsync(rootId, ct));
+                }
+            }
+
+            // No group of this company: a condition no stored id can meet, so the page is empty rather than unfiltered.
+            JsonArray values = ids.Count == 0
+                ? [JsonValue.Create(Guid.Empty.ToString())]
+                : [.. ids.Select(id => (JsonNode)JsonValue.Create(id.ToString())!)];
+            conditions.Add(condition with { Op = "in", Value = values });
+        }
+
+        var search = spec.Search is { } text
+            ? text with { Fields = [.. text.Fields.Where(field => field != GroupField)] }
+            : null;
+        return spec with { Conditions = conditions, Search = search };
+    }
+
+    private async Task<List<Guid>> SubtreeAsync(Guid root, CancellationToken ct) =>
+        await db.Database.SqlQuery<Guid>($"""
+            WITH RECURSIVE tree(id) AS (
+                SELECT id FROM parties.party_groups WHERE id = {root}
+                UNION
+                SELECT child.id FROM parties.party_groups child JOIN tree ON child.parent_id = tree.id
+            )
+            SELECT id AS "Value" FROM tree
+            """).ToListAsync(ct);
+
+    private static Error GroupNotFound(string message) =>
+        new("parties.group_not_found", message, new Dictionary<string, IReadOnlyList<string>> { ["/group"] = [message] });
+
+    private IQueryable<Party> ForRole() => customer
+        ? db.Parties.Where(entity => entity.IsCustomer)
+        : db.Parties.Where(entity => entity.IsSupplier);
+
+    private static bool UniqueTaxId(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: UniqueTaxIdIndex,
+        };
+
+    /// <summary>The submitted custom values over the stored ones, so a key of an archived field survives an update.</summary>
+    private static string MergeCustom(string storedJson, JsonObject submitted)
+    {
+        var merged = JsonNode.Parse(storedJson) as JsonObject ?? [];
+        foreach (var (key, value) in submitted)
+        {
+            if (!BaseFields.Contains(key))
+            {
+                merged[key] = value?.DeepClone();
+            }
+        }
+
+        return merged.ToJsonString();
+    }
+
+    private static IReadOnlyCollection<string> PersonalFields(IReadOnlyCollection<string> personalCustomFields) =>
+        [.. personalCustomFields.Where(name => !BaseFields.Contains(name))];
+
+    private static RecordSnapshot Snapshot(Party party)
+    {
+        var data = new JsonObject
+        {
+            ["name"] = party.Name,
+            ["kind"] = party.Kind == PartyKind.Individual ? "individual" : "legal",
+            ["taxId"] = party.TaxId,
+            ["country"] = party.Country,
+            ["email"] = party.Email,
+            ["phone"] = party.Phone,
+            ["isActive"] = party.IsActive,
+        };
+
+        if (party.GroupId is { } groupId)
+        {
+            data["group"] = groupId.Value.ToString();
+        }
+
+        if (party.CreditLimit is { } limit)
+        {
+            data["creditLimit"] = new JsonObject
+            {
+                ["amount"] = limit.Amount.ToString(CultureInfo.InvariantCulture),
+                ["currency"] = limit.Currency.Code,
+            };
+        }
+
+        foreach (var (key, value) in JsonNode.Parse(party.Custom) as JsonObject ?? [])
+        {
+            if (BaseFields.Contains(key))
+            {
+                continue;
+            }
+
+            data[key] = value?.DeepClone();
+        }
+
+        return new RecordSnapshot(party.Id.Value, party.Version, data, party.CreatedAt, party.UpdatedAt);
+    }
+
+    private static string? Text(JsonObject data, string name) =>
+        data[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>The boolean the request sent for <paramref name="name"/>, or null when it sent none: an omitted flag changes nothing.</summary>
+    private static bool? Flag(JsonObject data, string name) =>
+        data[name] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
+
+    private static PartyKind Kind(JsonObject data) =>
+        Text(data, "kind") == "individual" ? PartyKind.Individual : PartyKind.Legal;
+
+    private static Money? Money(JsonObject data)
+    {
+        if (data["creditLimit"] is not JsonObject money)
+        {
+            return null;
+        }
+
+        var amount = Text(money, "amount");
+        var currency = Text(money, "currency");
+        return amount is not null
+            && currency is not null
+            && DecimalText.TryParseAmount(amount, out var parsed)
+            ? new Money(parsed, new Currency(currency))
+            : null;
+    }
+
+    /// <summary>One row of the party list, as the generic query projects it: the jsonb document plus the row's own metadata.</summary>
+    private sealed class PartyRow
+    {
+        public Guid Id { get; set; }
+
+        public string Data { get; set; } = "{}";
+
+        public int Version { get; set; }
+
+        public DateTimeOffset CreatedAt { get; set; }
+
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
+
+    /// <summary>The group column of an export shows the group's name, not its id.</summary>
+    public async Task<IReadOnlyDictionary<string, string>?> DisplayNamesAsync(string field, CancellationToken ct) =>
+        field == GroupField
+            ? await db.PartyGroups.AsNoTracking().ToDictionaryAsync(group => group.Id.Value.ToString(), group => group.Name, StringComparer.Ordinal, ct)
+            : null;
+}

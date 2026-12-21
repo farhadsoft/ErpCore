@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://erpcore.dev/schemas/entity-definition.schema.json",
+  "title": "ErpCore entity definition",
+  "description": "Metadata describing one business entity: its fields and how its form is laid out. The AI configurator only ever produces patches of this document, never code.",
+  "type": "object",
+  "required": ["name", "label", "fields"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "$ref": "#/$defs/fieldName" },
+    "label": { "$ref": "#/$defs/localizedText" },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/field" }
+    },
+    "source": { "$ref": "#/$defs/source" },
+    "form": { "$ref": "#/$defs/form" }
+  },
+  "$defs": {
+    "source": {
+      "description": "The module that stores this entity in its own tables instead of metadata.records. Only a base definition carries it, and an overlay can never change it.",
+      "type": "object",
+      "required": ["module"],
+      "additionalProperties": false,
+      "properties": {
+        "module": { "type": "string", "pattern": "^[a-z]+$" }
+      }
+    },
+    "fieldName": {
+      "description": "A base field name in camelCase, or a custom field name: x_ followed by lower-case words joined by underscores.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(?:[a-z][A-Za-z0-9]*|x_[a-z0-9]+(?:_[a-z0-9]+)*)$"
+    },
+    "localizedText": {
+      "description": "Language tag -> text. English is the fallback and always present.",
+      "type": "object",
+      "required": ["en"],
+      "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "fieldType": {
+      "description": "Floating point types are deliberately absent: amounts use 'money' or 'number' (decimal).",
+      "enum": ["string", "text", "number", "money", "date", "boolean", "reference", "enum"]
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "type", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/fieldName" },
+        "type": { "$ref": "#/$defs/fieldType" },
+        "required": { "type": "boolean", "default": false },
+        "label": { "$ref": "#/$defs/localizedText" },
+        "maxLength": { "type": "integer", "minimum": 1 },
+        "precision": { "type": "integer", "minimum": 0, "maximum": 18 },
+        "reference": { "$ref": "#/$defs/fieldName" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/option" }
+        },
+        "hidden": { "type": "boolean", "default": false },
+        "archived": { "type": "boolean", "default": false },
+        "filterable": { "type": "boolean", "default": false },
+        "sortable": { "type": "boolean", "default": false },
+        "personal": { "type": "boolean", "default": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "reference" } }, "required": ["type"] },
+          "then": { "required": ["reference"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "enum" } }, "required": ["type"] },
+          "then": { "required": ["options"] }
+        }
+      ]
+    },
+    "option": {
+      "type": "object",
+      "required": ["value", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "string", "minLength": 1 },
+        "label": { "$ref": "#/$defs/localizedText" }
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layout": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["fields"],
+            "additionalProperties": false,
+            "properties": {
+              "title": { "$ref": "#/$defs/localizedText" },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/fieldName" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

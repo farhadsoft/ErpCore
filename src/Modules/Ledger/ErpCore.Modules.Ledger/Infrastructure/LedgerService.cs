@@ -1,0 +1,481 @@
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Ledger.Application;
+using ErpCore.Modules.Ledger.Domain;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace ErpCore.Modules.Ledger.Infrastructure;
+
+/// <summary>
+/// The ledger's queries and the two corrections it allows: a reversal of an entry (never an edit) and a retry of a posting the rules
+/// refused. The trial balance and the cards are read straight from the append-only journal, so they are always the sum of what was
+/// posted.
+/// </summary>
+internal sealed class LedgerService(
+    LedgerDbContext db,
+    ITenantContext tenant,
+    IClock clock,
+    ITenantProfileQuery profiles,
+    LedgerPostingService posting) : ILedgerService
+{
+    // The source type column holds 40 characters, so a sales source type carries at most three ".reversal" suffixes; the chain
+    // can never be longer, and this bound only guards the loop.
+    private const int MaxReversalChain = 8;
+
+    public async Task<Result<IReadOnlyList<AccountView>>> ListAccountsAsync(CancellationToken cancellationToken)
+    {
+        var accounts = await db.Accounts.AsNoTracking()
+            .OrderBy(account => account.Code)
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<AccountView>>([.. accounts.Select(View)]);
+    }
+
+    public async Task<Result<AccountView>> CreateAccountAsync(AccountInput input, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<AccountView>(NoTenant());
+        }
+
+        if (Invalid(input.Code, input.Name, input.Type) is { } invalid)
+        {
+            return Result.Failure<AccountView>(invalid);
+        }
+
+        if (await db.Accounts.AnyAsync(account => account.Code == input.Code, cancellationToken))
+        {
+            return Result.Failure<AccountView>(new Error("ledger.code_taken", $"An account with the code '{input.Code}' already exists."));
+        }
+
+        // A parent is an account of this company's chart. The chart import adds its accounts directly, not through this method.
+        if (input.ParentCode is { } parentCode
+            && !await db.Accounts.AnyAsync(account => account.Code == parentCode, cancellationToken))
+        {
+            return Result.Failure<AccountView>(new Error(
+                "ledger.account_invalid",
+                $"No account has the code '{parentCode}' to be the parent.",
+                Field("/parentCode")));
+        }
+
+        var account = Account.Create(tenantId, input.Code, input.Name, input.Type, input.ParentCode, isActive: true);
+        db.Accounts.Add(account);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (Violates(exception, "ux_accounts_tenant_code"))
+        {
+            // A concurrent create of the same code won between the check above and this insert.
+            db.ChangeTracker.Clear();
+            return Result.Failure<AccountView>(new Error("ledger.code_taken", $"An account with the code '{input.Code}' already exists."));
+        }
+
+        return Result.Success(View(account));
+    }
+
+    public async Task<Result<AccountView>> UpdateAccountAsync(string code, AccountUpdate input, CancellationToken cancellationToken)
+    {
+        var account = await db.Accounts.FirstOrDefaultAsync(entity => entity.Code == code, cancellationToken);
+        if (account is null)
+        {
+            return Result.Failure<AccountView>(UnknownAccount(code));
+        }
+
+        if (Invalid(code, input.Name, account.Type) is { } invalid)
+        {
+            return Result.Failure<AccountView>(invalid);
+        }
+
+        account.Rename(input.Name);
+        account.Activate(input.IsActive);
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success(View(account));
+    }
+
+    public async Task<Result<IReadOnlyList<RoleView>>> ListRolesAsync(CancellationToken cancellationToken)
+    {
+        var roles = await db.AccountRoles.AsNoTracking()
+            .OrderBy(role => role.Role)
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<RoleView>>([.. roles.Select(role => new RoleView(role.Role, role.AccountCode))]);
+    }
+
+    public async Task<Result<RoleView>> SetRoleAsync(string role, string accountCode, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<RoleView>(NoTenant());
+        }
+
+        if (!await db.Accounts.AnyAsync(account => account.Code == accountCode && account.IsActive, cancellationToken))
+        {
+            return Result.Failure<RoleView>(new Error(
+                "ledger.account_unknown",
+                $"Account '{accountCode}' is not an active account of this company."));
+        }
+
+        var mapped = await db.AccountRoles.FirstOrDefaultAsync(entity => entity.Role == role, cancellationToken);
+        if (mapped is null)
+        {
+            mapped = AccountRole.Create(tenantId, role, accountCode);
+            db.AccountRoles.Add(mapped);
+        }
+        else
+        {
+            mapped.MapTo(accountCode);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (Violates(exception, "ux_account_roles_tenant_role"))
+        {
+            // A concurrent first mapping of the same role won; the caller retries and updates that mapping.
+            db.ChangeTracker.Clear();
+            return Result.Failure<RoleView>(new Error(
+                "ledger.write_contended",
+                $"The role '{role}' was mapped by another request at the same time. Try again."));
+        }
+
+        return Result.Success(new RoleView(mapped.Role, mapped.AccountCode));
+    }
+
+    public async Task<Result<TrialBalanceView>> TrialBalanceAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
+    {
+        var currency = await CurrencyAsync(cancellationToken);
+        var rows = await LinesAsync(from, to, accountCode: null, cancellationToken);
+
+        var names = await NamesAsync(cancellationToken);
+        var perAccount = rows
+            .GroupBy(row => row.AccountCode)
+            .Select(group => new TrialBalanceRow(
+                group.Key,
+                names.GetValueOrDefault(group.Key, group.Key),
+                group.Sum(row => row.Debit),
+                group.Sum(row => row.Credit),
+                group.Sum(row => row.Debit) - group.Sum(row => row.Credit)))
+            .OrderBy(row => row.Code, StringComparer.Ordinal)
+            .ToList();
+
+        var unresolved = await db.PostingFailures.CountAsync(failure => failure.ResolvedAt == null, cancellationToken);
+
+        return Result.Success(new TrialBalanceView(
+            perAccount,
+            perAccount.Sum(row => row.Debit),
+            perAccount.Sum(row => row.Credit),
+            unresolved,
+            currency.Code));
+    }
+
+    public async Task<Result<AccountCardView>> AccountCardAsync(
+        string code,
+        DateOnly? from,
+        DateOnly? to,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(entity => entity.Code == code, cancellationToken);
+        if (account is null)
+        {
+            return Result.Failure<AccountCardView>(UnknownAccount(code));
+        }
+
+        var currency = await CurrencyAsync(cancellationToken);
+        var take = Math.Clamp(limit, 1, 500);
+        var rows = await LinesAsync(from, to, code, cancellationToken);
+
+        var balance = 0m;
+        var card = new List<CardRow>(rows.Count);
+        foreach (var row in rows.Take(take))
+        {
+            balance += row.Debit - row.Credit;
+            card.Add(new CardRow(row.EntryId, row.Date, row.Description, row.Debit, row.Credit, balance));
+        }
+
+        return Result.Success(new AccountCardView(account.Code, account.Name, card, balance, currency.Code));
+    }
+
+    public async Task<Result<EntryView>> EntryAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var entry = await db.JournalEntries.AsNoTracking()
+            .FirstOrDefaultAsync(entity => entity.Id == new JournalEntryId(id), cancellationToken);
+        return entry is null
+            ? Result.Failure<EntryView>(EntryNotFound(id))
+            : Result.Success(await ViewAsync(entry, cancellationToken));
+    }
+
+    public async Task<Result<IReadOnlyList<EntryView>>> EntriesForSourceAsync(
+        string sourceType,
+        Guid sourceId,
+        CancellationToken cancellationToken)
+    {
+        // A reversal names the entry it reverses as its source, with ".reversal" added to the source type; a reversal can itself be
+        // reversed, so the chain is followed link by link, each one a lookup on the unique (tenant, source type, source id) index.
+        var entries = new List<EntryView>();
+        var type = sourceType;
+        var source = sourceId;
+        for (var link = 0; link < MaxReversalChain; link++)
+        {
+            var currentType = type;
+            var currentSource = source;
+            var entry = await db.JournalEntries.AsNoTracking()
+                .FirstOrDefaultAsync(entity => entity.SourceType == currentType && entity.SourceEventId == currentSource, cancellationToken);
+            if (entry is null)
+            {
+                break;
+            }
+
+            entries.Add(await ViewAsync(entry, cancellationToken));
+            type = $"{currentType}.reversal";
+            source = entry.Id.Value;
+        }
+
+        return Result.Success<IReadOnlyList<EntryView>>(entries);
+    }
+
+    public async Task<Result<EntryView>> ReverseAsync(Guid id, DateOnly date, CancellationToken cancellationToken)
+    {
+        var entry = await db.JournalEntries.FirstOrDefaultAsync(entity => entity.Id == new JournalEntryId(id), cancellationToken);
+        if (entry is null)
+        {
+            return Result.Failure<EntryView>(EntryNotFound(id));
+        }
+
+        if (await db.JournalEntries.AnyAsync(entity => entity.ReversesEntryId == entry.Id, cancellationToken))
+        {
+            return Result.Failure<EntryView>(new Error("ledger.already_reversed", "The entry is already reversed."));
+        }
+
+        var lines = await db.JournalLines.AsNoTracking()
+            .Where(line => line.EntryId == entry.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+
+        var domainLines = lines
+            .Select(line => new JournalLine(
+                new AccountCode(line.AccountCode),
+                line.Debit,
+                line.Credit,
+                new Currency(line.Currency)))
+            .ToList();
+
+        var reversal = entry.Reverse(date, clock.UtcNow);
+        db.JournalEntries.Add(reversal);
+        db.JournalLines.AddRange(domainLines.Select((line, index) =>
+            JournalLineRow.From(entry.TenantId, reversal.Id, index + 1, line.Mirror())));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (Violates(exception, "ux_journal_entries_source"))
+        {
+            // The reversal's source is the reversed entry, so a concurrent reversal of the same entry lands on this index.
+            db.ChangeTracker.Clear();
+            return Result.Failure<EntryView>(new Error("ledger.already_reversed", "The entry is already reversed."));
+        }
+
+        return Result.Success(await ViewAsync(reversal, cancellationToken));
+    }
+
+    public async Task<Result<IReadOnlyList<PostingFailureView>>> ListFailuresAsync(
+        bool unresolvedOnly,
+        CancellationToken cancellationToken)
+    {
+        var query = db.PostingFailures.AsNoTracking();
+        if (unresolvedOnly)
+        {
+            query = query.Where(failure => failure.ResolvedAt == null);
+        }
+
+        var failures = await query.OrderBy(failure => failure.OccurredAt).ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<PostingFailureView>>([.. failures.Select(View)]);
+    }
+
+    public async Task<Result<PostingFailureView>> RetryAsync(Guid failureId, CancellationToken cancellationToken)
+    {
+        var failure = await db.PostingFailures
+            .FirstOrDefaultAsync(entity => entity.Id == new PostingFailureId(failureId), cancellationToken);
+        if (failure is null)
+        {
+            return Result.Failure<PostingFailureView>(new Error(
+                "ledger.posting_failure_not_found",
+                $"No posting failure has the id {failureId}."));
+        }
+
+        // The retry posts exactly what the handler would have: the same source type and the same builder, from the stored payload.
+        var posted = failure.SourceType switch
+        {
+            PostingRules.SalesInvoice => await RetrySalesInvoiceAsync(failure.Payload, cancellationToken),
+            PostingRules.SalesCreditNote => await RetryCreditNoteAsync(failure.Payload, cancellationToken),
+            PostingRules.InventoryMovement => await RetryStockAsync(failure.Payload, cancellationToken),
+            PostingRules.Payment => await RetryPaymentAsync(failure.Payload, cancellationToken),
+            _ => Result.Failure(new Error("ledger.source_unknown", $"No retry exists for '{failure.SourceType}'.")),
+        };
+
+        if (posted.IsFailure)
+        {
+            failure.Rewrite(posted.Error!.Code, posted.Error.Message);
+            await db.SaveChangesAsync(cancellationToken);
+            return Result.Failure<PostingFailureView>(posted.Error);
+        }
+
+        failure.Resolve(clock.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success(View(failure));
+    }
+
+    private async Task<Result> RetrySalesInvoiceAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<SalesInvoicePosted>(payload)
+            ?? throw new InvalidOperationException("A stored sales invoice payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.SalesInvoice, message.InvoiceId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryCreditNoteAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<SalesCreditNotePosted>(payload)
+            ?? throw new InvalidOperationException("A stored credit note payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.SalesCreditNote, message.CreditNoteId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryPaymentAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<PaymentRecorded>(payload)
+            ?? throw new InvalidOperationException("A stored payment payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.Payment, message.PaymentId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryStockAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<StockMoved>(payload)
+            ?? throw new InvalidOperationException("A stored stock movement payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.InventoryMovement, message.MovementId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<List<LineRow>> LinesAsync(
+        DateOnly? from,
+        DateOnly? to,
+        string? accountCode,
+        CancellationToken cancellationToken)
+    {
+        // Ordering and filtering stay on the joined columns: ordering a query by a property of a constructed record is not translatable.
+        var query =
+            from line in db.JournalLines.AsNoTracking()
+            join entry in db.JournalEntries.AsNoTracking() on line.EntryId equals entry.Id
+            select new { line, entry };
+
+        if (from is { } start)
+        {
+            query = query.Where(row => row.entry.Date >= start);
+        }
+
+        if (to is { } end)
+        {
+            query = query.Where(row => row.entry.Date <= end);
+        }
+
+        if (accountCode is not null)
+        {
+            query = query.Where(row => row.line.AccountCode == accountCode);
+        }
+
+        return await query
+            .OrderBy(row => row.entry.Date)
+            .ThenBy(row => row.line.EntryId)
+            .Select(row => new LineRow(
+                row.line.EntryId.Value,
+                row.entry.Date,
+                row.entry.Description,
+                row.line.AccountCode,
+                row.line.Debit,
+                row.line.Credit))
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task<Dictionary<string, string>> NamesAsync(CancellationToken cancellationToken) =>
+        await db.Accounts.AsNoTracking().ToDictionaryAsync(account => account.Code, account => account.Name, cancellationToken);
+
+    private async Task<EntryView> ViewAsync(JournalEntry entry, CancellationToken cancellationToken)
+    {
+        var names = await NamesAsync(cancellationToken);
+        var lines = await db.JournalLines.AsNoTracking()
+            .Where(line => line.EntryId == entry.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+
+        var currency = lines.Count > 0 ? lines[0].Currency : (await CurrencyAsync(cancellationToken)).Code;
+        return new EntryView(
+            entry.Id.Value,
+            entry.Date,
+            entry.Description,
+            entry.SourceType,
+            entry.SourceEventId,
+            entry.ReversesEntryId?.Value,
+            [.. lines.Select(line => new EntryLineView(
+                line.LineNo,
+                line.AccountCode,
+                names.GetValueOrDefault(line.AccountCode, line.AccountCode),
+                line.Debit,
+                line.Credit))],
+            lines.Sum(line => line.Debit),
+            lines.Sum(line => line.Credit),
+            currency);
+    }
+
+    private async Task<Currency> CurrencyAsync(CancellationToken cancellationToken)
+    {
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        return profile?.BaseCurrency ?? new Currency("PLN");
+    }
+
+    private static Error? Invalid(string code, string name, string type)
+    {
+        if (string.IsNullOrWhiteSpace(code) || code.Length > 20)
+        {
+            return new Error("ledger.account_invalid", "An account code is 1 to 20 characters.", Field("/code"));
+        }
+
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 200)
+        {
+            return new Error("ledger.account_invalid", "An account name is 1 to 200 characters.", Field("/name"));
+        }
+
+        return AccountTypes.All.Contains(type, StringComparer.Ordinal)
+            ? null
+            : new Error("ledger.account_invalid", "An account type is asset, liability, equity, revenue or expense.", Field("/type"));
+    }
+
+    private static Dictionary<string, IReadOnlyList<string>> Field(string field, string? message = null) =>
+        new() { [field] = [message ?? "Invalid value."] };
+
+    private static AccountView View(Account account) =>
+        new(account.Id.Value, account.Code, account.Name, account.Type, account.ParentCode, account.IsActive);
+
+    private static PostingFailureView View(PostingFailure failure) =>
+        new(
+            failure.Id.Value,
+            failure.SourceType,
+            failure.SourceEventId,
+            failure.ErrorCode,
+            failure.ErrorMessage,
+            failure.OccurredAt,
+            failure.ResolvedAt);
+
+    private static Error NoTenant() => new("ledger.tenant_required", "The ledger works inside a company.");
+
+    private static Error UnknownAccount(string code) => new("ledger.account_unknown", $"No account has the code '{code}'.");
+
+    private static Error EntryNotFound(Guid id) => new("ledger.entry_not_found", $"No journal entry has the id {id}.");
+
+    private sealed record LineRow(Guid EntryId, DateOnly Date, string Description, string AccountCode, decimal Debit, decimal Credit);
+
+    private static bool Violates(DbUpdateException exception, string index) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation
+        && violation.ConstraintName == index;
+}

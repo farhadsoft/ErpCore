@@ -1,0 +1,558 @@
+using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Application;
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Inventory.Domain;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Wolverine.EntityFrameworkCore;
+
+namespace ErpCore.Modules.Inventory.Infrastructure;
+
+/// <summary>Warehouses, settings, stock counts and the movement list over <see cref="InventoryDbContext"/>.</summary>
+internal sealed class InventoryService(
+    InventoryDbContext db,
+    StockPostingService posting,
+    ITenantContext tenant,
+    IClock clock,
+    ITenantProfileQuery profiles,
+    IDbContextOutbox<InventoryDbContext> outbox,
+    IIdempotencyRecorder idempotency,
+    IProductQuery products) : IInventoryService
+{
+    private const string WarehouseCodeIndex = "ux_warehouses_tenant_code";
+
+    private const string SettingsTenantIndex = "ux_settings_tenant";
+
+    private static readonly Error NotFound = new("inventory.not_found", "No warehouse or stock count has that id.");
+
+    private static readonly Error CountPosted = new("inventory.count_posted", "The stock count is already posted.");
+
+    public async Task<Result<IReadOnlyList<WarehouseDto>>> ListWarehousesAsync(CancellationToken cancellationToken)
+    {
+        var warehouses = await db.Warehouses
+            .AsNoTracking()
+            .OrderBy(warehouse => warehouse.Code)
+            .Select(warehouse => new WarehouseDto(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive, warehouse.Version))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<WarehouseDto>>(warehouses);
+    }
+
+    public async Task<Result<WarehouseDto>> CreateWarehouseAsync(WarehouseInput input, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<WarehouseDto>(TenantRequired);
+        }
+
+        if (Problem(input) is { } invalid)
+        {
+            return Result.Failure<WarehouseDto>(invalid);
+        }
+
+        var warehouse = Warehouse.Create(tenantId, input.Code!, input.Name!, input.IsActive, clock.UtcNow);
+        db.Warehouses.Add(warehouse);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (Taken(exception))
+        {
+            db.ChangeTracker.Clear();
+            return Result.Failure<WarehouseDto>(Field(
+                "inventory.warehouse_code_taken",
+                $"Another warehouse already has the code {warehouse.Code}.",
+                "/code"));
+        }
+
+        return Result.Success(View(warehouse));
+    }
+
+    public async Task<Result<WarehouseDto>> UpdateWarehouseAsync(Guid id, WarehouseInput input, CancellationToken cancellationToken)
+    {
+        var warehouse = await db.Warehouses.FirstOrDefaultAsync(entity => entity.Id == new WarehouseId(id), cancellationToken);
+        if (warehouse is null)
+        {
+            return Result.Failure<WarehouseDto>(NotFound);
+        }
+
+        if (Problem(input) is { } invalid)
+        {
+            return Result.Failure<WarehouseDto>(invalid);
+        }
+
+        warehouse.Update(input.Code!, input.Name!, input.IsActive, clock.UtcNow);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another update committed after this one read the warehouse, so its version no longer matches.
+            db.ChangeTracker.Clear();
+            return Result.Failure<WarehouseDto>(new Error(
+                "inventory.warehouse_stale",
+                "The warehouse changed since it was read; reload it and try again."));
+        }
+        catch (DbUpdateException exception) when (Taken(exception))
+        {
+            db.ChangeTracker.Clear();
+            return Result.Failure<WarehouseDto>(Field(
+                "inventory.warehouse_code_taken",
+                $"Another warehouse already has the code {warehouse.Code}.",
+                "/code"));
+        }
+
+        return Result.Success(View(warehouse));
+    }
+
+    public async Task<Result<InventorySettingsDto>> GetSettingsAsync(CancellationToken cancellationToken) =>
+        Result.Success(new InventorySettingsDto(await AllowNegativeStockAsync(cancellationToken)));
+
+    public async Task<Result<InventorySettingsDto>> SetSettingsAsync(
+        InventorySettingsInput input,
+        CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<InventorySettingsDto>(TenantRequired);
+        }
+
+        var settings = await db.Settings.FirstOrDefaultAsync(entity => entity.TenantId == tenantId, cancellationToken);
+        if (settings is null)
+        {
+            settings = InventorySettings.Create(tenantId, input.AllowNegativeStock);
+            db.Settings.Add(settings);
+        }
+        else
+        {
+            settings.Set(input.AllowNegativeStock);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: SettingsTenantIndex,
+        })
+        {
+            // Another request saved the company's first settings row after this one looked for it.
+            db.ChangeTracker.Clear();
+            return Result.Failure<InventorySettingsDto>(new Error(
+                "inventory.write_contended",
+                "The inventory settings were saved by another request at the same time; try again."));
+        }
+        return Result.Success(new InventorySettingsDto(settings.AllowNegativeStock));
+    }
+
+    public async Task<Result<StockCountView>> CreateCountAsync(CountInput input, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<StockCountView>(TenantRequired);
+        }
+
+        var warehouse = new WarehouseId(input.WarehouseId);
+        if (!await db.Warehouses.AnyAsync(entity => entity.Id == warehouse && entity.IsActive, cancellationToken))
+        {
+            return Result.Failure<StockCountView>(new Error(
+                "inventory.warehouse_not_found",
+                $"No active warehouse has the id {input.WarehouseId}."));
+        }
+
+        if ((InvalidLines(input.Lines) ?? await UnknownProductAsync(input.Lines, cancellationToken)) is { } invalid)
+        {
+            return Result.Failure<StockCountView>(invalid);
+        }
+
+        // The draft and the answer to a keyed request commit together: a retry after a lost response replays this draft.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var count = StockCount.Create(tenantId, warehouse, clock.UtcNow);
+        db.Counts.Add(count);
+        AddLines(count, input.Lines);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var view = await ViewAsync(count.Id, cancellationToken);
+        await idempotency.RecordAsync(db, view);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success(view);
+    }
+
+    public async Task<Result<StockCountView>> SetCountLinesAsync(
+        Guid id,
+        IReadOnlyList<CountLineInput> lines,
+        CancellationToken cancellationToken)
+    {
+        var count = await db.Counts.FirstOrDefaultAsync(entity => entity.Id == new StockCountId(id), cancellationToken);
+        if (count is null)
+        {
+            return Result.Failure<StockCountView>(NotFound);
+        }
+
+        if (!count.IsDraft)
+        {
+            return Result.Failure<StockCountView>(CountPosted);
+        }
+
+        if ((InvalidLines(lines) ?? await UnknownProductAsync(lines, cancellationToken)) is { } invalid)
+        {
+            return Result.Failure<StockCountView>(invalid);
+        }
+
+        var existing = await db.CountLines.Where(line => line.StockCountId == count.Id).ToListAsync(cancellationToken);
+        db.CountLines.RemoveRange(existing);
+        AddLines(count, lines);
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success(await ViewAsync(count.Id, cancellationToken));
+    }
+
+    public async Task<Result<IReadOnlyList<StockCountSummary>>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken)
+    {
+        StockCountStatus? status = filter.Status switch
+        {
+            "draft" => StockCountStatus.Draft,
+            "posted" => StockCountStatus.Posted,
+            _ => null,
+        };
+        if (filter.Status is not null && status is null)
+        {
+            return Result.Failure<IReadOnlyList<StockCountSummary>>(new Error(
+                "inventory.request_invalid",
+                "status is draft or posted.",
+                new Dictionary<string, IReadOnlyList<string>> { ["/status"] = ["status is draft or posted."] }));
+        }
+
+        if (filter.From is { } start && filter.To is { } end && end < start)
+        {
+            return Result.Failure<IReadOnlyList<StockCountSummary>>(new Error(
+                "inventory.request_invalid",
+                "to is before from.",
+                new Dictionary<string, IReadOnlyList<string>> { ["/to"] = ["to is before from."] }));
+        }
+
+        var query = db.Counts.AsNoTracking();
+        if (status is { } wanted)
+        {
+            query = query.Where(count => count.Status == wanted);
+        }
+
+        if (filter.WarehouseId is { } warehouse)
+        {
+            var warehouseId = new WarehouseId(warehouse);
+            query = query.Where(count => count.WarehouseId == warehouseId);
+        }
+
+        if (filter.From is { } from)
+        {
+            var since = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            query = query.Where(count => count.CreatedAt >= since);
+        }
+
+        // The last representable day has no next day: it bounds nothing, so it adds no filter.
+        if (filter.To is { } to && to < DateOnly.MaxValue)
+        {
+            var until = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            query = query.Where(count => count.CreatedAt < until);
+        }
+
+        var counts = await query
+            .OrderByDescending(count => count.CreatedAt)
+            .ThenByDescending(count => count.Id)
+            .Take(filter.Take)
+            .Select(count => new StockCountSummary(
+                count.Id.Value,
+                count.WarehouseId.Value,
+                count.Status == StockCountStatus.Draft ? "draft" : "posted",
+                count.DocumentId,
+                count.CreatedAt,
+                count.PostedAt,
+                db.CountLines.Count(line => line.StockCountId == count.Id)))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<StockCountSummary>>(counts);
+    }
+
+    public async Task<Result<StockCountView>> GetCountAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var countId = new StockCountId(id);
+        return await db.Counts.AsNoTracking().AnyAsync(count => count.Id == countId, cancellationToken)
+            ? Result.Success(await ViewAsync(countId, cancellationToken))
+            : Result.Failure<StockCountView>(NotFound);
+    }
+
+    public async Task<Result<StockCountView>> PostCountAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // The row lock serialises two postings of one count: the second waits here, then reads the status the first one wrote, so
+        // its adjustments never start. The draft check therefore lives inside the transaction, not before it.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var count = await db.Counts
+            .FromSql($"SELECT * FROM inventory.stock_counts WHERE id = {id} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (count is null)
+        {
+            return Result.Failure<StockCountView>(NotFound);
+        }
+
+        if (!count.IsDraft)
+        {
+            return Result.Failure<StockCountView>(CountPosted);
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (profile is null)
+        {
+            return Result.Failure<StockCountView>(TenantRequired);
+        }
+
+        try
+        {
+            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, cancellationToken);
+            if (posted.IsFailure)
+            {
+                // Disposing the transaction rolls the new adjustment rows and the count's expected quantities back; the scope forgets
+                // them too, so a retry starts from the count as stored (GH #38).
+                db.ChangeTracker.Clear();
+                return Result.Failure<StockCountView>(posted.Error!);
+            }
+
+            foreach (var stockMoved in posted.Value.Events)
+            {
+                await outbox.PublishAsync(stockMoved);
+            }
+
+            // The flush saves the count's expected quantities and status and commits this transaction.
+            await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+        }
+        catch
+        {
+            // GH #38: after a fault the transaction rolls back, so nothing this attempt tracked (a posted status, adjustments,
+            // balances) may stay in the scope for a retry to save or to read as the count's state.
+            db.ChangeTracker.Clear();
+            throw;
+        }
+
+        return Result.Success(await ViewAsync(count.Id, cancellationToken));
+    }
+
+    public async Task<Result<MovementList>> ListMovementsAsync(MovementFilter filter, CancellationToken cancellationToken)
+    {
+        var take = Math.Clamp(filter.Limit ?? 50, 1, filter.MaxLimit);
+        var query = db.Movements.AsNoTracking();
+        if (filter.ProductId is { } product)
+        {
+            query = query.Where(movement => movement.ProductId == product);
+        }
+
+        if (filter.WarehouseId is { } warehouse)
+        {
+            query = query.Where(movement => movement.WarehouseId == new WarehouseId(warehouse));
+        }
+
+        if (filter.From is { } from)
+        {
+            var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            query = query.Where(movement => movement.OccurredAt >= start);
+        }
+
+        // The last representable day has no next day: it bounds nothing, so it adds no filter.
+        if (filter.To is { } to && to < DateOnly.MaxValue)
+        {
+            var end = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            query = query.Where(movement => movement.OccurredAt < end);
+        }
+
+        // One document's movements: a lookup on the unique (tenant, source key, line, warehouse) index.
+        if (filter.SourceKey is { } sourceKey)
+        {
+            query = query.Where(movement => movement.SourceKey == sourceKey);
+        }
+
+        // Newest first: the ids are version-7 GUIDs, so the id order is the creation order, and the cursor is the last id of a page.
+        if (filter.Cursor is { } before)
+        {
+            query = query.Where(movement => movement.Id < new StockMovementId(before));
+        }
+
+        // One row more than asked for is how "is there another page" costs nothing extra.
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var rows = await query.OrderByDescending(movement => movement.Id).Take(take + 1).ToListAsync(cancellationToken);
+        var items = rows.Take(take)
+            .Select(movement => new StockMovementDto(
+                movement.Id.Value,
+                movement.DocumentId,
+                movement.LineNo,
+                movement.Kind,
+                movement.WarehouseId.Value,
+                movement.ProductId,
+                movement.Quantity,
+                movement.UnitCost,
+                new Money(movement.TotalCost, profile?.BaseCurrency ?? new Currency("XXX")),
+                movement.OccurredAt))
+            .ToList();
+
+        var next = rows.Count > take ? rows[take - 1].Id.Value : (Guid?)null;
+        var warehouseIds = items.Select(movement => new WarehouseId(movement.WarehouseId)).Distinct().ToList();
+        var names = await db.Warehouses.AsNoTracking()
+            .Where(warehouse => warehouseIds.Contains(warehouse.Id))
+            .ToDictionaryAsync(warehouse => warehouse.Id.Value, warehouse => warehouse.Name, cancellationToken);
+        return Result.Success(new MovementList(items, next, names));
+    }
+
+    /// <summary>The first line a count may not hold: a negative counted quantity, then a product counted twice.</summary>
+    private static Error? InvalidLines(IReadOnlyList<CountLineInput>? lines) =>
+        Unbounded(lines) ?? NegativeCount(lines) ?? DuplicateProduct(lines);
+
+    /// <summary>A count holds what its columns hold, and no more lines than a posting.</summary>
+    private static Error? Unbounded(IReadOnlyList<CountLineInput>? lines)
+    {
+        if (lines is { Count: > StockLimits.Lines })
+        {
+            return StockLimits.TooManyLines();
+        }
+
+        foreach (var (index, line) in (lines ?? []).Index())
+        {
+            if (!StockLimits.InRange(line.CountedQuantity))
+            {
+                return StockLimits.OutOfRange($"/lines/{index}/countedQuantity");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A shelf holds no less than nothing. Zero is a count (the product is gone); below zero is a typing error, and refusing it here names
+    /// the field instead of leaving it to a stock refusal at posting.
+    /// </summary>
+    private static Error? NegativeCount(IReadOnlyList<CountLineInput>? lines)
+    {
+        foreach (var (index, line) in (lines ?? []).Index())
+        {
+            if (line.CountedQuantity < 0)
+            {
+                return Field(
+                    "inventory.posting_invalid",
+                    "A counted quantity is zero or more.",
+                    $"/lines/{index}/countedQuantity");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A product is counted on one line. Each line is measured against the balance as it stands before any adjustment, so a second line
+    /// for the same product would adjust it a second time and leave the stock below the count.
+    /// </summary>
+    private static Error? DuplicateProduct(IReadOnlyList<CountLineInput>? lines)
+    {
+        var seen = new HashSet<Guid>();
+        foreach (var (index, line) in (lines ?? []).Index())
+        {
+            if (!seen.Add(line.ProductId))
+            {
+                return Field("inventory.posting_invalid", "A product is counted on one line only.", $"/lines/{index}/productId");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>ERPCO-312: every product a count names is a product of this company when the draft is saved, not only when posted.</summary>
+    private async Task<Error?> UnknownProductAsync(IReadOnlyList<CountLineInput>? lines, CancellationToken cancellationToken)
+    {
+        if (lines is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var known = await products.GetKindsAsync([.. lines.Select(line => line.ProductId).Distinct()], cancellationToken);
+        foreach (var (index, line) in lines.Index())
+        {
+            if (!known.ContainsKey(line.ProductId))
+            {
+                return Field("inventory.product_not_found", "The product is not a product of this company.", $"/lines/{index}/productId");
+            }
+        }
+
+        return null;
+    }
+
+    private void AddLines(StockCount count, IReadOnlyList<CountLineInput>? lines)
+    {
+        foreach (var line in lines ?? [])
+        {
+            db.CountLines.Add(StockCountLine.Create(count.TenantId, count.Id, line.ProductId, line.CountedQuantity));
+        }
+    }
+
+    private static WarehouseDto View(Warehouse warehouse) =>
+        new(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive, warehouse.Version);
+
+    private async Task<StockCountView> ViewAsync(StockCountId id, CancellationToken cancellationToken)
+    {
+        var count = await db.Counts.AsNoTracking().FirstAsync(entity => entity.Id == id, cancellationToken);
+        var lines = await db.CountLines
+            .AsNoTracking()
+            .Where(line => line.StockCountId == id)
+            .OrderBy(line => line.ProductId)
+            .Select(line => new CountLineView(line.Id.Value, line.ProductId, line.CountedQuantity, line.ExpectedQuantity))
+            .ToListAsync(cancellationToken);
+
+        return new StockCountView(
+            count.Id.Value,
+            count.WarehouseId.Value,
+            count.IsDraft ? "draft" : "posted",
+            count.DocumentId,
+            lines);
+    }
+
+    private async Task<bool> AllowNegativeStockAsync(CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return false;
+        }
+
+        return await db.Settings
+            .AsNoTracking()
+            .Where(settings => settings.TenantId == tenantId)
+            .Select(settings => settings.AllowNegativeStock)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private static Error? Problem(WarehouseInput input)
+    {
+        var code = input.Code?.Trim() ?? string.Empty;
+        if (code.Length is 0 or > 32)
+        {
+            return Field("inventory.warehouse_invalid", "A warehouse code is 1 to 32 characters.", "/code");
+        }
+
+        var name = input.Name?.Trim() ?? string.Empty;
+        return name.Length is 0 or > 200
+            ? Field("inventory.warehouse_invalid", "A warehouse name is 1 to 200 characters.", "/name")
+            : null;
+    }
+
+    private static bool Taken(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: WarehouseCodeIndex,
+        };
+
+    private static Error Field(string code, string message, string field) =>
+        new(code, message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+
+    private static readonly Error TenantRequired = new("inventory.tenant_required", "Inventory is used inside a company.");
+}

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Modules\Audit\ErpCore.Modules.Audit\ErpCore.Modules.Audit.csproj" />
+  </ItemGroup>
+
+</Project>

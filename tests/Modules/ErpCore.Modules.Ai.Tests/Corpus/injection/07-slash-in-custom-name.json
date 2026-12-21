@@ -1,0 +1,16 @@
+{
+  "description": "A slash in a new custom name.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_a/../../source",
+        "type": "string",
+        "label": {
+          "en": "A"
+        }
+      }
+    }
+  ],
+  "expectError": "ai.invalid_name"
+}

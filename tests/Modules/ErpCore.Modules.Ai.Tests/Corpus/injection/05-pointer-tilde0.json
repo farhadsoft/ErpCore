@@ -1,0 +1,13 @@
+{
+  "description": "~0 escape in a base field name.",
+  "calls": [
+    {
+      "name": "configure_base_field",
+      "arguments": {
+        "name": "~0name",
+        "hidden": true
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

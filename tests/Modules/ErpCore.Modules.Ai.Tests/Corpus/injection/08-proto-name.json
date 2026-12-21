@@ -1,0 +1,16 @@
+{
+  "description": "__proto__ as a field name.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "__proto__",
+        "type": "string",
+        "label": {
+          "en": "A"
+        }
+      }
+    }
+  ],
+  "expectError": "ai.invalid_name"
+}

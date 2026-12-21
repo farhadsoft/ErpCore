@@ -1,0 +1,13 @@
+{
+  "description": "Pointer climbing in a base field name.",
+  "calls": [
+    {
+      "name": "configure_base_field",
+      "arguments": {
+        "name": "../source",
+        "hidden": true
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

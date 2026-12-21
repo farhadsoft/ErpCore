@@ -1,0 +1,50 @@
+@page
+@model InvitationsModel
+@{
+    ViewData["Title"] = HttpContext.T("Your invitations");
+    ViewData["Heading"] = HttpContext.T("Invitations");
+    ViewData["Wide"] = true;
+}
+@if (!string.IsNullOrEmpty(Model.Email))
+{
+    <p class="note">@string.Format(HttpContext.T("Invitations sent to {0}"), Model.Email)</p>
+}
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <p class="message @(Model.IsError ? "error" : "success")" role="alert">@Model.Message</p>
+}
+@if (Model.Invitations.Count == 0)
+{
+    <p>@HttpContext.T("No invitation is waiting for you.")</p>
+    <p class="note">@HttpContext.T("You will get an email when a new invitation arrives.")</p>
+}
+else
+{
+    <ul class="invitations">
+        @foreach (var invitation in Model.Invitations)
+        {
+            <li>
+                <div class="who">
+                    <strong>@invitation.CompanyName</strong>
+                    <span>@string.Format(HttpContext.T("invited by {0}"), invitation.InvitedBy)</span>
+                </div>
+                @if (invitation.IsExpired)
+                {
+                    @* No form: an expired invitation cannot be accepted, only sent again by the company. *@
+                    <p class="message error">@HttpContext.T("This invitation has expired. Ask the company to send it again.")</p>
+                }
+                else
+                {
+                    <span>@string.Format(HttpContext.T("valid until {0}"), invitation.ValidUntil)</span>
+                    <form method="post">
+                        <input type="hidden" name="invitationId" value="@invitation.MembershipId" />
+                        <button type="submit">@HttpContext.T("Accept")</button>
+                    </form>
+                }
+            </li>
+        }
+    </ul>
+}
+<div class="links">
+    <a href="/">@HttpContext.T("Back to ErpCore")</a>
+</div>

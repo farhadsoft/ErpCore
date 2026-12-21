@@ -1,0 +1,13 @@
+name: ErpCore CodeQL config
+# Analyse shipped code only. Tests, generated files, build output and vendored packages are left out: their findings are noise.
+paths-ignore:
+  - "**/tests"
+  - "**/node_modules"
+  - "**/dist"
+  - "**/bin"
+  - "**/obj"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - TestResults
+  - mcp-results

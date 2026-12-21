@@ -1,0 +1,50 @@
+using System.Text.Json.Nodes;
+using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Http;
+
+namespace ErpCore.Modules.Metadata.Endpoints;
+
+/// <summary>
+/// The one place that turns a metadata <see cref="Error"/> into an RFC 7807 problem: a missing entity, record or version is a 404, a
+/// write that lost against another writer is a 409, and everything else is the caller's mistake (400). The code travels in the
+/// <c>code</c> extension so the SPA can react to it.
+/// </summary>
+internal static class MetadataProblems
+{
+    public static IResult Failure(Error error)
+    {
+        var status = error.Code switch
+        {
+            "metadata.entity_not_found" or "metadata.version_not_found" or "metadata.record_not_found" =>
+                StatusCodes.Status404NotFound,
+            "metadata.overlay_stale" or "metadata.record_stale" => StatusCodes.Status409Conflict,
+            "parties.tax_id_taken" or "catalog.code_taken" => StatusCodes.Status409Conflict,
+            "metadata.forbidden" => StatusCodes.Status403Forbidden,
+            _ => StatusCodes.Status400BadRequest,
+        };
+
+        var extensions = new Dictionary<string, object?>();
+        foreach (var (key, value) in error.Extensions ?? new Dictionary<string, object?>())
+        {
+            extensions[key] = value;
+        }
+
+        extensions["code"] = error.Code;
+        if (error.Fields is { Count: > 0 } fields)
+        {
+            extensions["errors"] = fields;
+        }
+
+        return Results.Problem(statusCode: status, title: error.Message, extensions: extensions);
+    }
+
+    /// <summary>
+    /// A caller without <paramref name="permission"/>: a 403 with a code, so the page can word it in the app language. The
+    /// missing permission travels in the <c>permission</c> extension for API callers; the page does not show it.
+    /// </summary>
+    public static IResult Forbidden(string permission) =>
+        Failure(new Error(
+            "metadata.forbidden",
+            $"You do not have the permission '{permission}'.",
+            Extensions: new Dictionary<string, object?> { ["permission"] = permission }));
+}

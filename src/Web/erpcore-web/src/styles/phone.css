@@ -1,0 +1,1053 @@
+/*
+ * The phone layout (UI redesign v1, step 10): the shell's menu, journals as cards, the document form and the selection
+ * window over the whole screen. Everything here is under one width; a wide screen is not touched.
+ */
+.phone-menu-button {
+  display: none;
+}
+
+.document-primary {
+  display: contents;
+}
+
+@media screen and (max-width: 600px) {
+  /* Shell: the header is the menu button, the logo and the search; the rest of it is in the menu. */
+  .topbar {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+    min-height: 52px;
+  }
+
+  .phone-menu-button,
+  .phone-menu-close {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-1);
+    background: transparent;
+    box-shadow: none;
+    color: var(--on-chrome);
+    cursor: pointer;
+  }
+
+  .topbar-start {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .topbar-end {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    width: auto;
+    min-width: 0;
+  }
+
+  .topbar .section-bar,
+  .topbar-end > :not(.search),
+  .app-shell > .window-strip,
+  .app-columns > .side-nav,
+  .app-shell > .status-bar {
+    display: none;
+  }
+
+  .phone-menu-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: var(--overlay);
+  }
+
+  .phone-menu {
+    width: min(20rem, 86%);
+    height: 100%;
+    overflow: auto;
+    background: var(--surface);
+    box-shadow: var(--elevation-2);
+  }
+
+  .phone-menu-dialog {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    outline: none;
+  }
+
+  .phone-menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+    border-block-end: 2px solid var(--mark);
+    background: var(--chrome);
+    color: var(--on-chrome);
+  }
+
+  .phone-menu-company:empty {
+    display: none;
+  }
+
+  .phone-menu-company {
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .phone-menu-company .company {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .phone-menu-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--space-4);
+    border: 0;
+    border-block-end: 1px solid var(--rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-15);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .phone-menu-section[aria-current='page'],
+  .phone-menu-section[data-current] {
+    font-weight: 600;
+  }
+
+  .phone-menu .side-nav {
+    border: 0;
+    border-block-end: 1px solid var(--rule);
+    padding: var(--space-2) 0;
+  }
+
+  .phone-menu .nav-item {
+    min-height: 44px;
+    padding-inline-start: var(--space-6);
+    font-size: var(--text-15);
+  }
+
+  .phone-menu .window-strip {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+  }
+
+  .phone-menu .window-tab {
+    justify-content: space-between;
+  }
+
+  .phone-menu .window-open {
+    flex: 1;
+    min-height: 44px;
+    text-align: start;
+  }
+
+  .phone-menu-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-block-start: auto;
+    padding: var(--space-3) var(--space-4);
+    background: var(--chrome);
+    color: var(--on-chrome);
+  }
+
+  .phone-menu-foot .user-name {
+    display: inline;
+    overflow: hidden;
+    max-width: 12rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The bar at the foot of a journal ("Yarat") and of a document form ("Keçir və bağla", "Yadda saxla"). */
+  .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar .journal-button.primary),
+  .records.document:has(.document-primary > button:not([aria-disabled='true'])) {
+    padding-block-end: 76px;
+  }
+
+  .records.journal .list-toolbar .journal-button.primary,
+  .document .list-toolbar .document-primary:has(> button:not([aria-disabled='true'])) {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-end: var(--space-3);
+    z-index: 5;
+  }
+
+  .records.journal .list-toolbar .journal-button.primary {
+    min-height: 48px;
+    box-shadow: var(--elevation-2);
+  }
+
+  .document .list-toolbar .document-primary:has(> button:not([aria-disabled='true'])) {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-2);
+    background: var(--surface);
+    box-shadow: var(--elevation-2);
+  }
+
+  .document .list-toolbar .document-primary:has(> button:not([aria-disabled='true'])) > button {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  /* Filters two to a row, each under its label. */
+  .journal-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: var(--space-2);
+  }
+
+  .journal-filters > label,
+  .journal-filter-reference,
+  .journal-filters .journal-search {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .journal-filters :is(select, input, .journal-button) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .journal-filter-reference input {
+    flex: 1;
+    inline-size: 100%;
+  }
+
+  .journal-filter-reference .picker-row .journal-button {
+    flex: none;
+    width: 44px;
+    padding: 0;
+  }
+
+  .journal-filters .journal-count {
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin: 0;
+  }
+
+  /* Journals: each row is a card. The header stays for a screen reader. */
+  .journal .journal-table[data-cards],
+  .journal .journal-table[data-cards] :is(tbody, tfoot),
+  .document-lines[data-cards],
+  .document-lines[data-cards] tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .journal .journal-table[data-cards] thead,
+  .document-lines[data-cards] thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .journal .journal-table[data-cards] tbody tr {
+    display: grid;
+    grid-auto-flow: row dense;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .journal .journal-table[data-cards] tbody td {
+    grid-column: 1;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .journal .journal-table[data-cards] tbody td[data-card='title'] {
+    grid-row: 1;
+    font-size: var(--text-15);
+    font-weight: 600;
+  }
+
+  .journal .journal-table[data-cards] tbody td[data-card='aside'] {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    color: var(--ink-3);
+  }
+
+  .journal .journal-table[data-cards] tbody td[data-card='amount'] {
+    grid-column: 2;
+    justify-self: end;
+    font-size: var(--text-15);
+    font-weight: 600;
+  }
+
+  /* Once the title and amount rows are filled, later cells use the full card width so a long value does not drop below its label. */
+  .journal .journal-table[data-cards] tbody td[data-label]:not([data-card]) ~ td[data-label]:not([data-card]) {
+    grid-column: 1 / -1;
+  }
+
+  /* The first plain cell reads by itself (the counterparty); the ones after it name their column. */
+  .journal .journal-table[data-cards] tbody td[data-label]:not([data-card]) ~ td[data-label]:not([data-card])::before,
+  .journal .journal-table[data-cards] tbody tr:has(td[data-card='amount'] ~ td[data-card='amount']) td[data-card='amount']::before {
+    content: attr(data-label) ': ';
+    color: var(--ink-3);
+    font-weight: 400;
+  }
+
+  .journal .journal-table[data-cards] tbody td:is([data-card='skip'], [data-empty]):not([data-card='title']) {
+    display: none;
+  }
+
+  .journal .journal-table[data-cards] tbody td.state-cell {
+    order: 1;
+    grid-column: 1 / -1;
+    width: auto;
+  }
+
+  .journal .journal-table[data-cards] .state-cell .visually-hidden {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip: auto;
+    clip-path: none;
+  }
+
+  .journal .journal-table[data-cards] tfoot tr {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .journal .journal-table[data-cards] tfoot :is(td, th) {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .journal .journal-table[data-cards] tfoot td:empty {
+    display: none;
+  }
+
+  /* Document form: a field under its label, a line as a card. */
+  .document-fields {
+    padding: var(--space-3);
+  }
+
+  .document-fields > :is(label, div) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .document-fields :is(input, select) {
+    min-height: 44px;
+  }
+
+  .line-position {
+    display: none;
+  }
+
+  .document .document-lines[data-cards] tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .document .document-lines[data-cards] tbody td {
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+
+  .document-lines[data-cards] tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--text-13);
+  }
+
+  .document-lines[data-cards] tbody td[data-card='index'] {
+    display: none;
+  }
+
+  .document-lines[data-cards] tbody td[data-card='title'] {
+    grid-column: 1 / -1;
+  }
+
+  .document-lines[data-cards] tbody td[data-card='total'] {
+    font-weight: 600;
+  }
+
+  .document-lines[data-cards] td :is(input, select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+  }
+
+  /* The totals under the lines say it, with their names. */
+  .document-lines[data-cards] tfoot {
+    display: none;
+  }
+
+  .document-foot > .document-totals {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: space-between;
+  }
+
+  /* The selection window covers the screen. */
+  .modal-overlay:has(> .modal.selection) {
+    padding: 0;
+  }
+
+  .modal.selection {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .modal.selection :is(.selection-dialog, .selection-window) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* The box around the rows (and the groups, when the list has them) takes what is left, so the answers sit at the foot. */
+  .modal.selection .selection-window > :is(div:not([class]), .selection-browse) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .modal.selection .selection-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .selection-find {
+    flex: 1 1 100%;
+    order: -1;
+    margin: 0;
+  }
+
+  .selection-find > span {
+    display: none;
+  }
+
+  .selection-search {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .modal.selection .selection-rows {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+  .selection-rows thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .selection-rows table,
+  .selection-rows tbody {
+    display: block;
+  }
+
+  .selection-rows tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 var(--space-3);
+    min-height: 52px;
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .selection-rows tbody td {
+    padding: 0;
+    border: 0;
+    color: var(--ink-3);
+    font-size: var(--text-13);
+  }
+
+  .selection-rows tbody td.selection-name {
+    order: -1;
+    flex: 1 1 100%;
+    color: var(--ink);
+    font-size: var(--text-15);
+  }
+
+  .selection-answers {
+    flex: 1 1 100%;
+  }
+
+  .selection-answers > * {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  /* A card with three figures or more has no room for them beside its text: they go under it, each with its name. */
+  .journal .journal-table[data-cards] tbody tr:has(td[data-card='amount'] ~ td[data-card='amount'] ~ td[data-card='amount']) td[data-card='amount'] {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  /* Members: an address is long, so it has the card's first line to itself and the status comes under the roles. */
+  .members .journal-table[data-cards] tbody td[data-card='title'] {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+
+  .members .journal-table[data-cards] tbody td[data-card='aside'] {
+    grid-row: auto;
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .members .journal-table[data-cards] tbody td.member-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    grid-column: 1 / -1;
+  }
+
+  .members .journal-table[data-cards] tbody td.member-actions:empty {
+    display: none;
+  }
+
+  .members .journal-table .journal-button {
+    min-height: 44px;
+  }
+
+  /* A line's figure stays on one line; the name over it, "Vahidin maya dəyəri (ƏDV-siz)", may take two. */
+  .document-lines[data-cards] tbody td[data-label] {
+    min-width: 0;
+  }
+
+  .document-lines[data-cards] tbody td[data-label]::before {
+    white-space: normal;
+  }
+
+  /* A list that stays a table keeps each column's name on one line and scrolls sideways. */
+  .journal .journal-table:not([data-cards]) thead th,
+  .report-page .report-paper thead th,
+  .report-page .report-paper tr.group button {
+    white-space: nowrap;
+  }
+
+  /* A report's title has the line to itself, and what follows it is not broken in two. */
+  .report-page .journal-heading {
+    flex-wrap: wrap;
+  }
+
+  .report-page .journal-heading > span {
+    white-space: nowrap;
+  }
+
+  /* Settings: every tab is on screen, on as many lines as that takes. */
+  .settings .document-tabs {
+    flex-wrap: wrap;
+  }
+
+  .settings .document-tabs [role='tab'] {
+    white-space: nowrap;
+  }
+
+  /* A catalogue card (customer, supplier, product): the title may use more than one line, and each field is name above box. */
+  .records.product-card > .journal-heading {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .records.product-card > .journal-heading .tag {
+    white-space: nowrap;
+  }
+
+  .product-card .card-form .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-card .card-form .field-error {
+    grid-column: 1;
+  }
+
+  .product-card .card-form .field > :is(input:not([type='checkbox']), select),
+  .product-card .card-form .money input {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+
+  .product-card .card-form .field > :is(input:not([type='checkbox']), select) {
+    width: 100%;
+  }
+
+  /* The amount and its currency share the line; neither may be wider than what is left of it. */
+  .product-card .card-form .money input {
+    min-width: 0;
+  }
+
+  /* The "..." beside a product in a line card is as tall as the box next to it. */
+  .document-lines[data-cards] td .picker-row > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Phone sweep 3. Targets of their own are 40 px each way (44 where a card already says so). */
+  .home-link,
+  .report-tabs button,
+  .report-page .report-paper tr.group button,
+  .settings .document-tabs [role='tab'],
+  .document .document-tabs [role='tab'],
+  .dashboard .dashboard-link,
+  .journal-number,
+  .audit-toggle,
+  .settings-file input {
+    min-height: 40px;
+  }
+
+  .journal-number,
+  .audit-toggle,
+  .home-card-heading .home-link {
+    min-width: 40px;
+  }
+
+  .dashboard .dashboard-link,
+  .journal-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .picker-row > button {
+    min-width: 40px;
+  }
+
+  /* A checkbox or radio is picked by its whole name, one row of 40 px. */
+  label:has(> input:is([type='checkbox'], [type='radio'])) {
+    min-height: 40px;
+    align-items: center;
+  }
+
+  /* A card with more than one figure (a stock movement) lists them like its other lines: label, then value, full width. */
+  .journal .journal-table[data-cards] tbody tr:has(td[data-card='amount'] ~ td[data-card='amount']) td[data-card='amount'] {
+    grid-column: 1 / -1;
+    justify-self: start;
+    font-size: inherit;
+  }
+
+  /* A report's first column is its name: it keeps room to read, the figures scroll beside it. */
+  .report-page .report-paper :is(th, td):first-child {
+    min-inline-size: 9rem;
+  }
+
+  /* Audit log filters and the invitation: name over box, the box as wide as the card. */
+  .audit-filters,
+  .member-invite-fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .audit-filters label,
+  .member-invite-fields > label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+  }
+
+  /* Period on a line of its own, the two exports side by side under it. */
+  .audit .journal-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .audit .journal-toolbar-end {
+    display: flex;
+    gap: var(--space-2);
+    margin-inline-start: 0;
+  }
+
+  .audit .journal-toolbar-end .journal-button {
+    flex: 1 1 0;
+  }
+
+  .audit-filters :is(input, select),
+  .member-invite-fields > label input {
+    box-sizing: border-box;
+    inline-size: 100%;
+  }
+
+  /* Audit log: an entry is a card, its time on top, the toggle beside it; the opened changes sit under it. */
+  .audit.journal .audit-table,
+  .audit.journal .audit-table > tbody {
+    display: block;
+    inline-size: 100%;
+  }
+
+  .audit.journal .audit-table > thead {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 2px var(--space-2);
+    block-size: auto;
+    min-block-size: 44px;
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry > td {
+    display: block;
+    grid-column: 2;
+    block-size: auto;
+    min-block-size: 0;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry > td.state-cell {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    align-self: start;
+    inline-size: auto;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry > td.date {
+    font-weight: 600;
+  }
+
+  /* The record and the fields name themselves; they may wrap here, the opened card shows them all. */
+  .audit.journal .audit-table > tbody > tr.audit-entry > td:is(.audit-record-id, .audit-fields) {
+    max-inline-size: none;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry > td.audit-fields {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry > td:is(.audit-record-id, .audit-fields)::before {
+    content: attr(data-label) ': ';
+    color: var(--ink-3);
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-entry > td:is(.audit-record-id, .audit-fields):empty {
+    display: none;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-detail {
+    display: block;
+    block-size: auto;
+  }
+
+  .audit.journal .audit-table > tbody > tr.audit-detail > td {
+    display: block;
+    block-size: auto;
+    padding: var(--space-3);
+    border: 0;
+  }
+
+  .audit.journal .audit-changes {
+    inline-size: 100%;
+    table-layout: fixed;
+  }
+
+  .audit.journal .audit-changes :is(th, td) {
+    padding: var(--space-1) var(--space-2);
+    overflow-wrap: anywhere;
+    font-size: var(--text-13);
+  }
+
+  /* Studio fields: a field is a card (name over code and type, the four switches two by two, then its notes and the order buttons). */
+  .studio-fields,
+  .studio-fields > tbody {
+    display: block;
+    inline-size: 100%;
+  }
+
+  .studio-fields > thead {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .studio-fields > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: var(--space-1) var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .studio-fields > tbody > tr > td {
+    block-size: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .studio-fields td.studio-name {
+    grid-column: 1 / -1;
+    order: 0;
+  }
+
+  .studio-fields td.studio-code {
+    order: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-fields td.studio-type {
+    order: 2;
+    justify-self: end;
+    text-align: end;
+  }
+
+  .studio-fields td[data-label] {
+    display: flex;
+    order: 3;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-block-size: 40px;
+  }
+
+  .studio-fields td[data-label]::before {
+    content: attr(data-label);
+    color: var(--ink-3);
+  }
+
+  .studio-fields td.studio-note {
+    grid-column: 1 / -1;
+    order: 4;
+  }
+
+  .studio-fields td.studio-note:empty {
+    display: none;
+  }
+
+  .studio-fields td.studio-order {
+    grid-column: 1 / -1;
+    order: 5;
+    justify-self: end;
+  }
+
+  .studio-fields td.studio-order .journal-button {
+    min-inline-size: 40px;
+  }
+
+  /* The box stays 28 px; its label is the 40 px tap area. */
+  .studio-fields .studio-switch {
+    display: grid;
+    place-items: center;
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  .studio-fields input[type='checkbox'] {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    margin: 0;
+  }
+
+  /* Dashboard: the sales trend as twelve rows (month, bar, figure) instead of a drawn chart that scrolls. */
+  .dashboard .dashboard-chart {
+    display: none;
+  }
+
+  .dashboard .trend-rows {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .dashboard .trend-rows li {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr) 4rem;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 24px;
+    font-size: var(--text-13);
+  }
+
+  .dashboard .trend-rows li.current {
+    font-weight: 600;
+  }
+
+  .dashboard .trend-month {
+    color: var(--ink-3);
+  }
+
+  .dashboard .trend-track {
+    display: block;
+    block-size: 14px;
+  }
+
+  .dashboard .trend-fill {
+    display: block;
+    block-size: 100%;
+    background: var(--chrome);
+  }
+
+  .dashboard .trend-rows li.current .trend-fill {
+    background: var(--primary);
+    box-shadow: inset 0 0 0 1px var(--primary-border);
+  }
+
+  .dashboard .trend-fill.negative {
+    background: var(--red);
+  }
+
+  /* A negative figure keeps the negative colour even in the current month (as on the desktop chart). */
+  .dashboard .trend-rows li.current .trend-fill.negative {
+    background: var(--red);
+    box-shadow: none;
+  }
+
+  [data-theme='dark'] .dashboard .trend-rows li:not(.current) .trend-fill:not(.negative) {
+    background: var(--ink-3);
+  }
+
+  .dashboard .trend-figure {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Settings: the heading keeps the same distance from the header as the other pages (the default heading margin added a second gap). */
+  .settings > h2:first-child {
+    margin-block-start: 0;
+  }
+
+  /* A list bar that holds only the CSV and XLSX links needs no frame of its own. */
+  .journal-toolbar.list-toolbar:has(> .journal-toolbar-end:only-child) {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  /* Sorting in card mode: the header row becomes a row of sort buttons above the cards. Headers without a sort button stay for a screen reader only. */
+  .journal .journal-table[data-cards] thead:has(button.sort) {
+    position: static;
+    display: block;
+    inline-size: auto;
+    block-size: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .journal .journal-table[data-cards] thead:has(button.sort) tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--rule);
+    background: var(--sunken);
+  }
+
+  .journal .journal-table[data-cards] thead:has(button.sort) th {
+    block-size: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .journal .journal-table[data-cards] thead:has(button.sort) th:not(:has(button.sort)) {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .journal .journal-table[data-cards] thead button.sort {
+    min-block-size: 40px;
+    padding-inline: var(--space-3);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-2);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-13);
+  }
+
+  .journal .journal-table[data-cards] thead th:is([aria-sort='ascending'], [aria-sort='descending']) button.sort {
+    border-color: var(--primary-border);
+    font-weight: 600;
+  }
+
+  /* A group in the tree of a list (customers, suppliers, products) is a 40 px row. */
+  .group-node {
+    min-block-size: 40px;
+  }
+
+  /* The close button of a dialog is a 40 px target; the stock table of the movements dialog fits the dialog without sideways scroll. */
+  .dialog-close {
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  .movements :is(th, td) {
+    padding-inline: var(--space-1);
+  }
+}

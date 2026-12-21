@@ -1,0 +1,27 @@
+name: Feature request or idea
+description: Suggest a change or a new feature.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem do you want to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to see?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Does it touch an area that needs the owner's review?
+      description: Ledger, Identity, row-level security, Numbering, Contracts, interest or fees (see CONTRIBUTING.md).
+      options:
+        - label: Yes, or I am not sure

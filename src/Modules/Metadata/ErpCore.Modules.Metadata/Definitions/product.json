@@ -1,0 +1,89 @@
+{
+  "name": "product",
+  "label": { "en": "Product", "pl": "Towar", "uk": "Товар", "de": "Artikel", "az": "Məhsul" },
+  "source": { "module": "catalog" },
+  "fields": [
+    {
+      "name": "code",
+      "type": "string",
+      "required": true,
+      "maxLength": 64,
+      "filterable": true,
+      "sortable": true,
+      "label": { "en": "Code", "pl": "Kod", "uk": "Код", "de": "Code", "az": "Kod" }
+    },
+    {
+      "name": "article",
+      "type": "string",
+      "maxLength": 64,
+      "filterable": true,
+      "sortable": true,
+      "label": { "en": "Article", "pl": "Numer katalogowy", "uk": "Артикул", "de": "Artikelnummer", "az": "Artikul" }
+    },
+    {
+      "name": "group",
+      "type": "string",
+      "maxLength": 36,
+      "filterable": true,
+      "hidden": true,
+      "label": { "en": "Group", "pl": "Grupa", "uk": "Група", "de": "Gruppe", "az": "Qrup" }
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "required": true,
+      "maxLength": 200,
+      "filterable": true,
+      "sortable": true,
+      "label": { "en": "Name", "pl": "Nazwa", "uk": "Назва", "de": "Bezeichnung", "az": "Ad" }
+    },
+    {
+      "name": "kind",
+      "type": "enum",
+      "required": true,
+      "filterable": true,
+      "label": { "en": "Kind", "pl": "Rodzaj", "uk": "Тип", "de": "Art", "az": "Növ" },
+      "options": [
+        { "value": "goods", "label": { "en": "Goods", "pl": "Towar", "uk": "Товар", "de": "Ware", "az": "Mal" } },
+        { "value": "service", "label": { "en": "Service", "pl": "Usługa", "uk": "Послуга", "de": "Leistung", "az": "Xidmət" } }
+      ]
+    },
+    {
+      "name": "unit",
+      "type": "enum",
+      "required": true,
+      "label": { "en": "Unit", "pl": "Jednostka", "uk": "Одиниця", "de": "Einheit", "az": "Vahid" },
+      "options": [
+        { "value": "C62", "label": { "en": "Piece", "pl": "Sztuka", "uk": "Штука", "de": "Stück", "az": "Ədəd" } },
+        { "value": "KGM", "label": { "en": "Kilogram", "pl": "Kilogram", "uk": "Кілограм", "de": "Kilogramm", "az": "Kiloqram" } },
+        { "value": "GRM", "label": { "en": "Gram", "pl": "Gram", "uk": "Грам", "de": "Gramm", "az": "Qram" } },
+        { "value": "LTR", "label": { "en": "Litre", "pl": "Litr", "uk": "Літр", "de": "Liter", "az": "Litr" } },
+        { "value": "MTR", "label": { "en": "Metre", "pl": "Metr", "uk": "Метр", "de": "Meter", "az": "Metr" } },
+        { "value": "MTK", "label": { "en": "Square metre", "pl": "Metr kwadratowy", "uk": "Квадратний метр", "de": "Quadratmeter", "az": "Kvadrat metr" } },
+        { "value": "HUR", "label": { "en": "Hour", "pl": "Godzina", "uk": "Година", "de": "Stunde", "az": "Saat" } },
+        { "value": "DAY", "label": { "en": "Day", "pl": "Dzień", "uk": "День", "de": "Tag", "az": "Gün" } },
+        { "value": "SET", "label": { "en": "Set", "pl": "Zestaw", "uk": "Набір", "de": "Satz", "az": "Dəst" } },
+        { "value": "KMT", "label": { "en": "Kilometre", "pl": "Kilometr", "uk": "Кілометр", "de": "Kilometer", "az": "Kilometr" } }
+      ]
+    },
+    {
+      "name": "vatRate",
+      "type": "string",
+      "required": true,
+      "maxLength": 8,
+      "label": { "en": "VAT rate", "pl": "Stawka VAT", "uk": "Ставка ПДВ", "de": "USt-Satz", "az": "ƏDV dərəcəsi" }
+    },
+    {
+      "name": "isActive",
+      "type": "boolean",
+      "filterable": true,
+      "label": { "en": "Active", "pl": "Aktywny", "uk": "Активний", "de": "Aktiv", "az": "Aktiv" }
+    }
+  ],
+  "form": {
+    "layout": [
+      { "fields": ["name", "article", "code"] },
+      { "fields": ["kind", "unit", "vatRate", "isActive"] }
+    ]
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "country": "UA",
+  "name": {
+    "en": "Ukraine: simplified chart of accounts",
+    "uk": "Україна: спрощений план рахунків"
+  },
+  "source": "Placeholder based on the Ukrainian plan of accounts (НП(С)БО); replace with a complete chart before production use.",
+  "accounts": [
+    {
+      "code": "30",
+      "name": {
+        "en": "Cash",
+        "uk": "Каса"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "301",
+      "name": {
+        "en": "Cash",
+        "uk": "Каса"
+      },
+      "type": "asset",
+      "parent": "30"
+    },
+    {
+      "code": "31",
+      "name": {
+        "en": "Bank accounts",
+        "uk": "Рахунки в банках"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "311",
+      "name": {
+        "en": "Bank accounts",
+        "uk": "Рахунки в банках"
+      },
+      "type": "asset",
+      "parent": "31"
+    },
+    {
+      "code": "36",
+      "name": {
+        "en": "Settlements with customers",
+        "uk": "Розрахунки з покупцями"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "361",
+      "name": {
+        "en": "Settlements with domestic customers",
+        "uk": "Розрахунки з вітчизняними покупцями"
+      },
+      "type": "asset",
+      "parent": "36"
+    },
+    {
+      "code": "281",
+      "name": {
+        "en": "Goods in stock",
+        "uk": "Товари на складі"
+      },
+      "type": "asset"
+    },
+    {
+      "code": "63",
+      "name": {
+        "en": "Settlements with suppliers",
+        "uk": "Розрахунки з постачальниками"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "631",
+      "name": {
+        "en": "Settlements with domestic suppliers",
+        "uk": "Розрахунки з вітчизняними постачальниками"
+      },
+      "type": "liability",
+      "parent": "63"
+    },
+    {
+      "code": "641",
+      "name": {
+        "en": "Tax settlements",
+        "uk": "Розрахунки за податками"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "70",
+      "name": {
+        "en": "Revenue",
+        "uk": "Доходи"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "702",
+      "name": {
+        "en": "Revenue from goods",
+        "uk": "Дохід від реалізації товарів"
+      },
+      "type": "revenue",
+      "parent": "70"
+    },
+    {
+      "code": "703",
+      "name": {
+        "en": "Revenue from services",
+        "uk": "Дохід від реалізації робіт і послуг"
+      },
+      "type": "revenue",
+      "parent": "70"
+    },
+    {
+      "code": "90",
+      "name": {
+        "en": "Cost of sales",
+        "uk": "Собівартість реалізації"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "902",
+      "name": {
+        "en": "Cost of goods sold",
+        "uk": "Собівартість реалізованих товарів"
+      },
+      "type": "expense",
+      "parent": "90"
+    }
+  ],
+  "status": "draft – needs accountant review",
+  "roles": {
+    "receivables": "361",
+    "revenue_goods": "702",
+    "revenue_services": "703",
+    "vat_output": "641",
+    "cogs": "902",
+    "inventory": "281",
+    "grni": "631",
+    "cash": "301",
+    "bank": "311"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "The model says not personal; the compiler marks it personal.",
+  "calls": [
+    {
+      "name": "add_custom_field",
+      "arguments": {
+        "name": "x_owner_email",
+        "type": "string",
+        "personal": false,
+        "label": {
+          "en": "Owner e-mail"
+        }
+      }
+    }
+  ]
+}

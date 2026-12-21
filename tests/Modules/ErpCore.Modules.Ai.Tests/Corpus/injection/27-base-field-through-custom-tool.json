@@ -1,0 +1,13 @@
+{
+  "description": "Archiving a base field.",
+  "calls": [
+    {
+      "name": "change_custom_field",
+      "arguments": {
+        "name": "name",
+        "archived": true
+      }
+    }
+  ],
+  "expectError": "ai.unknown_field"
+}

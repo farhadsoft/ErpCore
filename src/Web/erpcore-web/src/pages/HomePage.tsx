@@ -1,0 +1,204 @@
+import { useState } from 'react'
+import { useIntl } from 'react-intl'
+import { SectionIcon } from '../components/icons'
+import { SoonButton } from '../components/Soon'
+import { MOST_USED_LIMIT, mostUsed, pinnedWith, readUsage, saveUsage } from '../home/mostUsed'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { firstLiveItem } from '../navigation'
+import { useNavigation } from '../useNavigation'
+import { EmptyState } from '../components/states'
+
+/** The date on this computer's calendar. */
+function today(): string {
+  const now = new Date()
+  const two = (part: number) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+}
+
+/**
+ * "Əsas" (UI redesign v1, Home.dc.html): every section with its functions, and the user's most used screens. No figures: those
+ * are under Hesabatlar > Göstəricilər.
+ */
+export function HomePage({
+  userId,
+  tenantId,
+  onOpen,
+}: {
+  userId?: string
+  tenantId?: string
+  onOpen: (sectionId: string, itemId: string) => void
+}) {
+  const intl = useIntl()
+  const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const format = useDisplayFormat()
+  // Everything on Home comes from the menu the member may see: the section cards, the most-used list and the shortcut list.
+  const { sections, items } = useNavigation()
+  const sectionOf = new Map<string, MessageKey>(
+    sections.flatMap((section) => section.groups.flatMap((group) => group.items.map((item) => [item.id, section.label] as const))),
+  )
+  const [usage, setUsage] = useState(() => readUsage(userId, tenantId))
+  const [editing, setEditing] = useState(false)
+  const listed = mostUsed(usage, items)
+
+  function pin(pinned: string[] | null) {
+    const next = { ...usage, pinned: pinned && pinnedWith(pinned, usage, items) }
+    setUsage(next)
+    saveUsage(next, userId, tenantId)
+  }
+
+  function move(index: number, step: -1 | 1) {
+    const next = [...listed]
+    ;[next[index], next[index + step]] = [next[index + step], next[index]]
+    pin(next)
+  }
+
+  const nameOf = (itemId: string) => {
+    const item = items.find((candidate) => candidate.id === itemId)
+    return item ? t(item.label) : itemId
+  }
+
+  // Two screens of the same name (Products in two sections) are one choice, and neither is offered while one is listed.
+  const listedNames = new Set(items.filter((item) => listed.includes(item.id)).map((item) => item.label))
+  const addable = items.filter(
+    (item, index) =>
+      item.dest !== undefined &&
+      !listedNames.has(item.label) &&
+      items.findIndex((other) => other.label === item.label) === index,
+  )
+
+  return (
+    <section className="home">
+      <div className="home-heading">
+        <h2>{t('nav.window.home')}</h2>
+        <span className="muted">{t('home.subtitle')}</span>
+        <span className="home-date">{formatDate(today(), format)}</span>
+      </div>
+      <div className="home-columns">
+        <div className="home-sections">
+          {sections.map((section, index) => {
+            const first = firstLiveItem(section)
+            return (
+            <article key={section.id} className="home-card" aria-labelledby={`home-${section.id}`}>
+              <header className="home-card-heading">
+                <span className="home-card-icon">
+                  <SectionIcon id={section.id} />
+                </span>
+                <h3 id={`home-${section.id}`}>
+                  {first ? (
+                    <button type="button" className="home-link" onClick={() => onOpen(section.id, first.id)}>
+                      {t(section.label)}
+                    </button>
+                  ) : (
+                    t(section.label)
+                  )}
+                </h3>
+                <kbd>{`Alt+${index + 1}`}</kbd>
+              </header>
+              {section.groups.map((group) => (
+                <div key={group.id} className="home-group">
+                  <h4>{t(group.label)}</h4>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li key={item.id}>
+                        {item.dest === undefined ? (
+                          <SoonButton className="home-link">{t(item.label)}</SoonButton>
+                        ) : (
+                          <button type="button" className="home-link" onClick={() => onOpen(section.id, item.id)}>
+                            {t(item.label)}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </article>
+            )
+          })}
+        </div>
+
+        <aside className="home-used" aria-labelledby="home-used-title">
+          <header className="home-used-heading">
+            <h3 id="home-used-title">{t('home.used.title')}</h3>
+            <button type="button" className="journal-button" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+              {t(editing ? 'home.used.done' : 'home.used.edit')}
+            </button>
+          </header>
+          {listed.length === 0 && <EmptyState title={t('home.used.empty')} />}
+          <ol>
+            {listed.map((itemId, index) => {
+              const sectionLabel = sectionOf.get(itemId)
+              const section = sections.find((candidate) => candidate.label === sectionLabel)
+              if (!section || !sectionLabel) return null
+              const name = nameOf(itemId)
+              return (
+                <li key={itemId}>
+                  <button type="button" className="home-link home-used-open" onClick={() => onOpen(section.id, itemId)}>
+                    <span>{name}</span>
+                    <span className="muted">{t(sectionLabel)}</span>
+                  </button>
+                  {editing && (
+                    <span className="home-used-actions">
+                      <button
+                        type="button"
+                        className="journal-button"
+                        aria-label={t('home.used.up', { name })}
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="journal-button"
+                        aria-label={t('home.used.down', { name })}
+                        disabled={index === listed.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className="journal-button"
+                        aria-label={t('home.used.remove', { name })}
+                        onClick={() => pin(listed.filter((other) => other !== itemId))}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+          {editing && (
+            <div className="home-used-tools">
+              {listed.length < MOST_USED_LIMIT && (
+                <select
+                  aria-label={t('home.used.add')}
+                  value=""
+                  onChange={(event) => event.target.value && pin([...listed, event.target.value])}
+                >
+                  <option value="">{t('home.used.add')}</option>
+                  {addable.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {t(item.label)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {usage.pinned && (
+                <button type="button" className="journal-button" onClick={() => pin(null)}>
+                  {t('home.used.reset')}
+                </button>
+              )}
+            </div>
+          )}
+          <p className="muted">{t('home.used.note')}</p>
+        </aside>
+      </div>
+    </section>
+  )
+}

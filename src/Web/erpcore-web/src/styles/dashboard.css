@@ -1,0 +1,182 @@
+/* Key figures (design "Dashboard"). */
+
+.dashboard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
+  font-size: var(--text-13);
+}
+
+.dashboard-head h2 {
+  margin: 0;
+  margin-inline-end: auto;
+}
+
+.dashboard-head label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dashboard .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.dashboard .tile,
+.dashboard-card {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  font-size: var(--text-13);
+}
+
+.dashboard .tile p {
+  margin: var(--space-1) 0 0;
+}
+
+.dashboard .tile .kpi {
+  font-size: var(--text-21);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard .dashboard-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dashboard-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.dashboard-trend {
+  flex: 3 1 28rem;
+  min-inline-size: 0;
+}
+
+.dashboard-side {
+  display: grid;
+  flex: 2 1 18rem;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.dashboard-card h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-14);
+}
+
+.dashboard-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.dashboard-attention {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-attention li {
+  display: flex;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--rule);
+}
+
+.dashboard-attention strong {
+  min-inline-size: 2ch;
+  text-align: end;
+}
+
+.dashboard-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.dashboard-table :is(th, td) {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--rule);
+  font-weight: 400;
+  text-align: start;
+}
+
+.dashboard-table thead th,
+.dashboard-table tfoot :is(th, td) {
+  background: var(--sunken);
+  font-weight: 600;
+}
+
+.dashboard-table .amount {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* The chart keeps a readable size and scrolls sideways where the screen is narrower. */
+.dashboard-chart {
+  overflow-x: auto;
+}
+
+.dashboard .trend {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 34rem;
+  block-size: auto;
+}
+
+/* The months as rows: shown on a phone only (phone.css), where the drawn chart is too small to read. */
+.dashboard .trend-rows {
+  display: none;
+}
+
+.dashboard .trend .bar {
+  fill: var(--chrome);
+}
+
+.dashboard .trend .bar.current {
+  fill: var(--primary);
+  stroke: var(--primary-border);
+}
+
+.dashboard .trend .bar.negative {
+  fill: var(--red);
+}
+
+.dashboard .trend .grid {
+  stroke: var(--rule);
+}
+
+.dashboard .trend .baseline {
+  stroke: var(--rule-strong);
+}
+
+.dashboard .trend text {
+  fill: var(--ink-3);
+  font-size: 11px;
+}
+
+.dashboard .trend text.value {
+  fill: var(--ink);
+}
+
+/* The header colour is too faint for a bar on the dark surface. */
+[data-theme='dark'] .dashboard .trend .bar:not(.current, .negative) {
+  fill: var(--ink-3);
+}

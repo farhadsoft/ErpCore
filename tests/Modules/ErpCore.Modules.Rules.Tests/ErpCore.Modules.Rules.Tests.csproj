@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Modules\Rules\ErpCore.Modules.Rules\ErpCore.Modules.Rules.csproj" />
+  </ItemGroup>
+
+</Project>

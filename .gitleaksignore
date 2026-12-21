@@ -1,0 +1,8 @@
+# Synthetic test strings that gitleaks reports as false positives (GH #724).
+# Each entry is one exact finding: path:rule:line. No directory and no rule is ignored as a whole.
+# If a listed line moves, the finding returns and the scan fails: update the line number here.
+# 1. Textbook dummy JWT (header RS256 and at+jwt, sub 1234567890, made-up signature).
+tests/ErpCore.IntegrationTests/Auth/JwtInLogTests.cs:jwt:7
+tests/ErpCore.IntegrationTests/Auth/LogLeakTests.cs:jwt:8
+# 2. Marker string 'SELECT * FROM sales.documents WHERE secret' that a test asserts never reaches the screen.
+src/Web/erpcore-web/src/auth/problem.test.tsx:generic-api-key:28

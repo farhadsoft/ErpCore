@@ -1,0 +1,119 @@
+import { Fragment, type ReactNode } from 'react'
+import { useIntl } from 'react-intl'
+import { SoonButton } from '../components/Soon'
+import { useShellKey } from '../components/shellKeys'
+import { message, type MessageKey } from '../i18n/locale'
+
+/**
+ * What a toolbar action does right now. `live` runs; `off` is disabled because of the data (nothing selected, a posted document)
+ * and says why: it is `aria-disabled`, keyboard-reachable and does nothing.
+ */
+export type JournalAction =
+  /** `label` replaces the button's usual name, for a toggle such as taking a deletion mark off again. */
+  { kind: 'live'; onClick: () => void; busy?: boolean; label?: MessageKey } | { kind: 'off'; reason: string }
+
+/** A journal names only the actions it really has; the others get no button and no key. */
+export type JournalActions = {
+  create?: JournalAction
+  copy?: JournalAction
+  open?: JournalAction
+  post?: JournalAction
+  markDeleted?: JournalAction
+  print?: JournalAction
+}
+
+type ActionName = keyof JournalActions
+
+const ORDER: ReadonlyArray<readonly [ActionName, MessageKey]> = [
+  ['create', 'journal.action.create'],
+  ['copy', 'journal.action.copy'],
+  ['open', 'journal.action.open'],
+  ['post', 'journal.action.post'],
+  ['markDeleted', 'journal.action.markDeleted'],
+  ['print', 'journal.action.print'],
+]
+
+/** The keys of the actions that have one: the hint printed on the button and the `KeyboardEvent.key` that runs it. */
+const KEYS: Partial<Record<ActionName, { hint: string; key: string }>> = {
+  create: { hint: 'Ins', key: 'Insert' },
+  copy: { hint: 'F9', key: 'F9' },
+  open: { hint: 'F2', key: 'F2' },
+  markDeleted: { hint: 'Del', key: 'Delete' },
+}
+
+/** A key pressed while typing belongs to the field. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)
+
+/** The journal's button row: the actions it has, which row they act on, then the column and export slots. */
+export function JournalToolbar({
+  actions,
+  selected,
+  columns,
+  exports,
+}: {
+  actions: JournalActions
+  /** How the selected row is named, where the journal can say it. */
+  selected?: string | null
+  /** The column chooser, where the journal has one. */
+  columns?: ReactNode
+  /** The list's download links, where it has an export route. */
+  exports?: ReactNode
+}) {
+  const intl = useIntl()
+
+  useShellKey((event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isTyping(event.target)) return false
+    const name = ORDER.find(([candidate]) => KEYS[candidate]?.key === event.key)?.[0]
+    const action = name && actions[name]
+    if (!action) return false
+    if (action.kind === 'live' && !action.busy && !event.repeat) action.onClick()
+    return true
+  })
+
+  return (
+    <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={intl.formatMessage(message('journal.toolbar'))}>
+      {ORDER.map(([name, key], index) => {
+        const action = actions[name]
+        if (!action) return null
+        const shortcut = KEYS[name]
+        const className = name === 'create' ? 'journal-button primary' : 'journal-button'
+        const content = (
+          <>
+            {intl.formatMessage(message((action.kind === 'live' && action.label) || key))}
+            {shortcut && <kbd aria-hidden="true">{shortcut.hint}</kbd>}
+          </>
+        )
+        const button =
+          action.kind === 'off' ? (
+            <SoonButton className={className} reason={action.reason} shortcut={shortcut?.key}>
+              {content}
+            </SoonButton>
+          ) : (
+            <button
+              type="button"
+              className={className}
+              disabled={action.busy}
+              aria-keyshortcuts={shortcut?.key}
+              onClick={action.onClick}
+            >
+              {content}
+            </button>
+          )
+        return (
+          <Fragment key={name}>
+            {name === 'print' && ORDER.slice(0, index).some(([other]) => actions[other]) && (
+              <span className="journal-separator" aria-hidden="true" />
+            )}
+            {button}
+          </Fragment>
+        )
+      })}
+      <span className="journal-toolbar-end">
+        {selected && <span className="muted">{intl.formatMessage(message('journal.selected'), { name: selected })}</span>}
+        {columns}
+        {exports}
+      </span>
+    </div>
+  )
+}

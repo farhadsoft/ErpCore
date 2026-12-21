@@ -1,0 +1,187 @@
+using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Ledger.Application;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Ledger.Domain;
+using ErpCore.Modules.Ledger.Handlers;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Ledger.Infrastructure;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using Wolverine.EntityFrameworkCore;
+
+namespace ErpCore.Modules.Ledger.Infrastructure;
+
+/// <summary>
+/// Posts one document to the journal, in one transaction: the chart is ensured, the rules build the lines, the entry and its rows are
+/// written, <see cref="JournalEntryPosted"/> goes through the outbox and the flush commits it all. The (source type, source event id)
+/// index makes a redelivered event idempotent. A business refusal (an unmapped role, an unknown account) rolls back and is recorded in
+/// <c>posting_failures</c> for the accountant to fix and retry; an infrastructure fault is left to Wolverine.
+/// </summary>
+internal sealed partial class LedgerPostingService(
+    LedgerDbContext db,
+    ITenantContext tenant,
+    IClock clock,
+    ITenantProfileQuery profiles,
+    ChartProvisioner charts,
+    IDbContextOutbox<LedgerDbContext> outbox,
+    ILogger<LedgerPostingService> logger) : ILedgerPosting
+{
+    Task<Result> ILedgerPosting.PostAsync(SalesInvoicePosted message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.SalesInvoice, message.InvoiceId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(SalesCreditNotePosted message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.SalesCreditNote, message.CreditNoteId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(StockMoved message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.InventoryMovement, message.MovementId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(PaymentRecorded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.Payment, message.PaymentId, PostingRules.For, cancellationToken);
+
+    public async Task<Result> PostAsync<TEvent>(
+        TEvent message,
+        string sourceType,
+        Guid sourceEventId,
+        Func<TEvent, Chart, Currency, Result<JournalPosting>> build,
+        CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure(new Error("ledger.tenant_required", "The ledger posts inside a company."));
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (profile is null)
+        {
+            return Result.Failure(new Error("ledger.tenant_required", "The ledger posts inside a company."));
+        }
+
+        // The cheap idempotency check; the unique index below is the one that actually holds under a concurrent delivery.
+        if (await db.JournalEntries.AnyAsync(
+                entry => entry.SourceType == sourceType && entry.SourceEventId == sourceEventId,
+                cancellationToken))
+        {
+            return Result.Success();
+        }
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            var chart = await charts.LoadAsync(profile.CountryCode, cancellationToken);
+            if (chart.IsFailure)
+            {
+                // The refusal is recorded in a transaction of its own, so this one has to be closed first.
+                await transaction.RollbackAsync(cancellationToken);
+                return await RefuseAsync(message, tenantId, sourceType, sourceEventId, chart.Error!, cancellationToken);
+            }
+
+            var posting = build(message, chart.Value, profile.BaseCurrency);
+            if (posting.IsFailure)
+            {
+                // The refusal is recorded in a transaction of its own, so this one has to be closed first.
+                await transaction.RollbackAsync(cancellationToken);
+                return await RefuseAsync(message, tenantId, sourceType, sourceEventId, posting.Error!, cancellationToken);
+            }
+
+            if (posting.Value.IsEmpty)
+            {
+                // Nothing to post (a zero invoice, a transfer): no entry, and nothing to record either.
+                await transaction.CommitAsync(cancellationToken);
+                return Result.Success();
+            }
+
+            var entry = JournalEntry.Create(
+                tenantId,
+                posting.Value.Date,
+                posting.Value.Lines,
+                posting.Value.Description,
+                sourceType,
+                sourceEventId,
+                clock.UtcNow);
+            if (entry.IsFailure)
+            {
+                // The refusal is recorded in a transaction of its own, so this one has to be closed first.
+                await transaction.RollbackAsync(cancellationToken);
+                return await RefuseAsync(message, tenantId, sourceType, sourceEventId, entry.Error!, cancellationToken);
+            }
+
+            db.JournalEntries.Add(entry.Value);
+            db.JournalLines.AddRange(posting.Value.Lines.Select((line, index) => JournalLineRow.From(tenantId, entry.Value.Id, index + 1, line)));
+
+            await outbox.PublishAsync(new JournalEntryPosted(entry.Value.Id.Value, tenantId, tenant.UserId));
+            try
+            {
+                // The flush saves the entry, its lines and the envelope, then commits this transaction.
+                await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+                return Result.Success();
+            }
+            catch (DbUpdateException exception) when (SourceTaken(exception))
+            {
+                // A concurrent delivery of the same event won: one entry, and both deliveries succeed.
+                db.ChangeTracker.Clear();
+                return Result.Success();
+            }
+        }
+    }
+
+    /// <summary>Records the refusal for the accountant and completes the message: retrying the same mapping cannot succeed.</summary>
+    private async Task<Result> RefuseAsync<TEvent>(
+        TEvent message,
+        TenantId tenantId,
+        string sourceType,
+        Guid sourceEventId,
+        Error error,
+        CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        var payload = LedgerPayload.Serialize(message!);
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var existing = await db.PostingFailures
+                .FirstOrDefaultAsync(
+                    failure => failure.SourceType == sourceType && failure.SourceEventId == sourceEventId,
+                    cancellationToken);
+            if (existing is null)
+            {
+                db.PostingFailures.Add(PostingFailure.Create(
+                    tenantId,
+                    sourceType,
+                    sourceEventId,
+                    payload,
+                    error.Code,
+                    error.Message,
+                    clock.UtcNow));
+            }
+            else
+            {
+                existing.Rewrite(error.Code, error.Message);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // A concurrent delivery recorded the same refusal; the row is there, which is all the accountant needs.
+            db.ChangeTracker.Clear();
+        }
+
+        LogRefusal(logger, sourceType, sourceEventId, tenantId.Value, error.Code);
+        return Result.Failure(error);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ledger refused {SourceType} {SourceEventId} for tenant {TenantId}: {Code}")]
+    private static partial void LogRefusal(ILogger logger, string sourceType, Guid sourceEventId, Guid tenantId, string code);
+
+    private static bool SourceTaken(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "ux_journal_entries_source",
+        };
+}

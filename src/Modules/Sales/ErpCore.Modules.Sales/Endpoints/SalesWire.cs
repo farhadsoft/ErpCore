@@ -1,0 +1,308 @@
+using System.Text.Json;
+using ErpCore.Modules.Sales.Application;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Sales.Endpoints;
+
+/// <summary>
+/// The sales wire: every amount and every quantity is a decimal string in a request and in a response, so a JSON number never loses
+/// the last digits on the way through <c>double</c>. Dates are <c>yyyy-MM-dd</c>. A number in a money field is the error
+/// <c>sales.amount_format</c> -- the field is bound as a <see cref="JsonElement"/> so the refusal names the field instead of failing
+/// the deserializer.
+/// </summary>
+internal static class SalesWire
+{
+    public static Error? Amount(JsonElement? element, string what, string field, out decimal value)
+    {
+        value = 0m;
+        if (element is not { } text || text.ValueKind == JsonValueKind.Null)
+        {
+            return Fail($"A {what} is a decimal string.", field);
+        }
+
+        if (text.ValueKind != JsonValueKind.String)
+        {
+            return Format(what, field);
+        }
+
+        return DecimalText.TryParse(text.GetString(), out value)
+            ? null
+            : Format(what, field);
+    }
+
+    /// <summary>True when the field is present and not JSON null; an absent optional amount is not an error.</summary>
+    public static bool Present(JsonElement? element) => element is { ValueKind: not JsonValueKind.Null };
+
+    private static Error Format(string what, string field) =>
+        new(
+            "sales.amount_format",
+            $"A {what} is a decimal string.",
+            new Dictionary<string, IReadOnlyList<string>> { [field] = [$"A {what} is a decimal string."] });
+
+    public static Error? Date(string? text, string what, string field, out DateOnly value)
+    {
+        if (text is not null && DateOnly.TryParseExact(
+                text,
+                "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out value))
+        {
+            return null;
+        }
+
+        value = default;
+        return Fail($"A {what} is a date (yyyy-MM-dd).", field);
+    }
+
+    public static Error Fail(string message, string field) =>
+        new("sales.request_invalid", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+
+    public static InvoicePreviewResponse Preview(InvoicePreview preview) =>
+        new(
+            preview.Currency,
+            DecimalText.Amount(preview.Totals.Net),
+            DecimalText.Amount(preview.Totals.Vat),
+            DecimalText.Amount(preview.Totals.Gross),
+            [.. preview.Lines.Select((line, index) => new PreviewLineResponse(
+                index + 1,
+                line.ProductId,
+                line.VatRateCode,
+                DecimalText.Format(line.VatPercent),
+                line.VatCategory.ToString(),
+                DecimalText.Amount(line.Net),
+                DecimalText.Amount(line.Vat),
+                DecimalText.Amount(line.Gross)))],
+            [.. preview.Totals.RateTotals.Select(rate => new PreviewRateResponse(
+                rate.Category.ToString(),
+                rate.RateCode,
+                DecimalText.Amount(rate.Net),
+                DecimalText.Amount(rate.Vat),
+                DecimalText.Amount(rate.Net + rate.Vat)))]);
+
+    public static InvoiceResponse Response(InvoiceView invoice) =>
+        new(
+            invoice.Id,
+            invoice.Kind,
+            invoice.Status,
+            invoice.Number,
+            invoice.CorrectsInvoiceId,
+            invoice.OrderId,
+            invoice.CustomerId,
+            invoice.IssueDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            invoice.SaleDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            invoice.DueDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            invoice.WarehouseId,
+            invoice.Currency,
+            DecimalText.Amount(invoice.Net),
+            DecimalText.Amount(invoice.Vat),
+            DecimalText.Amount(invoice.Gross),
+            DecimalText.Amount(invoice.Cost),
+            DecimalText.Amount(invoice.ExemptAmount ?? 0m),
+            invoice.ExemptionBasis,
+            invoice.RetentionUntil?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            invoice.BuyerName,
+            invoice.BuyerTaxId,
+            invoice.BuyerAddress,
+            invoice.SellerName,
+            invoice.SellerTaxId,
+            invoice.SellerAddress,
+            invoice.PostedAt,
+            [.. invoice.Lines.Select(line => new InvoiceLineResponse(
+                line.Id,
+                line.LineNo,
+                line.ProductId,
+                line.ProductName,
+                line.ProductKind,
+                line.UnitCode,
+                DecimalText.Format(line.Quantity),
+                DecimalText.Format(line.UnitPrice),
+                DecimalText.Format(line.DiscountPercent),
+                line.VatRateCode,
+                DecimalText.Format(line.VatPercent),
+                DecimalText.Amount(line.Net),
+                DecimalText.Amount(line.Vat),
+                DecimalText.Amount(line.Gross),
+                line.UnitCost is { } unitCost ? DecimalText.Format(unitCost) : null,
+                line.NewUnitPrice is { } newUnitPrice ? DecimalText.Format(newUnitPrice) : null,
+                line.CreditableQuantity is { } creditable ? DecimalText.Format(creditable) : null,
+                line.CurrentUnitPrice is { } current ? DecimalText.Format(current) : null))],
+            invoice.Version,
+            invoice.CustomerName,
+            invoice.MarkedForDeletion,
+            invoice.CreditKind,
+            invoice.Comment,
+            invoice.CreatedBy);
+
+    public static object Response(InvoiceAvailabilityView view) => new
+    {
+        invoiceId = view.InvoiceId,
+        warehouseId = view.WarehouseId,
+        @short = view.Short,
+        lines = view.Lines.Select(line => new
+        {
+            productId = line.ProductId,
+            productName = line.ProductName,
+            requested = DecimalText.Format(line.Requested),
+            onHand = DecimalText.Format(line.OnHand),
+            reservedByOthers = DecimalText.Format(line.ReservedByOthers),
+            free = DecimalText.Format(line.Free),
+            @short = line.Short,
+        }),
+    };
+
+    public static OrderResponse Response(OrderView order) =>
+        new(
+            order.Id,
+            order.CustomerId,
+            order.OrderDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            order.Status,
+            order.InvoiceId,
+            [.. order.Lines.Select(line => new OrderLineResponse(
+                line.Id,
+                line.LineNo,
+                line.ProductId,
+                DecimalText.Format(line.Quantity),
+                DecimalText.Format(line.UnitPrice),
+                DecimalText.Format(line.DiscountPercent)))],
+            order.Version,
+            order.CustomerName,
+            order.MarkedForDeletion,
+            order.WarehouseId,
+            order.Comment,
+            order.CreatedBy);
+}
+
+/// <summary>
+/// An order as it arrives; <c>WarehouseId</c> and <c>Comment</c> are optional, and a PUT that leaves either out clears it (the body
+/// replaces the order).
+/// </summary>
+internal sealed record OrderBody(
+    Guid CustomerId,
+    string? OrderDate,
+    IReadOnlyList<OrderLineBody>? Lines,
+    int? Version = null,
+    Guid? WarehouseId = null,
+    string? Comment = null);
+
+internal sealed record OrderLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
+
+/// <summary>Invoicing an order: without <c>WarehouseId</c> the invoice takes the order's warehouse.</summary>
+internal sealed record InvoiceOrderBody(string? IssueDate, string? SaleDate, Guid? WarehouseId = null);
+
+/// <summary>The money of an invoice body that was priced but not saved; every amount is a decimal string.</summary>
+internal sealed record InvoicePreviewResponse(
+    string Currency,
+    string Net,
+    string Vat,
+    string Gross,
+    IReadOnlyList<PreviewLineResponse> Lines,
+    IReadOnlyList<PreviewRateResponse> Rates);
+
+internal sealed record PreviewLineResponse(
+    int LineNo,
+    Guid ProductId,
+    string VatRateCode,
+    string VatPercent,
+    string Category,
+    string Net,
+    string Vat,
+    string Gross);
+
+internal sealed record PreviewRateResponse(string Category, string RateCode, string Net, string Vat, string Gross);
+
+internal sealed record InvoiceBody(
+    Guid CustomerId,
+    string? IssueDate,
+    string? SaleDate,
+    Guid WarehouseId,
+    IReadOnlyList<InvoiceLineBody>? Lines,
+    string? ExemptionBasis,
+    string? DueDate,
+    int? Version = null,
+    string? Comment = null);
+
+internal sealed record InvoiceLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
+
+/// <summary>A credit note request: <c>kind</c> is <c>return</c> (the default) or <c>price</c>.</summary>
+internal sealed record CreditNoteBody(string? IssueDate, IReadOnlyList<CreditLineBody>? Lines, string? Kind = null);
+
+/// <summary>A return line names a quantity; a price-change line names the new unit price, and its quantity is what is left.</summary>
+internal sealed record CreditLineBody(Guid InvoiceLineId, JsonElement? Quantity, JsonElement? NewUnitPrice = null);
+
+internal sealed record OrderResponse(
+    Guid Id,
+    Guid CustomerId,
+    string OrderDate,
+    string Status,
+    Guid? InvoiceId,
+    IReadOnlyList<OrderLineResponse> Lines,
+    int Version,
+    string? CustomerName = null,
+    bool MarkedForDeletion = false,
+    Guid? WarehouseId = null,
+    string? Comment = null,
+    Guid? CreatedBy = null);
+
+internal sealed record OrderLineResponse(
+    Guid Id,
+    int LineNo,
+    Guid ProductId,
+    string Quantity,
+    string UnitPrice,
+    string DiscountPercent);
+
+internal sealed record InvoiceResponse(
+    Guid Id,
+    string Kind,
+    string Status,
+    string? Number,
+    Guid? CorrectsInvoiceId,
+    Guid? OrderId,
+    Guid CustomerId,
+    string IssueDate,
+    string SaleDate,
+    string? DueDate,
+    Guid WarehouseId,
+    string Currency,
+    string Net,
+    string Vat,
+    string Gross,
+    string Cost,
+    string ExemptAmount,
+    string? ExemptionBasis,
+    string? RetentionUntil,
+    string? BuyerName,
+    string? BuyerTaxId,
+    string? BuyerAddress,
+    string? SellerName,
+    string? SellerTaxId,
+    string? SellerAddress,
+    DateTimeOffset? PostedAt,
+    IReadOnlyList<InvoiceLineResponse> Lines,
+    int Version,
+    string? CustomerName = null,
+    bool MarkedForDeletion = false,
+    string? CreditKind = null,
+    string? Comment = null,
+    Guid? CreatedBy = null);
+
+internal sealed record InvoiceLineResponse(
+    Guid Id,
+    int LineNo,
+    Guid ProductId,
+    string ProductName,
+    string ProductKind,
+    string UnitCode,
+    string Quantity,
+    string UnitPrice,
+    string DiscountPercent,
+    string VatRateCode,
+    string VatPercent,
+    string Net,
+    string Vat,
+    string Gross,
+    string? UnitCost,
+    string? NewUnitPrice = null,
+    string? CreditableQuantity = null,
+    string? CurrentUnitPrice = null);

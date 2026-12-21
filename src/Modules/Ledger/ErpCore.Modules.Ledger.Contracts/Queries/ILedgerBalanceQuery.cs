@@ -1,0 +1,54 @@
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Ledger.Contracts;
+
+/// <summary>
+/// The ledger as a report reconciles against: the turnover of the accounts a role maps, and the documents the journal has or has not
+/// posted. Read-only; it never posts, repairs or retries anything.
+/// </summary>
+public interface ILedgerBalanceQuery
+{
+    /// <summary>
+    /// Debit and credit turnover of the accounts mapped by every role whose name is <paramref name="role"/> or starts with it followed by
+    /// <c>_</c> or <c>.</c> (the <c>revenue</c> family, for example, includes <c>revenue_goods</c> and its per-rate overrides). Entries
+    /// dated in [<paramref name="from"/>, <paramref name="until"/>]; either bound null means unbounded. An unmapped role contributes
+    /// nothing rather than failing: a company may run without revenue roles while it has not posted a sale.
+    /// </summary>
+    Task<LedgerTurnover> TurnoverAsync(string role, DateOnly? from, DateOnly? until, CancellationToken cancellationToken);
+
+    /// <summary>The source event ids the journal has an entry for, of one source type, dated in the same range.</summary>
+    Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(
+        string sourceType,
+        DateOnly? from,
+        DateOnly? until,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The source event ids whose posting failed and has not been resolved, of one source type. A failure carries no document date — it
+    /// happened when the message was handled — so there is no range: the caller intersects the result with the documents it reports on.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(
+        string sourceType,
+        CancellationToken cancellationToken);
+
+    /// <summary>How many postings the ledger has refused and nobody has retried since, across the whole company.</summary>
+    Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>One role family's turnover in the company's base currency.</summary>
+public sealed record LedgerTurnover(decimal Debit, decimal Credit, string Currency);
+
+/// <summary>
+/// The source types journal entries and posting failures are stored under. They are the reconciliation's vocabulary: the document
+/// that produced a source id names the type it was posted as, and a module that writes one of these strings must use these constants.
+/// </summary>
+public static class LedgerSourceTypes
+{
+    public const string SalesInvoice = "sales.invoice";
+
+    public const string SalesCreditNote = "sales.credit_note";
+
+    public const string InventoryMovement = "inventory.movement";
+
+    public const string Payment = "payments.payment";
+}

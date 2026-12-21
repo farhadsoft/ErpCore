@@ -1,0 +1,57 @@
+# Tənzimləmələr: şirkət, hüquqi rekvizitlər, formatlar, vergi və anbar
+
+## Təyinatı
+
+Şirkət məlumatlarını və loqonu dəyişmək, rəqəm və tarixlərin görünüşünü seçmək, təklif olunan ƏDV dərəcələrini seçmək və mənfi qalığa icazə vermək və ya qadağan etmək (PR #285).
+
+## Tələblər
+
+| Tab | Baxmaq üçün | Yadda saxlamaq üçün | Saxlaya bilən başlanğıc rollar |
+|---|---|---|---|
+| **Şirkət** | daxil olmuş istənilən üzv | `identity.company.manage` | Admin |
+| **Hüquqi rekvizitlər** | daxil olmuş istənilən üzv | `identity.company.manage` | Admin |
+| **Formatlar** | daxil olmuş istənilən üzv | `identity.formats.manage` | Admin |
+| **Vergi** | `catalog.read` | `catalog.vat.manage` | Admin |
+| **Anbar ayarları** | `inventory.settings.manage` | `inventory.settings.manage` | Admin, Accountant |
+
+## Addımlar
+
+1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin. Səhifədə beş tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar ayarları**. Hüquqi rekvizitlər, Vergi və Anbar ayarlarının ayrıca menyu bəndi yoxdur.
+2. Bir tabın sahələrini dəyişin. "Yadda saxlanmamış dəyişikliklər var." görünür.
+3. Tabın yuxarısında **Yadda saxla** (və ya Ctrl+S) basın. **Dəyişiklikləri ləğv et** saxlanmış dəyərləri qaytarır. Hər tab ayrıca yadda saxlanır. Saxlanmamış dəyişikliklə parametrlər tabını dəyişsəniz və ya pəncərəni bağlasanız, əvvəlcə soruşulur; başqa ekrana keçəndə pəncərə qoyduğunuz kimi qalır.
+
+### Şirkət
+
+Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, və **VÖEN**) və **Əlaqə və ünvan** (**Telefon**, **E-poçt**, **Ünvan**, **Ünvan, ikinci sətir**, **Şəhər**, **Poçt indeksi**). Bunlar sənədlərdə çap olunan satıcı məlumatlarıdır. Ünvan sahələrindən biri doldurulubsa, ünvan və şəhər məcburidir. Loqo (PNG və ya JPEG, ən çox 512 KB) fayl seçilən kimi saxlanır, **Yadda saxla** lazım deyil. Ölkə və valyuta sahəsi yoxdur.
+
+### Hüquqi rekvizitlər
+
+**Hüquqi şəxs** qrupunda **Hüquqi forma** (ən çox 50 simvol) və **İkinci vergi nömrəsi** (ən çox 20), **Bank** qrupunda **IBAN** və **Şirkət e-qaimə tərtib edir** seçimi (yeni şirkətdə işarəlidir) var. IBAN saxlanarkən yoxlanılır; boşluqlar silinir, hərflər böyük olur. İmtina mesajı ingiliscədir. Bu dəyərlər hələ heç bir sənəddə çap olunmur.
+
+### Formatlar
+
+Hər istifadəçinin dilinə uyğun formatı və ya şirkət üçün vahid formatı seçin. Vahid formatda hazır nümunədən başlayıb ayırıcıları, pulun onluq rəqəmlərini, valyuta işarəsini və yerini, mənfi ədədləri, tarix sırasını və saatı təyin etmək olar. Canlı **Nümunə** nəticəni göstərir: "Seçim dəyişən kimi yenilənir; yadda saxlanandan sonra tətbiq olunur." Onluq rəqəmlər sabitdirsə, ekran yuvarlaqlaşdırma barədə xəbərdarlıq edir. Saxladıqdan sonra ekranlar formatı səhifəni yeniləmədən istifadə edir.
+
+### Vergi
+
+Qanuni ƏDV dərəcələrinin cədvəli (**Təklif olunur**, **Dərəcə**, **Ad**, **Kateqoriya**, **Əsas**). Şirkətin təklif etdiyi dərəcələri işarələyin və birini **Əsas** seçin. Əsas dərəcə həmişə təklif olunur. Dəyişən hər dərəcə ayrıca sorğu ilə saxlanır.
+
+### Anbar ayarları
+
+**Qalıqlara nəzarət** başlığı altında bir seçim var: **Anbar qalığının mənfiyə düşməsinə icazə ver**. Altındakı izah: "Söndürülübsə, qalığı sıfırdan aşağı salacaq sənəd keçirilmir."
+
+## Gözlənilən nəticə
+
+Sahə dəyişməyincə **Yadda saxla** və **Dəyişiklikləri ləğv et** aktiv olmur. Dəyərlər səhifə yeniləndikdən sonra da qalır. Yeni format məbləğ və tarixlərin görünüşünü dəyişir.
+
+## Xətalar
+
+| Mesaj | Səbəb və həll |
+|---|---|
+| "Bu ayarları dəyişməyə icazəniz yoxdur. Administratora müraciət edin." | Rolunuz bu tabı saxlaya bilmir. Forma bağlanır və saxlanmış dəyərlər yenidən göstərilir. |
+| "Bu ayarlara baxmağa icazəniz yoxdur. Administratora müraciət edin." | Rolunuz bu tabı aça bilmir. |
+
+## Əlaqəli səhifələr
+
+- [navigation.md](navigation.md)
+- [not-yet-on-screen.md](not-yet-on-screen.md): üzvlər və rollar

@@ -1,0 +1,147 @@
+using ErpCore.Infrastructure.Records;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.Modules.Sales.Domain;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+
+namespace ErpCore.Modules.Sales.Infrastructure;
+
+/// <summary>
+/// The <c>ISalesInvoiceQuery</c>: one invoice's balance for the payments module, and the posted document rows the reports aggregate
+/// without reading the <c>sales</c> schema themselves (architecture rule 3).
+/// </summary>
+internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
+{
+    public async Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken)
+    {
+        var id = new InvoiceId(invoiceId);
+        var invoice = await db.Invoices.AsNoTracking()
+            .FirstOrDefaultAsync(
+                entity => entity.Id == id && entity.Kind == InvoiceKind.Invoice && entity.Status == InvoiceStatus.Posted,
+                cancellationToken);
+        if (invoice is null)
+        {
+            return null;
+        }
+
+        var credited = await db.Invoices.AsNoTracking()
+            .Where(note => note.CorrectsInvoiceId == id
+                && note.Kind == InvoiceKind.CreditNote
+                && note.Status == InvoiceStatus.Posted)
+            .SumAsync(note => note.GrossAmount, cancellationToken);
+        var currency = new Currency(invoice.Currency);
+        return new InvoiceBalanceInfo(
+            invoice.Id.Value,
+            invoice.Number!,
+            invoice.CustomerId,
+            new Money(invoice.GrossAmount, currency),
+            new Money(credited, currency));
+    }
+
+    public async Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(
+        DateOnly? from,
+        DateOnly? until,
+        CancellationToken cancellationToken)
+    {
+        // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        var query = db.Invoices.AsNoTracking().Where(invoice => invoice.Status == InvoiceStatus.Posted);
+        if (from is { } start)
+        {
+            query = query.Where(invoice => invoice.IssueDate >= start);
+        }
+
+        if (until is { } end)
+        {
+            query = query.Where(invoice => invoice.IssueDate <= end);
+        }
+
+        var documents = await query
+            .OrderBy(invoice => invoice.IssueDate)
+            .ThenBy(invoice => invoice.Id)
+            .ToListAsync(cancellationToken);
+
+        return [.. documents.Select(document => new PostedDocumentInfo(
+            document.Id.Value,
+            document.Kind == InvoiceKind.CreditNote ? SalesDocumentKinds.CreditNote : SalesDocumentKinds.Invoice,
+            document.CorrectsInvoiceId?.Value,
+            document.Number,
+            document.CustomerId,
+            document.IssueDate,
+            document.DueDate,
+            document.Currency,
+            document.NetAmount,
+            document.VatAmount,
+            document.GrossAmount))];
+    }
+
+    public async Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(
+        DateOnly? from,
+        DateOnly? until,
+        CancellationToken cancellationToken)
+    {
+        // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        var query = from line in db.InvoiceLines.AsNoTracking()
+                    join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
+                    where invoice.Status == InvoiceStatus.Posted
+                    select new { line, invoice.Kind, invoice.CreditKind, invoice.CustomerId, invoice.IssueDate, InvoiceId = invoice.Id, invoice.Currency };
+
+        if (from is { } start)
+        {
+            query = query.Where(row => row.IssueDate >= start);
+        }
+
+        if (until is { } end)
+        {
+            query = query.Where(row => row.IssueDate <= end);
+        }
+
+        var rows = await query
+            .OrderBy(row => row.IssueDate)
+            .ThenBy(row => row.InvoiceId)
+            .ThenBy(row => row.line.LineNo)
+            .ToListAsync(cancellationToken);
+
+        return [.. rows.Select(row => new PostedLineInfo(
+            row.InvoiceId.Value,
+            row.Kind == InvoiceKind.CreditNote ? SalesDocumentKinds.CreditNote : SalesDocumentKinds.Invoice,
+            row.CustomerId,
+            row.IssueDate,
+            row.line.ProductId,
+            row.line.ProductName,
+            // A price change lowers the money of what was sold, not the amount sold; its line quantity is what was still on
+            // the invoice, so a report summing sold or returned units reads zero for it.
+            row.CreditKind == CreditKind.Price ? 0m : row.line.Quantity,
+            row.line.VatRateCode,
+            row.line.NetAmount,
+            row.line.VatAmount,
+            row.line.GrossAmount,
+            row.Currency))];
+    }
+
+    public async Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(string text, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var pattern = LikePattern.Contains(text.Trim());
+
+        // Most recently created first (version-7 GUIDs order by creation), not by issue date or posting.
+        var documents = await db.Invoices
+            .AsNoTracking()
+            .Where(invoice => invoice.Number != null && EF.Functions.ILike(invoice.Number, pattern, "\\"))
+            .OrderByDescending(invoice => invoice.Id)
+            .Take(limit)
+            .Select(invoice => new { invoice.Id, invoice.Kind, invoice.Number, invoice.IssueDate, invoice.CustomerId, invoice.BuyerName })
+            .ToListAsync(cancellationToken);
+        return
+        [
+            .. documents.Select(document => new DocumentSearchHit(
+                document.Id.Value,
+                document.Kind == InvoiceKind.CreditNote ? SalesDocumentKinds.CreditNote : SalesDocumentKinds.Invoice,
+                document.Number!,
+                document.IssueDate,
+                document.CustomerId,
+                document.BuyerName)),
+        ];
+    }
+}

@@ -1,0 +1,367 @@
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Ledger.Domain;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Modules.Ledger.Application;
+
+/// <summary>
+/// The company's chart as the posting rules resolve it: a role to an account code, with the optional <c>role.rate</c> override of the
+/// template. A role that is not mapped is <c>ledger.role_unmapped</c>; a code that is not an active account is
+/// <c>ledger.account_unknown</c>. Both are the accountant's to fix, so both are expected failures, never exceptions.
+/// </summary>
+internal sealed class Chart(IReadOnlyDictionary<string, string> roles, IReadOnlySet<string> activeAccounts)
+{
+    public Result<AccountCode> Resolve(string role, string? rateCode = null)
+    {
+        if (rateCode is not null && roles.TryGetValue($"{role}.{rateCode}", out var specific))
+        {
+            return Accept(specific);
+        }
+
+        return roles.TryGetValue(role, out var code)
+            ? Accept(code)
+            : Result.Failure<AccountCode>(new Error(
+                "ledger.role_unmapped",
+                $"The chart of accounts maps no account to the role '{role}'. Set it on /api/ledger/roles."));
+    }
+
+    private Result<AccountCode> Accept(string code) =>
+        activeAccounts.Contains(code)
+            ? Result.Success(new AccountCode(code))
+            : Result.Failure<AccountCode>(new Error(
+                "ledger.account_unknown",
+                $"The role maps to account '{code}', which is not an active account of this company."));
+}
+
+/// <summary>What the ledger is about to post: the lines, the date and the document they came from.</summary>
+internal sealed record JournalPosting(
+    DateOnly Date,
+    string Description,
+    string SourceType,
+    Guid SourceEventId,
+    IReadOnlyList<JournalLine> Lines)
+{
+    public bool IsEmpty => Lines.Count == 0;
+}
+
+/// <summary>
+/// The posting rules, pure: an event and a chart in, the lines out. Nothing here reads the database or rounds money — the amounts
+/// arrive as the document published them — so the same event always produces the same entry.
+/// </summary>
+internal static class PostingRules
+{
+    // The journal's source types are part of the Ledger's public reconciliation vocabulary (LedgerSourceTypes); these names point at
+    // that one definition so a report cannot look for a spelling the journal never writes.
+    public const string SalesInvoice = LedgerSourceTypes.SalesInvoice;
+
+    public const string SalesCreditNote = LedgerSourceTypes.SalesCreditNote;
+
+    public const string InventoryMovement = LedgerSourceTypes.InventoryMovement;
+
+    public const string Payment = LedgerSourceTypes.Payment;
+
+    public static Result<JournalPosting> For(SalesInvoicePosted posted, Chart chart, Currency baseCurrency)
+    {
+        if (posted.Net.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Net.Currency, baseCurrency);
+        }
+
+        return Build(
+            posted.IssueDate,
+            SalesInvoice,
+            posted.InvoiceId,
+            $"Sales invoice {posted.Number}",
+            posted.Net.Currency,
+            lines =>
+            {
+                var receivables = chart.Resolve("receivables");
+                if (receivables.IsFailure)
+                {
+                    return Refuse(receivables);
+                }
+
+                Receivable(lines, posted.Gross, debit: true, receivables.Value);
+                foreach (var posting in posted.Lines)
+                {
+                    if (RevenueOf(lines, posting, credit: true, chart) is { IsFailure: true } revenue)
+                    {
+                        return revenue;
+                    }
+
+                    if (OutputVatOf(lines, posting, credit: true, chart) is { IsFailure: true } vat)
+                    {
+                        return vat;
+                    }
+                }
+
+                return CostOfGoods(lines, posted.CostOfGoods, chart);
+            });
+    }
+
+    /// <summary>The credit note is the invoice's entry with the sides swapped, which is what makes it a correction and not a new sale.</summary>
+    public static Result<JournalPosting> For(SalesCreditNotePosted posted, Chart chart, Currency baseCurrency)
+    {
+        if (posted.Net.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Net.Currency, baseCurrency);
+        }
+
+        return Build(
+            posted.IssueDate,
+            SalesCreditNote,
+            posted.CreditNoteId,
+            $"Sales credit note {posted.Number}",
+            posted.Net.Currency,
+            lines =>
+            {
+                var receivables = chart.Resolve("receivables");
+                if (receivables.IsFailure)
+                {
+                    return Refuse(receivables);
+                }
+
+                Receivable(lines, posted.Gross, debit: false, receivables.Value);
+                foreach (var posting in posted.Lines)
+                {
+                    if (RevenueOf(lines, posting, credit: false, chart) is { IsFailure: true } revenue)
+                    {
+                        return revenue;
+                    }
+
+                    if (OutputVatOf(lines, posting, credit: false, chart) is { IsFailure: true } vat)
+                    {
+                        return vat;
+                    }
+                }
+
+                // The cost the note releases goes the same way as the invoice's, mirrored: back into stock, out of COGS.
+                return CostOfGoods(lines, posted.CostOfGoods, chart, mirror: true);
+            });
+    }
+
+    /// <summary>A recorded payment: the money arrived, so the receivable it settles goes down (a credit note is not this).</summary>
+    public static Result<JournalPosting> For(PaymentRecorded posted, Chart chart, Currency baseCurrency) =>
+        For(posted.PaymentId, posted.TenantId, posted.PaymentDate, posted.Method, posted.Amount, chart, baseCurrency);
+
+    public static Result<JournalPosting> For(
+        Guid paymentId,
+        TenantId tenantId,
+        DateOnly paymentDate,
+        string method,
+        Money amount,
+        Chart chart,
+        Currency baseCurrency)
+    {
+        if (amount.Currency != baseCurrency)
+        {
+            return Mismatch(amount.Currency, baseCurrency);
+        }
+
+        return Build(paymentDate, Payment, paymentId, $"Payment {paymentId}", amount.Currency, lines =>
+        {
+            var role = method == "cash" ? "cash" : "bank";
+            var asset = chart.Resolve(role);
+            if (asset.IsFailure)
+            {
+                return Refuse(asset);
+            }
+
+            var receivable = chart.Resolve("receivables");
+            if (receivable.IsFailure)
+            {
+                return Refuse(receivable);
+            }
+
+            lines.Add(JournalLine.DebitOf(asset.Value, amount.Amount, amount.Currency));
+            lines.Add(JournalLine.CreditOf(receivable.Value, amount.Amount, amount.Currency));
+            return Result.Success();
+        });
+    }
+
+    /// <summary>
+    /// A warehouse movement: a receipt puts stock in at goods-received-not-invoiced, an issue takes it out at cost of goods sold. A
+    /// sales-driven movement is ignored here, because the sales event already carries that cost and posting both would double it.
+    /// Transfers and count adjustments are not posted in v0.1.
+    /// </summary>
+    public static Result<JournalPosting> For(StockMoved moved, Chart chart, Currency baseCurrency)
+    {
+        if (moved.TotalCost.Currency != baseCurrency)
+        {
+            return Mismatch(moved.TotalCost.Currency, baseCurrency);
+        }
+
+        var date = DateOnly.FromDateTime(moved.OccurredAt.UtcDateTime);
+        return Build(date, InventoryMovement, moved.MovementId, $"Stock {moved.Kind}", moved.TotalCost.Currency, lines =>
+        {
+            if (moved.SourceKey?.StartsWith("sales:", StringComparison.Ordinal) == true)
+            {
+                return Result.Success();
+            }
+
+            var amount = Math.Abs(moved.TotalCost.Amount);
+            if (amount == 0m)
+            {
+                return Result.Success();
+            }
+
+            if (moved.Kind == StockMovementKinds.Receipt)
+            {
+                var stock = chart.Resolve("inventory");
+                if (stock.IsFailure)
+                {
+                    return Refuse(stock);
+                }
+
+                var grni = chart.Resolve("grni");
+                if (grni.IsFailure)
+                {
+                    return Refuse(grni);
+                }
+
+                lines.Add(JournalLine.DebitOf(stock.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.CreditOf(grni.Value, amount, moved.TotalCost.Currency));
+                return Result.Success();
+            }
+
+            if (moved.Kind == StockMovementKinds.Issue)
+            {
+                var cogs = chart.Resolve("cogs");
+                if (cogs.IsFailure)
+                {
+                    return Refuse(cogs);
+                }
+
+                var inventory = chart.Resolve("inventory");
+                if (inventory.IsFailure)
+                {
+                    return Refuse(inventory);
+                }
+
+                lines.Add(JournalLine.DebitOf(cogs.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.CreditOf(inventory.Value, amount, moved.TotalCost.Currency));
+            }
+
+            return Result.Success();
+        });
+    }
+
+    /// <summary>A failed role resolution is the refusal, reported as the chart names it: unmapped, or mapped to an inactive account.</summary>
+    private static Result Refuse(Result<AccountCode> resolved) => Result.Failure(resolved.Error!);
+
+    private static Result<JournalPosting> Build(
+        DateOnly date,
+        string sourceType,
+        Guid sourceEventId,
+        string description,
+        Currency currency,
+        Func<List<JournalLine>, Result> build)
+    {
+        var lines = new List<JournalLine>();
+        if (build(lines) is { IsFailure: true } failure)
+        {
+            return Result.Failure<JournalPosting>(failure.Error!);
+        }
+
+        // One line per account and side: a document with three goods lines at one rate posts one revenue line.
+        var merged = lines
+            .GroupBy(line => (line.Account, IsDebit: line.Debit != 0m))
+            .Select(group => new JournalLine(
+                group.Key.Account,
+                group.Sum(line => line.Debit),
+                group.Sum(line => line.Credit),
+                group.First().Currency))
+            .Where(line => line.Debit != 0m || line.Credit != 0m)
+            .ToList();
+
+        return Result.Success(new JournalPosting(date, description, sourceType, sourceEventId, merged));
+    }
+
+    private static Result<JournalPosting> Mismatch(Currency currency, Currency baseCurrency) =>
+        Result.Failure<JournalPosting>(new Error(
+            "ledger.currency_mismatch",
+            $"The document is in {currency} and the company's base currency is {baseCurrency}; v0.1 keeps one currency."));
+
+    private static void Receivable(List<JournalLine> lines, Money gross, bool debit, AccountCode account)
+    {
+        if (gross.Amount == 0m)
+        {
+            return;
+        }
+
+        lines.Add(debit
+            ? JournalLine.DebitOf(account, gross.Amount, gross.Currency)
+            : JournalLine.CreditOf(account, gross.Amount, gross.Currency));
+    }
+
+    /// <summary>Resolves the revenue role of one posting line and adds it; an unresolvable role is a refusal, never a dropped line.</summary>
+    private static Result RevenueOf(List<JournalLine> lines, SalesPostingLine posting, bool credit, Chart chart)
+    {
+        var role = posting.ProductKind == "service" ? "revenue_services" : "revenue_goods";
+        var resolved = chart.Resolve(role, posting.VatRateCode);
+        if (resolved.IsFailure)
+        {
+            return Refuse(resolved);
+        }
+
+        if (posting.Net.Amount != 0m)
+        {
+            lines.Add(credit
+                ? JournalLine.CreditOf(resolved.Value, posting.Net.Amount, posting.Net.Currency)
+                : JournalLine.DebitOf(resolved.Value, posting.Net.Amount, posting.Net.Currency));
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Resolves the output-VAT role of one posting line and adds it; an unresolvable role is a refusal.</summary>
+    private static Result OutputVatOf(List<JournalLine> lines, SalesPostingLine posting, bool credit, Chart chart)
+    {
+        if (posting.Vat.Amount == 0m)
+        {
+            return Result.Success();
+        }
+
+        var resolved = chart.Resolve("vat_output", posting.VatRateCode);
+        if (resolved.IsFailure)
+        {
+            return Refuse(resolved);
+        }
+
+        lines.Add(credit
+            ? JournalLine.CreditOf(resolved.Value, posting.Vat.Amount, posting.Vat.Currency)
+            : JournalLine.DebitOf(resolved.Value, posting.Vat.Amount, posting.Vat.Currency));
+        return Result.Success();
+    }
+
+    private static Result CostOfGoods(List<JournalLine> lines, Money cost, Chart chart, bool mirror = false)
+    {
+        if (cost.Amount == 0m)
+        {
+            return Result.Success();
+        }
+
+        var cogs = chart.Resolve("cogs");
+        if (cogs.IsFailure)
+        {
+            return Refuse(cogs);
+        }
+
+        var stock = chart.Resolve("inventory");
+        if (stock.IsFailure)
+        {
+            return Refuse(stock);
+        }
+
+        lines.Add(mirror
+            ? JournalLine.DebitOf(stock.Value, cost.Amount, cost.Currency)
+            : JournalLine.DebitOf(cogs.Value, cost.Amount, cost.Currency));
+        lines.Add(mirror
+            ? JournalLine.CreditOf(cogs.Value, cost.Amount, cost.Currency)
+            : JournalLine.CreditOf(stock.Value, cost.Amount, cost.Currency));
+        return Result.Success();
+    }
+}

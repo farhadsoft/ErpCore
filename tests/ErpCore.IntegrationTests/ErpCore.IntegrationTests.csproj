@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Numbering\ErpCore.Modules.Numbering\ErpCore.Modules.Numbering.csproj" />
+    <ProjectReference Include="..\..\src\Host\ErpCore.Api\ErpCore.Api.csproj" />
+    <ProjectReference Include="..\ErpCore.TestPlugin\ErpCore.TestPlugin.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One database and process-wide environment variables: the test classes must not run in parallel. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- Reads the exported metrics back in-process, so the dead-letter gauge is asserted without a collector. -->
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
+    <!-- Reads the downloaded PDF back, so the renderer's output is asserted as text and not only as %PDF. -->
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+
+</Project>

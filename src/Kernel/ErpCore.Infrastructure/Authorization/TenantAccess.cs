@@ -1,0 +1,24 @@
+using ErpCore.SharedKernel;
+
+namespace ErpCore.Infrastructure.Authorization;
+
+/// <summary>
+/// What a user may do in one company: whether they are an active member at all, and the permissions their roles grant.
+/// <see cref="AllPermissions"/> stands for every permission, so a new permission needs no data migration for admins.
+/// </summary>
+public sealed record TenantAccess(bool IsActive, IReadOnlyCollection<string> Permissions)
+{
+    public const string AllPermissions = "*";
+
+    /// <summary>No membership, or a disabled one.</summary>
+    public static TenantAccess None { get; } = new(false, []);
+
+    public bool Has(string permission) =>
+        IsActive && (Permissions.Contains(AllPermissions, StringComparer.Ordinal) || Permissions.Contains(permission, StringComparer.Ordinal));
+}
+
+/// <summary>The permissions of one user in one company, read from the database (never from a token).</summary>
+public interface ITenantAccessResolver
+{
+    ValueTask<TenantAccess> GetAsync(Guid userId, TenantId tenantId, CancellationToken cancellationToken);
+}

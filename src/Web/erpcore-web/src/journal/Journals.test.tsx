@@ -1,0 +1,328 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
+import { PriceListsJournal, UnitsJournal, VatRatesJournal, WarehousesJournal } from './CatalogJournals'
+import { MovementsJournal, OrdersJournal, PaymentsJournal } from './RegisterJournals'
+
+// This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
+// the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
+vi.setConfig({ testTimeout: 15_000 })
+
+vi.mock('../metadata/useRecordNames', () => ({
+  useRecordNames: () => ({ 'p-1': 'Kağız A4' }),
+}))
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+/** Answers every request through `answer`, and keeps the URLs asked for. */
+function stubApi(answer: (url: URL) => Response | Promise<Response>) {
+  const urls: URL[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      urls.push(url)
+      return answer(url)
+    }),
+  )
+  return {
+    asked: (path: string) => urls.filter((url) => url.pathname === path),
+  }
+}
+
+function show(journal: ReactNode) {
+  render(
+    <IntlProvider locale="az" messages={az} defaultLocale="en">
+      {journal}
+    </IntlProvider>,
+  )
+}
+
+// A query by role walks the whole accessibility tree, which takes seconds over a full page of 50 rows.
+const bodyRows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr'))
+const cells = (row: HTMLElement) =>
+  within(row)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent?.replace(/\s/g, ' '))
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+
+function choosePeriod(from: string, to: string) {
+  fireEvent.click(button(/^Dövr:/))
+  const dialog = screen.getByRole('dialog', { name: az['journal.period.dialog'] })
+  fireEvent.change(within(dialog).getByLabelText(az['journal.period.from']), { target: { value: from } })
+  fireEvent.change(within(dialog).getByLabelText(az['journal.period.to']), { target: { value: to } })
+}
+
+const order = (n: number, extra: object = {}) => ({
+  id: `o-${n}`,
+  customerId: 'k-1',
+  orderDate: '2026-12-05',
+  status: 'draft',
+  customerName: `Alıcı ${n}`,
+  lines: [{}, {}],
+  ...extra,
+})
+
+describe('journals on existing APIs (ERPCO-247)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('lists customer orders, pages after the last row and sends the period and the search to the server', async () => {
+    const full = Array.from({ length: 50 }, (_, n) => order(n))
+    const api = stubApi((url) =>
+      json(url.searchParams.has('cursor') ? [order(50, { status: 'invoiced', customerName: null })] : full),
+    )
+    show(<OrdersJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(50))
+    expect(screen.getByText('50+ sənəd')).toBeTruthy()
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'Alıcı 0', '2', '—', '—'])
+
+    fireEvent.click(button(az['records.pager.next']))
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(api.asked('/api/sales/orders').at(-1)!.searchParams.get('cursor')).toBe('o-49')
+    expect(cells(bodyRows()[0])).toEqual([az['journal.status.invoiced'], '05.12.2026', '—', '2', '—', '—'])
+    expect(screen.getByText('51 sənəd')).toBeTruthy()
+    expect(screen.getByText('51–51')).toBeTruthy()
+
+    fireEvent.click(button(az['records.pager.previous']))
+    await waitFor(() => expect(bodyRows()).toHaveLength(50))
+    expect(screen.getByText('50+ sənəd')).toBeTruthy()
+
+    choosePeriod('2026-12-01', '2026-12-31')
+    fireEvent.change(screen.getByLabelText(az['journal.filter.text']), { target: { value: 'Alıcı' } })
+    await waitFor(() => {
+      const last = api.asked('/api/sales/orders').at(-1)!.searchParams
+      expect([last.get('from'), last.get('to'), last.get('q'), last.get('cursor')]).toEqual([
+        '2026-12-01',
+        '2026-12-31',
+        'Alıcı',
+        null,
+      ])
+    })
+  })
+
+  it('shows an order’s comment and creator, and remembers hidden columns for the user', async () => {
+    const api = stubApi((url) =>
+      url.pathname === '/api/identity/members'
+        ? json([{ userId: 'u-9', email: 'seller@example.com' }])
+        : json([order(1, { comment: 'Zəng edin', createdBy: 'u-9' })]),
+    )
+    show(<OrdersJournal userId="u-1" />)
+    await screen.findByText('seller@example.com')
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'Alıcı 1', '2', 'Zəng edin', 'seller@example.com'])
+
+    fireEvent.click(button(az['journal.columns']))
+    fireEvent.click(screen.getByRole('checkbox', { name: az['journal.column.comment'] }))
+    fireEvent.click(screen.getByRole('checkbox', { name: az['journal.column.lines'] }))
+    cleanup()
+    show(<OrdersJournal userId="u-1" />)
+    await screen.findByText('seller@example.com')
+
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'Alıcı 1', 'seller@example.com'])
+    expect(api.asked('/api/identity/members').length).toBeGreaterThan(0)
+    localStorage.clear()
+  })
+
+  it('says nothing matches under a period, and clears it', async () => {
+    const api = stubApi((url) => json(url.searchParams.has('from') ? [] : [order(1)]))
+    show(<OrdersJournal />)
+    await screen.findByText('Alıcı 1')
+
+    choosePeriod('2026-12-01', '2026-12-31')
+    expect(await screen.findByText(az['journal.empty.rowsFiltered'])).toBeTruthy()
+
+    fireEvent.click(button(az['journal.filter.clear']))
+    await screen.findByText('Alıcı 1')
+    expect(api.asked('/api/sales/orders').at(-1)!.searchParams.has('from')).toBe(false)
+  })
+
+  it('explains a refusal, hides the count and retries', async () => {
+    let allowed = false
+    stubApi(() => (allowed ? json([order(1)]) : json({ title: 'Forbidden' }, 403)))
+    show(<OrdersJournal />)
+
+    expect((await screen.findByRole('alert')).textContent).toContain(az['journal.forbidden'])
+    expect(screen.queryByText(/\d+\+? sənəd/)).toBeNull()
+    expect(screen.queryByText(az['journal.empty.rows'])).toBeNull()
+
+    allowed = true
+    fireEvent.click(button(az['journal.retry']))
+    expect(await screen.findByText('Alıcı 1')).toBeTruthy()
+  })
+
+  it('shows payments with the number and customer of each invoice, fifty at a time', async () => {
+    const payments = Array.from({ length: 51 }, (_, n) => ({
+      id: `pay-${n}`,
+      invoiceId: n === 1 ? 'gone' : `inv-${n}`,
+      paymentDate: '2026-12-06',
+      method: n === 0 ? 'cash' : 'bank',
+      amount: '1234.50',
+      currency: 'AZN',
+    }))
+    const api = stubApi((url) => {
+      if (url.pathname === '/api/payments/payments') return json(payments)
+      const id = url.pathname.split('/').at(-1)!
+      const answer =
+        id === 'gone' ? json({ title: 'Not found' }, 404) : json({ number: `No ${id}`, buyerName: 'Demo MMC' })
+      // As over a network: the screen redraws with one batch of invoices while the next is still on its way.
+      return new Promise<Response>((resolve) => setTimeout(() => resolve(answer), 5))
+    })
+    show(<PaymentsJournal />)
+
+    // Nine delayed batches, each redrawing fifty rows: more than the default second on a busy machine.
+    await waitFor(() => expect(screen.getByText('No inv-49')).toBeTruthy(), { timeout: 8000 })
+    expect(bodyRows()).toHaveLength(50)
+    expect(cells(bodyRows()[0])).toEqual(['06.12.2026', 'No inv-0', 'Demo MMC', az['journal.method.cash'], '1 234,50 ₼'])
+    expect(cells(bodyRows()[1]).slice(1, 3)).toEqual(['—', '—'])
+    expect(api.asked('/api/sales/invoices/inv-50')).toHaveLength(0)
+
+    fireEvent.click(button(az['records.pager.next']))
+    await waitFor(() => expect(screen.getByText('No inv-50')).toBeTruthy())
+    expect(api.asked('/api/payments/payments')).toHaveLength(1)
+    // Every invoice once, in the first batch or the last: saving one batch must not ask again for those still on their way, and
+    // the one that is gone is not asked for again either.
+    const ids = payments.map((payment) => payment.invoiceId)
+    expect(ids.map((id) => api.asked(`/api/sales/invoices/${id}`).length)).toEqual(ids.map(() => 1))
+  }, 20_000)
+
+  it('does not ask again for an invoice that was refused or is gone, but does after another failure (GH #245)', async () => {
+    const payment = (invoiceId: string) => ({
+      id: `pay-${invoiceId}`,
+      invoiceId,
+      paymentDate: '2026-12-06',
+      method: 'bank',
+      amount: '10.00',
+      currency: 'AZN',
+    })
+    const first = ['ok', 'refused', 'gone', 'broken'].map(payment)
+    let broken = true
+    const api = stubApi((url) => {
+      if (url.pathname === '/api/payments/payments') {
+        return json(url.searchParams.has('from') ? [...first, payment('new')] : first)
+      }
+      const id = url.pathname.split('/').at(-1)!
+      if (id === 'refused') return json({ title: 'Forbidden' }, 403)
+      if (id === 'gone') return json({ title: 'Not found' }, 404)
+      if (id === 'broken' && broken) return json({ title: 'Server error' }, 500)
+      return json({ number: `No ${id}`, buyerName: 'Demo MMC' })
+    })
+    show(<PaymentsJournal />)
+    await screen.findByText('No ok')
+    expect(cells(bodyRows()[3]).slice(1, 3)).toEqual(['—', '—'])
+
+    broken = false
+    choosePeriod('2026-12-01', '2026-12-31')
+    await screen.findByText('No new')
+
+    expect(await screen.findByText('No broken')).toBeTruthy()
+    const times = (id: string) => api.asked(`/api/sales/invoices/${id}`).length
+    expect({ ok: times('ok'), refused: times('refused'), gone: times('gone'), broken: times('broken') }).toEqual({
+      ok: 1,
+      refused: 1,
+      gone: 1,
+      broken: 2,
+    })
+  })
+
+  it('lists stock movements, filters them by warehouse and offers no action', async () => {
+    const movement = {
+      id: 'm-1',
+      kind: 'count_adjustment',
+      warehouseId: 'w-1',
+      warehouseName: 'Əsas anbar',
+      productId: 'p-1',
+      quantity: '-2',
+      unitCost: '3.25',
+      totalCost: { amount: '-6.50', currency: 'AZN' },
+      occurredAt: '2026-12-06T09:30:00Z',
+    }
+    const api = stubApi((url) =>
+      url.pathname === '/api/inventory/warehouses'
+        ? json([{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
+        : json({ items: [movement], nextCursor: null }),
+    )
+    show(<MovementsJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    const row = cells(bodyRows()[0])
+    expect(row.slice(1, 4)).toEqual([az['journal.movement.countAdjustment'], 'Kağız A4', 'Əsas anbar'])
+    expect(row.slice(4)).toEqual(['−2', '3,25', '−6,50 ₼'])
+    expect(screen.queryByRole('button', { name: az['journal.action.create'] })).toBeNull()
+
+    fireEvent.change(screen.getByLabelText(az['journal.column.warehouse']), { target: { value: 'w-1' } })
+    await waitFor(() =>
+      expect(api.asked('/api/inventory/movements').at(-1)!.searchParams.get('warehouseId')).toBe('w-1'),
+    )
+  })
+
+  it('greys an inactive warehouse without calling it marked, and has no period', async () => {
+    stubApi(() =>
+      json([
+        { id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true },
+        { id: 'w-2', code: 'OLD', name: 'Köhnə anbar', isActive: false },
+      ]),
+    )
+    show(<WarehousesJournal onOpen={() => {}} onCreate={() => {}} />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(2))
+    expect(bodyRows()[0].className).toBe('')
+    expect(bodyRows()[1].className).toBe('inactive')
+    expect(cells(bodyRows()[1])).toEqual(['OLD', `Köhnə anbar${az['journal.notActive']}`])
+    expect(screen.getByText('2 qeyd')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Dövr:/ })).toBeNull()
+  })
+
+  it('names the units it knows and keeps the list read-only', async () => {
+    const api = stubApi(() => json([{ code: 'KGM' }, { code: 'XYZ' }]))
+    show(<UnitsJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(2))
+    expect(bodyRows().map(cells)).toEqual([
+      ['KGM', az['unit.KGM']],
+      ['XYZ', '—'],
+    ])
+    expect(screen.queryByRole('button', { name: az['journal.action.create'] })).toBeNull()
+    expect(api.asked('/api/catalog/units')).toHaveLength(1)
+  })
+
+  it('shows VAT rates with a percent sign and marks the default one', async () => {
+    const rate = {
+      code: 'AZ18',
+      percent: 18,
+      category: 'Taxable',
+      label: 'ƏDV 18%',
+      validFrom: '2001-01-01',
+      validTo: null,
+      isEnabled: true,
+      isDefault: true,
+    }
+    stubApi(() => json([rate, { ...rate, code: 'EX', label: null, percent: 0, category: 'Exempt', isDefault: false }]))
+    show(<VatRatesJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(2))
+    expect(cells(bodyRows()[0])).toEqual([
+      `ƏDV 18%${az['journal.default']}`,
+      '18%',
+      az['journal.vat.taxable'],
+      '01.01.2001',
+      '—',
+      az['journal.yes'],
+    ])
+    expect(cells(bodyRows()[1]).slice(0, 3)).toEqual(['EX', '0%', az['journal.vat.exempt']])
+  })
+
+  it('lists price lists with their currency', async () => {
+    stubApi(() => json([{ id: 'l-1', name: 'Pərakəndə', isDefault: true, currency: 'AZN' }]))
+    show(<PriceListsJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(cells(bodyRows()[0])).toEqual([`Pərakəndə${az['journal.default']}`, 'AZN'])
+    expect(screen.getByRole('heading', { name: az['nav.item.priceLists'] })).toBeTruthy()
+  })
+})

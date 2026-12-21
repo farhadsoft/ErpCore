@@ -1,0 +1,39 @@
+@page
+@model AcceptInvitationModel
+@{
+    ViewData["Title"] = HttpContext.T("Join your company on ErpCore");
+    ViewData["Heading"] = !Model.Finished ? HttpContext.T("Accept the invitation")
+        : Model.IsError ? HttpContext.T("Invitation not accepted")
+        : HttpContext.T("You have joined the company");
+}
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <p class="message @(Model.IsError ? "error" : "success")" role="alert">@Model.Message</p>
+}
+@if (!Model.Finished)
+{
+    <form method="post">
+        <input type="hidden" asp-for="UserId" />
+        <input type="hidden" asp-for="MembershipId" />
+        <input type="hidden" asp-for="Code" />
+        <div class="field">
+            <label asp-for="NewPassword">@HttpContext.T("Choose a password (at least 12 characters)")</label>
+            <input asp-for="NewPassword" type="password" autocomplete="new-password" required />
+        </div>
+        <button type="submit">@HttpContext.T("Save the password and accept")</button>
+    </form>
+    <div class="links">
+        <a asp-page="/Account/Login">@HttpContext.T("Go to sign in")</a>
+    </div>
+}
+else if (Model.IsError)
+{
+    <div class="links">
+        <a asp-page="/Account/Invitations">@HttpContext.T("My invitations")</a>
+        <a asp-page="/Account/Login">@HttpContext.T("Go to sign in")</a>
+    </div>
+}
+else
+{
+    <a class="button" href="/">@HttpContext.T("Open ErpCore")</a>
+}

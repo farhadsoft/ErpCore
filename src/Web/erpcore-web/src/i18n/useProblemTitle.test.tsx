@@ -1,0 +1,105 @@
+import { renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { IntlProvider } from 'react-intl'
+import { describe, expect, it } from 'vitest'
+import { ForbiddenError } from '../auth/apiFetch'
+import { useFailureText } from '../documents/useFailureText'
+import { useInventoryFailure } from '../inventory/useInventoryFailure'
+import az from '../locales/az.json'
+import en from '../locales/en.json'
+import uk from '../locales/uk.json'
+import { ProblemError } from '../metadata/api'
+import { useProblemDetail, useProblemTitle } from './useProblemTitle'
+
+const catalogs = { az, en, uk }
+const inLocale =
+  (locale: keyof typeof catalogs) =>
+  ({ children }: { children: ReactNode }) => (
+    <IntlProvider locale={locale} messages={catalogs[locale]} defaultLocale="en">
+      {children}
+    </IntlProvider>
+  )
+
+const problem = (code: string | undefined, title = 'The server says so.', errors: Record<string, string[]> = {}) =>
+  new ProblemError(409, title, code, errors)
+
+/** The refusal codes this bundle words, by the module whose endpoint sends them. */
+const CODES = Object.keys(en)
+  .filter((key) => key.startsWith('refusal.'))
+  .map((key) => key.slice('refusal.'.length))
+
+describe('a refusal in the app language, by its code (GH #591)', () => {
+  it('words at least twenty codes of Sales, Payments, Inventory, Ledger and Numbering', () => {
+    expect(CODES.length).toBeGreaterThanOrEqual(20)
+    for (const code of CODES) expect(code).toMatch(/^(sales|payments|inventory|ledger|numbering)\.[a-z_]+$/)
+  })
+
+  it.each(['az', 'en', 'uk'] as const)('says every code in %s, without the server\'s sentence, its field messages or the code', (locale) => {
+    const { result } = renderHook(() => useFailureText(), { wrapper: inLocale(locale) })
+
+    for (const code of CODES) {
+      const said = result.current(problem(code, 'English title from the server.', { '/lines/0': ['English field message.'] }))
+
+      expect(said, code).toBe(catalogs[locale][`refusal.${code}` as keyof typeof en])
+      expect(said, code).not.toContain('English')
+    }
+  })
+
+  it('words the same code differently in each language, so no locale keeps the English sentence by accident', () => {
+    for (const code of CODES) {
+      const key = `refusal.${code}` as keyof typeof en
+      expect(az[key], code).not.toBe(en[key])
+      expect(uk[key], code).not.toBe(en[key])
+    }
+  })
+
+  it('keeps no interest wording in a message', () => {
+    for (const locale of [az, en, uk])
+      for (const code of CODES) expect(locale[`refusal.${code}` as keyof typeof en], code).not.toMatch(/faiz|sələm|interest|відсотк|odsetk|Zinsen/i)
+  })
+
+  it('shows an unknown code as the server\'s title, its field messages and the code', () => {
+    const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })
+
+    expect(result.current(problem('sales.brand_new', 'A brand new refusal.', { '/a': ['One.'], '/b': ['Two.'] }))).toBe(
+      'A brand new refusal. One. Two. (sales.brand_new)',
+    )
+  })
+
+  it('shows a problem with no code as the server\'s title and field messages only', () => {
+    const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })
+
+    expect(result.current(problem(undefined, 'Validation failed', { '/a': ['One.'] }))).toBe('Validation failed One.')
+  })
+
+  it('does not take a code that is only an inherited object name for a message', () => {
+    const { result } = renderHook(() => useProblemTitle(), { wrapper: inLocale('az') })
+
+    expect(result.current(problem('constructor', 'Odd.'))).toBe('Odd. (constructor)')
+    expect(result.current(problem('toString', 'Odd.'))).toBe('Odd. (toString)')
+  })
+
+  it('also words a code the record pages know, so a shared refusal reads the same on every screen', () => {
+    const { result } = renderHook(() => useProblemTitle(), { wrapper: inLocale('az') })
+
+    expect(result.current(problem('tenancy.membership_inactive'))).toBe(az['record.refusal.tenancy.membership_inactive'])
+  })
+
+  it('words the headline of a journal action and the inventory screens by the same code', () => {
+    const wrapper = inLocale('az')
+    const title = renderHook(() => useProblemTitle(), { wrapper }).result.current
+    const inventory = renderHook(() => useInventoryFailure(), { wrapper }).result.current
+    const detail = renderHook(() => useProblemDetail(), { wrapper }).result.current
+
+    const refusal = problem('inventory.count_posted', 'The stock count is already posted.')
+    expect(title(refusal)).toBe(az['refusal.inventory.count_posted'])
+    expect(inventory(refusal)).toBe(az['refusal.inventory.count_posted'])
+    expect(detail(refusal)).toBe(az['refusal.inventory.count_posted'])
+  })
+
+  it('keeps the inventory limit sentences and the missing-right sentences', () => {
+    const { result } = renderHook(() => useInventoryFailure(), { wrapper: inLocale('az') })
+
+    expect(result.current(new ForbiddenError('No.'))).toBe(az['inventory.forbidden'])
+  })
+})

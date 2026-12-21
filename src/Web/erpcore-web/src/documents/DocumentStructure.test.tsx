@@ -1,0 +1,142 @@
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DocumentStructureDialog, type StructureStart } from './DocumentStructureDialog'
+import { json, posted, stubApi, wrap } from './testing'
+
+/* The document structure: one tree from any document of the chain, the documents' own amounts, and payments
+   left out (with a note) when the user may not read them. */
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const order = {
+  id: 'o-1',
+  customerId: 'c-1',
+  customerName: 'Demo Müştəri MMC',
+  orderDate: '2026-12-04',
+  status: 'invoiced',
+  invoiceId: 'i-1',
+  markedForDeletion: false,
+  lines: [],
+  version: 2,
+}
+const invoice = posted({ id: 'i-1', orderId: 'o-1', number: 'INV/2026/000001', gross: '236.00' })
+const note = (id: string, number: string, gross: string) =>
+  posted({ id, kind: 'credit_note', number, correctsInvoiceId: 'i-1', gross, issueDate: '2026-12-06' })
+const notes = [note('k-2', 'KOR/2026/0002', '23.60'), note('k-1', 'KOR/2026/0001', '47.20')]
+// Another invoice's credit note: the list answers it only when the request forgets to name the invoice.
+const foreign = note('k-9', 'KOR/2026/0009', '999.00')
+const payments = [{ id: 'p-1', invoiceId: 'i-1', paymentDate: '2026-12-07', method: 'bank', amount: '100.00', currency: 'AZN' }]
+const receivable = { invoiceId: 'i-1', gross: '236.00', credited: '70.80', paid: '100.00', outstanding: '65.20', currency: 'AZN' }
+
+function chainApi(paymentsAllowed = true) {
+  const api = stubApi({
+    'GET /api/sales/orders/o-1': () => json(200, order),
+    'GET /api/sales/invoices/i-1': () => json(200, invoice),
+    'GET /api/sales/invoices/k-1': () => json(200, notes[1]),
+    'GET /api/sales/invoices/k-2': () => json(200, notes[0]),
+    'GET /api/sales/invoices': () => {
+      const query = api.calls[api.calls.length - 1].query
+      return json(200, query.get('correctsInvoiceId') === 'i-1' ? notes : [foreign, ...notes, invoice])
+    },
+    'GET /api/payments/payments': () => (paymentsAllowed ? json(200, payments) : json(403, { title: 'Forbidden' })),
+    'GET /api/payments/receivables/i-1': () => (paymentsAllowed ? json(200, receivable) : json(403, { title: 'Forbidden' })),
+  })
+  return api
+}
+
+async function open(start: StructureStart) {
+  wrap(<DocumentStructureDialog start={start} onClose={() => undefined} />)
+  const dialog = await screen.findByRole('dialog', { name: 'Sənəd strukturu' })
+  const tree = await within(dialog).findByRole('list', { name: 'Sənəd strukturu' })
+  return { dialog, tree }
+}
+
+/** The tree's rows without the "this document" marker, so trees opened from different documents compare equal. */
+const rows = (tree: HTMLElement) =>
+  [...tree.querySelectorAll('.structure-row')].map((row) => row.textContent!.replace('(bu sənəd)', '').trim())
+
+describe('document structure', () => {
+  it('shows the same chain from the order, the invoice and a credit note, marking where it was opened', async () => {
+    const trees: string[][] = []
+    for (const start of [
+      { kind: 'order', id: 'o-1' },
+      { kind: 'invoice', id: 'i-1' },
+      { kind: 'credit_note', id: 'k-1' },
+    ] as const) {
+      chainApi()
+      const { tree } = await open(start)
+      await waitFor(() => expect(tree.textContent).toContain('Ödəniş'))
+      trees.push(rows(tree))
+      expect(tree.querySelector('[aria-current="true"]')!.textContent).toContain(
+        start.kind === 'order' ? 'Sifariş' : start.kind === 'invoice' ? 'INV/2026/000001' : 'KOR/2026/0001',
+      )
+      cleanup()
+      vi.unstubAllGlobals()
+    }
+
+    expect(trees[0]).toHaveLength(5) // order, invoice, two credit notes, one payment
+    expect(trees[1]).toEqual(trees[0])
+    expect(trees[2]).toEqual(trees[0])
+  })
+
+  it('lists only the credit notes of this invoice, and its amounts are the documents\' and the receivable\'s own', async () => {
+    const api = chainApi()
+    const { dialog, tree } = await open({ kind: 'invoice', id: 'i-1' })
+    await waitFor(() => expect(tree.textContent).toContain('Ödəniş'))
+
+    const [listCall] = api.sent('GET', '/api/sales/invoices')
+    expect(listCall.query.get('correctsInvoiceId')).toBe('i-1')
+    expect(tree.textContent).not.toContain('KOR/2026/0009')
+    expect(tree.textContent).toContain('KOR/2026/0001')
+    expect(tree.textContent).toContain('KOR/2026/0002')
+
+    const text = rows(tree).join(' | ')
+    for (const amount of ['236,00', '23,60', '47,20', '100,00']) expect(text).toContain(amount)
+    const totals = dialog.querySelector('.structure-totals')!.textContent!
+    for (const amount of ['236,00', '70,80', '100,00', '65,20']) expect(totals).toContain(amount)
+    expect(api.sent('GET', '/api/payments/payments')[0].query.get('invoiceId')).toBe('i-1')
+  })
+
+  it('still shows the order, the invoice and its credit notes when payments are not the user\'s to read', async () => {
+    chainApi(false)
+    const { dialog, tree } = await open({ kind: 'credit_note', id: 'k-2' })
+    await within(dialog).findByText('Ödənişlər göstərilmir: onlara girişiniz yoxdur.')
+    expect(rows(tree)).toHaveLength(4)
+    expect(tree.textContent).toContain('Sifariş')
+    expect(tree.textContent).toContain('INV/2026/000001')
+    expect(tree.textContent).toContain('KOR/2026/0002')
+    expect(tree.textContent).not.toContain('Ödəniş')
+    expect(dialog.querySelector('.structure-totals')).toBeNull()
+  })
+  it('counts only posted credit notes: drafts and marked drafts are labelled and not shown as a minus', async () => {
+    const draft = { ...note('k-3', 'x', '11.80'), status: 'draft', number: null }
+    const markedDraft = { ...note('k-4', 'x', '5.90'), status: 'draft', number: null, markedForDeletion: true }
+    const markedInvoice = { ...invoice, markedForDeletion: true }
+    stubApi({
+      'GET /api/sales/orders/o-1': () => json(200, order),
+      'GET /api/sales/invoices/i-1': () => json(200, markedInvoice),
+      'GET /api/sales/invoices': () => json(200, [notes[1], draft, markedDraft]),
+      'GET /api/payments/payments': () => json(200, []),
+      'GET /api/payments/receivables/i-1': () => json(200, { ...receivable, credited: '47.20', paid: '0.00', outstanding: '188.80' }),
+    })
+    const { tree } = await open({ kind: 'order', id: 'o-1' })
+    await waitFor(() => expect(rows(tree)).toHaveLength(5))
+    const [, invoiceRow, postedRow, draftRow, markedRow] = rows(tree)
+
+    expect(invoiceRow).toContain('Silinməyə işarəli')
+    expect(postedRow).toMatch(/[-\u2212]47,20/)
+    expect(postedRow).not.toContain('hesablanmır')
+    for (const row of [draftRow, markedRow]) {
+      expect(row).toContain('Qaralama')
+      expect(row).toContain('hesablanmır')
+      expect(row).not.toMatch(/[-\u2212]\s*\d/)
+    }
+    expect(draftRow).not.toContain('Silinməyə işarəli')
+    expect(markedRow).toContain('Silinməyə işarəli')
+    // The label stands apart from the date, also in the current document's bold name.
+    for (const row of [invoiceRow, markedRow]) expect(row).toMatch(/\d{4} Silinməyə işarəli/)
+  })
+})
