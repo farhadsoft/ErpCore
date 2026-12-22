@@ -2,6 +2,46 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.1] - 2026-12-22
+
+### Added
+
+- **Backup and restore are one command each** ([self-hosting](docs/self-hosting.md#backup)). `scripts/backup.sh` stops `erpcore-app` for the dump, starts it again however it ends, and writes one folder with the database dump, `data/files`, plugins, certificates, `.env` and row counts. `scripts/restore.sh` refuses a target that is not empty, empties the restored sessions, waits for `/health` and compares the row counts.
+- **Settings > Sessions:** a company Admin sets the session lifetime in hours on the Settings page (1 to 720). It was API only in 0.1.0.
+- **Create a return from the Returns list.** The **Create** button opens a picker of posted invoices and then the credit note form. An empty Returns list says how to start one.
+- **Product and customer pickers in the reports.** The sales, stock and receivables report filters choose a product or customer from a list instead of typing an id or text. The CSV and XLSX links carry the same filters.
+- **The product form's VAT rate is a list** of the company's enabled rates, with the company's standard rate preselected on a new product. A rate that was turned off stays visible, marked "not in force", on a product that already holds it.
+- **Empty screens say what to do next:** an empty list offers "Create the first one", and Home and the account card show a short hint.
+- **A fuller demo company:** `scripts/local-up.sh --seed` now creates two warehouses, six customers, three suppliers, eight products, two price lists, 14 posted invoices over the last 75 days with payments and one credit note, so Home, the receivables ageing and the key figures are not empty.
+
+### Changed
+
+- **Posting a stock document reads as finished.** After Post on a receipt, issue or transfer, the Post button is off, not yellow with a wait cursor, and **New** is the main action. While the request is out, the screen says it is posting and ignores a second click. After 30 seconds without an answer it says the outcome is unknown. A failed post shows a reference number to quote.
+- **Form errors in your language.** On record, settings, account, price, group, contact, warehouse and invitation forms, a missing or invalid value is
+  named in the app's language instead of in the browser's own bubble.
+- **Unit names:** invoice lines and the credit note form show the unit's name (for example "Piece") instead of its code (for example C62). The printed invoice PDF still prints the code.
+- **Azerbaijani:** four messages in Studio and the decimal-number message now use « » quotation marks like the rest of the Azerbaijani text.
+- **An opened customer order** shows the customer, the product names and the units, not empty fields and codes.
+- **Post and close** on goods receipts, goods issues and transfers, in the same toolbar as the other documents. After posting, no post button is left.
+- **The `sales:` source key is reserved:** `POST /api/inventory/receipts`, `/issues` and `/transfers` refuse a `sourceKey` that starts with `sales:` (`422 inventory.source_key_reserved`).
+- **Data Protection keys:** outside Development the host logs one error at start if stored keys are unencrypted ([how to clean up](docs/self-hosting.md#data-protection-keys)). The certificate password is no longer kept on the options object.
+- **Token requests:** the name of the `Authorization` scheme (`Bearer`) is read without regard to letter case, as RFC 9110 describes.
+
+### Documentation
+
+- [Self-hosting](docs/self-hosting.md): a new section "What leaves the installation": ErpCore has no telemetry, error reporting, update or licence check, analytics, external fonts or scripts; the installation never contacts us or any ErpCore-run server on its own. It sends data to a third party only where your administrator has set one up: a mail server (`SMTP_HOST`, required), and optionally a log collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) or an AI model provider (`Ai:Provider`), both off until set. Checked by reading the code, not by a network capture.
+- Self-hosting: `/Account/Login` returns 500 over plain http or behind a proxy that is not listed in `FORWARDED_KNOWN_PROXY` or `FORWARDED_KNOWN_NETWORK`. Serve HTTPS through a trusted proxy.
+- [Self-hosting](docs/self-hosting.md): the commands, settings and defaults in the guide are corrected to match the deploy files.
+- The README opens with a short demo, how to run it and "why ErpCore", in English, Azerbaijani, Ukrainian and Polish.
+- A test now fails the build if the app or the web bundle starts to contact an outside address on its own.
+- Self-hosting and the READMEs: the PFX files in `certs/` are now mode `600`, owned by user id 1654, instead of `644`. On an existing Linux install run `chmod 600 certs/*.pfx && sudo chown 1654:1654 certs/*.pfx`, restart the app and check `/health` ([OpenIddict certificates](docs/self-hosting.md#openiddict-certificates)).
+
+### Upgrade notes
+
+No migration and no setting is required. Note the version you run now (`git rev-parse HEAD`), get the new version, make a backup, build with `--pull`
+and start again ([Upgrading](docs/self-hosting.md#upgrading)). The backup script arrives with this release, so that backup records the new version.
+To go back, check out the version you noted and build again.
+
 ## [0.1.0] - 2026-12-21
 
 First public release of the ErpCore core, under AGPLv3 with a plugin exception (see

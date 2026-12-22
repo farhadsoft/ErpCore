@@ -108,6 +108,24 @@ describe('Home (UI redesign v1)', () => {
     expect(used().getByText(az['home.used.empty'])).toBeTruthy()
   })
 
+  it('suggests where to start while nothing has been opened, and opens the choice', () => {
+    const onOpen = renderHome()
+
+    expect(used().getByText(az['home.used.start'])).toBeTruthy()
+    fireEvent.click(used().getByRole('button', { name: say('nav.item.customers') }))
+    expect(onOpen).toHaveBeenLastCalledWith('sales', 'sales.customers')
+    fireEvent.click(used().getByRole('button', { name: say('nav.item.dashboard') }))
+    expect(onOpen).toHaveBeenLastCalledWith('reports', 'reports.dashboard')
+  })
+
+  it('suggests nothing once something was opened', () => {
+    recordOpen(ALL_ITEMS.filter((item) => item.dest !== undefined)[0].id, 'u-1', 't-a')
+
+    renderHome()
+
+    expect(used().queryByText(az['home.used.start'])).toBeNull()
+  })
+
   it('lets the list be edited by hand, and keeps the edit', () => {
     const [first, second] = ALL_ITEMS.filter((item) => item.dest !== undefined)
     recordOpen(first.id, 'u-1', 't-a')

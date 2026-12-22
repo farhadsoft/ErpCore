@@ -107,7 +107,8 @@ describe('the Reports page in Azerbaijani', () => {
       ['product', 'reports.column.product'],
       ['period', 'reports.column.month'],
     ] as const) {
-      fireEvent.change(screen.getByRole('combobox'), { target: { value } })
+      // The product and customer pickers are comboboxes too: the grouping is the one named by its label.
+      fireEvent.change(screen.getByRole('combobox', { name: az['reports.groupBy'] }), { target: { value } })
       expect(await screen.findByRole('columnheader', { name: az[key] })).toBeTruthy()
       expect(shown()).not.toMatch(ENGLISH)
     }

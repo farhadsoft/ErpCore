@@ -63,13 +63,15 @@ type Props = {
   id: string | null
   /** A stored invoice whose values fill a new draft (Kopyala). */
   copyOf?: string | null
+  /** Opens this panel at once: Qaytarmalar's Yarat chooses the invoice, then lands on its credit note form. */
+  startPanel?: 'creditNote'
   onClose: () => void
   /** Shows the order this invoice was made from. */
   onOpenOrder?: (id: string) => void
 }
 
 /** Loads the document, then hands it to the editor; a new draft needs no load. */
-export function InvoiceForm({ id, copyOf = null, onClose, onOpenOrder }: Props) {
+export function InvoiceForm({ id, copyOf = null, startPanel, onClose, onOpenOrder }: Props) {
   const intl = useIntl()
   // A credit note made from this invoice opens in its place.
   const [opened, setOpened] = useState<string | null>(null)
@@ -123,6 +125,8 @@ export function InvoiceForm({ id, copyOf = null, onClose, onOpenOrder }: Props) 
       key={source ?? 'new'}
       initial={documentId ? detail : null}
       copyOf={documentId ? null : detail}
+      // Only the document that was chosen opens on the panel; the credit note it makes opens as itself.
+      startPanel={opened ? undefined : startPanel}
       onClose={onClose}
       onOpen={setOpened}
       onOpenOrder={onOpenOrder}
@@ -133,12 +137,14 @@ export function InvoiceForm({ id, copyOf = null, onClose, onOpenOrder }: Props) 
 function InvoiceEditor({
   initial,
   copyOf,
+  startPanel,
   onClose,
   onOpen,
   onOpenOrder,
 }: {
   initial: InvoiceDetail | null
   copyOf: InvoiceDetail | null
+  startPanel?: 'creditNote'
   onClose: () => void
   /** Shows another stored document in this one's place. */
   onOpen: (id: string) => void
@@ -162,7 +168,7 @@ function InvoiceEditor({
   const [notice, setNotice] = useState<string | null>(null)
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
   const [keys] = useState(() => new ActionKeys())
-  const [panel, setPanel] = useState<null | 'payment' | 'movements' | 'creditNote' | 'structure'>(null)
+  const [panel, setPanel] = useState<null | 'payment' | 'movements' | 'creditNote' | 'structure'>(startPanel ?? null)
 
   const readOnly = detail !== null && (detail.status === 'posted' || detail.kind === 'credit_note')
   const changed = snapshot(draft) !== saved

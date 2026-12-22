@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { traceIdOfCause } from '../auth/problem'
+import { SoonButton } from '../components/Soon'
 import { DecimalInput } from '../documents/DecimalInput'
-import { DocumentHeading } from '../documents/DocumentChrome'
+import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
 import { newLineKey } from '../documents/draft'
 import { LineToolbar, useLineTable } from '../documents/LineTable'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
@@ -40,14 +42,15 @@ const TITLES: Record<PostingKind, MessageKey> = {
 
 /**
  * Mədaxil, Məxaric and Yerdəyişmə. The API posts at once, keeps no draft and gives no number, so this
- * is one form per document: fill it, confirm, post. "New" starts the next one from scratch.
+ * is one form per document: fill it, confirm, post. "New" starts the next one from scratch; "Close" and "Post and
+ * close" take the document's window away (there is no journal of these documents to return to yet, GH #772).
  */
-export function StockPostingForm({ kind }: { kind: PostingKind }) {
+export function StockPostingForm({ kind, onClose }: { kind: PostingKind; onClose: () => void }) {
   const [document, setDocument] = useState(0)
-  return <PostingEditor key={document} kind={kind} onNew={() => setDocument((n) => n + 1)} />
+  return <PostingEditor key={document} kind={kind} onNew={() => setDocument((n) => n + 1)} onClose={onClose} />
 }
 
-function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }) {
+function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () => void; onClose: () => void }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
@@ -55,9 +58,11 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
   const [warehouse, setWarehouse] = useState(NONE)
   const [target, setTarget] = useState(NONE)
   const [lines, setLines] = useState<LineDraft[]>(() => [blankLine()])
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<'post' | 'postClose' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The trace id of a failed answer: the reference to quote to support.
+  const [reference, setReference] = useState<string | null>(null)
   // A refusal for lack of stock is a banner: nothing was posted, and the figures are in its sentence.
   const [short, setShort] = useState(false)
   // `posted`: recorded now; `recorded`: the server says it already was; `forbidden`: this user may not post. Each ends the form.
@@ -67,6 +72,9 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
   const [keys] = useState(() => new ActionKeys())
   // `busy` only shows on the next render; a second click on the confirm button can arrive before it.
   const sending = useRef(false)
+  // "Post and close" was confirmed: the window goes once the post is recorded, and stays to show any other answer.
+  const closing = useRef(false)
+  const form = useRef<HTMLElement>(null)
 
   const receipt = kind === 'receipt'
   const transfer = kind === 'transfer'
@@ -124,11 +132,18 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
     return problems.length === 0
   }
 
-  async function post() {
+  /** Asks before posting; an incomplete document is told what it lacks instead. */
+  function ask(action: 'post' | 'postClose') {
+    if (complete()) setConfirming(action)
+  }
+
+  async function post(close: boolean) {
     if (sending.current) return
     sending.current = true
-    setConfirming(false)
+    closing.current = close
+    setConfirming(null)
     setError(null)
+    setReference(null)
     setShort(false)
     setBusy(true)
     const body = input()
@@ -148,6 +163,7 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
         setError(
           intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: reason(cause) }),
         )
+        setReference(traceIdOfCause(cause) ?? null)
       }
     }
     sending.current = false
@@ -159,6 +175,20 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
   const posted = end === 'posted'
   const recorded = posted || end === 'recorded'
 
+  // After the render that shows it posted, so the window no longer counts as unsaved work when it is closed.
+  useEffect(() => {
+    if (!posted || !closing.current) return
+    closing.current = false
+    onClose()
+  }, [posted, onClose])
+
+  useDocumentKeys(form, {
+    postClose: locked ? undefined : () => ask('postClose'),
+    // There are no drafts of these documents yet; the key is still taken, so the page is never "saved".
+    save: () => {},
+    close: onClose,
+  })
+
   const table = useLineTable({
     keys: lines.map((line) => line.key),
     readOnly: end !== null,
@@ -167,7 +197,7 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
   })
 
   return (
-    <section className="records document" aria-busy={busy}>
+    <section className="records document" aria-busy={busy} ref={form}>
       <DocumentHeading
         title={title}
         status={{ state: recorded ? 'posted' : 'draft', text: text(recorded ? 'sales.status.posted' : 'sales.status.draft') }}
@@ -175,14 +205,27 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
       />
 
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
-        <button type="button" className="journal-button primary" disabled={locked} onClick={() => complete() && setConfirming(true)}>
-          {text('journal.action.post')}
-        </button>
-        {recorded && (
-          <button type="button" className="journal-button" onClick={onNew}>
+        {/* A recorded document cannot be posted again: its posting buttons are gone and "New" is the main action. */}
+        {recorded ? (
+          <button type="button" className="journal-button primary" onClick={onNew}>
             + {text('journal.action.create')}
           </button>
+        ) : (
+          <>
+            <span className="document-primary">
+              <FormButton text={text('form.action.postClose')} shortcut="postClose" primary busy={locked} onClick={() => ask('postClose')} />
+              {/* The server keeps no draft of these documents yet (GH #772). */}
+              <SoonButton className="journal-button">{text('form.action.save')}</SoonButton>
+            </span>
+            <FormButton text={text('journal.action.post')} busy={locked} onClick={() => ask('post')} />
+          </>
         )}
+        <span className="posting-progress muted" aria-live="polite">
+          {busy ? text('posting.progress') : ''}
+        </span>
+        <span className="journal-toolbar-end">
+          <FormButton text={text('form.close')} shortcut="close" onClick={onClose} />
+        </span>
       </div>
 
       {confirming && (
@@ -193,8 +236,8 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
             [text('posting.to'), transfer ? target.label : null],
           ]}
           consequence={transfer ? 'posting.confirm.transfer' : 'posting.confirm.ledger'}
-          onConfirm={() => void post()}
-          onCancel={() => setConfirming(false)}
+          onConfirm={() => void post(confirming === 'postClose')}
+          onCancel={() => setConfirming(null)}
         />
       )}
       {error &&
@@ -205,6 +248,7 @@ function PostingEditor({ kind, onNew }: { kind: PostingKind; onNew: () => void }
             {error}
           </p>
         ))}
+      {error && reference && <p className="muted">{intl.formatMessage(message('state.details.reference'), { id: reference })}</p>}
       {end === 'recorded' && (
         <p role="alert" className="error">
           {text('posting.alreadyPosted')}

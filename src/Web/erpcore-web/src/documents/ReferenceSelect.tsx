@@ -87,6 +87,7 @@ export function ReferenceSelect({
   creatable = true,
   onChange,
   inputProps,
+  onQueryChange,
 }: {
   entity: string
   ariaLabel: string
@@ -99,6 +100,8 @@ export function ReferenceSelect({
   creatable?: boolean
   onChange: (id: string, label: string) => void
   inputProps?: LookupInputProps
+  /** For a field that also keeps the text typed in it: what the box holds while no record is chosen. */
+  onQueryChange?: (query: string) => void
 }) {
   const { user } = useAuth()
   const { locale } = useIntl()
@@ -143,6 +146,7 @@ export function ReferenceSelect({
       disabled={disabled}
       onChange={onChange}
       inputProps={inputProps}
+      onQueryChange={onQueryChange}
       columns={target ? columnsOf(target).map((field) => pick(field.label, locale)) : []}
       search={search}
       loadGroups={loadGroups}

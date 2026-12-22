@@ -27,6 +27,7 @@ import { MemberStatusMark, STATUSES, STATUS_LABEL, statusOf, type Status } from 
 import { roleName } from './roleName'
 import { RolesDialog } from './RolesDialog'
 import { useWindowState } from '../components/windowContext'
+import { useFormValidation } from '../components/formValidation'
 
 /** The refusals the screen says in the user's language; any other one shows the server's title. */
 const REFUSALS: Partial<Record<string, MessageKey>> = {
@@ -69,6 +70,7 @@ function ungrantable(roles: Role[], actor: Member | undefined): string[] {
  */
 export function Members({ userId }: { userId?: string }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const format = useDisplayFormat()
   const { visit } = useWindowState()
   // Hides the controls; the host checks every call and its refusal is still shown.
@@ -234,7 +236,8 @@ export function Members({ userId }: { userId?: string }) {
       {heading}
 
       {manage && data?.roles && (
-        <form ref={inviteForm} className="admin-card member-invite" onSubmit={(event) => void invite(event)}>
+        <form ref={inviteForm} className="admin-card member-invite" {...validation.form((event) => void invite(event))}>
+          {validation.alert}
           <h3>{text('members.invite.title')}</h3>
           <div className="member-invite-fields">
             <label>

@@ -39,8 +39,19 @@ internal static class BffAuthentication
     public static bool CarriesBearer(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.Ordinal);
+        // Authentication scheme names are case-insensitive (RFC 9110 section 11.1), and the token validation reads them that way.
+        return request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The scheme that authenticates a request before the tenant middleware runs. <c>/mcp</c> accepts a token only, in the header or
+    /// in the <c>access_token</c> form field or query parameter, so it is always read as a bearer request: the company membership is
+    /// then checked for the same caller the endpoint authorizes.
+    /// </summary>
+    private static string DefaultScheme(HttpRequest request) =>
+        request.Path.StartsWithSegments("/mcp", StringComparison.OrdinalIgnoreCase) || CarriesBearer(request)
+            ? AuthSchemes.Bearer
+            : AuthSchemes.Bff;
 
     public static IServiceCollection AddBffSession(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
@@ -59,8 +70,7 @@ internal static class BffAuthentication
 
         services.AddAuthentication(AuthSchemes.Default)
             .AddPolicyScheme(AuthSchemes.Default, "Bearer token, else the session cookie", options =>
-                options.ForwardDefaultSelector = context =>
-                    CarriesBearer(context.Request) ? AuthSchemes.Bearer : AuthSchemes.Bff)
+                options.ForwardDefaultSelector = context => DefaultScheme(context.Request))
             .AddCookie(AuthSchemes.Bff, options =>
             {
                 options.Cookie.Name = secureCookies ? SecureSessionCookie : DevelopmentSessionCookie;

@@ -154,6 +154,7 @@ Mənbə: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEnd
 
 - `404`: `inventory.not_found`, `inventory.warehouse_not_found`, `inventory.product_not_found`.
 - `409`: `inventory.already_posted` (eyni `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.warehouse_stale`, `inventory.write_contended`.
+- `422`: `inventory.source_key_reserved` (`sales:` ilə başlayan `sourceKey`; ondan yalnız satış sənədləri istifadə edir).
 - `400`: `inventory.posting_invalid` (miqdar/maya sətr formatı) və s. `countedQuantity` sıfırdan kiçik olan sayım həm yaradılanda, həm sətirlər əvəz ediləndə rədd edilir; `errors` `/lines/{i}/countedQuantity` sahəsini göstərir. Sıfıra icazə var (PR #314).
 
 ### Testlər

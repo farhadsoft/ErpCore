@@ -57,6 +57,17 @@ export async function saveCompany(company: Company): Promise<void> {
   await put('/api/identity/company', body)
 }
 
+/** The company's session lifetime in whole hours, with the bounds the server holds (`identity.company.manage`). */
+export type SessionLifetime = { hours: number; minHours: number; maxHours: number }
+
+export const getSessionLifetime = (signal?: AbortSignal) =>
+  getJson<SessionLifetime>('/api/identity/company/session-lifetime', signal)
+
+/** A 400 (`identity.session_lifetime_invalid`) carries the server's own message in its title. */
+export async function saveSessionLifetime(hours: number): Promise<void> {
+  await put('/api/identity/company/session-lifetime', { hours })
+}
+
 /** The legal details as the form holds them: an empty box is an empty string. */
 export type LegalDetails = {
   iban: string

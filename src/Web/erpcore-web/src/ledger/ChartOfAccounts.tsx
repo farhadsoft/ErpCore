@@ -13,6 +13,7 @@ import { ACCOUNT_TYPES, createAccount, listAccounts, updateAccount, type Account
 import { EmptyState, Skeleton } from '../components/states'
 import { ReadFailure } from './ReadFailure'
 import { useWindowState } from '../components/windowContext'
+import { useFormValidation } from '../components/formValidation'
 
 const TYPE_KEYS: Record<AccountType, MessageKey> = {
   asset: 'accounts.type.asset',
@@ -139,6 +140,7 @@ function AccountDialog({
   onSaved: () => void
 }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const [code, setCode] = useState(account?.code ?? '')
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccountType>(account?.type ?? 'asset')
@@ -196,7 +198,8 @@ function AccountDialog({
 
   return (
     <DocumentDialog title={label(account ? 'accounts.edit' : 'accounts.new')} onClose={onClose}>
-      <form className="account-form" onSubmit={(event) => void save(event)}>
+      <form className="account-form" {...validation.form((event) => void save(event))}>
+        {validation.alert}
         <label>
           {label('accounts.code')}
           <input

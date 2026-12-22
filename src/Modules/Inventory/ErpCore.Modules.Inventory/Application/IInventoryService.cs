@@ -106,6 +106,12 @@ internal sealed record MovementList(
 /// </summary>
 internal static class MovementSources
 {
+    /// <summary>
+    /// How every key Sales stamps starts. The ledger rule and the stock reconciliation read a movement with such a key as one an
+    /// invoice already accounts for, so the public posting routes refuse it (GH #772); only the in-process call from Sales may use it.
+    /// </summary>
+    public const string SalesKeyPrefix = "sales:";
+
     public const string SalesInvoice = "sales.invoice";
 
     public const string SalesCreditNote = "sales.credit_note";

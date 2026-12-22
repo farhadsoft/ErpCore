@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useIntl } from 'react-intl'
+import { unitName } from '../catalog/unitName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatPercent, formatQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
@@ -73,7 +74,7 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, onCh
           {lines.map((line, index) => {
             const priced = amounts(line)
             // The unit is known from the saved line only, and only while the line still names the same product.
-            const unit = line.server?.productId === line.productId ? line.server.unitCode : null
+            const unit = [line.server, line.stored].find((known) => known?.productId === line.productId)?.unitCode
             return (
               <tr key={line.key} {...table.rowProps(line.key)}>
                 <td data-card="index">{index + 1}</td>
@@ -96,7 +97,7 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, onCh
                     onChange={(quantity) => editLine(line.key, { quantity })}
                   />
                 </td>
-                <td data-label={intl.formatMessage(message('form.line.unit'))}>{unit ?? missing}</td>
+                <td data-label={intl.formatMessage(message('form.line.unit'))}>{unit ? unitName(intl, unit) : missing}</td>
                 <td className="amount" data-label={intl.formatMessage(message('form.line.price'))}>
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.price'))} ${index + 1}`}

@@ -11,8 +11,21 @@ namespace ErpCore.Modules.Inventory.Endpoints;
 /// </summary>
 internal static class InventoryWire
 {
+    /// <summary>
+    /// The posting a public route asks for. A source key that starts like Sales' own is refused: that form is reserved
+    /// (<see cref="MovementSources.SalesKeyPrefix"/>).
+    /// </summary>
     public static Result<StockPosting> ToPosting(StockPostingBody body, string kind)
     {
+        if (body.SourceKey?.StartsWith(MovementSources.SalesKeyPrefix, StringComparison.Ordinal) == true)
+        {
+            const string message = "A source key that starts with 'sales:' is reserved for sales documents.";
+            return Result.Failure<StockPosting>(new Error(
+                "inventory.source_key_reserved",
+                message,
+                new Dictionary<string, IReadOnlyList<string>> { ["/sourceKey"] = [message] }));
+        }
+
         var lines = new List<StockPostingLine>();
         foreach (var (index, line) in (body.Lines ?? []).Index())
         {

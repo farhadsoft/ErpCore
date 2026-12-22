@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ProductActions } from '../catalog/ProductActions'
 import { ProductPrices } from '../catalog/ProductPrices'
+import { defaultVatRate, useVatRates, withVatRateField } from '../catalog/vatRateField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { WarningIcon } from '../components/icons'
 import { LeaveDialog } from '../components/LeaveDialog'
@@ -12,6 +13,7 @@ import { clearGroup, groupPath } from '../groups/api'
 import { withGroupField } from '../groups/form'
 import { GroupPanel } from '../groups/GroupPanel'
 import { useGroups } from '../groups/useGroups'
+import { useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
 import { JournalToolbar, type JournalActions } from '../journal/JournalToolbar'
 import { MarkConfirm } from '../journal/MarkConfirm'
@@ -73,6 +75,9 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
   const [browsed, setBrowsed] = useState<string | null>(null)
   const treePath = groupPath(entity)
   const tree = useGroups(treePath)
+  const displayFormat = useDisplayFormat()
+  // The product's VAT rate is a choice over the company's rates (GH #771), not a free text box.
+  const vatRates = useVatRates(entity === 'product')
   // A group deleted here or elsewhere leaves the list on All.
   const group = tree.groups.some((candidate) => candidate.id === browsed) ? browsed : null
 
@@ -304,6 +309,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
           showMarked={showMarked}
           group={group}
           onOpen={open}
+          onCreate={() => startNew(group ? { group } : undefined)}
           aside={
             treePath && (
               <GroupPanel
@@ -377,14 +383,30 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
         )}
     </>
   )
-  const shownDefinition = groupOffered ? withGroupField(definition, tree.groups, intl.formatMessage(message('groups.none'))) : definition
+  const withGroup = groupOffered ? withGroupField(definition, tree.groups, intl.formatMessage(message('groups.none'))) : definition
+  const ratesOffered = entity === 'product' && Array.isArray(vatRates)
+  const storedRate = view.kind === 'edit' ? view.record.data.vatRate : view.kind === 'new' ? view.initial?.vatRate : undefined
+  const shownDefinition = ratesOffered
+    ? withVatRateField(
+        withGroup,
+        vatRates,
+        typeof storedRate === 'string' && storedRate !== '' ? storedRate : undefined,
+        displayFormat,
+        intl.formatMessage(message('product.vatRate.notInForce')),
+      )
+    : withGroup
+  // A new product starts on the company's standard rate; a copy keeps the rate it was copied with.
+  const newInitial = view.kind === 'new' ? { ...(ratesOffered ? { vatRate: defaultVatRate(vatRates) } : {}), ...view.initial } : undefined
   const form = {
-    initial: view.kind === 'edit' ? view.record.data : view.initial,
+    initial: view.kind === 'edit' ? view.record.data : newInitial,
     fieldErrors,
     onSubmit: save,
     busy,
     locale,
   }
+
+  // The product card draws its VAT choice from the rates, so it waits for them: the form reads its start values once.
+  if (entity === 'product' && vatRates === null) return null
 
   if (entity === 'product') {
     const record = view.kind === 'edit' ? view.record : null

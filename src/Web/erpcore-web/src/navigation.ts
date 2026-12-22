@@ -32,7 +32,7 @@ export type View =
 export type ReportTab = 'sales' | 'stock' | 'receivables'
 
 /** The tabs of the Settings page (`SettingsPage` `initialTab`). */
-export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse'
+export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse' | 'session'
 
 /** Where a live item leads. An item without a destination is a screen still being built (shown, disabled, "Tezliklə"). */
 export type Destination = {

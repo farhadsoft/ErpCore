@@ -15,12 +15,15 @@ import {
   getSalesReport,
   getStockReport,
   noteText,
+  receivablesQuery,
   reconciliationBanner,
+  salesQuery,
   type ReceivablesReport,
   type SalesReport,
   type StockReport,
 } from '../reporting/api'
 import { ReportFrame } from '../reporting/ReportFrame'
+import { NOTHING_PICKED, ReportReference, type Picked } from '../reporting/ReportPickers'
 import { StockReportTable } from '../reporting/StockReportTable'
 import { StockSettingsDialog } from '../reporting/StockSettingsDialog'
 import { stockQuery, useStockSettings } from '../reporting/stockSettings'
@@ -54,6 +57,10 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   const [to, setTo] = useState(today)
   const [groupBy, setGroupBy] = useState('customer')
   const [asOf, setAsOf] = useState(today)
+  // The records the sales and receivables reports are narrowed to; the receivables customer is its own choice.
+  const [salesCustomer, setSalesCustomer] = useState<Picked>(NOTHING_PICKED)
+  const [salesProduct, setSalesProduct] = useState<Picked>(NOTHING_PICKED)
+  const [receivablesCustomer, setReceivablesCustomer] = useState<Picked>(NOTHING_PICKED)
   // Each report carries the query it answers, so changed settings never show over another query's rows.
   const [sales, setSales] = useState<{ query: string; report: SalesReport } | null>(null)
   const [stock, setStock] = useState<{ query: string; report: StockReport } | null>(null)
@@ -63,9 +70,9 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   const [generation, setGeneration] = useState(0)
   const { visit } = useWindowState()
   const warehouses = useWarehouses()
-  const salesSearch = new URLSearchParams({ from, to, groupBy }).toString()
+  const salesSearch = salesQuery(from, to, groupBy, { customerId: salesCustomer.id, productId: salesProduct.id }).toString()
   const stockSearch = stockQuery(stockSettings, asOf).toString()
-  const receivablesSearch = new URLSearchParams({ asOf }).toString()
+  const receivablesSearch = receivablesQuery(asOf, receivablesCustomer.id).toString()
   const [receivables, setReceivables] = useState<{ query: string; report: ReceivablesReport } | null>(null)
   const [error, setError] = useState<{ forbidden: boolean; reason: string; cause: unknown } | null>(null)
 
@@ -79,7 +86,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
 
     // Each read resolves into its own state: the tab that was open when the request left is the one that renders it.
     if (tab === 'sales') {
-      getSalesReport(from, to, groupBy, signal)
+      getSalesReport(from, to, groupBy, signal, { customerId: salesCustomer.id, productId: salesProduct.id })
         .then((report) => {
           if (signal.aborted) return
           setError(null)
@@ -95,7 +102,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
         })
         .catch(failed)
     } else {
-      getReceivablesReport(asOf, signal)
+      getReceivablesReport(asOf, signal, receivablesCustomer.id)
         .then((report) => {
           if (signal.aborted) return
           setError(null)
@@ -105,7 +112,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
     }
 
     return () => controller.abort()
-  }, [tab, from, to, groupBy, asOf, salesSearch, stockSearch, receivablesSearch, generation, visit])
+  }, [tab, from, to, groupBy, asOf, salesCustomer.id, salesProduct.id, receivablesCustomer.id, salesSearch, stockSearch, receivablesSearch, generation, visit])
 
   const query = new URLSearchParams(tab === 'sales' ? salesSearch : tab === 'stock' ? stockSearch : receivablesSearch)
   const salesReport = sales?.query === salesSearch ? sales.report : null
@@ -140,10 +147,15 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       ? [
           t('reports.summary.period', { from: formatDate(from, format), to: formatDate(to, format) }),
           `${t('reports.groupBy')}: ${t(groupBy === 'customer' ? 'reports.group.customer' : groupBy === 'product' ? 'reports.group.product' : 'reports.group.month')}`,
+          salesCustomer.id && t('reports.summary.customer', { name: salesCustomer.label }),
+          salesProduct.id && t('reports.summary.product', { name: salesProduct.label }),
         ]
       : tab === 'stock'
         ? [stockSummary]
-        : [t('reports.stock.summary.asOf', { date: formatDate(asOf, format) })]
+        : [
+            t('reports.stock.summary.asOf', { date: formatDate(asOf, format) }),
+            receivablesCustomer.id && t('reports.summary.customer', { name: receivablesCustomer.label }),
+          ]
 
   return (
     <ReportFrame
@@ -186,16 +198,26 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
                 <option value="period">{t('reports.group.month')}</option>
               </select>
             </label>
+            <ReportReference entity="customer" name={t('reports.filter.customer')} picked={salesCustomer} onPick={setSalesCustomer} />
+            <ReportReference entity="product" name={t('reports.filter.product')} picked={salesProduct} onPick={setSalesProduct} />
           </>
         ) : tab === 'stock' ? (
           <button type="button" className="journal-button" onClick={() => setSettingsOpen(true)}>
             {t('reports.stock.settings')}
           </button>
         ) : (
-          <label>
-            {t('reports.asOf')}
-            <input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} />
-          </label>
+          <>
+            <label>
+              {t('reports.asOf')}
+              <input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} />
+            </label>
+            <ReportReference
+              entity="customer"
+              name={t('reports.filter.customer')}
+              picked={receivablesCustomer}
+              onPick={setReceivablesCustomer}
+            />
+          </>
         )
       }
     >

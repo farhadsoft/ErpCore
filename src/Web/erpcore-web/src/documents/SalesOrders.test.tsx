@@ -78,6 +78,14 @@ describe('the order form', () => {
     expect(sent.key).toBeTruthy()
   })
 
+  it('shows the product name and unit the server gives with the order', async () => {
+    const line = { ...order().lines[0], productName: 'Süd, serverdən', unitCode: 'LTR' }
+    api({ [`GET ${ORDERS}/o-1`]: () => json(200, order({ lines: [line] })) })
+    await openOrder()
+    expect(button('Məhsul 1').textContent).toBe('Süd, serverdən')
+    expect([...document.querySelectorAll('td')].map((cell) => cell.textContent)).toContain('Litr')
+  })
+
   it('opens a stored order with the server\'s prices and totals, and saves a change with its version', async () => {
     const server = api({ [`PUT ${ORDERS}/o-1`]: () => json(200, order({ version: 3 })) })
     await openOrder()

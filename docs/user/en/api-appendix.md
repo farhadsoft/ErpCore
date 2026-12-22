@@ -154,6 +154,7 @@ Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndp
 
 - `404`: `inventory.not_found`, `inventory.warehouse_not_found`, `inventory.product_not_found`.
 - `409`: `inventory.already_posted` (same `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.warehouse_stale`, `inventory.write_contended`.
+- `422`: `inventory.source_key_reserved` (a `sourceKey` that starts with `sales:`; only sales documents use it).
 - `400`: `inventory.posting_invalid` (quantity/cost string format), etc. A count with a `countedQuantity` below zero is refused on create and on line replace; `errors` names `/lines/{i}/countedQuantity`. Zero is allowed (PR #314).
 
 ### Tests

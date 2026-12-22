@@ -7,6 +7,7 @@ import { ProblemError } from '../metadata/api'
 import { useUnsavedChanges } from '../unsaved'
 import type { PartyDetail } from './api'
 import { useRefusalText } from './useRefusalText'
+import { useFormValidation } from '../components/formValidation'
 
 /** What the server's refusal of one input means; every other pointer it sends is a required value left empty. */
 const INVALID: Record<string, MessageKey> = {
@@ -31,6 +32,7 @@ export function ChildDialog({
   children: (errors: FieldMessages) => ReactNode
 }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const refusalText = useRefusalText()
   const [changed, setChanged] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -70,7 +72,8 @@ export function ChildDialog({
 
   return (
     <DocumentDialog title={title} onClose={close}>
-      <form onSubmit={submit} onChange={() => setChanged(true)}>
+      <form {...validation.form(submit)} onChange={() => setChanged(true)}>
+        {validation.alert}
         {refused && (
           <p role="alert" className="error">
             {refusalText(refused.cause)}

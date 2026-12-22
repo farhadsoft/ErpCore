@@ -164,7 +164,9 @@ internal static class SalesWire
                 line.ProductId,
                 DecimalText.Format(line.Quantity),
                 DecimalText.Format(line.UnitPrice),
-                DecimalText.Format(line.DiscountPercent)))],
+                DecimalText.Format(line.DiscountPercent),
+                line.ProductName,
+                line.UnitCode))],
             order.Version,
             order.CustomerName,
             order.MarkedForDeletion,
@@ -250,7 +252,9 @@ internal sealed record OrderLineResponse(
     Guid ProductId,
     string Quantity,
     string UnitPrice,
-    string DiscountPercent);
+    string DiscountPercent,
+    string? ProductName = null,
+    string? UnitCode = null);
 
 internal sealed record InvoiceResponse(
     Guid Id,

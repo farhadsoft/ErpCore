@@ -112,7 +112,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const changed = JSON.stringify(orderInput(draft)) !== saved
   useUnsavedChanges(changed && !readOnly)
 
-  // The order's answer carries no product names, so they are looked up.
+  // A line picked here or an older answer may carry no product name, so it is looked up.
   const names = useRecordNames(
     'product',
     draft.lines.filter((line) => line.productId && !line.productLabel).map((line) => line.productId),
@@ -147,7 +147,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     fresh.customerLabel ||= draft.customerLabel
     fresh.lines = fresh.lines.map((line) => ({
       ...line,
-      productLabel: lines.find((shown) => shown.productId === line.productId)?.productLabel ?? '',
+      productLabel: line.productLabel || (lines.find((shown) => shown.productId === line.productId)?.productLabel ?? ''),
     }))
     setOrder(next)
     setDraft(fresh)

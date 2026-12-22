@@ -6,7 +6,7 @@ namespace ErpCore.Infrastructure.Authorization;
 /// </summary>
 public static class AuthSchemes
 {
-    /// <summary>The default scheme: a bearer token when the request has an <c>Authorization: Bearer</c> header, the BFF cookie otherwise.</summary>
+    /// <summary>The default scheme: a bearer token when the request has an <c>Authorization: Bearer</c> header, or is for <c>/mcp</c>, the BFF cookie otherwise.</summary>
     public const string Default = "erp";
 
     /// <summary>The cookie of the browser session (the host is a backend-for-frontend for the SPA).</summary>

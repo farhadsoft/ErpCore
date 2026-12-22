@@ -81,7 +81,7 @@ function show(kind: PostingKind) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
       <main>
-        <StockPostingForm kind={kind} />
+        <StockPostingForm kind={kind} onClose={() => {}} />
       </main>
     </IntlProvider>,
   )
@@ -92,6 +92,7 @@ const type = (label: string, value: string) => fireEvent.change(field(label), { 
 const quantity = `${az['posting.quantity']} (sətir 1)`
 const unitCost = `${az['posting.unitCost']} (sətir 1)`
 const post = () => within(screen.getByRole('toolbar')).getByRole('button', { name: az['journal.action.post'] })
+const maybePost = () => within(screen.getByRole('toolbar')).queryByRole('button', { name: az['journal.action.post'] })
 const dialog = () => screen.queryByRole('alertdialog')
 const confirm = () => fireEvent.click(within(dialog()!).getByRole('button', { name: az['journal.confirm.yes'] }))
 const violations = async () =>
@@ -145,7 +146,7 @@ describe('stock posting forms (ERPCO-249)', () => {
       lines: [{ productId: 'p-1', quantity: '2.5', unitCost: cost }],
       sourceKey: expect.stringMatching(new RegExp(`^web:${kind}:.{36}$`)),
     })
-    expect(post().matches(':disabled')).toBe(true)
+    expect(maybePost()).toBeNull()
   })
 
   it('says the unit cost of a receipt is without VAT, and an issue asks for none', () => {
@@ -185,8 +186,7 @@ describe('stock posting forms (ERPCO-249)', () => {
     expect(calls).toHaveLength(1)
     request.answer(posted())
     await screen.findByRole('status')
-    fireEvent.click(post())
-    expect(dialog()).toBeNull()
+    expect(maybePost()).toBeNull()
     expect(calls).toHaveLength(1)
   })
 
@@ -240,7 +240,7 @@ describe('stock posting forms (ERPCO-249)', () => {
     // A new idempotency key, or the server would replay the first answer for the changed lines.
     expect(calls[1].key).not.toBe(calls[0].key)
     expect(calls[1].body.sourceKey).toBe(calls[0].body.sourceKey)
-    expect(post().matches(':disabled')).toBe(true)
+    expect(maybePost()).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: `+ ${az['journal.action.create']}` }))
     expect((field(quantity) as HTMLInputElement).value).toBe('')

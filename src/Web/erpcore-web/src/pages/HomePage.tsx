@@ -10,6 +10,9 @@ import { firstLiveItem } from '../navigation'
 import { useNavigation } from '../useNavigation'
 import { EmptyState } from '../components/states'
 
+/** The screens "Most used" suggests while it is empty: sales documents, customers and the key figures. */
+const START_HERE = ['sales.documents', 'sales.customers', 'reports.dashboard']
+
 /** The date on this computer's calendar. */
 function today(): string {
   const now = new Date()
@@ -53,6 +56,13 @@ export function HomePage({
     ;[next[index], next[index + step]] = [next[index + step], next[index]]
     pin(next)
   }
+
+  // Where a first visit can begin: the screens a new company opens first, when its menu has them and the member may see them.
+  const start = START_HERE.flatMap((itemId) => {
+    const section = sections.find((candidate) => candidate.groups.some((group) => group.items.some((item) => item.id === itemId)))
+    const item = items.find((candidate) => candidate.id === itemId)
+    return section && item && item.dest !== undefined ? [{ ...item, sectionId: section.id }] : []
+  })
 
   const nameOf = (itemId: string) => {
     const item = items.find((candidate) => candidate.id === itemId)
@@ -126,7 +136,15 @@ export function HomePage({
               {t(editing ? 'home.used.done' : 'home.used.edit')}
             </button>
           </header>
-          {listed.length === 0 && <EmptyState title={t('home.used.empty')} />}
+          {listed.length === 0 && (
+            <EmptyState title={t('home.used.empty')} hint={start.length > 0 ? t('home.used.start') : undefined}>
+              {start.map((item) => (
+                <button key={item.id} type="button" className="journal-button" onClick={() => onOpen(item.sectionId, item.id)}>
+                  {t(item.label)}
+                </button>
+              ))}
+            </EmptyState>
+          )}
           <ol>
             {listed.map((itemId, index) => {
               const sectionLabel = sectionOf.get(itemId)

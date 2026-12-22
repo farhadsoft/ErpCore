@@ -766,9 +766,11 @@ fieldset.form-body {
   background: var(--primary-hover);
 }
 
-/* The yellow fill stays when the button is off, so its label keeps 4.5:1 on it in both themes. */
+/* A main action that is off looks off, not like a main action that is merely waiting (GH #772). */
 .journal-button.primary:disabled {
-  color: var(--on-primary-disabled);
+  border-color: var(--rule);
+  background: var(--sunken);
+  color: var(--ink-3);
 }
 
 .journal-button kbd {
@@ -804,7 +806,16 @@ fieldset.form-body {
 
 .journal-button:disabled {
   color: var(--ink-3);
+  cursor: default;
+}
+
+/* The wait cursor is for a request that is out, not for a button that is off for good (GH #772). */
+[aria-busy='true'] .journal-button:disabled {
   cursor: progress;
+}
+
+.posting-progress {
+  align-self: center;
 }
 
 /* A pager button at the end of the list is visibly off, not busy. */
@@ -1952,6 +1963,13 @@ fieldset.form-body {
   border-color: var(--error);
 }
 
+/* A field the form's own check refused (GH #771): red border, the message is in the alert above. */
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
 .account-form label.account-active {
   display: flex;
   align-items: center;
@@ -2094,6 +2112,10 @@ fieldset.form-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+.report-parameters .picker input {
+  inline-size: 12rem;
 }
 
 .report-parameters .journal-toolbar-end {

@@ -501,3 +501,6 @@ data/files/*
 
 # Browser screenshots from agent-browser UI checks (docs/**/<task>-screens/).
 docs/**/*-screens/
+
+# Local MCP client config: a server entry here can carry a token, so it is never committed.
+.mcp.json

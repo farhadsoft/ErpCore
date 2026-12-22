@@ -1,6 +1,7 @@
 import { useId, useState, useSyncExternalStore } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { moveFocus } from '../components/arrowKeys'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { message, type MessageKey } from '../i18n/locale'
@@ -10,6 +11,7 @@ import { CompanyTab } from './CompanyTab'
 import { FormatsTab } from './FormatsTab'
 import { InventoryTab } from './InventoryTab'
 import { LegalTab } from './LegalTab'
+import { SessionTab } from './SessionTab'
 import { VatTab } from './VatTab'
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: MessageKey; Panel: () => React.ReactNode }> = [
@@ -18,7 +20,11 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: MessageKey; Panel: () => Rea
   { id: 'formats', label: 'nav.item.formats', Panel: FormatsTab },
   { id: 'tax', label: 'settings.tab.tax', Panel: VatTab },
   { id: 'warehouse', label: 'settings.tab.warehouse', Panel: InventoryTab },
+  { id: 'session', label: 'settings.tab.session', Panel: SessionTab },
 ]
+
+/** Only the company's administrators see the session tab: the server holds its two endpoints to this permission. */
+const SESSION_PERMISSION = 'identity.company.manage'
 
 /** Settings: one page, a tab per subject. Each tab loads and saves on its own. */
 export function SettingsPage({ initialTab = 'company' }: { initialTab?: SettingsTab }) {
@@ -26,15 +32,17 @@ export function SettingsPage({ initialTab = 'company' }: { initialTab?: Settings
   const ids = useId()
   const t = (id: MessageKey) => intl.formatMessage(message(id))
   const { user } = useAuth()
+  const tabs = TABS.filter(({ id }) => id !== 'session' || can(user, SESSION_PERMISSION))
   const [tab, setTab] = useState(initialTab)
   // The tab a click asked for while this one held unsaved work.
   const [leaving, setLeaving] = useState<SettingsTab | null>(null)
   const unsaved = useSyncExternalStore(subscribeUnsavedChanges, useWindowUnsaved())
   if (leaving && !unsaved) setLeaving(null)
-  const { Panel } = TABS.find((candidate) => candidate.id === tab)!
+  // A tab this member may not see (after a company switch, say) falls back to the first.
+  const { id: shown, Panel } = tabs.find((candidate) => candidate.id === tab) ?? tabs[0]
 
   function open(next: SettingsTab) {
-    if (next !== tab && unsaved) setLeaving(next)
+    if (next !== shown && unsaved) setLeaving(next)
     else setTab(next)
   }
 
@@ -47,15 +55,15 @@ export function SettingsPage({ initialTab = 'company' }: { initialTab?: Settings
         aria-label={t('nav.section.settings')}
         onKeyDown={(event) => moveFocus(event, 'horizontal')}
       >
-        {TABS.map(({ id, label }) => (
+        {tabs.map(({ id, label }) => (
           <button
             key={id}
             type="button"
             role="tab"
             id={`${ids}tab-${id}`}
-            aria-selected={tab === id}
+            aria-selected={shown === id}
             aria-controls={`${ids}panel`}
-            tabIndex={tab === id ? 0 : -1}
+            tabIndex={shown === id ? 0 : -1}
             onClick={() => open(id)}
           >
             {t(label)}
@@ -71,9 +79,9 @@ export function SettingsPage({ initialTab = 'company' }: { initialTab?: Settings
           onStay={() => setLeaving(null)}
         />
       )}
-      <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${tab}`}>
+      <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${shown}`}>
         {/* Keyed by company too: after a switch nothing of the other company stays on screen. */}
-        <Panel key={`${tab}:${user?.tenantId}`} />
+        <Panel key={`${shown}:${user?.tenantId}`} />
       </div>
     </section>
   )

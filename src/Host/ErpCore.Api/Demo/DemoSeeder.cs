@@ -86,11 +86,12 @@ internal sealed partial class DemoSeeder(
 
         await InviteSalesAsync(client, cancellationToken);
         var master = await CreateMasterDataAsync(client, cancellationToken);
+        await CreateOrdersAsync(client, master, cancellationToken);
         var invoices = await CreateInvoicesAsync(client, master, cancellationToken);
         await CreatePaymentsAsync(client, invoices, cancellationToken);
-        invoices = invoices with { CreditNote = await CreateCreditNoteAsync(client, invoices, cancellationToken) };
+        var creditNote = await CreateCreditNoteAsync(client, master, invoices, cancellationToken);
         await WaitForLedgerAsync(client, cancellationToken);
-        await CheckNumbersAsync(client, master, invoices, cancellationToken);
+        await CheckNumbersAsync(client, master, invoices, creditNote, cancellationToken);
 
         LogSeeded(logger, DemoSeed.AdminEmail, DemoSeed.SalesEmail);
     }
@@ -176,58 +177,128 @@ internal sealed partial class DemoSeeder(
 
     private async Task<DemoMasterData> CreateMasterDataAsync(HttpClient client, CancellationToken cancellationToken)
     {
+        var extras = profile.Extras;
+        await SetCompanyDetailsAsync(client, cancellationToken);
+
         var warehouse = (await PostAsync(
             client,
             "/api/inventory/warehouses",
             new { code = "MAIN", name = profile.Warehouse, isActive = true },
             cancellationToken)).GetProperty("id").GetGuid();
 
-        var acme = await CreateCustomerAsync(client, profile.FirstCustomer, cancellationToken);
-
-        var nordic = await CreateCustomerAsync(client, profile.SecondCustomer, cancellationToken);
-
-        var widget = await CreateProductAsync(client, "WIDGET", profile.WidgetName, cancellationToken);
-        var gadget = await CreateProductAsync(client, "GADGET", profile.GadgetName, cancellationToken);
-        var sample = await CreateProductAsync(client, "SAMPLE", profile.SampleName, cancellationToken);
-
-        await ReceiveAsync(client, warehouse, widget, 100m, 10m, cancellationToken);
-        await ReceiveAsync(client, warehouse, gadget, 50m, 25m, cancellationToken);
-        await ReceiveAsync(client, warehouse, sample, 20m, 0m, cancellationToken);
-
-        return new DemoMasterData(warehouse, acme, nordic, widget, gadget, sample);
-    }
-
-    private async Task<Guid> CreateCustomerAsync(HttpClient client, DemoCustomer demoCustomer, CancellationToken cancellationToken)
-    {
-        var customer = await PostAsync(
+        var showroom = (await PostAsync(
             client,
-            "/api/metadata/records/customer",
-            new { data = new Dictionary<string, object> { ["name"] = demoCustomer.Name, ["kind"] = "legal", ["country"] = profile.Country, ["taxId"] = demoCustomer.TaxId } },
+            "/api/inventory/warehouses",
+            new { code = "SHOW", name = extras.SecondWarehouse, isActive = true },
+            cancellationToken)).GetProperty("id").GetGuid();
+
+        var customers = new List<Guid>();
+        foreach (var (index, customer) in new[] { profile.FirstCustomer, profile.SecondCustomer }.Concat(extras.MoreCustomers).Index())
+        {
+            customers.Add(await CreateCustomerAsync(client, customer, index, cancellationToken));
+        }
+
+        foreach (var (index, name) in extras.Suppliers.Index())
+        {
+            await CreatePartyAsync(client, "supplier", name, null, index + customers.Count, cancellationToken);
+        }
+
+        string[] names = [profile.WidgetName, profile.GadgetName, profile.SampleName, .. extras.MoreGoods, extras.ServiceName];
+        var products = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var (index, product) in DemoPlan.Products.Index())
+        {
+            var id = await CreateProductAsync(client, product, names[index], cancellationToken);
+            products[product.Code] = id;
+            if (product.IsGoods)
+            {
+                await ReceiveAsync(client, warehouse, id, product.Stock, product.Cost, cancellationToken);
+            }
+        }
+
+        await CreatePriceListsAsync(client, products, cancellationToken);
+
+        // Stock in the second warehouse comes from a transfer, like a shop floor restocked from the back room.
+        await PostAsync(
+            client,
+            "/api/inventory/transfers",
+            new
+            {
+                warehouseId = warehouse,
+                targetWarehouseId = showroom,
+                lines = DemoPlan.Transfer
+                    .Select(line => new { productId = products[line.Product], quantity = line.Quantity.ToString(CultureInfo.InvariantCulture) })
+                    .ToArray(),
+            },
             cancellationToken);
 
-        return customer.GetProperty("id").GetGuid();
+        return new DemoMasterData(warehouse, showroom, customers, products);
     }
 
-    private async Task<Guid> CreateProductAsync(HttpClient client, string code, string name, CancellationToken cancellationToken)
+    /// <summary>The company's invented address and contact line, so the company page and the printed documents are not blank.</summary>
+    private async Task SetCompanyDetailsAsync(HttpClient client, CancellationToken cancellationToken)
     {
-        var product = await PostAsync(
+        var extras = profile.Extras;
+        await SendAsync(
+            client,
+            HttpMethod.Put,
+            "/api/identity/company",
+            new
+            {
+                name = profile.CompanyName,
+                taxId = profile.CompanyTaxId,
+                addressLine1 = extras.Street,
+                city = extras.City,
+                postalCode = extras.PostalCode,
+                email = "office@demo.example.com",
+                phone = $"{extras.PhonePrefix} 00",
+            },
+            expected: null,
+            cancellationToken);
+    }
+
+    private Task<Guid> CreateCustomerAsync(HttpClient client, DemoCustomer demoCustomer, int index, CancellationToken cancellationToken) =>
+        CreatePartyAsync(client, "customer", demoCustomer.Name, demoCustomer.TaxId, index, cancellationToken);
+
+    /// <summary>A customer or a supplier: a legal entity with an invented address of mail and a placeholder phone number.</summary>
+    private async Task<Guid> CreatePartyAsync(HttpClient client, string entity, string name, string? taxId, int index, CancellationToken cancellationToken)
+    {
+        var data = new Dictionary<string, object>
+        {
+            ["name"] = name,
+            ["kind"] = "legal",
+            ["country"] = profile.Country,
+            ["email"] = string.Create(CultureInfo.InvariantCulture, $"office@{entity}{index + 1}.example.com"),
+            ["phone"] = string.Create(CultureInfo.InvariantCulture, $"{profile.Extras.PhonePrefix} {index + 1:00}"),
+        };
+        if (taxId is not null)
+        {
+            data["taxId"] = taxId;
+        }
+
+        var party = await PostAsync(client, $"/api/metadata/records/{entity}", new { data }, cancellationToken);
+        return party.GetProperty("id").GetGuid();
+    }
+
+    private async Task<Guid> CreateProductAsync(HttpClient client, DemoProduct product, string name, CancellationToken cancellationToken)
+    {
+        var created = await PostAsync(
             client,
             "/api/metadata/records/product",
             new
             {
                 data = new Dictionary<string, object>
                 {
-                    ["code"] = code,
+                    ["code"] = product.Code,
                     ["name"] = name,
-                    ["kind"] = "goods",
-                    ["unit"] = "C62",
+                    ["kind"] = product.Kind,
+                    ["unit"] = product.Unit,
                     ["vatRate"] = profile.VatRate,
                     ["isActive"] = true,
                 },
             },
             cancellationToken);
 
-        return product.GetProperty("id").GetGuid();
+        return created.GetProperty("id").GetGuid();
     }
 
     private static Task<JsonElement> ReceiveAsync(HttpClient client, Guid warehouse, Guid product, decimal quantity, decimal unitCost, CancellationToken cancellationToken) =>
@@ -237,79 +308,124 @@ internal sealed partial class DemoSeeder(
             new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = DecimalText.Format(quantity), unitCost = DecimalText.Format(unitCost) } } },
             cancellationToken);
 
-    private async Task<DemoInvoices> CreateInvoicesAsync(
-        HttpClient client,
-        DemoMasterData master,
-        CancellationToken cancellationToken)
+    /// <summary>A retail list at the products' prices, and a wholesale list below it; both are valid from before the first invoice.</summary>
+    private async Task CreatePriceListsAsync(HttpClient client, Dictionary<string, Guid> products, CancellationToken cancellationToken)
     {
-        // Issued twenty days ago and due in fourteen, so the first invoice is six days overdue and lands in the 1-30 bucket.
-        var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
-        var issue = today.AddDays(-20);
-        var due = issue.AddDays(14);
-
-        var overdue = await PostAsync(
-            client,
-            "/api/sales/invoices",
-            new
+        var validFrom = Date(Today().AddDays(-90));
+        foreach (var (index, name) in profile.Extras.PriceLists.Index())
+        {
+            var list = await PostAsync(client, "/api/catalog/price-lists", new { name, isDefault = index == 0 }, cancellationToken);
+            var id = list.GetProperty("id").GetGuid();
+            foreach (var product in DemoPlan.Products)
             {
-                customerId = master.Acme,
-                issueDate = Date(issue),
-                dueDate = Date(due),
-                warehouseId = master.Warehouse,
-                lines = new[]
-                {
-                    new { productId = master.Widget, quantity = "5", unitPrice = "20.00", discountPercent = "0" },
-                    new { productId = master.Sample, quantity = "2", unitPrice = "5.00", discountPercent = "0" },
-                },
-            },
-            cancellationToken);
-
-        var overdueId = overdue.GetProperty("id").GetGuid();
-        await PostAndNumberAsync(client, $"/api/sales/invoices/{overdueId}/post", new { }, cancellationToken);
-
-        // No due date on this one: the ageing report ages it from the issue date, which is the behaviour worth seeing by hand.
-        var plain = await PostAsync(
-            client,
-            "/api/sales/invoices",
-            new
-            {
-                customerId = master.Nordic,
-                issueDate = Date(issue),
-                warehouseId = master.Warehouse,
-                lines = new[] { new { productId = master.Gadget, quantity = "2", unitPrice = "40.00", discountPercent = "0" } },
-            },
-            cancellationToken);
-
-        var plainId = plain.GetProperty("id").GetGuid();
-        var posted = await PostAndNumberAsync(client, $"/api/sales/invoices/{plainId}/post", new { }, cancellationToken);
-        var line = posted.GetProperty("lines")[0].GetProperty("id").GetGuid();
-
-        return new DemoInvoices(overdueId, plainId, line, today);
+                var price = index == 0 ? product.Price : Math.Round(product.Price * (100 - DemoPlan.WholesaleDiscountPercent) / 100m, 2, MidpointRounding.AwayFromZero);
+                await SendAsync(
+                    client,
+                    HttpMethod.Put,
+                    $"/api/catalog/price-lists/{id}/items",
+                    new { productId = products[product.Code], unitPrice = DecimalText.Format(price), validFrom },
+                    HttpStatusCode.OK,
+                    cancellationToken);
+            }
+        }
     }
 
-    private async Task CreatePaymentsAsync(HttpClient client, DemoInvoices invoices, CancellationToken cancellationToken)
+    /// <summary>Two draft customer orders: documents that wait to be invoiced, so the orders screen is not empty.</summary>
+    private async Task CreateOrdersAsync(HttpClient client, DemoMasterData master, CancellationToken cancellationToken)
     {
-        await PostAsync(
-            client,
-            "/api/payments/payments",
-            new
-            {
-                invoiceId = invoices.Overdue,
-                amount = "50.00",
-                method = "bank",
-                paymentDate = Date(invoices.Today),
-            },
-            cancellationToken);
+        foreach (var order in DemoPlan.Orders)
+        {
+            await PostAsync(
+                client,
+                "/api/sales/orders",
+                new
+                {
+                    customerId = master.Customers[order.Customer],
+                    orderDate = Date(Today().AddDays(-order.DaysAgo)),
+                    warehouseId = master.Warehouse,
+                    lines = LinesOf(order.Lines, master),
+                },
+                cancellationToken);
+        }
+    }
+
+    private static object[] LinesOf(IReadOnlyList<DemoLine> lines, DemoMasterData master) =>
+        [.. lines.Select(line => new
+        {
+            productId = master.Products[line.Product],
+            quantity = line.Quantity.ToString(CultureInfo.InvariantCulture),
+            unitPrice = DecimalText.Format(PriceOf(line.Product)),
+            discountPercent = "0",
+        })];
+
+    private static decimal PriceOf(string code) => DemoPlan.Products.Single(product => product.Code == code).Price;
+
+    private DateOnly Today() => DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+
+    private async Task<IReadOnlyList<PostedInvoice>> CreateInvoicesAsync(HttpClient client, DemoMasterData master, CancellationToken cancellationToken)
+    {
+        var today = Today();
+        var posted = new List<PostedInvoice>();
+        foreach (var plan in DemoPlan.Invoices)
+        {
+            var issue = today.AddDays(-plan.DaysAgo);
+            var created = await PostAsync(
+                client,
+                "/api/sales/invoices",
+                new
+                {
+                    customerId = master.Customers[plan.Customer],
+                    issueDate = Date(issue),
+                    dueDate = Date(issue.AddDays(plan.DueDays)),
+                    warehouseId = master.Warehouse,
+                    lines = LinesOf(plan.Lines, master),
+                },
+                cancellationToken);
+
+            var id = created.GetProperty("id").GetGuid();
+            var invoice = await PostAndNumberAsync(client, $"/api/sales/invoices/{id}/post", new { }, cancellationToken);
+            posted.Add(new PostedInvoice(plan, id, issue, Amount(invoice.GetProperty("gross")), invoice.GetProperty("lines")));
+        }
+
+        return posted;
+    }
+
+    private async Task CreatePaymentsAsync(HttpClient client, IReadOnlyList<PostedInvoice> invoices, CancellationToken cancellationToken)
+    {
+        var count = 0;
+        foreach (var invoice in invoices.Where(invoice => invoice.Plan.PaidPercent > 0))
+        {
+            await PostAsync(
+                client,
+                "/api/payments/payments",
+                new
+                {
+                    invoiceId = invoice.Id,
+                    amount = DecimalText.Format(invoice.Paid),
+                    method = count++ % 3 == 2 ? "cash" : "bank",
+                    paymentDate = Date(invoice.Issued.AddDays(invoice.Plan.PayAfterDays)),
+                },
+                cancellationToken);
+        }
 
         LogUnallocatedSkipped(logger);
     }
 
-    private static async Task<Guid> CreateCreditNoteAsync(HttpClient client, DemoInvoices invoices, CancellationToken cancellationToken)
+    private async Task<Guid> CreateCreditNoteAsync(HttpClient client, DemoMasterData master, IReadOnlyList<PostedInvoice> invoices, CancellationToken cancellationToken)
     {
+        var plan = DemoPlan.CreditNote;
+        var target = invoices[plan.Invoice];
+        var product = master.Products[plan.Product];
+        var line = target.Lines.EnumerateArray().First(candidate => candidate.GetProperty("productId").GetGuid() == product).GetProperty("id").GetGuid();
+
         var note = await PostAsync(
             client,
-            $"/api/sales/invoices/{invoices.Plain}/credit-notes",
-            new { issueDate = Date(invoices.Today), lines = new[] { new { invoiceLineId = invoices.PlainLine, quantity = "1" } } },
+            $"/api/sales/invoices/{target.Id}/credit-notes",
+            new
+            {
+                issueDate = Date(Today().AddDays(-plan.DaysAgo)),
+                lines = new[] { new { invoiceLineId = line, quantity = plan.Quantity.ToString(CultureInfo.InvariantCulture) } },
+            },
             cancellationToken);
 
         var noteId = note.GetProperty("id").GetGuid();
@@ -317,25 +433,32 @@ internal sealed partial class DemoSeeder(
         return noteId;
     }
 
-    /// <summary>The ledger posts from an event the invoice publishes, so the trial balance settles a moment after the response.</summary>
+    /// <summary>
+    /// The ledger posts from an event each document publishes, so the trial balance settles a moment after the last response. Balanced
+    /// once is not settled (every entry balances alone), so the totals must also stop moving for three reads in a row.
+    /// </summary>
     private static async Task WaitForLedgerAsync(HttpClient client, CancellationToken cancellationToken)
     {
         var last = string.Empty;
-        for (var attempt = 0; attempt < 60; attempt++)
+        var steady = 0;
+        for (var attempt = 0; attempt < 90; attempt++)
         {
             var balance = await GetAsync(client, "/api/ledger/trial-balance", cancellationToken);
-            last = balance.GetRawText();
-            if (balance.GetProperty("unresolvedPostingFailures").GetInt32() == 0
+            var raw = balance.GetRawText();
+            var settled = balance.GetProperty("unresolvedPostingFailures").GetInt32() == 0
                 && Amount(balance.GetProperty("totalDebit")) == Amount(balance.GetProperty("totalCredit"))
-                && balance.GetProperty("rows").GetArrayLength() > 0)
+                && balance.GetProperty("rows").GetArrayLength() > 0;
+            steady = settled && raw == last ? steady + 1 : 0;
+            if (steady >= 3)
             {
                 return;
             }
 
+            last = raw;
             await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
         }
 
-        throw new InvalidOperationException($"Demo seed: the ledger did not balance within 60s: {last}");
+        throw new InvalidOperationException($"Demo seed: the ledger did not settle within 90s: {last}");
     }
 
     /// <summary>
@@ -345,40 +468,51 @@ internal sealed partial class DemoSeeder(
     private async Task CheckNumbersAsync(
         HttpClient client,
         DemoMasterData master,
-        DemoInvoices invoices,
+        IReadOnlyList<PostedInvoice> invoices,
+        Guid creditNote,
         CancellationToken cancellationToken)
     {
-        // The invoices are fixed (A: 5 x 20.00 and 2 x 5.00, B: 2 x 40.00, 50.00 paid on A, one B unit credited), so the expected
-        // amounts follow from the profile's VAT rate alone: at 23% they are the numbers the reports page has always shown.
-        var vatA = Vat(100.00m) + Vat(10.00m);
-        var grossA = 110.00m + vatA;
-        var grossB = 80.00m + Vat(80.00m);
-        var grossNote = 40.00m + Vat(40.00m);
+        // Every amount follows from the plan and the profile's VAT rate alone: a line's VAT is rounded to the cent the way a posted
+        // line is, an invoice is the sum of its lines, a payment is its percentage of the invoice, and the credit note is one line.
+        var credit = DemoPlan.CreditNote;
+        var creditGross = Gross(credit.Quantity * PriceOf(credit.Product));
+        var sold = DemoPlan.Products.ToDictionary(product => product.Code, product => 0m, StringComparer.Ordinal);
 
-        var overdue = await GetAsync(client, $"/api/payments/receivables/{invoices.Overdue}", cancellationToken);
-        Check("invoice A outstanding", grossA - 50.00m, Amount(overdue.GetProperty("outstanding")));
+        foreach (var (index, invoice) in invoices.Index())
+        {
+            var plan = invoice.Plan;
+            var expected = plan.Lines.Sum(line => Gross(line.Quantity * PriceOf(line.Product)));
+            var credited = index == credit.Invoice ? creditGross : 0m;
+            var label = string.Create(CultureInfo.InvariantCulture, $"invoice {index + 1}");
 
-        var plain = await GetAsync(client, $"/api/payments/receivables/{invoices.Plain}", cancellationToken);
-        Check("invoice B credited", grossNote, Amount(plain.GetProperty("credited")));
-        Check("invoice B outstanding", grossB - grossNote, Amount(plain.GetProperty("outstanding")));
+            Check($"{label} gross", expected, invoice.Gross);
+            Check($"{label} net", plan.Lines.Sum(line => line.Quantity * PriceOf(line.Product)), Amount((await GetAsync(client, $"/api/sales/invoices/{invoice.Id}", cancellationToken)).GetProperty("net")));
 
-        var a = await GetAsync(client, $"/api/sales/invoices/{invoices.Overdue}", cancellationToken);
-        Check("invoice A net", 110.00m, Amount(a.GetProperty("net")));
-        Check("invoice A VAT", vatA, Amount(a.GetProperty("vat")));
-        Check("invoice A gross", grossA, Amount(a.GetProperty("gross")));
+            var receivable = await GetAsync(client, $"/api/payments/receivables/{invoice.Id}", cancellationToken);
+            Check($"{label} credited", credited, Amount(receivable.GetProperty("credited")));
+            Check($"{label} outstanding", expected - invoice.Paid - credited, Amount(receivable.GetProperty("outstanding")));
 
-        var b = await GetAsync(client, $"/api/sales/invoices/{invoices.Plain}", cancellationToken);
-        Check("invoice B gross", grossB, Amount(b.GetProperty("gross")));
+            foreach (var line in plan.Lines)
+            {
+                sold[line.Product] += line.Quantity;
+            }
+        }
 
-        // A credit note states its own amounts as positive, like every document; the kind is what subtracts it, and the receivable's
-        // credited total above is where the subtraction shows. So this pins the note's total, not a minus sign.
-        var note = await GetAsync(client, $"/api/sales/invoices/{invoices.CreditNote}", cancellationToken);
-        Check("credit note gross", grossNote, Amount(note.GetProperty("gross")));
+        var note = await GetAsync(client, $"/api/sales/invoices/{creditNote}", cancellationToken);
+        Check("credit note gross", creditGross, Amount(note.GetProperty("gross")));
 
-        Check("WIDGET stock", 95m, await BalanceAsync(client, master.Warehouse, master.Widget, cancellationToken));
-        Check("GADGET stock", 49m, await BalanceAsync(client, master.Warehouse, master.Gadget, cancellationToken));
-        Check("SAMPLE stock", 18m, await BalanceAsync(client, master.Warehouse, master.Sample, cancellationToken));
+        // The credit note brings its goods back; the transfer moves some to the second warehouse.
+        sold[credit.Product] -= credit.Quantity;
+        foreach (var product in DemoPlan.Products.Where(product => product.IsGoods))
+        {
+            var moved = DemoPlan.Transfer.Where(line => line.Product == product.Code).Sum(line => line.Quantity);
+            Check($"{product.Code} stock", product.Stock - sold[product.Code] - moved, await BalanceAsync(client, master.Warehouse, master.Products[product.Code], cancellationToken));
+            Check($"{product.Code} showroom stock", moved, await BalanceAsync(client, master.Showroom, master.Products[product.Code], cancellationToken));
+        }
     }
+
+    /// <summary>A line's net amount with the profile's VAT on it, rounded to the cent the way a posted line is.</summary>
+    private decimal Gross(decimal net) => net + Vat(net);
 
     /// <summary>The profile's VAT on one line's net amount, rounded to the cent the way a posted line is.</summary>
     private decimal Vat(decimal net) =>
@@ -496,14 +630,24 @@ internal sealed partial class DemoSeeder(
         PostAsync(client, path, body, HttpStatusCode.OK, cancellationToken);
 
     /// <summary>A JSON POST that carries the antiforgery header, exactly like the SPA's <c>apiFetch</c>.</summary>
-    private static async Task<JsonElement> PostAsync(
+    private static Task<JsonElement> PostAsync(
         HttpClient client,
         string path,
         object body,
         HttpStatusCode expected,
+        CancellationToken cancellationToken) =>
+        SendAsync(client, HttpMethod.Post, path, body, expected, cancellationToken);
+
+    /// <summary>A JSON call with the antiforgery header. A null <paramref name="expected"/> accepts any success status.</summary>
+    private static async Task<JsonElement> SendAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        object body,
+        HttpStatusCode? expected,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        using var request = new HttpRequestMessage(method, path)
         {
             Content = JsonContent.Create(body),
         };
@@ -511,8 +655,19 @@ internal sealed partial class DemoSeeder(
 
         using var response = await client.SendAsync(request, cancellationToken);
         var text = await response.Content.ReadAsStringAsync(cancellationToken);
-        Expect(response.StatusCode, expected, path, text);
-        return JsonSerializer.Deserialize<JsonElement>(text);
+        if (expected is null)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Demo seed: {path} answered {(int)response.StatusCode}: {Head(text)}");
+            }
+        }
+        else
+        {
+            Expect(response.StatusCode, expected.Value, path, text);
+        }
+
+        return string.IsNullOrWhiteSpace(text) ? default : JsonSerializer.Deserialize<JsonElement>(text);
     }
 
     private static async Task<string> XsrfTokenAsync(HttpClient client, CancellationToken cancellationToken)
@@ -605,10 +760,12 @@ internal sealed partial class DemoSeeder(
     /// <summary>What a posted page answered: its status, where it redirects, and its body.</summary>
     private sealed record FormAnswer(HttpStatusCode Status, string Location, string Body);
 
-    private sealed record DemoMasterData(Guid Warehouse, Guid Acme, Guid Nordic, Guid Widget, Guid Gadget, Guid Sample);
+    private sealed record DemoMasterData(Guid Warehouse, Guid Showroom, IReadOnlyList<Guid> Customers, IReadOnlyDictionary<string, Guid> Products);
 
-    private sealed record DemoInvoices(Guid Overdue, Guid Plain, Guid PlainLine, DateOnly Today)
+    /// <summary>A posted invoice: its plan, id, issue date, gross total as the server calculated it, and its lines as posted.</summary>
+    private sealed record PostedInvoice(DemoInvoice Plan, Guid Id, DateOnly Issued, decimal Gross, JsonElement Lines)
     {
-        public Guid CreditNote { get; init; }
+        /// <summary>What the plan pays on it: its percentage of the gross, to the cent.</summary>
+        public decimal Paid => Math.Round(Gross * Plan.PaidPercent / 100m, 2, MidpointRounding.AwayFromZero);
     }
 }

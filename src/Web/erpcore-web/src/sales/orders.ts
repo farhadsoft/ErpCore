@@ -10,6 +10,9 @@ export interface OrderLine {
   quantity: string
   unitPrice: string
   discountPercent: string
+  /** Read from the catalog when the order is answered; the order list leaves them out. */
+  productName?: string | null
+  unitCode?: string | null
 }
 
 export interface OrderDetail {

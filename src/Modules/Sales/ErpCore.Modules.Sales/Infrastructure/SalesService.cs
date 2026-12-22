@@ -165,7 +165,7 @@ internal sealed class SalesService(
         }
 
         var lines = await LinesOfAsync([order.Id], cancellationToken);
-        return Result.Success(OrderViewOf(order, lines));
+        return Result.Success(await NamedAsync(OrderViewOf(order, lines), cancellationToken));
     }
 
     public async Task<Result<OrderView>> CreateOrderAsync(OrderInput input, CancellationToken cancellationToken)
@@ -218,7 +218,7 @@ internal sealed class SalesService(
         await db.Orders.AddAsync(order.Value, cancellationToken);
         var rows = DraftRows(order.Value, input.Lines!);
         await db.OrderLines.AddRangeAsync(rows, cancellationToken);
-        var view = OrderViewOf(order.Value, rows);
+        var view = await NamedAsync(OrderViewOf(order.Value, rows), cancellationToken);
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
         return Result.Success(view);
@@ -280,7 +280,7 @@ internal sealed class SalesService(
             await db.OrderLines.AddRangeAsync(rows, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Result.Success(OrderViewOf(order, rows));
+            return Result.Success(await NamedAsync(OrderViewOf(order, rows), cancellationToken));
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -435,7 +435,7 @@ internal sealed class SalesService(
         }
 
         var lines = await LinesOfAsync([order.Id], cancellationToken);
-        return Result.Success(OrderViewOf(order, lines));
+        return Result.Success(await NamedAsync(OrderViewOf(order, lines), cancellationToken));
     }
 
     public async Task<Result<IReadOnlyList<InvoiceView>>> ListInvoicesAsync(InvoiceFilter filter, CancellationToken cancellationToken)
@@ -1637,6 +1637,20 @@ internal sealed class SalesService(
 
     private static List<InvoiceLine> LinesOf(Dictionary<Guid, List<InvoiceLine>> lines, InvoiceId id) =>
         lines.TryGetValue(id.Value, out var found) ? found : [];
+
+    /// <summary>The order with its customer's name and each line's product name and unit, through the modules that own them.</summary>
+    private async Task<OrderView> NamedAsync(OrderView view, CancellationToken cancellationToken)
+    {
+        var names = await parties.GetNamesAsync([view.CustomerId], cancellationToken);
+        var lines = new List<OrderLineView>(view.Lines.Count);
+        foreach (var line in view.Lines)
+        {
+            var product = await products.GetAsync(line.ProductId, cancellationToken);
+            lines.Add(line with { ProductName = product?.Name, UnitCode = product?.UnitCode });
+        }
+
+        return view with { CustomerName = names.GetValueOrDefault(view.CustomerId), Lines = lines };
+    }
 
     private static OrderView OrderViewOf(SalesOrder order, Dictionary<Guid, List<SalesOrderLine>> lines) =>
         new(

@@ -136,6 +136,7 @@ On screen: the **CSV** and **XLSX** buttons of **Warehouses**, **Stocktaking** (
 ## Posting the same source key, and lost races
 
 - One `sourceKey` posts once per company, whatever the warehouse. A second posting waits for the first; if the first commits, the second gets `409 inventory.already_posted`; if it rolls back, the second posts (`StockPostingService.cs`, `StockPostingTests.cs`, PR #422).
+- A `sourceKey` that starts with `sales:` is reserved for sales documents: a receipt, an issue or a transfer sent with one gets `422 inventory.source_key_reserved` and posts nothing.
 - Two first saves of the inventory settings at once: one gets `409 inventory.write_contended`; try again (PR #426, `InventoryWriteRaceTests.cs`).
 
 ## Limits and known gaps

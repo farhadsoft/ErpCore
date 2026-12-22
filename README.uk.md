@@ -2,6 +2,26 @@
 
 [English](README.md) · [Azərbaycan](README.az.md) · **Українська** · [Polski](README.pl.md)
 
+[![CI](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml/badge.svg)](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/farhadsoft/ErpCore)](https://github.com/farhadsoft/ErpCore/releases) [![License: AGPL-3.0 with plugin exception](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20plugin%20exception-blue)](LICENSE)
+
+**ErpCore — це відкритий ERP для малого й середнього бізнесу, кероване метаданими, на .NET 10, PostgreSQL 17 і React, під ліцензією AGPL-3.0 з винятком для плагінів.**
+
+<p align="center"><img src="docs/assets/hero.gif" alt="Запис екрана вебзастосунку ErpCore: від рахунку до бухгалтерської книги" width="800"></p>
+
+## Запустіть на своєму комп'ютері
+
+Потрібні Git, Docker із Compose v2 і bash. Сертифікати й поштовий сервер не потрібні.
+
+```sh
+git clone https://github.com/farhadsoft/ErpCore.git
+cd ErpCore
+scripts/local-up.sh --seed
+```
+
+Потім відкрийте <http://localhost:8080> у Chrome, Edge або Firefox. Скрипт збирає образ із вихідного коду, запускає його з PostgreSQL і створює демонстраційну компанію з вигаданими даними. Увійдіть як `admin@demo.example.com` з паролем `Demo!Passw0rd#1`. Повільна частина — перша збірка: час одного тесту та інші облікові записи див. у розділі [Швидкий старт](#швидкий-старт).
+
+[Чому ErpCore: порівняння з 1C і Odoo](docs/why-erpcore.md)
+
 ErpCore — це ERP для малого й середнього бізнесу, кероване метаданими. Це модульний моноліт на .NET 10 з PostgreSQL 17 і веб-застосунком на React. Компанії ізольовані рівневим захистом рядків PostgreSQL (row-level security), документи мають нумерацію без пропусків, а бухгалтерська книга — це журнал подвійного запису, до якого можна лише дописувати.
 
 **Стан: до версії 1.0, активна розробка.** Багато бізнес-функцій працюють лише через API і ще не мають екрана. Контракти плагінів можуть змінюватися без попередження до версії 1.0.
@@ -144,7 +164,7 @@ scripts/local-down.sh -v     # stop and delete the database
    ```
 
 2. Відредагуйте `.env`. Використовуйте в паролях і секретах літери та цифри (`openssl rand -hex 32` дає хороший варіант).
-   - Паролі: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`.
+   - Паролі: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`, `DATA_PROTECTION_CERT_PASSWORD`.
    - `BFF_CLIENT_SECRET`: щонайменше 32 випадкові символи.
    - Пошта: `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`.
    - `ERPCORE_PUBLIC_URL`: адреса `https://`, яку відкриватимуть люди.
@@ -171,17 +191,18 @@ scripts/local-down.sh -v     # stop and delete the database
    openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
      -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
 
-   chmod 644 certs/*.pfx
+   chmod 600 certs/*.pfx
    rm signing.key signing.crt encryption.key encryption.crt dataprotection.key dataprotection.crt
    ```
 
-   Файли сертифікатів доступні для читання всім користувачам хоста. Запускайте цей сервер на машині, яку адмініструєте лише ви, і тримайте `.env` та `certs/` поза резервними копіями, якими ви ділитеся. Щоб обмежити доступ, передайте файли користувачу з uid 1654 через `chown` і виконайте `chmod 600`.
-
-4. На хості Linux дозвольте користувачеві застосунку записувати завантажені файли:
+4. На хості Linux передайте користувачеві застосунку (uid 1654) файли сертифікатів і теку для завантажених файлів:
 
    ```sh
+   sudo chown 1654:1654 certs/*.pfx
    sudo chown -R 1654:1654 data/files
    ```
+
+   Після цих команд файли сертифікатів можуть читати лише root і користувач з uid 1654, від імені якого працює застосунок. Кожен файл PFX бере пароль із `.env`: задайте власний пароль до створення файлу, бо пізніша зміна `.env` не змінює пароль файлу. Тримайте `.env` та `certs/` поза резервними копіями, якими ви ділитеся.
 
 5. Зберіть і запустіть:
 

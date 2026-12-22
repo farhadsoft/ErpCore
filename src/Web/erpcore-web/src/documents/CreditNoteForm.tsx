@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { unitName } from '../catalog/unitName'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
@@ -155,7 +156,7 @@ export function CreditNoteForm({
                 <tr key={line.id}>
                   <td>{line.lineNo}</td>
                   <td>{line.productName}</td>
-                  <td>{line.unitCode}</td>
+                  <td>{line.unitCode ? unitName(intl, line.unitCode) : ''}</td>
                   <td className="amount">{formatQuantity(line.quantity, format)}</td>
                   <td className="amount">{showTyped(line.unitPrice, format)}</td>
                   {/* Both are the server's, from posted credit notes only: what a save can still take, at which price. */}

@@ -98,6 +98,18 @@ describe('account card (ERPCO-253)', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('tells a visitor what to do before an account is chosen', async () => {
+    stubApi(() => undefined)
+    show()
+
+    expect(await screen.findByText(az['accountCard.pick'])).toBeTruthy()
+    expect(screen.getByText(az['accountCard.pickHint'])).toBeTruthy()
+
+    await chooseAccount()
+    await screen.findByRole('table')
+    expect(screen.queryByText(az['accountCard.pick'])).toBeNull()
+  })
+
   it('opens the whole entry behind a line, read only', async () => {
     const asked = stubApi(() => undefined)
     show()

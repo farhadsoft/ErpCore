@@ -101,6 +101,25 @@ describe('MetadataForm', () => {
     expect(submitted).toEqual([])
   })
 
+  it('names an empty required field in the app language, in its own message, and sends nothing (GH #771)', () => {
+    const onSubmit = vi.fn()
+    const { container } = render(
+      <MetadataForm
+        definition={definition([{ name: 'name', type: 'string', required: true, label: { en: 'Name', az: 'Ad' } }])}
+        onSubmit={onSubmit}
+        locale="az"
+      />,
+      'az',
+    )
+    expect(container.querySelector('form')?.hasAttribute('novalidate')).toBe(true)
+
+    submit(container)
+
+    expect(screen.getByRole('alert').textContent).toBe(`Ad: ${az['validation.required']}`)
+    expect(document.activeElement).toBe(screen.getByLabelText(/^Ad/))
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('refuses an empty required reference, which a hidden input cannot enforce on its own', () => {
     stubApi([{ name: 'supplier-form', label: { en: 'Supplier' }, fields: [{ name: 'name', type: 'string', label: { en: 'Name' } }] }])
     const submitted: Record<string, unknown>[] = []

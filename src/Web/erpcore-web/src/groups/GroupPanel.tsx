@@ -9,6 +9,7 @@ import { createGroup, deleteGroup, moveGroup, renameGroup, type Group } from './
 import { GroupTree } from './GroupTree'
 import { subtreeIds, treeRows } from './tree'
 import { useGroupWriteAccess } from './useGroups'
+import { useFormValidation } from '../components/formValidation'
 
 /** What the panel is asking for: a name (of a new or an existing group), a new parent, or a yes to a delete. */
 type Asking = { kind: 'create' } | { kind: 'rename' | 'move' | 'delete'; group: Group }
@@ -34,6 +35,7 @@ export function GroupPanel({
   onChanged: () => void
 }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const refusal = useRecordRefusal()
   const mayWrite = useGroupWriteAccess(path)
   const [asking, setAsking] = useState<Asking | null>(null)
@@ -102,11 +104,12 @@ export function GroupPanel({
       {(asking?.kind === 'create' || asking?.kind === 'rename') && (
         <form
           className="group-name"
-          onSubmit={submit}
+          {...validation.form(submit)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') setAsking(null)
           }}
         >
+          {validation.alert}
           <label>
             {t('groups.name')}
             <input type="text" required maxLength={200} autoFocus value={name} onChange={(event) => setName(event.target.value)} />

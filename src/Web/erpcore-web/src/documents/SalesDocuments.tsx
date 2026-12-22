@@ -2,21 +2,28 @@ import { useState } from 'react'
 import { DocumentJournal } from '../journal/DocumentJournal'
 import type { InvoiceSummary } from '../sales/api'
 import { InvoiceForm } from './InvoiceForm'
+import { InvoicePicker } from './InvoicePicker'
 import { OrderForm } from './OrderForm'
 
-type View = { mode: 'list' } | { mode: 'form'; id: string | null; copyOf: string | null } | { mode: 'order'; id: string }
+type View =
+  | { mode: 'list' }
+  | { mode: 'form'; id: string | null; copyOf: string | null; startPanel?: 'creditNote' }
+  | { mode: 'order'; id: string }
 
 type Props = { kind: InvoiceSummary['kind']; initialId?: string; userId?: string }
 
-/** Satış sənədləri and Qaytarmalar: the journal, the document form a row (or + Yarat, or Kopyala) opens, and a row's source order. */
+/** Satış sənədləri and Qaytarmalar: the journal, the document form a row (or + Yarat, or Kopyala) opens, the invoice picker of Qaytarmalar's + Yarat, and a row's source order. */
 export function SalesDocuments({ kind, initialId, userId }: Props) {
   // `initialId` opens that document's form first (a search hit).
   const [view, setView] = useState<View>(initialId ? { mode: 'form', id: initialId, copyOf: null } : { mode: 'list' })
 
+  // Qaytarmalar's Yarat: the invoice the return is for is chosen first.
+  const [picking, setPicking] = useState(false)
+
   const list = () => setView({ mode: 'list' })
 
   if (view.mode === 'form') {
-    return <InvoiceForm id={view.id} copyOf={view.copyOf} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} />
+    return <InvoiceForm id={view.id} copyOf={view.copyOf} startPanel={view.startPanel} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} />
   }
   if (view.mode === 'order') {
     return (
@@ -29,13 +36,24 @@ export function SalesDocuments({ kind, initialId, userId }: Props) {
     )
   }
   return (
-    <DocumentJournal
-      kind={kind}
-      userId={userId}
-      onOpenOrder={(id) => setView({ mode: 'order', id })}
-      onOpen={(row) => setView({ mode: 'form', id: row.id, copyOf: null })}
-      onCreate={kind === 'invoice' ? () => setView({ mode: 'form', id: null, copyOf: null }) : undefined}
-      onCopy={kind === 'invoice' ? (row) => setView({ mode: 'form', id: null, copyOf: row.id }) : undefined}
-    />
+    <>
+      <DocumentJournal
+        kind={kind}
+        userId={userId}
+        onOpenOrder={(id) => setView({ mode: 'order', id })}
+        onOpen={(row) => setView({ mode: 'form', id: row.id, copyOf: null })}
+        onCreate={kind === 'invoice' ? () => setView({ mode: 'form', id: null, copyOf: null }) : () => setPicking(true)}
+        onCopy={kind === 'invoice' ? (row) => setView({ mode: 'form', id: null, copyOf: row.id }) : undefined}
+      />
+      {picking && (
+        <InvoicePicker
+          onClose={() => setPicking(false)}
+          onChoose={(invoiceId) => {
+            setPicking(false)
+            setView({ mode: 'form', id: invoiceId, copyOf: null, startPanel: 'creditNote' })
+          }}
+        />
+      )}
+    </>
   )
 }

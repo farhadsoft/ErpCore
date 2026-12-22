@@ -4,6 +4,24 @@
 
 [![CI](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml/badge.svg)](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/farhadsoft/ErpCore)](https://github.com/farhadsoft/ErpCore/releases) [![License: AGPL-3.0 with plugin exception](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20plugin%20exception-blue)](LICENSE)
 
+**ErpCore is an open-source, metadata-driven ERP for small and medium businesses, built on .NET 10, PostgreSQL 17 and React, and licensed AGPL-3.0 with a plugin exception.**
+
+<p align="center"><img src="docs/assets/hero.gif" alt="Screen recording of the ErpCore web app: from an invoice to the ledger" width="800"></p>
+
+## Run it on your computer
+
+You need Git, Docker with Compose v2, and bash. No certificates and no mail server are needed.
+
+```sh
+git clone https://github.com/farhadsoft/ErpCore.git
+cd ErpCore
+scripts/local-up.sh --seed
+```
+
+Then open <http://localhost:8080> in Chrome, Edge or Firefox. The script builds the image from the source, starts it with PostgreSQL and creates a demo company with made-up data. Sign in as `admin@demo.example.com` with the password `Demo!Passw0rd#1`. The first build is the slow part: [Quick start](#quick-start) gives the time of one test and the other accounts.
+
+[Why ErpCore, compared with 1C and Odoo](docs/why-erpcore.md)
+
 ErpCore is a metadata-driven ERP for small and medium businesses. It is a .NET 10 modular monolith on PostgreSQL 17 with a React web app. Tenants are isolated by PostgreSQL row-level security, documents get gapless numbers, and the ledger is an append-only double-entry journal.
 
 **Status: before 1.0, in active development.** Many business functions work through the API only and have no screen yet. Plugin contracts can change without notice until 1.0.
@@ -146,7 +164,7 @@ You also need about 2 GB of RAM, an SMTP server, and HTTPS in front of the app (
    ```
 
 2. Edit `.env`. Use letters and digits in passwords and secrets (`openssl rand -hex 32` gives a good one).
-   - Passwords: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`.
+   - Passwords: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`, `DATA_PROTECTION_CERT_PASSWORD`.
    - `BFF_CLIENT_SECRET`: at least 32 random characters.
    - Mail: `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`.
    - `ERPCORE_PUBLIC_URL`: the `https://` address people will open.
@@ -173,17 +191,18 @@ You also need about 2 GB of RAM, an SMTP server, and HTTPS in front of the app (
    openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
      -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
 
-   chmod 644 certs/*.pfx
+   chmod 600 certs/*.pfx
    rm signing.key signing.crt encryption.key encryption.crt dataprotection.key dataprotection.crt
    ```
 
-   The certificate files are readable by every user of the host. Run this server on a machine you alone administer, and keep `.env` and `certs/` out of backups you share. To restrict them, give the files to uid 1654 with `chown` and `chmod 600`.
-
-4. On a Linux host, let the app's user write uploaded files:
+4. On a Linux host, give the app's user (id 1654) the certificate files and the folder for uploaded files:
 
    ```sh
+   sudo chown 1654:1654 certs/*.pfx
    sudo chown -R 1654:1654 data/files
    ```
+
+   After these commands only root and user id 1654, which the app runs as, can read the certificate files. Each PFX takes its password from `.env`: set your own before you create the file, because changing `.env` later does not change the file's password. Keep `.env` and `certs/` out of backups you share.
 
 5. Build and start:
 

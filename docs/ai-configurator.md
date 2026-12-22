@@ -41,6 +41,8 @@ The API is described in the [API appendix](user/en/api-appendix.md#ai-configurat
 
 ## What leaves the server
 
+For everything else the installation can send to third parties, see [What leaves the installation](self-hosting.md#what-leaves-the-installation).
+
 Only metadata and the masked instruction go to the provider (`PromptBuilder.cs`):
 
 - the fixed system prompt and the list of tools;

@@ -35,6 +35,9 @@
   <ItemGroup Label="AppHost">
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
     <PackageVersion Include="Aspire.Hosting.JavaScript" Version="13.6.5" />
+    <!-- Security pin (GHSA-r5w3-c3gf-w53h): Aspire.Hosting 13.6.5 pulls YamlDotNet 18.1.0, so the AppHost references the patched
+         version directly. MIT. Drop the direct reference once Aspire depends on 18.1.2 or later. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup Label="Kernel">

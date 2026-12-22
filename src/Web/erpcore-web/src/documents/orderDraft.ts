@@ -20,7 +20,8 @@ export function orderDraft(order: OrderDetail | null): Draft {
     lines: order.lines.map((line) => ({
       key: newLineKey(),
       productId: line.productId,
-      productLabel: '',
+      productLabel: line.productName ?? '',
+      stored: line.unitCode ? { productId: line.productId, unitCode: line.unitCode } : null,
       quantity: line.quantity,
       unitPrice: line.unitPrice,
       discountPercent: line.discountPercent,

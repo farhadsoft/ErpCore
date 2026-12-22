@@ -94,7 +94,7 @@ describe.each([
 ] as const)('the %s form', (kind, warehouseFields) => {
   it('offers stocked products only, in the list and in the selection window', async () => {
     stubServer()
-    wrap(<StockPostingForm kind={kind} />)
+    wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
 
     // "a" is in both names: the stub does not search, so only the kind filter can leave the service out.
     expect(await offered(product)).toEqual(['Alma'])
@@ -104,7 +104,7 @@ describe.each([
 
   it('still offers stocked products only when the company made kind not filterable', async () => {
     stubServer(products, NOT_FILTERABLE)
-    wrap(<StockPostingForm kind={kind} />)
+    wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
 
     expect(await offered(product)).toEqual(['Alma'])
     const dialog = await openProducts()
@@ -113,7 +113,7 @@ describe.each([
 
   it('creates goods only from the selection window', async () => {
     stubServer()
-    wrap(<StockPostingForm kind={kind} />)
+    wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
     const dialog = await openProducts()
 
     fireEvent.click(within(dialog).getByRole('button', { name: az['select.create'] }))
@@ -124,7 +124,7 @@ describe.each([
 
   it('does not offer an inactive warehouse', async () => {
     stubServer()
-    wrap(<StockPostingForm kind={kind} />)
+    wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
 
     for (const label of warehouseFields) expect(await offered(label)).toEqual(['Əsas anbar'])
   })
@@ -139,14 +139,14 @@ describe('the product list when kind is not filterable', () => {
 
   it('reads past pages that hold services only', async () => {
     stubServer([...services, products[0]], NOT_FILTERABLE)
-    wrap(<StockPostingForm kind="receipt" />)
+    wrap(<StockPostingForm kind="receipt" onClose={() => {}} />)
 
     expect(await offered(product)).toEqual(['Alma'])
   })
 
   it('does not ask without the filter after another failure', async () => {
     const fetch = stubServer(products, { status: 500, title: 'Server error', code: 'server.error' })
-    wrap(<StockPostingForm kind="receipt" />)
+    wrap(<StockPostingForm kind="receipt" onClose={() => {}} />)
 
     fireEvent.keyDown(screen.getByRole('combobox', { name: product }), { key: 'F4' })
     const dialog = await screen.findByRole('dialog')

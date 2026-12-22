@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DisplayFormatProvider } from '../i18n/displayFormat'
@@ -34,11 +34,11 @@ function stub(creditLimit: unknown) {
   )
 }
 
-function renderList(locale: 'en' | 'uk', companyFormat = null as typeof PRESETS.en | null) {
+function renderList(locale: 'en' | 'uk', companyFormat = null as typeof PRESETS.en | null, onCreate?: () => void) {
   render(
     <IntlProvider locale={locale} messages={locale === 'en' ? en : uk} defaultLocale="en">
       <DisplayFormatProvider companyFormat={companyFormat}>
-        <RecordList definition={definition} onOpen={() => {}} toolbar={() => null} selectedId={null} onSelect={() => {}} locale={locale} />
+        <RecordList definition={definition} onOpen={() => {}} toolbar={() => null} selectedId={null} onSelect={() => {}} locale={locale} onCreate={onCreate} />
       </DisplayFormatProvider>
     </IntlProvider>,
   )
@@ -79,5 +79,33 @@ describe('RecordList money cells', () => {
 
     await screen.findByText('Alfa')
     expect(screen.queryByText(/PLN|zł/)).toBeNull()
+  })
+})
+
+describe('RecordList with no records (growth stage 1)', () => {
+  function stubEmpty() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    )
+  }
+
+  it('says what is missing and offers to create the first record', async () => {
+    stubEmpty()
+    const create = vi.fn()
+    renderList('en', null, create)
+
+    expect(await screen.findByText(en['records.empty'])).toBeTruthy()
+    expect(screen.getByText(en['records.empty.hint'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en['state.empty.create'] }))
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no button when the list cannot create', async () => {
+    stubEmpty()
+    renderList('en')
+
+    expect(await screen.findByText(en['records.empty'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en['state.empty.create'] })).toBeNull()
   })
 })

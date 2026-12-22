@@ -14,6 +14,7 @@ import { canPrev, current, first, next, prev, type Paging } from '../metadata/pa
 import { loadReferenceLabels } from '../metadata/references'
 import type { EntityDefinition, FieldDefinition, Money, RecordPage, RecordView } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
+import { EmptyState } from './states'
 import { useWindowState } from './windowContext'
 
 const PAGE_SIZE = 25
@@ -44,6 +45,7 @@ export function RecordList({
   group,
   locale,
   aside,
+  onCreate,
 }: {
   definition: EntityDefinition
   onOpen: (id: string) => void
@@ -63,6 +65,8 @@ export function RecordList({
   locale: string
   /** The panel beside the table, under the toolbar: the group tree. */
   aside?: ReactNode
+  /** What the empty list offers as its next step: the same action as the journal's Create button. */
+  onCreate?: () => void
 }) {
   const intl = useIntl()
   const { user } = useAuth()
@@ -286,7 +290,20 @@ export function RecordList({
               {page !== null && items.length === 0 && (
                 <tr>
                   <td colSpan={fields.length}>
-                    {search.text ? intl.formatMessage(message('records.search.none')) : intl.formatMessage(message('records.empty'))}
+                    {search.text ? (
+                      intl.formatMessage(message('records.search.none'))
+                    ) : (
+                      <EmptyState
+                        title={intl.formatMessage(message('records.empty'))}
+                        hint={onCreate ? intl.formatMessage(message('records.empty.hint')) : undefined}
+                      >
+                        {onCreate && (
+                          <button type="button" className="journal-button primary" onClick={onCreate}>
+                            {intl.formatMessage(message('state.empty.create'))}
+                          </button>
+                        )}
+                      </EmptyState>
+                    )}
                   </td>
                 </tr>
               )}

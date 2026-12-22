@@ -68,6 +68,9 @@ public sealed class IdentityModule : IModule
                 LoadDataProtectionCertificate(dataProtectionPath, config[DataProtectionCertificateOptions.PasswordKey]));
         }
 
+        // A plaintext key that came back after the retirement migration is reported once per start (GH #703, T79-01).
+        services.AddHostedService<UnencryptedKeyCheck>();
+
         services.AddOptions<DataProtectionCertificateOptions>()
             .Bind(config.GetSection(DataProtectionCertificateOptions.Section))
             .Validate<IHostEnvironment>(

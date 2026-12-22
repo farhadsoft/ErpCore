@@ -1,4 +1,4 @@
-# Settings: company, legal details, formats, tax and warehouse
+# Settings: company, legal details, formats, tax, warehouse and sessions
 
 ## Purpose
 
@@ -13,10 +13,11 @@ Change the company details and logo, choose how numbers and dates look, choose t
 | **Formats** | any signed-in member | `identity.formats.manage` | Admin |
 | **Tax** | `catalog.read` | `catalog.vat.manage` | Admin |
 | **Warehouse settings** | `inventory.settings.manage` | `inventory.settings.manage` | Admin, Accountant |
+| **Sessions** | `identity.company.manage` | `identity.company.manage` | Admin |
 
 ## Steps
 
-1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats**. The page is titled "Settings" and has five tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings**. Legal details, Tax and Warehouse settings have no menu item of their own.
+1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats**. The page is titled "Settings" and has up to six tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings** and **Sessions**. Legal details, Tax, Warehouse settings and Sessions have no menu item of their own; the Sessions tab appears only for a member who holds `identity.company.manage`.
 2. Change the fields of one tab. "You have unsaved changes." appears.
 3. Press **Save** (or Ctrl+S) at the top of the tab. "Saved." appears. **Discard changes** puts the saved values back. Each tab saves on its own. If you switch settings tab or close the window with unsaved changes, you are asked first; another screen keeps the window as you left it.
 
@@ -39,6 +40,10 @@ A table of the legal VAT rates: **Offered**, **Rate**, **Name**, **Category**, *
 ### Warehouse settings
 
 Under **Stock control** is one box: **Allow stock to go below zero**. The hint below it reads "When off, a document that would take stock below zero is not posted."
+
+### Sessions
+
+One box, **Session lifetime (hours)**: a sign-in ends after this many hours, however active the person is, and they sign in again. The hint under it names the lowest and highest number the server accepts (1 to 720 today). A number outside them, or text that is not a whole number, is refused with the server's message and your entry stays. The change applies at once to everyone signed in to this company.
 
 ## Expected result
 

@@ -66,7 +66,7 @@ public sealed class DemoProfileTests
     {
         var profile = Resolve(locale);
 
-        foreach (var taxId in new[] { profile.CompanyTaxId, profile.FirstCustomer.TaxId, profile.SecondCustomer.TaxId })
+        foreach (var taxId in new[] { profile.CompanyTaxId, profile.FirstCustomer.TaxId!, profile.SecondCustomer.TaxId! })
         {
             var result = TaxIds.Normalize(profile.Country, PartyKind.Legal, taxId);
 
@@ -85,5 +85,70 @@ public sealed class DemoProfileTests
             Assert.NotEqual(profile.FirstCustomer.Name, profile.SecondCustomer.Name);
             Assert.NotEqual(profile.FirstCustomer.TaxId, profile.SecondCustomer.TaxId);
         }
+    }
+
+    [Fact]
+    public void Every_profile_names_the_same_amount_of_extra_data_and_every_name_is_unique()
+    {
+        foreach (var locale in DemoProfile.Locales)
+        {
+            var extras = Resolve(locale).Extras;
+            var profile = Resolve(locale);
+
+            Assert.Equal(DemoPlan.CustomerCount - 2, extras.MoreCustomers.Count);
+            Assert.Equal(DemoPlan.Products.Count(p => p.IsGoods) - 3, extras.MoreGoods.Count);
+            Assert.True(extras.Suppliers.Count >= 3, locale);
+            Assert.True(extras.PriceLists.Count >= 2, locale);
+
+            var customers = new[] { profile.FirstCustomer.Name, profile.SecondCustomer.Name }.Concat(extras.MoreCustomers.Select(c => c.Name)).ToList();
+            Assert.Equal(customers.Count, customers.Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(extras.Suppliers.Count, extras.Suppliers.Distinct(StringComparer.Ordinal).Count());
+            Assert.All(extras.MoreGoods.Append(extras.ServiceName).Concat(extras.PriceLists).Concat([extras.SecondWarehouse, extras.Street, extras.City]), value => Assert.False(string.IsNullOrWhiteSpace(value)));
+        }
+    }
+
+    [Fact]
+    public void The_extra_customers_carry_no_tax_id_because_a_made_up_one_would_fail_its_checksum_or_belong_to_somebody()
+    {
+        foreach (var locale in DemoProfile.Locales)
+        {
+            Assert.All(Resolve(locale).Extras.MoreCustomers, customer => Assert.Null(customer.TaxId));
+        }
+    }
+
+    [Fact]
+    public void The_plan_is_consistent_every_document_sells_a_known_product_from_stock_that_exists()
+    {
+        var products = DemoPlan.Products.ToDictionary(p => p.Code, StringComparer.Ordinal);
+        var sold = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        foreach (var invoice in DemoPlan.Invoices)
+        {
+            Assert.InRange(invoice.Customer, 0, DemoPlan.CustomerCount - 1);
+            Assert.True(invoice.DaysAgo > 0 && invoice.DaysAgo <= 90, "an invoice older than 90 days falls out of the ageing report");
+            Assert.InRange(invoice.PaidPercent, 0, 100);
+            Assert.True(invoice.PaidPercent == 0 || invoice.PayAfterDays < invoice.DaysAgo, "a payment is not dated in the future");
+
+            foreach (var line in invoice.Lines)
+            {
+                Assert.True(products.ContainsKey(line.Product), line.Product);
+                sold[line.Product] = sold.GetValueOrDefault(line.Product) + line.Quantity;
+            }
+        }
+
+        foreach (var line in DemoPlan.Transfer)
+        {
+            sold[line.Product] = sold.GetValueOrDefault(line.Product);
+            Assert.True(sold[line.Product] + line.Quantity <= products[line.Product].Stock, $"{line.Product}: the transfer needs more than is left");
+        }
+
+        foreach (var (code, quantity) in sold.Where(pair => products[pair.Key].IsGoods))
+        {
+            Assert.True(quantity <= products[code].Stock, $"{code}: sells {quantity} of {products[code].Stock}");
+        }
+
+        Assert.DoesNotContain(DemoPlan.Invoices, invoice => invoice.Lines.Count == 0);
+        Assert.True(DemoPlan.CreditNote.DaysAgo < DemoPlan.Invoices[DemoPlan.CreditNote.Invoice].DaysAgo);
+        Assert.Contains(DemoPlan.Invoices[DemoPlan.CreditNote.Invoice].Lines, line => line.Product == DemoPlan.CreditNote.Product && line.Quantity >= DemoPlan.CreditNote.Quantity);
     }
 }

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { ForbiddenError } from '../auth/apiFetch'
+import { traceIdOfCause } from '../auth/problem'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
@@ -10,12 +12,13 @@ import { WarehouseSelect } from '../documents/WarehouseSelect'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
+import { ProblemError } from '../metadata/api'
 import { PostConfirm } from '../journal/PostConfirm'
 import { normalizeDecimal } from '../metadata/fields'
 import { useRecordNames } from '../metadata/useRecordNames'
 import { ActionKeys } from '../sales/actionKeys'
 import { useUnsavedChanges } from '../unsaved'
-import { createCount, getCount, postCount, setCountLines, type Count, type CountLineInput } from './api'
+import { createCount, getCount, postCount, reloadCount, setCountLines, type Count, type CountLineInput } from './api'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useWarehouses } from './useWarehouses'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
@@ -116,6 +119,8 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The trace id of a failed answer: the reference to quote to support.
+  const [reference, setReference] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   const readOnly = count?.status === 'posted'
@@ -218,6 +223,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   async function onPost(close: boolean) {
     setConfirm(null)
     setError(null)
+    setReference(null)
     setNotice(null)
     setBusy(true)
     let target: Count
@@ -227,30 +233,45 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       target = await save()
     } catch (cause) {
       setError(saveFailure(intl, reason(cause)))
+      setReference(traceIdOfCause(cause) ?? null)
       setBusy(false)
       return
     }
     try {
       const posted = await postCount(target.id)
-      if (close) {
-        onClose()
-        return
-      }
-      setCount(posted)
+      // The parent may keep this form on screen after closing it; nothing may stay busy either way.
+      if (!close) setCount(posted)
+      setBusy(false)
+      if (close) onClose()
+      return
     } catch (cause) {
-      setError(intl.formatMessage(message('form.postError'), { reason: reason(cause) }))
+      // An answer under 500 says nothing was posted; no answer, or a server fault, leaves the outcome unknown.
+      const answered =
+        cause instanceof ForbiddenError || (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
+      // Posting a count has no idempotency key, so a lost answer is settled by looking, never by guessing: a count the
+      // server already posted (also the refusal `inventory.count_posted` of a retry) becomes read-only, not "not posted".
+      const alreadyPosted = cause instanceof ProblemError && cause.code === 'inventory.count_posted'
+      if (!answered || alreadyPosted) {
+        const now = await reloadCount(target.id).catch(() => null)
+        if (now?.status === 'posted') {
+          setCount(now)
+          setBusy(false)
+          if (close) onClose()
+          return
+        }
+      }
+      setError(intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: reason(cause) }))
+      setReference(traceIdOfCause(cause) ?? null)
     }
     setBusy(false)
   }
 
   const title = intl.formatMessage(message(count ? 'nav.item.stocktaking' : 'count.title.new'))
-  const readOnlyReason = intl.formatMessage(message('count.readonly'))
   const warehouseFixed = intl.formatMessage(message('count.warehouseFixed'))
   // A new count can only be started in an active warehouse; a stored one shows its own, whatever its state.
 
   const leave = () => (changed && !readOnly ? setConfirm('leave') : onClose())
   const status = readOnly ? ('posted' as const) : ('draft' as const)
-  const off = readOnly ? readOnlyReason : null
 
   useDocumentKeys(form, {
     postClose: readOnly || busy ? undefined : () => ask('postClose'),
@@ -277,22 +298,25 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       />
 
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
-        <FormButton
-          text={intl.formatMessage(message('form.action.postClose'))}
-          shortcut="postClose"
-          primary
-          offReason={off}
-          busy={busy}
-          onClick={() => ask('postClose')}
-        />
-        <FormButton
-          text={intl.formatMessage(message('form.action.save'))}
-          shortcut="save"
-          offReason={off}
-          busy={busy}
-          onClick={() => void onSave()}
-        />
-        <FormButton text={intl.formatMessage(message('journal.action.post'))} offReason={off} busy={busy} onClick={() => ask('post')} />
+        {/* A posted count cannot be changed or posted again: its posting buttons are gone. */}
+        {!readOnly && (
+          <>
+            <span className="document-primary">
+              <FormButton
+                text={intl.formatMessage(message('form.action.postClose'))}
+                shortcut="postClose"
+                primary
+                busy={busy}
+                onClick={() => ask('postClose')}
+              />
+              <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" busy={busy} onClick={() => void onSave()} />
+            </span>
+            <FormButton text={intl.formatMessage(message('journal.action.post'))} busy={busy} onClick={() => ask('post')} />
+          </>
+        )}
+        <span className="posting-progress muted" aria-live="polite">
+          {busy ? intl.formatMessage(message('posting.progress')) : ''}
+        </span>
         <span className="journal-toolbar-end">
           <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={leave} />
         </span>
@@ -319,6 +343,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
           {error}
         </p>
       )}
+      {error && reference && <p className="muted">{intl.formatMessage(message('state.details.reference'), { id: reference })}</p>}
       {notice && (
         <p role="status" className="muted">
           {notice}

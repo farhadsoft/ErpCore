@@ -187,7 +187,8 @@ function Shell() {
   function screenOf(open: OpenWindow) {
     const dest = menu.items.find((candidate) => candidate.id === open.itemId)?.dest
     if (!dest) return null
-    if (dest.view !== 'studio') return content(open.key, dest, open.record, openItem, user?.userId, user?.tenantId ?? undefined)
+    if (dest.view !== 'studio')
+      return content(open.key, dest, open.record, openItem, () => closeWindow(open), user?.userId, user?.tenantId ?? undefined)
     return (
       <>
         <label className="entity-picker">
@@ -320,6 +321,7 @@ function content(
   dest: Destination,
   record: OpenWindow['record'],
   onOpen: (sectionId: string, itemId: string) => void,
+  onClose: () => void,
   userId?: string,
   tenantId?: string,
 ) {
@@ -348,11 +350,11 @@ function content(
     case 'warehouses':
       return <Warehouses key={id} />
     case 'goodsReceipt':
-      return <StockPostingForm key={id} kind="receipt" />
+      return <StockPostingForm key={id} kind="receipt" onClose={onClose} />
     case 'goodsIssue':
-      return <StockPostingForm key={id} kind="issue" />
+      return <StockPostingForm key={id} kind="issue" onClose={onClose} />
     case 'goodsTransfer':
-      return <StockPostingForm key={id} kind="transfer" />
+      return <StockPostingForm key={id} kind="transfer" onClose={onClose} />
     case 'stocktaking':
       return <StockCounts key={id} />
     case 'units':

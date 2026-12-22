@@ -7,6 +7,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import type { StockGrouping } from './api'
 import type { StockSettings } from './stockSettings'
 import { useWindowState } from '../components/windowContext'
+import { ProductNameField } from './ReportPickers'
 
 /** "Settings…" of the stock report: nothing changes until "Generate". */
 export function StockSettingsDialog({
@@ -76,10 +77,7 @@ export function StockSettingsDialog({
               )}
             </select>
           </label>
-          <label>
-            {t('reports.stock.product')}
-            <input type="text" value={draft.product} onChange={(event) => set({ product: event.target.value })} />
-          </label>
+          <ProductNameField name={t('reports.stock.product')} text={draft.product} onText={(product) => set({ product })} />
         </div>
         <fieldset>
           <legend>{t('reports.stock.indicators')}</legend>

@@ -1,4 +1,4 @@
-# Tənzimləmələr: şirkət, hüquqi rekvizitlər, formatlar, vergi və anbar
+# Tənzimləmələr: şirkət, hüquqi rekvizitlər, formatlar, vergi, anbar və sessiyalar
 
 ## Təyinatı
 
@@ -13,10 +13,11 @@
 | **Formatlar** | daxil olmuş istənilən üzv | `identity.formats.manage` | Admin |
 | **Vergi** | `catalog.read` | `catalog.vat.manage` | Admin |
 | **Anbar ayarları** | `inventory.settings.manage` | `inventory.settings.manage` | Admin, Accountant |
+| **Sessiyalar** | `identity.company.manage` | `identity.company.manage` | Admin |
 
 ## Addımlar
 
-1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin. Səhifədə beş tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar ayarları**. Hüquqi rekvizitlər, Vergi və Anbar ayarlarının ayrıca menyu bəndi yoxdur.
+1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin. Səhifədə altıya qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar ayarları** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar ayarları və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
 2. Bir tabın sahələrini dəyişin. "Yadda saxlanmamış dəyişikliklər var." görünür.
 3. Tabın yuxarısında **Yadda saxla** (və ya Ctrl+S) basın. **Dəyişiklikləri ləğv et** saxlanmış dəyərləri qaytarır. Hər tab ayrıca yadda saxlanır. Saxlanmamış dəyişikliklə parametrlər tabını dəyişsəniz və ya pəncərəni bağlasanız, əvvəlcə soruşulur; başqa ekrana keçəndə pəncərə qoyduğunuz kimi qalır.
 
@@ -39,6 +40,10 @@ Qanuni ƏDV dərəcələrinin cədvəli (**Təklif olunur**, **Dərəcə**, **Ad
 ### Anbar ayarları
 
 **Qalıqlara nəzarət** başlığı altında bir seçim var: **Anbar qalığının mənfiyə düşməsinə icazə ver**. Altındakı izah: "Söndürülübsə, qalığı sıfırdan aşağı salacaq sənəd keçirilmir."
+
+### Sessiyalar
+
+Bir sahə var: **Sessiyanın müddəti (saat)**. Daxil olma, istifadəçi nə qədər aktiv olsa da, bu qədər saatdan sonra başa çatır və istifadəçi yenidən daxil olur. Altındakı izah serverin qəbul etdiyi ən kiçik və ən böyük ədədi göstərir (hazırda 1 – 720). Bu hüdudlardan kənar ədəd və ya tam ədəd olmayan mətn serverin mesajı ilə rədd edilir, yazdığınız qalır. Dəyişiklik bu şirkətə daxil olmuş hər kəsə dərhal tətbiq olunur.
 
 ## Gözlənilən nəticə
 

@@ -133,7 +133,7 @@ suite in about 8 minutes (it was 25); CI runs the same script. Use it as the loo
 
 ## Phase 8 — Self-host and operational readiness
 
-- [ ] **8.1** Backup/restore script and docs (pg_dump + files + certificates), with a restore test.
+- [x] **8.1** Backup/restore script and docs (pg_dump + files + certificates), with a restore test.
 - [ ] **8.2** Upgrade procedure: new version → `--migrate` → restart; rollback notes; CHANGELOG.
 - [ ] **8.3** First-run setup wizard: first admin, company, country, chart of accounts.
 - [ ] **8.4** Security pass: dependency scan (CI), secret scan, rate limiting (login, API), CORS, security headers, `SECURITY.md` with a real address.

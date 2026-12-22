@@ -9,6 +9,7 @@ import {
 } from '../metadata/fields'
 import type { EntityDefinition, FieldDefinition, FieldErrors, Money } from '../metadata/types'
 import { useUnsavedChanges } from '../unsaved'
+import { useFormValidation } from './formValidation'
 import { ReferencePicker } from './ReferencePicker'
 import { useWindowState } from './windowContext'
 
@@ -59,6 +60,7 @@ export function MetadataForm({
   const ids = windowKey === null ? '' : `${windowKey}-`
   const t = (key: MessageKey) => intl.formatMessage(message(key))
   const [local, setLocal] = useState<FieldErrors>({})
+  const validation = useFormValidation({ ownPatterns: true })
   // A form a reload would throw away: anything typed, chosen or toggled here counts until the parent unmounts it after a save.
   const [changed, setChanged] = useState(false)
   useUnsavedChanges(changed)
@@ -326,13 +328,14 @@ export function MetadataForm({
   return (
     <form
       className={className}
-      onSubmit={submit}
+      {...validation.form(submit)}
       onChange={() => {
         setChanged(true)
         onChanged?.()
       }}
     >
       {actions}
+      {validation.alert}
       {unmatched.length > 0 && (
         <div className="error" role="alert">
           {unmatched.flatMap(([, messages]) => messages).join(' ')}

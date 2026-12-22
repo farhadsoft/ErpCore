@@ -45,6 +45,10 @@ internal sealed class IdentityCertificates : IDisposable
     /// <summary>A Data Protection certificate of this instance, different from <see cref="SharedDataProtectionPath"/>.</summary>
     public string DataProtectionPath { get; }
 
+    /// <summary>A Data Protection certificate in this instance's folder, with a password the test chooses (a canary it then looks for).</summary>
+    public string CreateDataProtection(string name, string password) =>
+        Create(_directory, name, X509KeyUsageFlags.KeyEncipherment, password);
+
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     private static string Create(string directory, string name, X509KeyUsageFlags usage, string password)

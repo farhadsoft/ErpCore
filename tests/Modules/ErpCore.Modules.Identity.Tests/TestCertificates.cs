@@ -8,9 +8,14 @@ internal sealed class TestCertificates : IDisposable
 {
     public string Directory { get; } = Path.Combine(Path.GetTempPath(), $"erpcore-identity-unit-{Guid.NewGuid():N}");
 
-    public string Password { get; } = Guid.NewGuid().ToString("N");
+    /// <summary>The password of every PFX this instance writes; a test may pass its own, such as a canary it then looks for.</summary>
+    public string Password { get; }
 
-    public TestCertificates() => System.IO.Directory.CreateDirectory(Directory);
+    public TestCertificates(string? password = null)
+    {
+        Password = password ?? Guid.NewGuid().ToString("N");
+        System.IO.Directory.CreateDirectory(Directory);
+    }
 
     /// <summary>A key-encipherment certificate valid between the two dates; without its private key when asked.</summary>
     public string Create(string name, DateTimeOffset notBefore, DateTimeOffset notAfter, bool withPrivateKey = true)

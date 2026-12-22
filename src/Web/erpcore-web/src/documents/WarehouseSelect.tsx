@@ -5,6 +5,7 @@ import { message } from '../i18n/locale'
 import { createWarehouse, listWarehouses, type WarehouseName } from '../sales/api'
 import { foldSearch } from './foldSearch'
 import { LookupField, type LookupInputProps } from './LookupField'
+import { useFormValidation } from '../components/formValidation'
 
 const rowOf = (warehouse: WarehouseName): SelectionRow => ({
   id: warehouse.id,
@@ -58,6 +59,7 @@ export function WarehouseSelect({
 
 function CreateWarehouse({ onCreated }: { onCreated: (warehouse: WarehouseName) => void }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,7 +78,8 @@ function CreateWarehouse({ onCreated }: { onCreated: (warehouse: WarehouseName) 
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)}>
+    <form {...validation.form((event) => void submit(event))}>
+      {validation.alert}
       {failure && (
         <p role="alert" className="error">
           {failure}

@@ -65,13 +65,13 @@ The app listens on `http://localhost:${ERPCORE_PORT:-8080}`. Health endpoints: `
 
 ### Where you need sudo
 
-The app writes to `data/files/` as user id 1654, not as you. So these steps need `sudo`:
+The app runs as user id 1654, not as you. It writes to `data/files/`, and it reads the certificate files in `certs/`, which only that user and root can read. So these steps need `sudo`:
 
 | Step | Command |
 |---|---|
+| [Quick start](#quick-start), step 3 ([OpenIddict certificates](#openiddict-certificates) and [Data Protection keys](#data-protection-keys)) | `sudo chown 1654:1654` on each PFX file |
 | [Quick start](#quick-start), step 4 | `sudo chown -R 1654:1654 data/files` |
-| [Backup](#backup): packing the files | `sudo tar ...`, then `sudo chown` to make the archive yours |
-| [Restore](#restore): unpacking the files | `sudo tar ...`, then `sudo chown -R 1654:1654 data/files` |
+| [Backup](#backup) and [Restore](#restore) | none: `scripts/backup.sh` and `scripts/restore.sh` pack and unpack through a helper container. Only the by-hand steps need `sudo tar ...` and `sudo chown` |
 
 Outside file ownership, `sudo` is also used once for `systemctl enable --now docker`, and to edit `/etc/docker/daemon.json` if you set up log rotation. The `docker compose` commands on this page are written without `sudo`: run them as a user who may use Docker, or add `sudo` yourself. Do not run `git` with `sudo`.
 
@@ -97,7 +97,7 @@ Every row is checked at startup. A missing certificate prints one line to stderr
 | `certs/encryption.pfx` and `OPENIDDICT_ENCRYPTION_CERT_PASSWORD` | `Identity:EncryptionCertificate:Path` and `:Password` (compose) | the same error for the encryption certificate, exit 1 |
 | `certs/dataprotection.pfx` and `DATA_PROTECTION_CERT_PASSWORD` | `DataProtection:Certificate:Path` and `:Password` (compose) | `Data Protection certificate (DataProtection:Certificate:Path) not found at /certs/dataprotection.pfx — see docs/self-hosting.md#data-protection-keys`, exit 1; with the setting unset, `DataProtection:Certificate:Path is required outside Development — see docs/self-hosting.md#data-protection-keys` |
 | `ERPCORE_PUBLIC_URL` | `Identity:PublicOrigin` (compose) | startup exits 1 unless it is an origin: scheme, host and optional port, no path |
-| `BFF_CLIENT_SECRET` | `Identity:Bff:ClientSecret` (compose) | the host refuses to start outside Development (`OpenIddictClientSeeder.cs`); the code checks only that it is not empty, so use 32 or more random characters yourself |
+| `BFF_CLIENT_SECRET` | `Identity:Bff:ClientSecret` (compose) | the host refuses to start outside Development (`BffAuthentication.cs` checks it at startup, `OpenIddictClientSeeder.cs` seeds the client); the code checks only that it is not empty or blank, so use 32 or more random characters yourself |
 | `SMTP_HOST` | `Email:Smtp:Host` (compose) | the host refuses to start outside Development |
 | `EMAIL_FROM` | `Email:From` (compose) | required whenever `Email:Smtp:Host` is set |
 
@@ -111,6 +111,16 @@ ErpCore uses PostgreSQL row-level security (RLS) for tenant isolation. Superuser
 |---|---|---|
 | `erpcore_app` (LOGIN, NOSUPERUSER, NOBYPASSRLS, not a table owner) | `ConnectionStrings__erpcore` | runtime queries; RLS applies |
 | `POSTGRES_USER` (owner/superuser) | `ConnectionStrings__erpcore_migrations` | schema migrations only; the running app does not get it |
+
+What each container of `deploy/docker-compose.yml` holds:
+
+| Container | Database passwords it receives | Connects as |
+|---|---|---|
+| `postgres` | `POSTGRES_PASSWORD` (creates the owner) and `ERPCORE_APP_PASSWORD` (read once by the init script) | it is the server |
+| `erpcore-migrate` (one-shot, `--migrate`, then exits) | both: `ConnectionStrings__erpcore_migrations` (owner) and `ConnectionStrings__erpcore` (`erpcore_app`) | the owner, for migrations |
+| `erpcore-app` (long-running) | `ConnectionStrings__erpcore` only, as `erpcore_app` | `erpcore_app` (`NOSUPERUSER`, `NOBYPASSRLS`, not a table owner) |
+
+So no role that bypasses row-level security is in the app container's settings, and `POSTGRES_PASSWORD` is not either. The same rule holds for the files: `x-erpcore-environment` is shared by both services and leaves the owner's string out; only `erpcore-migrate` adds it. This is the compose file's own shape (`deploy/docker-compose.yml`, comments at the top and at `erpcore-migrate`). It does not cover a compose file of your own, or `deploy/docker-compose.local.yml`, which is for local testing only and gives the app the owner's string with `Database__MigrateOnStartup: "true"`.
 
 `deploy/postgres/init/01-roles.sql` creates `erpcore_app` (password from `ERPCORE_APP_PASSWORD`) and the `wolverine` schema (messaging outbox) owned by it. Migrations grant the role access to each table; they never create the role.
 
@@ -164,12 +174,20 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore e
 openssl pkcs12 -export -inkey encryption.key -in encryption.crt -out certs/encryption.pfx \
   -passout pass:"$OPENIDDICT_ENCRYPTION_CERT_PASSWORD"
 
-chmod 644 certs/*.pfx     # the container runs as the non-root user `app`
+chmod 600 certs/signing.pfx certs/encryption.pfx && sudo chown 1654:1654 certs/signing.pfx certs/encryption.pfx     # on a Linux host: the container runs as the non-root user `app`, user id 1654
 rm signing.key signing.crt encryption.key encryption.crt
 ```
 
-The certificate files are readable by every user of the host. Run this server on a machine you alone administer, and keep `.env` and `certs/` out of backups you share. To restrict them, give the files to uid 1654 with `chown` and `chmod 600`.
+Run `chmod` before `chown`: once the files belong to user id 1654, you can no longer change their mode without `sudo`. After these commands only root and user id 1654 can read the files. Each PFX takes its password from `.env`: set your own before you create the file, because changing `.env` later does not change the file's password. Keep `.env` and `certs/` out of backups you share. `sudo chown` is for a Linux host only: on Docker Desktop (macOS), run only the `chmod 600` part.
 
+On Linux, check the result. Each file should show `600 1654:1654`:
+
+```sh
+stat -c '%a %u:%g %n' certs/*.pfx
+```
+
+- To replace a PFX file later, remove it first (you cannot overwrite it, but `certs/` is yours), then write the new one and set its mode and owner again.
+- On an existing install whose files are still readable by everyone, run `chmod 600 certs/*.pfx`, then `sudo chown 1654:1654 certs/*.pfx`, restart the app and check `/health`.
 - Keep `certs/*.pfx` across upgrades. Replacing them invalidates every issued token, so clients must sign in again.
 - Back the PFX files up together with the database: restoring one without the other invalidates the tokens stored in it.
 - `certs/` is ignored by git and excluded from the Docker build context; it is mounted read-only at `/certs`.
@@ -228,6 +246,8 @@ Behind a reverse proxy, name the proxy so the app can trust what it says:
 
 An unlisted proxy means `X-Forwarded-For` is ignored: every client then looks like the proxy, the per-address rate limits share one bucket, and the app sees `http` where the browser used `https`. The proxy must send `X-Forwarded-For` and `X-Forwarded-Proto`, and terminate TLS itself.
 
+> **Plain http returns an error on the sign-in page.** `GET /Account/Login` answers `500` when the app sees `http`: you opened it without HTTPS, or the proxy is not listed in `FORWARDED_KNOWN_PROXY` or `FORWARDED_KNOWN_NETWORK`, so its `X-Forwarded-Proto: https` is ignored. `/health` stays green, so the check does not show it. Serve the app over HTTPS through the proxy and list the proxy as above.
+
 ### Example: nginx on the same server
 
 This is a starting point for the site's `server` block. Use your own host name and certificate files.
@@ -267,7 +287,7 @@ Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-P
 
 `Strict-Transport-Security` (HSTS) tells a browser to use only HTTPS for this host name for a while. The app sends `Strict-Transport-Security: max-age=31536000` (one year) only when all of these hold:
 
-- the app runs as `Production` (the compose file does);
+- the app runs as `Production`: the compose file does not set `ASPNETCORE_ENVIRONMENT`, so the .NET default applies;
 - the request reached it over HTTPS: either TLS straight to the app, or a proxy listed in `FORWARDED_KNOWN_PROXY`/`FORWARDED_KNOWN_NETWORK` that sent `X-Forwarded-Proto: https`;
 - the host name is not `localhost`, `127.0.0.1` or `[::1]`.
 
@@ -305,20 +325,21 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes -subj "/CN=ErpCore d
 openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
   -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
 
-chmod 644 certs/dataprotection.pfx     # the container runs as the non-root user `app`
+chmod 600 certs/dataprotection.pfx && sudo chown 1654:1654 certs/dataprotection.pfx     # on a Linux host: the container runs as the non-root user `app`, user id 1654
 rm dataprotection.key dataprotection.crt
 ```
 
-The certificate files are readable by every user of the host. Run this server on a machine you alone administer, and keep `.env` and `certs/` out of backups you share. To restrict them, give the files to uid 1654 with `chown` and `chmod 600`.
+As with the [OpenIddict certificates](#openiddict-certificates), only root and user id 1654 can read this file afterwards. The file takes its password from `DATA_PROTECTION_CERT_PASSWORD` in `.env`: set your own before you create it, because changing `.env` later does not change the file's password. Keep `.env` and `certs/` out of backups you share. `sudo chown` is for a Linux host only: on Docker Desktop (macOS), run only the `chmod 600` part.
 
 - The PFX must contain the private key: without it, keys written today could not be read after a restart, so the host refuses such a file.
 - The certificate's end date does not stop anything: keys encrypted with it are still read after that date. Keep the same file.
 - **Losing or replacing the PFX ends every session and makes every link not yet used unreadable**: everyone signs in again and the links are sent again. No business data is lost. This release does not support replacing it with a second certificate side by side.
 - Every instance on the same database needs the same PFX.
+- At every start outside Development the host counts keys stored **unencrypted** in its ring (an old instance that ran during the upgrade, an old `key-*.xml`, a restored dump the migrator never saw) and, if it finds any, logs one Error: `<n> Data Protection key(s) in identity.data_protection_keys are stored unencrypted and are still accepted; delete them`. The host keeps running and still accepts them. To remove them, run as the migration role `DELETE FROM identity.data_protection_keys WHERE strpos(xml, '<masterKey') > 0 AND strpos(xml, '<encryptedSecret') = 0;` (with `DataProtection:KeysPath`: delete the `key-*.xml` files that contain `<masterKey`), then restart ALL instances that use this database, not only one: each instance keeps the key ring in memory, so one that was not restarted keeps accepting the deleted key, and may keep issuing cookies the others cannot read. Sessions and links protected by those keys end.
 
 ## The host's OpenID Connect client
 
-The host is a backend-for-frontend: it signs in against the token server and keeps the tokens in an HttpOnly cookie, so the browser never holds one. Its client is seeded at every start from `Identity:Bff:ClientSecret` (`BFF_CLIENT_SECRET`; the code does not check its length, so use 32 or more random characters). The token server stores only the hash of the secret; changing it and restarting is enough, and every existing session ends.
+The host is a backend-for-frontend: it signs in against the token server and keeps the tokens in an HttpOnly cookie, so the browser never holds one. Its client is seeded at every start from `Identity:Bff:ClientSecret` (`BFF_CLIENT_SECRET`; the code only refuses an empty or blank value and does not check its length, so use 32 or more random characters). The token server stores only the hash of the secret; changing it and restarting is enough, and every existing session ends.
 
 ## Session keys
 
@@ -433,7 +454,7 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
 | volume `pgdata` | PostgreSQL data |
 | `./plugins` (mounted read-only at `/plugins`) | plugins, one subfolder per plugin: `plugins/<name>/<name>.dll`. An empty folder is fine. |
 | `./data/files` (mounted at `/data/files`) | uploaded files and issued documents (`Storage__Path`). On Linux it must be writable by user id 1654, see [Quick start](#quick-start) |
-| `./certs` (mounted read-only at `/certs`) | OpenIddict signing and encryption PFX files |
+| `./certs` (mounted read-only at `/certs`) | the three PFX files: OpenIddict signing and encryption, and Data Protection |
 
 Data Protection keys are rows in `identity.data_protection_keys`, not files, unless `DataProtection:KeysPath` is set.
 
@@ -449,6 +470,8 @@ Other settings in `.env` (`.env.example`, `deploy/docker-compose.yml`):
 
 Paths in the compose file are relative to `deploy/`, so they point to the repo-root `plugins/` and `data/files/`. `mem_limit`: app 768m, PostgreSQL 512m (`shared_buffers=128MB`).
 
+The development compose file (`deploy/docker-compose.dev.yml`) starts PostgreSQL only and publishes it on `127.0.0.1:5432`, so other machines cannot reach it.
+
 ## AI assistant
 
 The assistant is off until you configure a model provider. Settings, a local Ollama example and what leaves the server: [AI configuration assistant](ai-configurator.md).
@@ -463,11 +486,28 @@ The assistant is off until you configure a model provider. Settings, a local Oll
 
 The application image carries `LICENSE`, `LICENSE-EXCEPTION.md` and `THIRD-PARTY-NOTICES.md` in `/app` (`deploy/docker/Dockerfile`). The notices file lists the third-party fonts and packages that ship. It has not been reviewed by a lawyer.
 
-The development compose file (`deploy/docker-compose.dev.yml`) publishes PostgreSQL on `127.0.0.1:5432` only, so other machines cannot reach it.
-
 ## Optional Redis
 
 HybridCache uses a distributed cache only when a Redis connection string is set, e.g. `ConnectionStrings__redis=redis:6379` in the app's environment. Redis is not part of the compose file.
+
+## What leaves the installation
+
+ErpCore has no telemetry, error reporting, update or licence check, analytics, external fonts or scripts; the installation never contacts us or any ErpCore-run server on its own. It sends data to a third party only where your administrator has set one up: a mail server (`SMTP_HOST`, required), and optionally a log collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) or an AI model provider (`Ai:Provider`), both off until set.
+
+What an installation sends to a third party, and who chooses the destination:
+
+| What | Setting | Default | What is sent |
+|---|---|---|---|
+| Mail server | `SMTP_HOST` (`Email:Smtp:Host`) | Required outside Development | Account mails: the recipient and the one-time link. Details in [Email](#email). Code: `src/Kernel/ErpCore.Infrastructure/Email/SmtpEmailTransport.cs`. |
+| Log collector | `OTEL_EXPORTER_OTLP_ENDPOINT` | Off until set | Filtered traces, redacted log records and metrics. They carry route templates, message types and ids, so they identify the installation. The metrics name the hosts the app calls. Details in [What erasure and retention do not reach](#what-erasure-and-retention-do-not-reach), item "Application logs". Code: `src/Host/ErpCore.ServiceDefaults/Extensions.cs`. |
+| AI model provider | `Ai:Provider` | Off until set | The system prompt, entity definitions, labels and the masked instruction. Records are not sent. Details in [AI configuration assistant](ai-configurator.md#what-leaves-the-server). Code: `src/Modules/Ai/ErpCore.Modules.Ai/Infrastructure/InstanceChatClientSource.cs`. |
+| Redis | `ConnectionStrings:redis` | Off until set | Cache entries go to your own Redis server. See [Optional Redis](#optional-redis). Code: `src/Kernel/ErpCore.Infrastructure/Caching/CachingExtensions.cs`. |
+
+In every row the destination is the server your administrator names. It is never ours.
+
+**Operator actions that contact a registry.** `docker compose pull`, and `docker compose up` when an image is missing, fetch `ghcr.io/.../erpcore:latest` from GitHub's container registry and `postgres:17` from Docker Hub (`deploy/docker-compose.yml`). Those registries see the IP address of the machine that runs the command. This is something the operator does, not the running app. Nothing pulls images by itself: the compose file has no auto-update service.
+
+**How this was checked.** This was checked by reading the code and the configuration, not by a network capture. Nothing was run with egress blocked.
 
 ## Backup
 
@@ -481,6 +521,26 @@ A full backup is more than the database. Keep these together, from the same mome
 | Settings and passwords | `.env` |
 | Plugins, if you installed any | `plugins/` |
 | Version of ErpCore | `git rev-parse HEAD` |
+
+One command takes all of it, from the clone that holds `.env`, as a user who may use `docker` (no `sudo`):
+
+```sh
+scripts/backup.sh                 # writes ~/erpcore-backup/<date and time>/
+scripts/backup.sh --out <folder>  # a folder of your choice; it must not exist yet
+```
+
+It stops `erpcore-app` for the dump, so the database and the files match (PostgreSQL stays up), and starts it again however the script ends, also when the dump fails. A failed backup leaves no folder behind. The folder (mode `700`, every file `600`) holds `erpcore.dump` (`pg_dump -Fc`), `files.tar.gz` (`data/files` and `plugins`), `secrets.tar.gz` (`certs` and `.env`), `counts.txt` (row counts of five tables) and `version.txt`. The script prints sizes and seconds, never a secret value, and exits non-zero on any failure.
+
+Measured once, on a test server with a small demo company (2 companies, 3 invoices): 3 seconds in all, with a dump of 299 KB, files of 35 KB and secrets of 8 KB. A real database takes longer: time yours before you rely on a number.
+
+**A database backup is a credential.** It holds every user's password hash, every company's data and the encrypted session keys; `secrets.tar.gz` holds the certificates that decrypt those keys and sign tokens, and the database passwords. Whoever has both can read sessions and forge links. Keep `secrets.tar.gz` where a reader of the dump cannot reach it: in a separate store (a password manager or vault, another machine), or encrypted before it leaves the server (for example `gpg --symmetric "$B/secrets.tar.gz"`, then delete the unencrypted file).
+
+The last command must end without an error, list a dump that is not empty, and show every file as `-rw-------` (yours only): on a shared server a world-readable `secrets.tar.gz` or dump gives the credential to every local user. Copy the folder to another machine: a backup on the same disk is lost with the disk. Back up every day, and before every update.
+
+Back up every day, and before every update. A daily `cron` entry such as `15 2 * * * cd /srv/erpcore && scripts/backup.sh` is an example only: not run. Copy each folder to another machine, encrypted: a backup on the same disk is lost with the disk.
+
+<details>
+<summary>By hand, with <code>sudo</code> and <code>tar</code> (not run: the script above is the tested path)</summary>
 
 Stop the app while you copy, so the database and the files match. PostgreSQL stays up. Run as a user who may use `sudo` and `docker`:
 
@@ -505,13 +565,30 @@ dc exec -T postgres pg_restore --list < "$B/erpcore.dump" > /dev/null &&
   tar -tzf "$B/files.tar.gz" > /dev/null && tar -tzf "$B/secrets.tar.gz" > /dev/null && ls -lh "$B"
 ```
 
-**A database backup is a credential.** It holds every user's password hash, every company's data and the encrypted session keys; `secrets.tar.gz` holds the certificates that decrypt those keys and sign tokens, and the database passwords. Whoever has both can read sessions and forge links. Keep `secrets.tar.gz` where a reader of the dump cannot reach it: in a separate store (a password manager or vault, another machine), or encrypted before it leaves the server (for example `gpg --symmetric "$B/secrets.tar.gz"`, then delete the unencrypted file).
-
-The last command must end without an error, list a dump that is not empty, and show every file as `-rw-------` (yours only): on a shared server a world-readable `secrets.tar.gz` or dump gives the credential to every local user. Copy the folder to another machine: a backup on the same disk is lost with the disk. Back up every day, and before every update.
+</details>
 
 ## Restore
 
-Restore onto a new server, or onto an empty database volume. TODO(verify): these steps were written from the compose file, `deploy/postgres/init/01-roles.sql` and the migrations, and have not been run end to end. Try them on a spare machine before you rely on them.
+Restore onto a new server or an empty database volume, from a clone at the version in the backup's `version.txt` (`git checkout <that commit>`):
+
+```sh
+scripts/restore.sh <backup folder>
+```
+
+If your clone has no `.env` yet, the script takes it from the backup, as it does `certs/`, `data/files/` and `plugins/`. In order it: unpacks the files and gives `data/files` to the app's user; starts PostgreSQL; creates the roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper` (they belong to the whole server, so the dump does not carry them); runs `pg_restore --clean --if-exists --exit-on-error`; empties `identity.bff_sessions`, so a session signed out after the backup cannot come back; starts the app; waits for `/health`; and compares the five row counts with `counts.txt`. It prints the seconds of every step and exits non-zero on any failure or difference. `ERPCORE_UP_ARGS=--build scripts/restore.sh <folder>` builds the image on the way, as `dc up -d --build` does.
+
+It refuses a folder that already holds `data/files`, `certs` or `.env`, and a database that already holds tables. `--force` replaces them: use it only on a throwaway project, never on a real installation, because it deletes data.
+
+Measured once, on a test server, after the volumes, `data/files`, `certs` and `.env` were deleted: 13 seconds for the demo company above (PostgreSQL 3 s, app start 6 s, `/health` 4 s). After the restore the five counts matched, `/health` was green, a sign-in worked (so the certificates came back), an issued invoice opened as a PDF, and `erpcore_app` saw each company's rows only (no company set: no rows). Everyone signs in again, because the sessions are emptied. Skipping the roles step made `pg_restore` stop at the first `OWNER TO erpcore_audit_maintainer`.
+
+`certs/` must stay readable for the app's user (directory mode `755`; each PFX mode `600`, owned by `1654:1654`, see [OpenIddict certificates](#openiddict-certificates)): a `certs/` created with `umask 077` made the migration step stop with `Data Protection certificate ... not found`. The backup keeps the modes and owners it found.
+
+Not run: a restore from a backup made before the Data Protection certificate release (it has no `secrets.tar.gz`, so the script stops at once: use the by-hand steps), a restore onto a different version than the one in `version.txt`, and a restore with `--force` onto a real database.
+
+<details>
+<summary>By hand (not run: the script above is the tested path)</summary>
+
+TODO(verify): these steps were written from the compose file, `deploy/postgres/init/01-roles.sql` and the migrations, and have not been run end to end.
 
 1. Get the code and switch to the version of the backup: `git checkout <commit in version.txt>`.
 2. Unpack the files, the certificates and `.env` into the clone, then give `data/files/` back to the app's user:
@@ -550,6 +627,8 @@ Restore onto a new server, or onto an empty database volume. TODO(verify): these
    ```sh
    dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM identity.bff_sessions"'
    ```
+
+</details>
 
 ## Audit retention and erasure
 
@@ -774,7 +853,7 @@ WHERE p.proowner = 'erpcore_audit_maintainer'::regrole
 4. Compare `.env.example` with your `.env` for new settings.
 5. Check `curl http://localhost:8080/health`, the app's log and a sign-in.
 
-`erpcore-migrate` applies the new version's migrations before the new app container starts. If you run your own compose file, move `ConnectionStrings__erpcore_migrations` and `Database__MigrateOnStartup` from the app service to a one-shot `--migrate` service in the same way.
+`erpcore-migrate` applies the new version's migrations before the new app container starts. If you run your own compose file, give the owner's `ConnectionStrings__erpcore_migrations` to a one-shot `--migrate` service only, and keep it out of the app service. Leave `Database__MigrateOnStartup` unset (`false`) on the app: the shipped compose file never sets it.
 
 **Going back.** The migrations change the database, so do not start an older version on the upgraded database. Check out the commit in the backup's `version.txt`, empty the database volume and [restore](#restore) that backup. Work entered after the backup is lost. `docker compose -f deploy/docker-compose.yml --env-file .env down -v` empties the volume: it **deletes the database**, so copy a fresh backup somewhere safe first.
 

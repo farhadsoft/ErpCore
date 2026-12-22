@@ -2,6 +2,26 @@
 
 [English](README.md) · [Azərbaycan](README.az.md) · [Українська](README.uk.md) · **Polski**
 
+[![CI](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml/badge.svg)](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/farhadsoft/ErpCore)](https://github.com/farhadsoft/ErpCore/releases) [![License: AGPL-3.0 with plugin exception](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20plugin%20exception-blue)](LICENSE)
+
+**ErpCore to otwartoźródłowy, sterowany metadanymi system ERP dla małych i średnich firm, zbudowany na .NET 10, PostgreSQL 17 i React, na licencji AGPL-3.0 z wyjątkiem dla wtyczek.**
+
+<p align="center"><img src="docs/assets/hero.gif" alt="Nagranie ekranu aplikacji webowej ErpCore: od faktury do księgi" width="800"></p>
+
+## Uruchom na swoim komputerze
+
+Potrzebujesz Gita, Dockera z Compose v2 i basha. Certyfikaty ani serwer pocztowy nie są potrzebne.
+
+```sh
+git clone https://github.com/farhadsoft/ErpCore.git
+cd ErpCore
+scripts/local-up.sh --seed
+```
+
+Potem otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Skrypt buduje obraz ze źródeł, uruchamia go z PostgreSQL i tworzy firmę demo z zmyślonymi danymi. Zaloguj się jako `admin@demo.example.com` z hasłem `Demo!Passw0rd#1`. Wolna jest pierwsza budowa: czas jednego testu i pozostałe konta są w sekcji [Szybki start](#szybki-start).
+
+[Dlaczego ErpCore, w porównaniu z 1C i Odoo](docs/why-erpcore.md)
+
 ErpCore to sterowany metadanymi system ERP dla małych i średnich firm. To modularny monolit w .NET 10 na PostgreSQL 17, z aplikacją webową w React. Najemcy są izolowani zabezpieczeniami wierszowymi PostgreSQL (row-level security), dokumenty mają numerację bez luk, a księga to dziennik podwójnego zapisu, do którego można tylko dopisywać.
 
 **Stan: przed wersją 1.0, w aktywnym rozwoju.** Wiele funkcji biznesowych działa tylko przez API i nie ma jeszcze ekranu. Kontrakty wtyczek mogą się zmieniać bez ostrzeżenia do wersji 1.0.
@@ -144,7 +164,7 @@ Potrzebujesz też około 2 GB pamięci RAM, serwera SMTP i HTTPS przed aplikacj�
    ```
 
 2. Zmień `.env`. W hasłach i sekretach używaj liter i cyfr (`openssl rand -hex 32` daje dobry ciąg).
-   - Hasła: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`.
+   - Hasła: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`, `DATA_PROTECTION_CERT_PASSWORD`.
    - `BFF_CLIENT_SECRET`: co najmniej 32 losowe znaki.
    - Poczta: `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`.
    - `ERPCORE_PUBLIC_URL`: adres `https://`, który będą otwierać ludzie.
@@ -171,17 +191,18 @@ Potrzebujesz też około 2 GB pamięci RAM, serwera SMTP i HTTPS przed aplikacj�
    openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
      -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
 
-   chmod 644 certs/*.pfx
+   chmod 600 certs/*.pfx
    rm signing.key signing.crt encryption.key encryption.crt dataprotection.key dataprotection.crt
    ```
 
-   Pliki certyfikatów mogą odczytać wszyscy użytkownicy hosta. Uruchamiaj ten serwer na maszynie, którą administrujesz tylko ty, i trzymaj `.env` oraz `certs/` poza kopiami zapasowymi, które współdzielisz. Aby ograniczyć dostęp, przekaż pliki użytkownikowi o uid 1654 przez `chown` i wykonaj `chmod 600`.
-
-4. Na hoście z Linuksem pozwól użytkownikowi aplikacji zapisywać przesłane pliki:
+4. Na hoście z Linuksem przekaż użytkownikowi aplikacji (uid 1654) pliki certyfikatów i folder na przesłane pliki:
 
    ```sh
+   sudo chown 1654:1654 certs/*.pfx
    sudo chown -R 1654:1654 data/files
    ```
+
+   Po tych poleceniach pliki certyfikatów mogą odczytać tylko root i użytkownik o uid 1654, z którego uprawnieniami działa aplikacja. Każdy plik PFX bierze hasło z `.env`: ustaw własne, zanim utworzysz plik, bo późniejsza zmiana `.env` nie zmienia hasła pliku. Trzymaj `.env` oraz `certs/` poza kopiami zapasowymi, które współdzielisz.
 
 5. Zbuduj i uruchom:
 

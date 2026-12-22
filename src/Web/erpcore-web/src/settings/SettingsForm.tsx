@@ -4,12 +4,14 @@ import { ForbiddenError } from '../auth/apiFetch'
 import { isSaveKey, useShellKey } from '../components/shellKeys'
 import { message } from '../i18n/locale'
 import type { SettingsFormState } from './useSettingsForm'
+import { useFormValidation } from '../components/formValidation'
 
 const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 /** What every settings tab shares: loading and failures, the no-permission states, Save (Ctrl+S), Discard and the unsaved note. */
 export function SettingsForm<T>({ form, children }: { form: SettingsFormState<T>; children: (draft: T) => ReactNode }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const t = (id: Parameters<typeof message>[0], values?: Record<string, string>) =>
     intl.formatMessage(message(id), values)
   const formElement = useRef<HTMLFormElement>(null)
@@ -54,11 +56,12 @@ export function SettingsForm<T>({ form, children }: { form: SettingsFormState<T>
   return (
     <form
       ref={formElement}
-      onSubmit={(event) => {
+      {...validation.form((event) => {
         event.preventDefault()
         form.save()
-      }}
+      })}
     >
+      {validation.alert}
       <div className="journal-toolbar list-toolbar">
         <button
           type="submit"

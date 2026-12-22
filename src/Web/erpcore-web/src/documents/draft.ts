@@ -18,6 +18,8 @@ export type LineDraft = {
   unitPrice: string
   discountPercent: string
   server: InvoiceLine | null
+  /** An order's line has no invoice line behind it: the unit the server named, for the product it named it for. */
+  stored?: { productId: string; unitCode: string } | null
 }
 
 export type Draft = {

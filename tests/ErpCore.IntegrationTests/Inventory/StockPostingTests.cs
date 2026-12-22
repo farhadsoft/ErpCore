@@ -301,6 +301,162 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     }
 
     /// <summary>
+    /// GH #772: the web form posts under an <c>Idempotency-Key</c>, so the answer is rendered twice on the server (once into the key
+    /// row, once for the client). Pins that the client still gets exactly one JSON document, a retry replays the same bytes and posts
+    /// nothing, and the ledger writes one entry per priced receipt or issue and none, without a posting failure, for a receipt at
+    /// cost 0 or a transfer (not posted in v0.1). The ledger rows are counted only after the tracked session ran the ledger handler
+    /// for each of this document's movements, so a zero is a real zero and not an early return.
+    /// </summary>
+    [Theory]
+    [InlineData("receipts", "0", 0L)]
+    [InlineData("receipts", "2.5", 1L)]
+    [InlineData("issues", null, 1L)]
+    [InlineData("transfers", null, 0L)]
+    public async Task A_keyed_posting_answers_one_document_and_replays_it(string route, string? unitCost, long entriesPerMovement)
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var product = await CreateProductAsync("P-1");
+        Guid? target = null;
+        if (route == "transfers")
+        {
+            target = await CreateWarehouseAsync("SECOND");
+        }
+
+        if (route != "receipts")
+        {
+            Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 100m, 2.5m)).StatusCode);
+        }
+
+        object line = unitCost is null
+            ? new { productId = product, quantity = "100" }
+            : new { productId = product, quantity = "100", unitCost };
+        var body = new
+        {
+            warehouseId = warehouse,
+            targetWarehouseId = target,
+            lines = new[] { line },
+            sourceKey = $"web:{route}:{Guid.NewGuid()}",
+        };
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var path = $"/api/inventory/{route}";
+
+        HttpResponseMessage? first = null;
+        var tracked = await _harness.TrackedAsync(async () => first = await BffHarness.PostJsonAsync(_client, path, body, headers));
+        Assert.Equal(HttpStatusCode.Created, first!.StatusCode);
+        var text = await first.Content.ReadAsStringAsync(Ct);
+
+        // One document: a second answer written after the first would make this parse throw on the trailing content.
+        var (document, movements) = OneDocument(text);
+        Assert.Equal(route == "transfers" ? 2 : 1, movements.Count);
+        Assert.All(movements, movement => Assert.Equal(100m, Math.Abs(movement.Quantity)));
+        if (route == "transfers")
+        {
+            Assert.Equal(0m, movements.Sum(movement => movement.Quantity));
+        }
+
+        var cost = route == "receipts" ? decimal.Parse(unitCost!, CultureInfo.InvariantCulture) * 100m : 250m;
+        Assert.All(movements, movement => Assert.Equal(cost, Math.Abs(movement.TotalCost)));
+
+        // The retry the form makes after a lost answer replays the same bytes and posts nothing more.
+        var replay = await BffHarness.PostJsonAsync(_client, path, body, headers);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal("true", replay.Headers.GetValues("Idempotent-Replay").Single());
+        Assert.Equal(text, await replay.Content.ReadAsStringAsync(Ct));
+        Assert.Equal((route == "receipts" ? 0 : 1) + movements.Count, await CommittedMovementsAsync(product));
+
+        await AssertLedgerRanAsync(tracked, document, movements, entriesPerMovement);
+    }
+
+    /// <summary>
+    /// GH #772, the count route: a keyed draft replays the same bytes, and posting it answers one JSON document whose adjustment
+    /// reaches the ledger handler and writes no entry (count adjustments are not posted in v0.1) and no posting failure. The post
+    /// route takes no key today, so it has no replay case.
+    /// </summary>
+    [Fact]
+    public async Task A_count_post_answers_one_document()
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var product = await CreateProductAsync("P-1");
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 10m, 2.5m)).StatusCode);
+
+        var draftBody = new { warehouseId = warehouse, lines = new[] { new { productId = product, countedQuantity = "7" } } };
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var created = await BffHarness.PostJsonAsync(_client, "/api/inventory/counts", draftBody, headers);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draftText = await created.Content.ReadAsStringAsync(Ct);
+        Guid count;
+        using (var draft = JsonDocument.Parse(draftText))
+        {
+            count = draft.RootElement.GetProperty("id").GetGuid();
+        }
+
+        var replay = await BffHarness.PostJsonAsync(_client, "/api/inventory/counts", draftBody, headers);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal("true", replay.Headers.GetValues("Idempotent-Replay").Single());
+        Assert.Equal(draftText, await replay.Content.ReadAsStringAsync(Ct));
+
+        HttpResponseMessage? posted = null;
+        var tracked = await _harness.TrackedAsync(async () =>
+            posted = await PostAsync($"/api/inventory/counts/{count}/post", new { }));
+        Assert.Equal(HttpStatusCode.OK, posted!.StatusCode);
+        Guid document;
+        using (var answer = JsonDocument.Parse(await posted.Content.ReadAsStringAsync(Ct)))
+        {
+            Assert.Equal("posted", answer.RootElement.GetProperty("status").GetString());
+            document = answer.RootElement.GetProperty("documentId").GetGuid();
+        }
+
+        var adjustment = Assert.Single(tracked.Executed.MessagesOf<StockMoved>(), moved => moved.DocumentId == document);
+        Assert.Equal(-3m, adjustment.Quantity);
+        await AssertLedgerRanAsync(tracked, document, [(adjustment.MovementId, adjustment.Quantity, 0m)], entriesPerMovement: 0);
+    }
+
+    private static (Guid Document, List<(Guid Id, decimal Quantity, decimal TotalCost)> Movements) OneDocument(string text)
+    {
+        using var answer = JsonDocument.Parse(text);
+        var document = answer.RootElement.GetProperty("documentId").GetGuid();
+        Assert.NotEqual(Guid.Empty, document);
+        var movements = answer.RootElement.GetProperty("movements").EnumerateArray()
+            .Select(movement =>
+            {
+                Assert.Equal(document, movement.GetProperty("documentId").GetGuid());
+                return (
+                    movement.GetProperty("id").GetGuid(),
+                    Amount(movement.GetProperty("quantity")),
+                    Amount(movement.GetProperty("totalCost").GetProperty("amount")));
+            })
+            .ToList();
+        return (document, movements);
+    }
+
+    /// <summary>
+    /// Each of the document's movements was handled inside the tracked session (the host is shared, so only this document counts),
+    /// and only then are its journal rows counted, by the movement id the ledger stores as <c>source_event_id</c>. No wait: the
+    /// handler already ran, so the count is final.
+    /// </summary>
+    private async Task AssertLedgerRanAsync(
+        ITrackedSession tracked,
+        Guid document,
+        List<(Guid Id, decimal Quantity, decimal TotalCost)> movements,
+        long entriesPerMovement)
+    {
+        var handled = tracked.Executed.MessagesOf<StockMoved>().Where(moved => moved.DocumentId == document).Select(moved => moved.MovementId);
+        Assert.Equal(movements.Select(movement => movement.Id).Order(), handled.Order());
+
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await using var entries = new NpgsqlCommand(
+            "SELECT count(*) FROM ledger.journal_entries WHERE tenant_id = @tenant AND source_type = 'inventory.movement' AND source_event_id = ANY(@ids)",
+            owner);
+        entries.Parameters.AddWithValue("tenant", _tenant.Value);
+        entries.Parameters.AddWithValue("ids", movements.Select(movement => movement.Id).ToArray());
+        Assert.Equal(entriesPerMovement * movements.Count, (long)(await entries.ExecuteScalarAsync(Ct))!);
+
+        await using var failures = new NpgsqlCommand("SELECT count(*) FROM ledger.posting_failures WHERE tenant_id = @tenant", owner);
+        failures.Parameters.AddWithValue("tenant", _tenant.Value);
+        Assert.Equal(0L, (long)(await failures.ExecuteScalarAsync(Ct))!);
+    }
+
+    /// <summary>
     /// The inventory entries the ledger handler wrote for this company once at least <paramref name="expected"/> exist. The caller
     /// asserts equality, so an extra entry fails the test instead of ending the wait.
     /// </summary>
@@ -398,6 +554,42 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal("inventory.already_posted", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(10m, Amount((await BalanceAsync(warehouse, product)).GetProperty("quantity")));
         Assert.Equal(1, await CommittedMovementsAsync(product));
+    }
+
+    /// <summary>
+    /// The ledger and the reconciliation leave a <c>sales:</c> movement to its invoice, so a typed key must never look like one
+    /// (GH #772). Each posting is valid but for its key: the same body posts under a key of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("receipts", "sales:x")]
+    [InlineData("issues", "sales:x")]
+    [InlineData("transfers", "sales:x")]
+    [InlineData("receipts", "sales:invoice:0199c0de-0000-7000-8000-000000000001")]
+    public async Task A_public_route_refuses_a_sales_source_key(string route, string sourceKey)
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var target = await CreateWarehouseAsync("SECOND");
+        var product = await CreateProductAsync("P-1");
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 10m, 2.00m)).StatusCode);
+        var before = await CommittedMovementsAsync(product);
+
+        Task<HttpResponseMessage> SendAsync(string key) => PostAsync($"/api/inventory/{route}", new
+        {
+            warehouseId = warehouse,
+            targetWarehouseId = route == "transfers" ? target : (Guid?)null,
+            lines = new[] { new { productId = product, quantity = "1", unitCost = route == "receipts" ? "2.00" : null } },
+            sourceKey = key,
+        });
+
+        var refused = await SendAsync(sourceKey);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("inventory.source_key_reserved", problem.RootElement.GetProperty("code").GetString());
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("/sourceKey", out _));
+        Assert.Equal(before, await CommittedMovementsAsync(product));
+
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync($"web:{sourceKey}")).StatusCode);
     }
 
     [Fact]

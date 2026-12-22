@@ -148,9 +148,28 @@ export async function getSalesByCustomer(from: string, to: string, signal?: Abor
   return { ...report, rows, nextCursor: null }
 }
 
-export function getSalesReport(from: string, to: string, groupBy: string, signal?: AbortSignal): Promise<SalesReport> {
+/** The two ids a report can be narrowed to; an empty one is no filter and is not sent. */
+export interface PartyProductFilter {
+  customerId?: string
+  productId?: string
+}
+
+/** The parameters of the sales report and of its downloads: the period, the grouping and the picked customer and product. */
+export function salesQuery(from: string, to: string, groupBy: string, filter: PartyProductFilter = {}): URLSearchParams {
   const query = new URLSearchParams({ from, to, groupBy })
-  return read<SalesReport>(`/api/reporting/sales?${query}`, signal)
+  if (filter.customerId) query.set('customerId', filter.customerId)
+  if (filter.productId) query.set('productId', filter.productId)
+  return query
+}
+
+export function getSalesReport(
+  from: string,
+  to: string,
+  groupBy: string,
+  signal?: AbortSignal,
+  filter: PartyProductFilter = {},
+): Promise<SalesReport> {
+  return read<SalesReport>(`/api/reporting/sales?${salesQuery(from, to, groupBy, filter)}`, signal)
 }
 
 /** Every page of the report: a group must not show only some of its rows. The subtotals are complete on each page. */
@@ -169,8 +188,15 @@ export async function getStockReport(query: URLSearchParams, signal?: AbortSigna
   return { ...report, rows, nextCursor: null }
 }
 
-export function getReceivablesReport(asOf: string, signal?: AbortSignal): Promise<ReceivablesReport> {
-  return read<ReceivablesReport>(`/api/reporting/receivables?asOf=${asOf}`, signal)
+/** The parameters of the receivables report and of its downloads: the date and the picked customer. */
+export function receivablesQuery(asOf: string, customerId = ''): URLSearchParams {
+  const query = new URLSearchParams({ asOf })
+  if (customerId) query.set('customerId', customerId)
+  return query
+}
+
+export function getReceivablesReport(asOf: string, signal?: AbortSignal, customerId = ''): Promise<ReceivablesReport> {
+  return read<ReceivablesReport>(`/api/reporting/receivables?${receivablesQuery(asOf, customerId)}`, signal)
 }
 
 /** The download links a report page offers; the browser sends the session cookie, and the host answers the file. */

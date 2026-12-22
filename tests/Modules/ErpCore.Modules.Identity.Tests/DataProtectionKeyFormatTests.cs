@@ -1,3 +1,4 @@
+using ErpCore.Modules.Identity.Infrastructure;
 using ErpCore.Modules.Identity.Infrastructure.Migrations;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -26,6 +27,11 @@ public sealed class DataProtectionKeyFormatTests
         Assert.False(Retired(encrypted), $"an encrypted key must stay:\n{encrypted}");
         Assert.False(Retired(revocation), $"a revocation must stay:\n{revocation}");
         Assert.Contains(RetireUnencryptedDataProtectionKeys.EncryptedMarker, encrypted, StringComparison.Ordinal);
+
+        // The start-up check (GH #703, T79-01) uses the same predicate, so a key the migration retires is the key it reports.
+        Assert.True(UnencryptedKeyCheck.IsUnencrypted(plaintext), "the start-up check must report a plaintext key");
+        Assert.False(UnencryptedKeyCheck.IsUnencrypted(encrypted), "the start-up check must not report an encrypted key");
+        Assert.False(UnencryptedKeyCheck.IsUnencrypted(revocation), "the start-up check must not report a revocation");
     }
 
     /// <summary>The migration's SQL predicate, <c>strpos(xml, plaintext) &gt; 0 AND strpos(xml, encrypted) = 0</c>, in C#.</summary>

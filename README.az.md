@@ -2,6 +2,26 @@
 
 [English](README.md) · **Azərbaycan** · [Українська](README.uk.md) · [Polski](README.pl.md)
 
+[![CI](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml/badge.svg)](https://github.com/farhadsoft/ErpCore/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/farhadsoft/ErpCore)](https://github.com/farhadsoft/ErpCore/releases) [![License: AGPL-3.0 with plugin exception](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20plugin%20exception-blue)](LICENSE)
+
+**ErpCore kiçik və orta bizneslər üçün açıq mənbəli, metadata ilə idarə olunan ERP-dir: .NET 10, PostgreSQL 17 və React üzərində qurulub, lisenziyası AGPL-3.0 və plagin istisnasıdır.**
+
+<p align="center"><img src="docs/assets/hero.gif" alt="ErpCore veb tətbiqinin ekran yazısı: qaimədən mühasibat kitabına qədər" width="800"></p>
+
+## Öz kompüterinizdə işə salın
+
+Git, Compose v2 olan Docker və bash lazımdır. Sertifikat və poçt serveri lazım deyil.
+
+```sh
+git clone https://github.com/farhadsoft/ErpCore.git
+cd ErpCore
+scripts/local-up.sh --seed
+```
+
+Sonra <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Skript imici mənbədən qurur, PostgreSQL ilə işə salır və uydurma verilənlərlə nümayiş şirkəti yaradır. `admin@demo.example.com` ilə `Demo!Passw0rd#1` şifrəsi ilə daxil olun. Yavaş hissə ilk quraşdırmadır: bir sınağın vaxtı və digər hesablar [Sürətli başlanğıc](#sürətli-başlanğıc) bölməsindədir.
+
+[Niyə ErpCore: 1C və Odoo ilə müqayisə](docs/why-erpcore.md)
+
 ErpCore kiçik və orta bizneslər üçün metadata ilə idarə olunan ERP-dir. Sistem .NET 10 modul monolitidir: PostgreSQL 17, React veb tətbiqi. Şirkətlər PostgreSQL-in sətir səviyyəli təhlükəsizliyi (row-level security) ilə bir-birindən ayrılır, sənədlər fasiləsiz nömrələnir, mühasibat kitabı isə yalnız əlavə edilən ikiqat yazılışlı jurnaldır.
 
 **Vəziyyət: 1.0-dan əvvəl, fəal inkişafda.** Bir çox biznes funksiyası yalnız API ilə işləyir, hələ ekranı yoxdur. Plagin müqavilələri 1.0-a qədər xəbərdarlıqsız dəyişə bilər.
@@ -144,7 +164,7 @@ Bundan əlavə, təxminən 2 GB RAM, SMTP server və tətbiqin qarşısında HTT
    ```
 
 2. `.env` faylını redaktə edin. Şifrələrdə və gizli açarlarda hərf və rəqəm işlədin (`openssl rand -hex 32` yaxşı nəticə verir).
-   - Şifrələr: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`.
+   - Şifrələr: `POSTGRES_PASSWORD`, `ERPCORE_APP_PASSWORD`, `OPENIDDICT_SIGNING_CERT_PASSWORD`, `OPENIDDICT_ENCRYPTION_CERT_PASSWORD`, `DATA_PROTECTION_CERT_PASSWORD`.
    - `BFF_CLIENT_SECRET`: ən azı 32 təsadüfi simvol.
    - Poçt: `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`.
    - `ERPCORE_PUBLIC_URL`: insanların açacağı `https://` ünvanı.
@@ -171,17 +191,18 @@ Bundan əlavə, təxminən 2 GB RAM, SMTP server və tətbiqin qarşısında HTT
    openssl pkcs12 -export -inkey dataprotection.key -in dataprotection.crt -out certs/dataprotection.pfx \
      -passout pass:"$DATA_PROTECTION_CERT_PASSWORD"
 
-   chmod 644 certs/*.pfx
+   chmod 600 certs/*.pfx
    rm signing.key signing.crt encryption.key encryption.crt dataprotection.key dataprotection.crt
    ```
 
-   Sertifikat faylları hostun bütün istifadəçiləri tərəfindən oxuna bilər. Bu serveri yalnız sizin idarə etdiyiniz maşında işlədin, `.env` faylını və `certs/` qovluğunu paylaşdığınız ehtiyat nüsxələrdən kənarda saxlayın. Onları məhdudlaşdırmaq üçün faylları `chown` ilə uid 1654-ə verin və `chmod 600` işlədin.
-
-4. Linux hostunda tətbiqin istifadəçisinə yüklənmiş fayllara yazmaq icazəsi verin:
+4. Linux hostunda sertifikat fayllarını və yüklənmiş fayllar qovluğunu tətbiqin istifadəçisinə (uid 1654) verin:
 
    ```sh
+   sudo chown 1654:1654 certs/*.pfx
    sudo chown -R 1654:1654 data/files
    ```
+
+   Bu əmrlərdən sonra sertifikat fayllarını yalnız root və tətbiqin işlədiyi uid 1654 oxuya bilər. Hər PFX öz parolunu `.env` faylından götürür: öz parolunuzu faylı yaratmazdan əvvəl təyin edin, çünki `.env` faylını sonradan dəyişmək faylın parolunu dəyişmir. `.env` faylını və `certs/` qovluğunu paylaşdığınız ehtiyat nüsxələrdən kənarda saxlayın.
 
 5. Qurun və işə salın:
 

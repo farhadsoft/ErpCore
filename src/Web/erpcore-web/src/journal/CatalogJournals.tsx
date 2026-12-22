@@ -4,6 +4,7 @@ import { ListExportLinks } from '../components/ListExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatPercent } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { unitName, unitNameKey } from '../catalog/unitName'
 import { LIST_EXPORTS, type ListExport } from '../reporting/api'
 import { VAT_CATEGORY_LABELS, listAll, type PriceList, type Unit, type VatRate, type Warehouse } from './api'
 import type { JournalActions } from './JournalToolbar'
@@ -87,20 +88,6 @@ export function WarehousesJournal({
   )
 }
 
-/** The names of the units the server offers (UN/ECE Recommendation 20 codes); an unknown code shows without a name. */
-const UNIT_NAMES: Record<string, MessageKey> = {
-  C62: 'unit.C62',
-  KGM: 'unit.KGM',
-  GRM: 'unit.GRM',
-  LTR: 'unit.LTR',
-  MTR: 'unit.MTR',
-  MTK: 'unit.MTK',
-  HUR: 'unit.HUR',
-  DAY: 'unit.DAY',
-  SET: 'unit.SET',
-  KMT: 'unit.KMT',
-}
-
 export function UnitsJournal() {
   const intl = useIntl()
   return (
@@ -112,8 +99,8 @@ export function UnitsJournal() {
         {
           label: 'journal.column.name',
           cell: (unit) =>
-            unit.code in UNIT_NAMES
-              ? intl.formatMessage(message(UNIT_NAMES[unit.code]))
+            unitNameKey(unit.code)
+              ? unitName(intl, unit.code)
               : intl.formatMessage(message('sales.missing')),
         },
       ]}

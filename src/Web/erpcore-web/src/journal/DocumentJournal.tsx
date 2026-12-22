@@ -40,11 +40,11 @@ import { useMemberNames } from './useMemberNames'
 import { useWindowState } from '../components/windowContext'
 
 type Props = {
-  /** `invoice` is Satış sənədləri; `credit_note` is Qaytarmalar (read-only). */
+  /** `invoice` is Satış sənədləri; `credit_note` is Qaytarmalar (a credit note is made from a posted invoice). */
   kind: InvoiceSummary['kind']
   /** Opens a document; without it the number is shown but cannot open anything yet. */
   onOpen?: (row: InvoiceSummary) => void
-  /** + Yarat; without it there is no such button. */
+  /** + Yarat; without it there is no such button. In Qaytarmalar it asks which invoice the return is for. */
   onCreate?: () => void
   /** Kopyala of the selected row; without it there is no such button. */
   onCopy?: (row: InvoiceSummary) => void
@@ -197,9 +197,9 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   }
 
   const select = intl.formatMessage(message('journal.reason.select'))
-  // A credit note is made from its invoice: Qaytarmalar has no create, copy or post of its own.
+  // A credit note is made from its invoice: Qaytarmalar's Yarat chooses the invoice, and it has no copy or post of its own.
   const actions: JournalActions = {
-    create: !readOnly && onCreate ? { kind: 'live', onClick: onCreate } : undefined,
+    create: onCreate ? { kind: 'live', onClick: onCreate } : undefined,
     copy:
       readOnly || !onCopy
         ? undefined
@@ -352,7 +352,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         empty={{
           none: 'journal.empty.title',
           filtered: 'journal.empty.filtered',
-          hint: readOnly ? undefined : 'journal.empty.hint',
+          hint: readOnly ? 'credit.empty.hint' : 'journal.empty.hint',
         }}
         hint="journal.hint.open"
       />

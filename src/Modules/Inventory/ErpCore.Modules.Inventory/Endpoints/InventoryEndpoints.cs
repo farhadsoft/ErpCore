@@ -247,7 +247,7 @@ internal static class InventoryEndpoints
             .RequirePermission(InventoryPermissions.Write)
             .Idempotent<StockPostingResult>("inventory", Posted)
             .WithSummary(summary)
-            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted.");
+            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: is reserved and answers 422 inventory.source_key_reserved.");
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>

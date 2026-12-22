@@ -10,6 +10,7 @@ import { decimalPattern, normalizeDecimal } from '../metadata/fields'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { amount } from '../reporting/api'
 import { readProductPrices, setPrice, type ProductPrices as Prices } from './prices'
+import { useFormValidation } from '../components/formValidation'
 
 /** The date on this computer's calendar. */
 function today(): string {
@@ -23,6 +24,7 @@ const PRICE = { name: 'unitPrice', type: 'number', label: { en: 'Price' }, preci
 /** The "Qiymətlər" part of the product card: the price in force today in each price list, and a new price from a date. */
 export function ProductPrices({ productId }: { productId: string }) {
   const intl = useIntl()
+  const validation = useFormValidation()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
   const refusal = useRecordRefusal()
@@ -143,7 +145,8 @@ export function ProductPrices({ productId }: { productId: string }) {
       )}
       {adding && data && (
         <DocumentDialog title={t('product.price.add')} onClose={() => setAdding(false)}>
-          <form className="price-form dialog-fields" onSubmit={(event) => void submit(event)}>
+          <form className="price-form dialog-fields" {...validation.form((event) => void submit(event))}>
+            {validation.alert}
             <label>
               {t('product.price.list')}
               <select name="priceList" autoFocus defaultValue={(data.lists.find((list) => list.isDefault) ?? data.lists[0]).id}>

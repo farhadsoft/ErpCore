@@ -16,11 +16,11 @@ vi.setConfig({ testTimeout: 15_000 })
  * what was saved and applies the VAT rules of `VatRateSettingsService`, so a wrong order of saves fails here as it would there.
  */
 
-const session = vi.hoisted(() => ({ tenantId: 't-a' }))
+const session = vi.hoisted(() => ({ tenantId: 't-a', permissions: ['*'] }))
 
 vi.mock('../auth/AuthProvider', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  useAuth: () => ({ user: { userId: 'u-1', email: 'admin@demo.example.com', tenantId: session.tenantId, permissions: ['*'] } }),
+  useAuth: () => ({ user: { userId: 'u-1', email: 'admin@demo.example.com', tenantId: session.tenantId, permissions: session.permissions } }),
 }))
 vi.mock('../auth/TenantSwitcher', () => ({ TenantSwitcher: () => null }))
 vi.mock('../pages/DashboardPage', () => ({ DashboardPage: () => <p>page:dashboard</p> }))
@@ -58,6 +58,9 @@ type Server = {
   formats: Record<string, unknown>
   rates: Rate[]
   inventory: { allowNegativeStock: boolean }
+  /** The session lifetime in hours of each company, and the bounds the server answers (not the ones the real server holds). */
+  lifetimes: Record<string, number>
+  lifetimeBounds: { minHours: number; maxHours: number }
   /** Requests answered 403, as `METHOD path`. */
   denied: Set<string>
   calls: { method: string; path: string; body: unknown }[]
@@ -93,7 +96,7 @@ function answer(method: string, path: string, body: unknown): Response {
   if (path === '/api/identity/company') {
     if (method === 'GET') return json(server.companies[tenant])
     const next = body as Company
-    if (!next.name) return problem(400, 'The company name is required.')
+    if (!next.name || next.name === 'Taken') return problem(400, next.name ? 'The company name is already taken.' : 'The company name is required.')
     // The profile request holds its eight fields only: the logo and the legal details stay as they are.
     server.companies[tenant] = { ...server.companies[tenant], ...next }
     return noContent()
@@ -113,6 +116,16 @@ function answer(method: string, path: string, body: unknown): Response {
   if (path === '/api/identity/company/display-format') {
     if (method === 'GET') return json({ format: server.formats[tenant] ?? null })
     server.formats[tenant] = (body as { format: unknown }).format
+    return noContent()
+  }
+  if (path === '/api/identity/company/session-lifetime') {
+    const { minHours, maxHours } = server.lifetimeBounds
+    if (method === 'GET') return json({ hours: server.lifetimes[tenant], minHours, maxHours })
+    const hours = (body as { hours: number | null }).hours
+    if (!Number.isInteger(hours) || hours! < minHours || hours! > maxHours) {
+      return problem(400, `The session lifetime must be a whole number of hours from ${minHours} to ${maxHours}.`)
+    }
+    server.lifetimes[tenant] = hours!
     return noContent()
   }
   if (path === '/api/catalog/vat-rates') return json(server.rates)
@@ -159,11 +172,14 @@ const app = () => (
 beforeEach(() => {
   resetUnsavedChanges()
   session.tenantId = 't-a'
+  session.permissions = ['*']
   server = {
     companies: { 't-a': company('Demo MMC'), 't-b': company('Second MMC') },
     formats: {},
     rates: [rate('VAT18', 18, { isDefault: true }), rate('VAT0', 0), rate('EXEMPT', 0, { isEnabled: false })],
     inventory: { allowNegativeStock: false },
+    lifetimes: { 't-a': 24, 't-b': 48 },
+    lifetimeBounds: { minHours: 2, maxHours: 100 },
     denied: new Set(),
     calls: [],
   }
@@ -204,11 +220,11 @@ const saved = async () => {
 const preview = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling!.textContent
 
 /** Settings, through the sidebar, on the tab named. */
-async function openSettings(tab: 'Company' | 'Legal details' | 'Formats' | 'Tax' | 'Warehouse settings') {
+async function openSettings(tab: 'Company' | 'Legal details' | 'Formats' | 'Tax' | 'Warehouse settings' | 'Sessions') {
   const view = render(app())
   click('Settings')
   click(tab === 'Formats' ? 'Formats' : 'Company')
-  if (tab === 'Legal details' || tab === 'Tax' || tab === 'Warehouse settings') openTab(tab)
+  if (tab === 'Legal details' || tab === 'Tax' || tab === 'Warehouse settings' || tab === 'Sessions') openTab(tab)
   return view
 }
 
@@ -225,6 +241,7 @@ const loaded = {
   Formats: () => screen.findByRole('radio', { name: 'One format for the company' }),
   Tax: () => screen.findByRole('checkbox', { name: 'VAT0: offered' }),
   'Warehouse settings': () => screen.findByRole('checkbox', { name: 'Allow stock to go below zero' }),
+  Sessions: () => screen.findByRole('textbox', { name: 'Session lifetime (hours)' }),
 }
 
 describe('Company tab', () => {
@@ -265,11 +282,23 @@ describe('Company tab', () => {
     await openSettings('Company')
     await loaded.Company()
 
+    change(input('Name'), 'Taken')
+    fireEvent.submit(input('Name').closest('form')!)
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The company name is already taken.')
+    expect(input('Name').value).toBe('Taken')
+  })
+
+  it('says a missing name in the app language before anything is sent (GH #771)', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+
     change(input('Name'), '')
     fireEvent.submit(input('Name').closest('form')!)
 
-    expect((await screen.findByRole('alert')).textContent).toContain('The company name is required.')
-    expect(input('Name').value).toBe('')
+    expect(screen.getByRole('alert').textContent).toBe(`Name: ${en['validation.required']}`)
+    expect(document.activeElement).toBe(input('Name'))
+    expect(server.calls).toEqual([])
   })
 
   // The server answers an address only when it has both the first line and the city: half of one would be saved and never shown.
@@ -822,5 +851,70 @@ describe('Leaving with unsaved changes', () => {
     await saved()
     openTab('Tax')
     expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+})
+
+describe('Sessions tab', () => {
+  it('shows the saved lifetime with the bounds the server sent, saves it and shows it after a reload', async () => {
+    await openSettings('Sessions')
+    await loaded.Sessions()
+    expect(input('Session lifetime (hours)').value).toBe('24')
+    // The bounds are the server's (2 to 100 here), not the real server's 1 to 720: nothing in the screen holds them.
+    expect(screen.getByText(/Allowed: 2 to 100 hours/)).toBeTruthy()
+
+    change(input('Session lifetime (hours)'), '48')
+    save()
+    await saved()
+
+    expect(server.calls).toEqual([{ method: 'PUT', path: '/api/identity/company/session-lifetime', body: { hours: 48 } }])
+    await reload('Sessions')
+    await loaded.Sessions()
+    expect(input('Session lifetime (hours)').value).toBe('48')
+  })
+
+  it('shows the server message and keeps the typed hours when the number is refused', async () => {
+    await openSettings('Sessions')
+    await loaded.Sessions()
+
+    change(input('Session lifetime (hours)'), '500')
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('whole number of hours from 2 to 100')
+    expect(input('Session lifetime (hours)').value).toBe('500')
+    expect(server.lifetimes['t-a']).toBe(24)
+  })
+
+  it('does not send a box that is not a whole number of hours', async () => {
+    await openSettings('Sessions')
+    await loaded.Sessions()
+
+    change(input('Session lifetime (hours)'), '12.5')
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('whole number of hours')
+    expect(server.calls).toEqual([{ method: 'PUT', path: '/api/identity/company/session-lifetime', body: { hours: null } }])
+  })
+
+  it('locks the form when the server refuses the save for lack of permission', async () => {
+    await openSettings('Sessions')
+    await loaded.Sessions()
+    server.denied.add('PUT /api/identity/company/session-lifetime')
+
+    change(input('Session lifetime (hours)'), '30')
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('You do not have permission to change these settings')
+    expect(input('Session lifetime (hours)').value).toBe('24')
+  })
+
+  it('is not offered to a member without the company permission', async () => {
+    // Settings opens for a member who manages the formats; the session tab asks for the company permission.
+    session.permissions = ['identity.formats.manage']
+    await openSettings('Formats')
+    await loaded.Formats()
+
+    expect(screen.queryByRole('tab', { name: 'Sessions' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Warehouse settings' })).toBeTruthy()
+    expect(server.calls).toEqual([])
   })
 })

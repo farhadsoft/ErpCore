@@ -90,6 +90,8 @@
 }
 
 .dialog-body .modal-actions button[type='submit'] kbd {
+  border-color: currentcolor;
+  background: transparent;
   color: inherit;
 }
 

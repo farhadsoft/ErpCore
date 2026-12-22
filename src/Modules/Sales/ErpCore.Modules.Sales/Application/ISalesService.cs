@@ -157,7 +157,16 @@ internal sealed record AvailabilityLineView(Guid ProductId, string ProductName, 
     public bool Short => Requested > Free;
 }
 
-internal sealed record OrderLineView(Guid Id, int LineNo, Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+/// <summary>An order stores ids only: the product's name and unit are read from the catalog when the order is answered.</summary>
+internal sealed record OrderLineView(
+    Guid Id,
+    int LineNo,
+    Guid ProductId,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal DiscountPercent,
+    string? ProductName = null,
+    string? UnitCode = null);
 
 internal sealed record InvoiceView(
     Guid Id,

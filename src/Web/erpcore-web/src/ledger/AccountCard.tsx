@@ -112,6 +112,9 @@ export function AccountCard() {
           </tbody>
         </table>
       )}
+      {code === '' && !accounts.loading && !accounts.failure && (
+        <EmptyState title={label('accountCard.pick')} hint={label('accountCard.pickHint')} />
+      )}
       {report && report.rows.length === 0 && (
         <EmptyState title={label(range.from !== null || range.to !== null ? 'accountCard.emptyFiltered' : 'accountCard.empty')} />
       )}

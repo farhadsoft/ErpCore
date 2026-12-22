@@ -280,7 +280,7 @@ describe('stock count form (ERPCO-249)', () => {
 
     await screen.findByRole('columnheader', { name: az['count.difference'] })
     expect(cells(bodyRows()[0])).toEqual(['1', 'Süd 1 L', '10', '7', '−3'])
-    expect(button(az['form.action.save']).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.queryByRole('button', { name: az['form.action.save'] })).toBeNull()
     expect(screen.queryByRole('button', { name: az['form.line.add'] })).toBeNull()
   })
 
