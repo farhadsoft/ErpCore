@@ -139,21 +139,101 @@
     font-size: var(--text-15);
   }
 
-  .phone-menu .window-strip {
-    flex-direction: column;
-    align-items: stretch;
-    padding: var(--space-2) var(--space-3);
+  /* The list of open windows, at the top of the menu (GH #817). */
+  .phone-windows {
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .phone-windows > .phone-menu-section {
     border: 0;
   }
 
-  .phone-menu .window-tab {
-    justify-content: space-between;
+  .phone-windows .window-row .window-row-open {
+    min-height: 48px;
+    padding-inline: var(--space-4);
+    font-size: var(--text-15);
   }
 
-  .phone-menu .window-open {
-    flex: 1;
+  .phone-windows .window-row .window-row-close {
+    width: 48px;
+  }
+
+  .phone-windows .window-row .window-row-close .ico {
+    width: 14px;
+    height: 14px;
+  }
+
+  .phone-windows .window-row-name {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .phone-windows .window-actions .journal-button {
+    flex: 1 1 0;
     min-height: 44px;
-    text-align: start;
+  }
+
+  .unsaved-dialog .modal-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* The question before posting (GH #968): each line is a small block, and the two answers share the width. */
+  .post-lines ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .post-lines li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-3);
+    padding: var(--space-2);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .post-lines li:last-child {
+    border-block-end: 0;
+  }
+
+  .post-line-name {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .post-lines li:is(.costed, .counted) .post-line-name {
+    flex-basis: 100%;
+  }
+
+  .post-line-label {
+    color: var(--ink-2);
+  }
+
+  /* A price change: the quantity has its own row, then the new price and the amount. */
+  .post-line-quantity.whole {
+    flex-basis: 100%;
+  }
+
+  /* An issue's or a transfer's quantity, a count's figure and a receipt's amount keep to the end. */
+  .post-lines li:not(.costed) .post-line-quantity,
+  .post-line-amount {
+    margin-inline-start: auto;
+    text-align: end;
+  }
+
+  .post-line-amount {
+    white-space: nowrap;
+  }
+
+  .confirm.posting .modal-actions button {
+    display: inline-flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
   }
 
   .phone-menu-foot {
@@ -176,8 +256,14 @@
     white-space: nowrap;
   }
 
+  /* Two lines on a phone, held also while nothing is off. */
+  .off-reasons {
+    min-height: 3em;
+  }
+
   /* The bar at the foot of a journal ("Yarat") and of a document form ("Keçir və bağla", "Yadda saxla"). */
   .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar .journal-button.primary),
+  .records.product-card:has(.card-form .journal-button.primary),
   .records.document:has(.document-primary > button:not([aria-disabled='true'])) {
     padding-block-end: 76px;
   }
@@ -188,6 +274,11 @@
     inset-inline: var(--space-3);
     inset-block-end: var(--space-3);
     z-index: 5;
+  }
+
+  /* The bar already offers it: an empty journal does not draw the same button again under its message. */
+  .records:has(.list-toolbar .journal-button.primary:not([aria-disabled='true'])) .state-create {
+    display: none;
   }
 
   .records.journal .list-toolbar .journal-button.primary {
@@ -208,6 +299,51 @@
   .document .list-toolbar .document-primary:has(> button:not([aria-disabled='true'])) > button {
     flex: 1;
     min-height: 44px;
+  }
+
+  /* The "saved" message stands above the pinned bar, not over its buttons (GH #1005). */
+  .document .toast {
+    inset-block-end: 84px;
+  }
+
+  /* The invoice's buttons (GH #820): "Daha çox" and "Bağla" in one row without a frame; the rest is inside the menu. */
+  .document .list-toolbar.phone-toolbar {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .phone-toolbar > .journal-button {
+    min-height: 44px;
+  }
+
+  .more-popover {
+    display: flex;
+    flex-direction: column;
+    width: min(20rem, calc(100vw - 2 * var(--space-3)));
+  }
+
+  .more-popover > .menu {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .more-popover .menu-item {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    min-height: 44px;
+  }
+
+  .more-popover .menu-item[aria-disabled='true'] {
+    color: var(--ink-2);
+    cursor: default;
+  }
+
+  .more-popover [slot='description'] {
+    color: var(--ink-2);
+    font-size: var(--text-13);
   }
 
   /* Filters two to a row, each under its label. */
@@ -364,10 +500,36 @@
   .document-fields > :is(label, div) {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+    text-align: start;
+  }
+
+  .document-fields > div > span:first-child {
+    text-align: start;
+  }
+
+  /* Nothing to press, so it takes no touch height. */
+  .document-fields .field-pending {
+    min-height: 0;
+    padding-inline: 0;
   }
 
   .document-fields :is(input, select) {
     min-height: 44px;
+  }
+
+  /* The invoice's header: two boxes to a row, so the first line is on the first screen. Its number is in the title. */
+  .document-fields.invoice-header {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-2);
+  }
+
+  .invoice-header > .field-wide {
+    grid-column: 1 / -1;
+  }
+
+  .invoice-header > .field-number {
+    display: none;
   }
 
   .line-position {
@@ -400,7 +562,7 @@
     display: none;
   }
 
-  .document-lines[data-cards] tbody td[data-card='title'] {
+  .document-lines[data-cards] tbody td:is([data-card='title'], [data-card='entry']) {
     grid-column: 1 / -1;
   }
 
@@ -414,8 +576,31 @@
     min-height: 44px;
   }
 
+  .document-lines[data-cards] .quantity-entry {
+    display: flex;
+  }
+
+  .document-lines[data-cards] .quantity-entry input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .document-lines[data-cards] .quantity-unit {
+    min-width: 0;
+  }
+
   /* The totals under the lines say it, with their names. */
   .document-lines[data-cards] tfoot {
+    display: none;
+  }
+
+  .paid-line-top {
+    display: flex;
+    margin-block: var(--space-2);
+  }
+
+  .document-totals .paid-term,
+  .document-totals .paid-line {
     display: none;
   }
 
@@ -517,6 +702,10 @@
     flex: 1 1 100%;
     color: var(--ink);
     font-size: var(--text-15);
+  }
+
+  .selection-rows tbody td:empty {
+    display: none;
   }
 
   .selection-answers {
@@ -643,7 +832,7 @@
   .dashboard .dashboard-link,
   .journal-number,
   .audit-toggle,
-  .settings-file input {
+  .settings-file {
     min-height: 40px;
   }
 
@@ -1036,6 +1225,46 @@
     font-weight: 600;
   }
 
+  /* The product card's prices fit the card: a column's name may take two lines (GH #1005). */
+  .product-prices .journal .journal-table thead th {
+    white-space: normal;
+  }
+
+  .product-prices .journal .journal-table :is(th, td) {
+    padding-inline: var(--space-2);
+  }
+
+  /* The folded group panel: one row to open it, naming the chosen group (GH #1005). */
+  .group-head:last-child {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .group-head h3:has(.group-fold) {
+    flex: 1 1 100%;
+  }
+
+  .group-fold {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    inline-size: 100%;
+    min-block-size: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  .group-fold .muted {
+    margin-inline-start: auto;
+    font-weight: 400;
+  }
+
   /* A group in the tree of a list (customers, suppliers, products) is a 40 px row. */
   .group-node {
     min-block-size: 40px;
@@ -1049,5 +1278,217 @@
 
   .movements :is(th, td) {
     padding-inline: var(--space-1);
+  }
+
+  /* A document line shows the product's code under its name (GH #967). */
+  .document .document-lines[data-cards] .product-code {
+    display: block;
+    margin: 0;
+  }
+
+  /* With names and units the stock table of the movements dialog no longer fits: each movement is a block, the product
+     first and its code under it. The headers stay for a screen reader. */
+  .movements.stock-movements,
+  .movements.stock-movements tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .movements.stock-movements thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .movements.stock-movements tbody tr {
+    display: flex;
+    flex-direction: column;
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .movements.stock-movements tbody td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .movements.stock-movements tbody td[data-card='title'] {
+    order: -1;
+    font-weight: 600;
+  }
+
+  .movements.stock-movements .product-code {
+    display: block;
+    margin: 0;
+  }
+
+  .movements.stock-movements tbody td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--ink-3);
+  }
+
+  /* Sales, receivables and stock (GH #824): a line of the report is a card, so nothing is wider than the screen. Only
+     tables marked data-cards: the other reports stay tables and keep their sideways scroll. */
+  .records.report-page:has(table[data-cards]),
+  .report-page .report-paper:has(> table[data-cards]) {
+    overflow: visible;
+  }
+
+  .report-page .report-paper table[data-cards],
+  .report-page .report-paper table[data-cards] :is(thead, tbody, tfoot) {
+    display: block;
+  }
+
+  .report-page .report-paper table[data-cards] {
+    inline-size: auto;
+    margin-inline: calc(-1 * var(--space-4));
+    border-block-start: 1px solid var(--rule);
+  }
+
+  .report-page .report-paper table[data-cards] tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-3);
+    padding: 7px var(--space-4);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .report-page .report-paper table[data-cards] tr > :is(th, td) {
+    display: block;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+    white-space: nowrap;
+    line-height: 1.45;
+  }
+
+  .report-page .report-paper table[data-cards] tr > [data-card='title'] {
+    flex: 1 1 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .report-page .report-paper table[data-cards] tr > [data-card='aside'] {
+    order: 1;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The break between the name's line and the labelled figures. */
+  .report-page .report-paper table[data-cards] tr::after {
+    content: '';
+    order: 2;
+    flex-basis: 100%;
+  }
+
+  .report-page .report-paper table[data-cards] tr > [data-label] {
+    order: 3;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .report-page .report-paper table[data-cards] tr > [data-label]::before {
+    content: attr(data-label) ' ';
+    color: var(--ink-3);
+  }
+
+  .report-page .report-paper table[data-cards] tr > [data-empty] {
+    display: none;
+  }
+
+  /* The strip that names the two ends of a line. */
+  .report-page .report-paper table[data-cards] thead tr {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    background: var(--sunken);
+  }
+
+  .report-page .report-paper table[data-cards] thead tr::after {
+    content: none;
+  }
+
+  /* The names of the middle columns are not drawn, and stay for a screen reader. */
+  .report-page .report-paper table[data-cards] thead th:not([data-card]) {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The totals: dark, and held at the foot of the screen while the report is on it. */
+  .report-page .report-paper table[data-cards] tr.total {
+    border-color: var(--chrome);
+    background: var(--chrome);
+    color: var(--on-chrome);
+    font-weight: 600;
+  }
+
+  .report-page .report-paper table[data-cards] :is(tbody tr.total, tfoot) {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 2;
+  }
+
+  .report-page .report-paper table[data-cards] tr.total > :not(.negative),
+  .report-page .report-paper table[data-cards] tr.total > ::before {
+    color: var(--on-chrome);
+  }
+
+  /* Stock: group lines sunken, product lines set in, three quantity columns, the unit said once in the first one's label. */
+  .report-page .report-paper table.stock-report[data-cards] tr.group {
+    background: var(--sunken);
+  }
+
+  .report-page .report-paper table.stock-report[data-cards] tr.detail {
+    padding-inline-start: calc(var(--space-4) + 12px);
+  }
+
+  .report-page .report-paper table.stock-report[data-cards] tr > [data-label] {
+    flex: 1 1 0;
+  }
+
+  .report-page .report-paper table.stock-report[data-cards] tr > [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+  }
+
+  .report-page .report-paper table.stock-report[data-cards] .unit {
+    display: none;
+  }
+
+  .report-page .report-paper table.stock-report[data-cards] tr.group button {
+    margin-block: -10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: start;
+    white-space: normal;
+  }
+
+  /* The account box fills its card instead of growing with the longest account name. */
+  .report-page .report-parameters > label.account-pick {
+    flex: 1 1 100%;
+    min-inline-size: 0;
+  }
+
+  .report-page .report-parameters > label.account-pick select {
+    inline-size: 100%;
+    min-inline-size: 0;
   }
 }

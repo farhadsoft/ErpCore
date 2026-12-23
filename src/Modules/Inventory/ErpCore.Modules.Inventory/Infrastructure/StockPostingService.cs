@@ -7,6 +7,7 @@ using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
+using ErpCore.Modules.Numbering.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -26,6 +27,9 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 /// transaction usable and takes back everything it did there. The caller never gets a commit from here and gets the events back instead.
 /// Without a transaction, this service owns one, flushes the events through the Wolverine outbox in it, and commits. Nothing here ever
 /// commits a transaction it did not begin.
+///
+/// A stock document (<see cref="StockDocumentService"/>) and a count also take a number here; a posting through
+/// <see cref="IStockService"/> (Sales) has neither a header nor a number of its own.
 /// </summary>
 internal sealed class StockPostingService(
     InventoryDbContext db,
@@ -35,7 +39,8 @@ internal sealed class StockPostingService(
     IProductQuery products,
     ITenantProfileQuery profiles,
     IDbContextOutbox<InventoryDbContext> outbox,
-    IIdempotencyRecorder idempotency) : IStockService
+    IIdempotencyRecorder idempotency,
+    INumberSeriesService numbers) : IStockService
 {
     private const string SourceIndex = "ux_stock_movements_source_line";
 
@@ -55,26 +60,16 @@ internal sealed class StockPostingService(
     {
         ArgumentNullException.ThrowIfNull(posting);
 
-        if (tenant.Current is not { } tenantId)
+        var company = await CompanyAsync(cancellationToken);
+        if (company.IsFailure)
         {
-            return Result.Failure<StockPostingResult>(TenantRequired);
+            return Result.Failure<StockPostingResult>(company.Error!);
         }
 
-        // A movement names the user who caused it, and the event carries them to the ledger (Q21 as amended).
-        if (tenant.UserId is null)
-        {
-            return Result.Failure<StockPostingResult>(ActorRequired);
-        }
-
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
-        if (profile is null)
-        {
-            return Result.Failure<StockPostingResult>(TenantRequired);
-        }
-
+        var (tenantId, currency, timeZone) = company.Value;
         if (transaction is not null)
         {
-            return await PostOnCallerAsync(posting, transaction, tenantId, profile.BaseCurrency, cancellationToken);
+            return Unnumbered(await PostOnCallerAsync(posting, transaction, numbering: null, tenantId, currency, timeZone, cancellationToken));
         }
 
         if (await ValidateAsync(posting, cancellationToken) is { } invalid)
@@ -85,7 +80,8 @@ internal sealed class StockPostingService(
         await using var ownedTransaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var posted = await ExecuteAsync(posting, count: null, tenantId, profile.BaseCurrency, cancellationToken);
+            var posted = Unnumbered(
+                await ExecuteAsync(posting, count: null, numbering: null, tenantId, currency, timeZone, cancellationToken));
             if (posted.IsFailure)
             {
                 // Disposing the transaction rolls back the locks and the partially counted balances; what this attempt tracked must not
@@ -117,6 +113,57 @@ internal sealed class StockPostingService(
     }
 
     /// <summary>
+    /// Posts a stock document that has a header: the movements carry <paramref name="documentId"/> and the posting takes the next number
+    /// of <paramref name="series"/>. Only <see cref="StockDocumentService"/> calls it, on the transaction it owns and in which it writes
+    /// the header.
+    /// </summary>
+    internal async Task<Result<PostedStock>> PostDocumentAsync(
+        StockPosting posting,
+        StockDocumentId documentId,
+        string series,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        var company = await CompanyAsync(cancellationToken);
+        return company.IsFailure
+            ? Result.Failure<PostedStock>(company.Error!)
+            : await PostOnCallerAsync(
+                posting,
+                transaction,
+                new DocumentNumbering(documentId.Value, series),
+                company.Value.Tenant,
+                company.Value.Currency,
+                company.Value.TimeZone,
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// The company a posting runs in, its base currency and its time zone; a posting needs them, and the user who caused it.
+    /// </summary>
+    private async Task<Result<(TenantId Tenant, Currency Currency, string TimeZone)>> CompanyAsync(CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<(TenantId, Currency, string)>(TenantRequired);
+        }
+
+        // A movement names the user who caused it, and the event carries them to the ledger (Q21 as amended).
+        if (tenant.UserId is null)
+        {
+            return Result.Failure<(TenantId, Currency, string)>(ActorRequired);
+        }
+
+        return await profiles.GetCurrentAsync(cancellationToken) is { } profile
+            ? Result.Success((tenantId, profile.BaseCurrency, profile.TimeZone))
+            : Result.Failure<(TenantId, Currency, string)>(TenantRequired);
+    }
+
+    private static Result<StockPostingResult> Unnumbered(Result<PostedStock> posted) =>
+        posted.IsSuccess
+            ? Result.Success(posted.Value.Posting)
+            : Result.Failure<StockPostingResult>(posted.Error!);
+
+    /// <summary>
     /// A posting on the caller's transaction runs on a context of its own. EF joins only a transaction of the connection its context uses,
     /// and a caller's never is the scope's own; so that context is moved onto the caller's connection, as the audit sink does, and dropped
     /// when the posting ends. The scope's context never learns the caller's connection or transaction, so the caller may end either one
@@ -128,11 +175,13 @@ internal sealed class StockPostingService(
     /// it, which leaves the caller's transaction usable, keeps the caller's earlier work and leaves no placeholder behind. A refusal is
     /// returned and an exception is rethrown as the original fault.
     /// </summary>
-    private async Task<Result<StockPostingResult>> PostOnCallerAsync(
+    private async Task<Result<PostedStock>> PostOnCallerAsync(
         StockPosting posting,
         DbTransaction transaction,
+        DocumentNumbering? numbering,
         TenantId tenantId,
         Currency currency,
+        string timeZone,
         CancellationToken cancellationToken)
     {
         var connection = transaction.Connection
@@ -150,10 +199,10 @@ internal sealed class StockPostingService(
             await joinedTransaction.CreateSavepointAsync(PostingSavepoint, CancellationToken.None);
             savepointCreated = true;
 
-            var onCaller = new StockPostingService(joined, options, tenant, clock, products, profiles, outbox, idempotency);
+            var onCaller = new StockPostingService(joined, options, tenant, clock, products, profiles, outbox, idempotency, numbers);
             var posted = await onCaller.ValidateAsync(posting, cancellationToken) is { } invalid
-                ? Result.Failure<StockPostingResult>(invalid)
-                : await onCaller.ExecuteAsync(posting, count: null, tenantId, currency, cancellationToken);
+                ? Result.Failure<PostedStock>(invalid)
+                : await onCaller.ExecuteAsync(posting, count: null, numbering, tenantId, currency, timeZone, cancellationToken);
 
             if (posted.IsFailure)
             {
@@ -199,21 +248,22 @@ internal sealed class StockPostingService(
 
     /// <summary>
     /// Posts a count on the caller's already-open transaction (the one that also saves the count's status): the expected quantity of
-    /// every counted product comes from its locked balance, and one adjustment per non-zero difference records the correction.
+    /// every counted product comes from its locked balance, and one adjustment per non-zero difference records the correction. The count takes a number even when nothing differs.
     /// </summary>
-    internal async Task<Result<StockPostingResult>> PostCountAsync(
+    internal async Task<Result<PostedStock>> PostCountAsync(
         StockCount count,
         Currency currency,
+        string timeZone,
         CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
-            return Result.Failure<StockPostingResult>(TenantRequired);
+            return Result.Failure<PostedStock>(TenantRequired);
         }
 
         if (!count.IsDraft)
         {
-            return Result.Failure<StockPostingResult>(new Error("inventory.count_posted", "The stock count is already posted."));
+            return Result.Failure<PostedStock>(new Error("inventory.count_posted", "The stock count is already posted."));
         }
 
         if (db.Database.CurrentTransaction is null)
@@ -229,15 +279,22 @@ internal sealed class StockPostingService(
             null,
             [],
             $"inventory:count:{count.Id.Value}");
-        return await ExecuteAsync(posting, count, tenantId, currency, cancellationToken);
+        var numbering = new DocumentNumbering(DocumentId: null, StockDocumentSeries.Count);
+        return await ExecuteAsync(posting, count, numbering, tenantId, currency, timeZone, cancellationToken);
     }
 
-    /// <summary>The postings themselves, on a transaction the caller has already opened and will commit or roll back.</summary>
-    private async Task<Result<StockPostingResult>> ExecuteAsync(
+    /// <summary>
+    /// The postings themselves, on a transaction the caller has already opened and will commit or roll back. With
+    /// <paramref name="numbering"/> the posting is a stock document (or a count) and takes the next number of its series; without it
+    /// (Sales) there is no number and the core makes the document id itself.
+    /// </summary>
+    private async Task<Result<PostedStock>> ExecuteAsync(
         StockPosting posting,
         StockCount? count,
+        DocumentNumbering? numbering,
         TenantId tenantId,
         Currency currency,
+        string timeZone,
         CancellationToken cancellationToken)
     {
         if (posting.SourceKey is { } sourceKey)
@@ -252,7 +309,7 @@ internal sealed class StockPostingService(
 
             if (await db.Movements.AnyAsync(movement => movement.SourceKey == sourceKey, cancellationToken))
             {
-                return Result.Failure<StockPostingResult>(AlreadyPosted(sourceKey));
+                return Result.Failure<PostedStock>(AlreadyPosted(sourceKey));
             }
         }
 
@@ -267,7 +324,7 @@ internal sealed class StockPostingService(
             var adjusted = await AdjustAsync(count, cancellationToken);
             if (adjusted.IsFailure)
             {
-                return Result.Failure<StockPostingResult>(adjusted.Error!);
+                return Result.Failure<PostedStock>(adjusted.Error!);
             }
 
             lines = adjusted.Value;
@@ -276,8 +333,27 @@ internal sealed class StockPostingService(
         var pairs = Touched(posting, lines);
         var balances = await LockAsync(pairs, tenantId, cancellationToken);
 
-        var documentId = Guid.CreateVersion7();
+        var documentId = numbering?.DocumentId ?? Guid.CreateVersion7();
+
+        // One clock read gives the movements' instant, their date, the document date and the year of the number, so they cannot
+        // disagree around midnight or New Year. The date is the company's (GH #53).
         var occurredAt = clock.UtcNow;
+        var documentDate = CompanyTime.Today(occurredAt, timeZone);
+
+        // The number comes after the balance locks, and its series row stays locked until the transaction ends. Every refusal below
+        // gives it back: the caller rolls back the savepoint or the whole transaction, so the series has no gap.
+        string? number = null;
+        if (numbering is not null)
+        {
+            var taken = await TakeNumberAsync(numbering.Series, documentDate.Year, cancellationToken);
+            if (taken.IsFailure)
+            {
+                return Result.Failure<PostedStock>(taken.Error!);
+            }
+
+            number = taken.Value;
+        }
+
         var movements = new List<StockMovement>(lines.Count);
         var events = new List<StockMoved>(lines.Count);
         var lineNo = 1;
@@ -295,6 +371,7 @@ internal sealed class StockPostingService(
                 unitCost,
                 totalCost,
                 occurredAt,
+                documentDate,
                 posting.SourceKey,
                 tenant.UserId);
             db.Movements.Add(movement);
@@ -310,7 +387,8 @@ internal sealed class StockPostingService(
                 new Money(totalCost, currency),
                 occurredAt,
                 posting.SourceKey,
-                tenant.UserId));
+                tenant.UserId,
+                documentDate));
         }
 
         foreach (var line in lines)
@@ -330,7 +408,7 @@ internal sealed class StockPostingService(
                 {
                     if (IsShort(source, -line.Quantity, allowNegative))
                     {
-                        return Result.Failure<StockPostingResult>(await InsufficientAsync(line.ProductId, source.Quantity, -line.Quantity, cancellationToken));
+                        return Result.Failure<PostedStock>(await InsufficientAsync(line.ProductId, source.Quantity, -line.Quantity, cancellationToken));
                     }
 
                     var unitCost = source.State.AverageUnitCost;
@@ -350,7 +428,7 @@ internal sealed class StockPostingService(
             {
                 if (IsShort(source, line.Quantity, allowNegative))
                 {
-                    return Result.Failure<StockPostingResult>(await InsufficientAsync(line.ProductId, source.Quantity, line.Quantity, cancellationToken));
+                    return Result.Failure<PostedStock>(await InsufficientAsync(line.ProductId, source.Quantity, line.Quantity, cancellationToken));
                 }
 
                 var unitCost = source.State.AverageUnitCost;
@@ -363,7 +441,7 @@ internal sealed class StockPostingService(
                 var target = balances[(posting.TargetWarehouseId!.Value, line.ProductId)];
                 if (IsShort(source, line.Quantity, allowNegative))
                 {
-                    return Result.Failure<StockPostingResult>(await InsufficientAsync(line.ProductId, source.Quantity, line.Quantity, cancellationToken));
+                    return Result.Failure<PostedStock>(await InsufficientAsync(line.ProductId, source.Quantity, line.Quantity, cancellationToken));
                 }
 
                 var unitCost = source.State.AverageUnitCost;
@@ -382,15 +460,19 @@ internal sealed class StockPostingService(
             || balances.Values.Any(balance => !StockLimits.InRange(balance.Quantity) || !StockLimits.InRange(balance.LastUnitCost)
                 || Math.Abs(balance.TotalCost) > StockLimits.Total))
         {
-            return Result.Failure<StockPostingResult>(StockLimits.BalanceOutOfRange());
+            return Result.Failure<PostedStock>(StockLimits.BalanceOutOfRange());
         }
 
         if (count is not null)
         {
-            var posted = count.Post(movements.Count > 0 ? documentId : null, occurredAt);
+            var posted = count.Post(
+                movements.Count > 0 ? documentId : null,
+                number ?? throw new InvalidOperationException("A count is posted with a number."),
+                documentDate,
+                occurredAt);
             if (posted.IsFailure)
             {
-                return Result.Failure<StockPostingResult>(posted.Error!);
+                return Result.Failure<PostedStock>(posted.Error!);
             }
         }
 
@@ -401,10 +483,23 @@ internal sealed class StockPostingService(
         catch (DbUpdateException exception) when (SourceTaken(exception) && posting.SourceKey is not null)
         {
             db.ChangeTracker.Clear();
-            return Result.Failure<StockPostingResult>(AlreadyPosted(posting.SourceKey));
+            return Result.Failure<PostedStock>(AlreadyPosted(posting.SourceKey));
         }
 
-        return Result.Success(new StockPostingResult(documentId, [.. movements.Select(movement => View(movement, currency))], events));
+        var result = new StockPostingResult(documentId, [.. movements.Select(movement => View(movement, currency))], events);
+        return Result.Success(new PostedStock(result, number, documentDate, occurredAt));
+    }
+
+    /// <summary>The next number of the series for the year, on this context's open transaction; the first document of a year creates its series.</summary>
+    private async Task<Result<string>> TakeNumberAsync(string series, int year, CancellationToken cancellationToken)
+    {
+        var transaction = db.Database.CurrentTransaction?.GetDbTransaction()
+            ?? throw new InvalidOperationException("A number is taken inside the posting's transaction.");
+
+        var ensured = await numbers.EnsureAsync(series, series, year, transaction, cancellationToken);
+        return ensured.IsFailure
+            ? Result.Failure<string>(ensured.Error!)
+            : await numbers.NextAsync(series, year, transaction, cancellationToken);
     }
 
     /// <summary>The count's adjustments: expected from the locked balance, and one signed difference per line that does not match.</summary>
@@ -670,3 +765,9 @@ internal sealed class StockPostingService(
             ConstraintName: SourceIndex,
         };
 }
+
+/// <summary>What a numbered posting brings: the header's id, or none for a count, whose document id the core makes, and its series.</summary>
+internal sealed record DocumentNumbering(Guid? DocumentId, string Series);
+
+/// <summary>A finished posting with the values its one clock read and its series gave it.</summary>
+internal sealed record PostedStock(StockPostingResult Posting, string? Number, DateOnly DocumentDate, DateTimeOffset OccurredAt);

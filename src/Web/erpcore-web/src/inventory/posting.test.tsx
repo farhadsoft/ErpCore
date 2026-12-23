@@ -3,6 +3,7 @@ import axe from 'axe-core'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import { watchScrolling } from '../testingScroll'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import type { PostingKind } from './api'
 import { StockPostingForm } from './StockPostingForm'
@@ -65,6 +66,8 @@ function stubApi(...answers: (() => Response | Promise<Response>)[]) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      // The receipt form reads the company's currency for the question before posting: not a call of the posting.
+      if (String(input).includes('/api/identity/company')) return json(200, { baseCurrency: 'AZN' })
       calls.push({
         method: init?.method ?? 'GET',
         path: new URL(String(input), window.location.origin).pathname,
@@ -128,15 +131,16 @@ beforeEach(() => resetUnsavedChanges())
 
 describe('stock posting forms (ERPCO-249)', () => {
   it.each([
-    ['receipt', '/api/inventory/receipts', null, '1.2'],
-    ['issue', '/api/inventory/issues', null, null],
-    ['transfer', '/api/inventory/transfers', 'w-2', null],
-  ] as const)('posts a %s with decimal strings and its own keys', async (kind, path, targetWarehouseId, cost) => {
+    ['receipt', '/api/inventory/receipts', null, '1.2', 'nav.item.goodsReceipt'],
+    ['issue', '/api/inventory/issues', null, null, 'nav.item.goodsIssue'],
+    ['transfer', '/api/inventory/transfers', 'w-2', null, 'nav.item.transfer'],
+  ] as const)('posts a %s with decimal strings and its own keys', async (kind, path, targetWarehouseId, cost, journal) => {
     const calls = stubApi(posted)
 
     postFilled(kind)
 
-    expect((await screen.findByRole('status')).textContent).toBe(az['posting.done'])
+    // It points to the document's own journal, not to the stock movements.
+    expect((await screen.findByRole('status')).textContent).toBe(az['posting.done'].replace('{journal}', az[journal]))
     expect(calls).toHaveLength(1)
     expect([calls[0].method, calls[0].path]).toEqual(['POST', path])
     expect(calls[0].key).toBeTruthy()
@@ -147,6 +151,15 @@ describe('stock posting forms (ERPCO-249)', () => {
       sourceKey: expect.stringMatching(new RegExp(`^web:${kind}:.{36}$`)),
     })
     expect(maybePost()).toBeNull()
+  })
+
+  it.each(['receipt', 'issue'] as const)('keeps the line table (%s) in the box that scrolls it (GH #1003)', (kind) => {
+    stubApi()
+    show(kind)
+
+    const lines = document.querySelector('.document-lines')!
+    expect(lines.parentElement!.className).toBe('line-panel')
+    expect(lines.closest('section')!.className).toBe('records document')
   })
 
   it('says the unit cost of a receipt is without VAT, and an issue asks for none', () => {
@@ -236,7 +249,7 @@ describe('stock posting forms (ERPCO-249)', () => {
     fireEvent.click(post())
     confirm()
 
-    expect(await screen.findByText(az['posting.alreadyPosted'])).toBeTruthy()
+    expect(await screen.findByText(az['posting.alreadyPosted'].replace('{journal}', az['nav.item.goodsReceipt']))).toBeTruthy()
     // A new idempotency key, or the server would replay the first answer for the changed lines.
     expect(calls[1].key).not.toBe(calls[0].key)
     expect(calls[1].body.sourceKey).toBe(calls[0].body.sourceKey)
@@ -265,10 +278,37 @@ describe('stock posting forms (ERPCO-249)', () => {
     postFilled('issue')
 
     const alert = (await screen.findByRole('alert')).textContent
-    expect(alert).toContain('A-1 Süd')
+    expect(alert).toContain('Süd (A-1)')
     expect(alert).not.toContain('Only')
     expect(post().matches(':disabled')).toBe(false)
     expect((field(quantity) as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('drops the lack-of-stock refusal once the line it speaks of changes (GH #886)', async () => {
+    stubApi(() =>
+      json(409, {
+        title: 'Only 1 of A-1 Süd in stock; 2.5 requested.',
+        code: 'inventory.insufficient_stock',
+        productCode: 'A-1',
+        productName: 'Süd',
+        available: '1',
+        requested: '2.5',
+      }),
+    )
+    postFilled('issue')
+    await screen.findByRole('alert')
+
+    type(quantity, '1')
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('stops asking for a unit cost once the receipt is posted (GH #886)', async () => {
+    stubApi(posted)
+    postFilled('receipt')
+    await screen.findByRole('status')
+
+    expect(screen.queryByText(az['posting.unitCost.hint'])).toBeNull()
   })
 
   it('says which line is beyond the stored bound in the user\'s language', async () => {
@@ -333,6 +373,38 @@ describe('stock posting forms (ERPCO-249)', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('brings a refusal and the list of what is missing into view, and stays put while typing (GH #946)', async () => {
+    const view = watchScrolling()
+    stubApi(() =>
+      json(409, {
+        title: 'Only 1 of A-1 Süd in stock; 2.5 requested.',
+        code: 'inventory.insufficient_stock',
+        productCode: 'A-1',
+        productName: 'Süd',
+        available: '1',
+        requested: '2.5',
+      }),
+    )
+    show('transfer')
+    fireEvent.click(post())
+    expect(view.scrolled).toHaveBeenLastCalledWith(screen.getByRole('alert'))
+
+    // Pressed again further down the page: the list comes back into view.
+    view.scrolled.mockClear()
+    fireEvent.click(post())
+    expect(view.scrolled).toHaveBeenLastCalledWith(screen.getByRole('alert'))
+
+    view.scrolled.mockClear()
+    fill('transfer')
+    expect(view.scrolled).not.toHaveBeenCalled()
+
+    fireEvent.click(post())
+    confirm()
+    await screen.findByRole('alert')
+    expect(view.scrolled).toHaveBeenLastCalledWith(screen.getByRole('alert'))
+    view.restore()
+  })
+
   it('refuses a transfer into its own warehouse', () => {
     const calls = stubApi()
     show('transfer')
@@ -365,5 +437,145 @@ describe('stock posting forms (ERPCO-249)', () => {
     show('transfer')
 
     expect(await violations()).toEqual([])
+  })
+})
+
+/** The post's answer as the server gives it: a number, a date, warnings, and two movements per moved line of a transfer. */
+const movement = (quantity: string, unitCost: string, total: string) => ({
+  quantity,
+  unitCost,
+  totalCost: { amount: total, currency: 'AZN' },
+})
+
+const ANSWERS = {
+  receipt: {
+    number: 'MD/2026/0007',
+    title: az['nav.item.goodsReceipt'],
+    warning: 'unit_cost_zero',
+    sentence: az['stockDoc.zeroCost.receipt'],
+    movements: [movement('2.5', '1.2', '3.00'), movement('2.5', '0.0000', '0.00')],
+  },
+  issue: {
+    number: 'MX/2026/0007',
+    title: az['nav.item.goodsIssue'],
+    warning: 'issue_cost_zero',
+    sentence: az['stockDoc.zeroCost.issue'],
+    movements: [movement('-2.5', '1.2', '-3.00'), movement('-2.5', '0', '0.00')],
+  },
+  transfer: {
+    number: 'YR/2026/0007',
+    title: az['nav.item.transfer'],
+    warning: 'issue_cost_zero',
+    sentence: az['stockDoc.zeroCost.issue'],
+    movements: [
+      movement('-2.5', '1.2', '-3.00'),
+      movement('2.5', '1.2', '3.00'),
+      movement('-2.5', '0', '0.00'),
+      movement('2.5', '0', '0.00'),
+    ],
+  },
+} as const
+
+describe.each(['receipt', 'issue', 'transfer'] as const)('what a posted %s says about itself (GH #772)', (kind) => {
+  const answer = ANSWERS[kind]
+  const box = (label: string) => screen.queryByLabelText<HTMLInputElement>(label)
+  const fieldValue = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value
+
+  function postTwoLines(body: Record<string, unknown>) {
+    stubApi(() => json(201, { documentId: 'd-1', ...body }))
+    show(kind)
+    fill(kind)
+    fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+    fireEvent.click(field('Məhsul (sətir 2)'))
+    type(`${az['posting.quantity']} (sətir 2)`, '2,5')
+    if (kind === 'receipt') type(`${az['posting.unitCost']} (sətir 2)`, '0')
+    // A new document has no number or date yet, so there is no box for either.
+    expect([box(az['journal.column.number']), box(az['journal.column.date'])]).toEqual([null, null])
+    fireEvent.click(post())
+    confirm()
+  }
+
+  it('shows the number and date after posting, and names the line that cost 0', async () => {
+    postTwoLines({
+      number: answer.number,
+      documentDate: '2026-12-22',
+      status: 'posted',
+      warnings: [answer.warning],
+      movements: answer.movements,
+    })
+    await screen.findByRole('status')
+
+    expect(fieldValue(az['journal.column.number'])).toBe(answer.number)
+    // With no type the stylesheet's input rule misses the box and the browser draws its own (GH #881).
+    expect(screen.getByLabelText(az['journal.column.number']).getAttribute('type')).toBe('text')
+    expect(fieldValue(az['journal.column.date'])).toContain('2026')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(`${answer.title} ${answer.number}`)
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      answer.sentence.replace('{line}', '2').replace('{product}', 'Süd 1 L'),
+    ])
+  })
+
+  it('shows no number or date box and no warning for a stored answer from before numbering', async () => {
+    postTwoLines({ movements: answer.movements })
+    await screen.findByRole('status')
+
+    expect([box(az['journal.column.number']), box(az['journal.column.date'])]).toEqual([null, null])
+    expect(screen.getByRole('status').textContent).toBe(az['posting.done'].replace('{journal}', answer.title))
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(answer.title)
+    expect(screen.queryAllByRole('alert')).toEqual([])
+  })
+})
+
+describe('what is missing is said only while it is missing (GH #881)', () => {
+  const said = () => screen.queryByRole('alert')?.textContent ?? null
+  const warehouse = az['form.field.warehouse']
+
+  it.each(['receipt', 'issue'] as const)('drops each field of a %s as it is filled, and then the sentence', (kind) => {
+    stubApi(posted)
+    show(kind)
+    fireEvent.click(post())
+    expect(said()).toContain(`Doldurun: ${warehouse}, `)
+
+    type(warehouse, 'w-1')
+    expect(said()).not.toContain(warehouse)
+    expect(said()).toContain('Məhsul (sətir 1)')
+
+    fireEvent.click(field('Məhsul (sətir 1)'))
+    type(quantity, '2')
+    if (kind === 'receipt') type(unitCost, '1')
+    expect(said()).toBeNull()
+  })
+
+  it('does not start naming a line added after the press', () => {
+    stubApi(posted)
+    show('issue')
+    fireEvent.click(post())
+
+    fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+
+    expect(said()).not.toContain('sətir 2')
+  })
+
+  it('drops "two different warehouses" once they differ', () => {
+    stubApi(posted)
+    show('transfer')
+    fill('transfer')
+    type(az['posting.to'], 'w-1')
+    fireEvent.click(post())
+    expect(said()).toBe(az['posting.sameWarehouse'])
+
+    type(az['posting.to'], 'w-2')
+
+    expect(said()).toBeNull()
+  })
+
+  it.each(['receipt', 'issue', 'transfer'] as const)('says the number and date of a new %s as text, not in a box', (kind) => {
+    stubApi(posted)
+    show(kind)
+
+    for (const label of [az['journal.column.number'], az['journal.column.date']]) {
+      expect(screen.queryByLabelText(label)).toBeNull()
+      expect(screen.getByText(label).parentElement!.textContent).toBe(label + az['form.assignedOnPost'])
+    }
   })
 })

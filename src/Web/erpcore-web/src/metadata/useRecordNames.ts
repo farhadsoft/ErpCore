@@ -1,33 +1,52 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { loadRecordNames } from './references'
+import { loadRecords, type RecordSummary } from './references'
+
+const UNKNOWN: RecordSummary = { name: '', code: null, unit: null }
 
 /**
- * The names of the records `ids` point at, loaded as ids appear. A sales document stores its buyer's name only when it is posted,
- * so a draft's customer is read from the catalog. An unknown or unreadable record has an empty name.
+ * The records `ids` point at, loaded as ids appear: the name and, for a product, the code and unit. An unknown or unreadable
+ * record has an empty name. A read that fails leaves its ids out and calls `onFailed` (keep it stable) with the `attempt` it
+ * was; a new `attempt` reads them again.
  */
-export function useRecordNames(entity: string, ids: readonly string[]): Readonly<Record<string, string>> {
+export function useRecordSummaries(
+  entity: string,
+  ids: readonly string[],
+  attempt = 0,
+  onFailed?: (attempt: number) => void,
+): Readonly<Record<string, RecordSummary>> {
   const { user } = useAuth()
   const tenantId = user?.tenantId ?? ''
-  const [names, setNames] = useState<Readonly<Record<string, string>>>({})
-  const wanted = [...new Set(ids.filter((id) => id !== '' && !(id in names)))].sort().join(',')
+  const [records, setRecords] = useState<Readonly<Record<string, RecordSummary>>>({})
+  const wanted = [...new Set(ids.filter((id) => id !== '' && !(id in records)))].sort().join(',')
 
   useEffect(() => {
     if (!wanted) return
     let cancelled = false
     const asked = wanted.split(',')
-    loadRecordNames(tenantId, entity, asked).then(
+    loadRecords(tenantId, entity, asked).then(
       (found) => {
         if (cancelled) return
-        const answered = Object.fromEntries(asked.map((id) => [id, found[id] ?? '']))
-        setNames((current) => ({ ...current, ...answered }))
+        const answered = Object.fromEntries(asked.map((id) => [id, found[id] ?? UNKNOWN]))
+        setRecords((current) => ({ ...current, ...answered }))
       },
-      () => undefined,
+      () => {
+        if (!cancelled) onFailed?.(attempt)
+      },
     )
     return () => {
       cancelled = true
     }
-  }, [entity, tenantId, wanted])
+  }, [entity, tenantId, wanted, attempt, onFailed])
 
-  return names
+  return records
+}
+
+/**
+ * The names alone. A sales document stores its buyer's name only when it is posted, so a draft's customer is read from the
+ * catalog.
+ */
+export function useRecordNames(entity: string, ids: readonly string[]): Readonly<Record<string, string>> {
+  const records = useRecordSummaries(entity, ids)
+  return useMemo(() => Object.fromEntries(Object.entries(records).map(([id, record]) => [id, record.name])), [records])
 }

@@ -117,7 +117,8 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
             row.line.NetAmount,
             row.line.VatAmount,
             row.line.GrossAmount,
-            row.Currency))];
+            row.Currency,
+            row.line.UnitCode))];
     }
 
     public async Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(string text, int limit, CancellationToken cancellationToken)

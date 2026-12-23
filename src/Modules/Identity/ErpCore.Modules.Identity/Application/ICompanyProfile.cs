@@ -27,6 +27,12 @@ internal interface ICompanyProfile
     /// sessions in the same transaction as the change and its audit row: a shorter lifetime ends sessions already past it.
     /// </summary>
     Task<Result> SetSessionLifetimeAsync(int hours, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets the company's time zone (GH #53), one of <see cref="CompanyTime.Zones"/>, in the same transaction as its audit row, which
+    /// holds the zone in effect before and after. It decides later dates only: no stored date changes.
+    /// </summary>
+    Task<Result> SetTimeZoneAsync(string? zone, CancellationToken cancellationToken);
 }
 
 internal sealed record StoredCompanyAddress(string? Line1, string? Line2, string? City, string? PostalCode);

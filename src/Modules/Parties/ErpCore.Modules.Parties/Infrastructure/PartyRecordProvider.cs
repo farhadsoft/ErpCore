@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Parties.Contracts;
@@ -422,4 +423,144 @@ internal sealed class PartyRecordProvider(
         field == GroupField
             ? await db.PartyGroups.AsNoTracking().ToDictionaryAsync(group => group.Id.Value.ToString(), group => group.Name, StringComparer.Ordinal, ct)
             : null;
+
+    /// <summary>
+    /// A row without a country is in the company's country, and one without a kind is a legal entity when it has a tax ID and an
+    /// individual otherwise. The rules are the ones a save applies.
+    /// </summary>
+    public Task<RecordCheck> CheckAsync(JsonObject data, string country, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var row = (JsonObject)data.DeepClone();
+        row.TryAdd("country", country);
+        row.TryAdd("kind", string.IsNullOrWhiteSpace(Text(row, "taxId")) ? "individual" : "legal");
+
+        var draft = Party.Create(
+            tenant.Current ?? throw new InvalidOperationException("A party row is checked inside a company."),
+            Kind(row),
+            Text(row, "name") ?? string.Empty,
+            Text(row, "taxId"),
+            Text(row, "country") ?? string.Empty,
+            Text(row, "email"),
+            Text(row, "phone"),
+            Money(row),
+            customer,
+            !customer,
+            clock.UtcNow,
+            tenant.UserId);
+        return Task.FromResult(new RecordCheck(row, draft.IsFailure ? [draft.Error!] : []));
+    }
+
+    /// <summary>
+    /// A row with a tax ID is the party with that country and tax ID, whatever its role: one that lacks this role is a problem, not a
+    /// new party. A row without one is told apart by name and phone among the parties of this role, with or without a tax ID; it is a
+    /// problem when two parties fit. Two rows are the same when their tax IDs are, or when one has none and name and phone are equal:
+    /// saved together, both would fit that row the next time the file is loaded.
+    /// </summary>
+    public async Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var keys = rows.Select(KeyOf).ToList();
+
+        string[] taxIds = [.. keys.Select(key => key.TaxId).OfType<string>().Distinct(StringComparer.Ordinal)];
+        var byTaxId = await db.Parties.AsNoTracking()
+            .Where(party => party.TaxId != null && taxIds.Contains(party.TaxId))
+            .Select(party => new { party.Id, party.Country, party.TaxId, party.IsCustomer, party.IsSupplier, party.IsActive })
+            .ToDictionaryAsync(party => (party.Country, party.TaxId!), ct);
+
+        // The folding is the import's, in memory, not the database's: PostgreSQL would fold İ and i by its own collation.
+        var named = keys.Where(key => key.TaxId is null && key.Person is not null)
+            .Select(key => key.Person!.Value)
+            .Distinct()
+            .ToDictionary(person => person, _ => new List<ExistingRecord>());
+        if (named.Count > 0)
+        {
+            var parties = ForRole().AsNoTracking()
+                .Select(party => new { party.Id, party.Name, party.Phone, party.IsActive })
+                .AsAsyncEnumerable();
+            await foreach (var party in parties.WithCancellation(ct))
+            {
+                if (named.TryGetValue(PersonOf(party.Name, party.Phone), out var found))
+                {
+                    found.Add(new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false));
+                }
+            }
+        }
+
+        var rowsByTaxId = Rows(key => key.TaxId is null ? null : (key.Country, key.TaxId));
+        var rowsByPerson = Rows(key => key.Person);
+        var matches = new List<RecordMatch>(rows.Count);
+        for (var index = 0; index < keys.Count; index++)
+        {
+            var key = keys[index];
+            var same = (key.TaxId is null ? [] : rowsByTaxId[(key.Country, key.TaxId)])
+                .Concat(key.Person is { } person ? rowsByPerson[person].Where(other => key.TaxId is null || keys[other].TaxId is null) : [])
+                .Where(other => other != index)
+                .Distinct()
+                .Order()
+                .ToList();
+
+            if (key.TaxId is not null)
+            {
+                matches.Add(!byTaxId.TryGetValue((key.Country, key.TaxId), out var party)
+                    ? new RecordMatch(null, null, same)
+                    : (customer ? party.IsCustomer : party.IsSupplier)
+                        ? new RecordMatch(new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false), null, same)
+                        : new RecordMatch(null, OtherRole(party.Id.Value), same));
+                continue;
+            }
+
+            var found = key.Person is { } name ? named[name] : [];
+            matches.Add(found.Count > 1
+                ? new RecordMatch(null, Ambiguous(found.Count), same)
+                : new RecordMatch(found.FirstOrDefault(), null, same));
+        }
+
+        return matches;
+
+        ILookup<(string, string), int> Rows(Func<PartyKey, (string, string)?> select) =>
+            keys.Select((key, index) => (Key: select(key), index))
+                .Where(row => row.Key is not null)
+                .ToLookup(row => row.Key!.Value, row => row.index);
+    }
+
+    private Error OtherRole(Guid partyId)
+    {
+        var message = customer
+            ? "This tax ID belongs to a supplier; add the customer role on its card."
+            : "This tax ID belongs to a customer; add the supplier role on its card.";
+        return new Error(
+            customer ? "parties.exists_as_supplier" : "parties.exists_as_customer",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/taxId"] = [message] },
+            new Dictionary<string, object?> { ["existingPartyId"] = partyId });
+    }
+
+    private static Error Ambiguous(int count)
+    {
+        var message = $"{count} parties already have this name and phone; write the tax ID to tell them apart.";
+        return new Error(
+            "parties.match_ambiguous",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/name"] = [message] });
+    }
+
+    /// <summary>What a row is told apart by; a tax ID the country refuses is no key, because the row is refused for it.</summary>
+    private static PartyKey KeyOf(JsonObject row)
+    {
+        var country = Text(row, "country") ?? string.Empty;
+        var raw = Text(row, "taxId");
+        var taxId = TaxIds.Normalize(country, Kind(row), raw);
+        if (taxId.IsFailure || Text(row, "name")?.Trim() is not { Length: > 0 } name)
+        {
+            return new PartyKey(country, taxId.IsSuccess ? taxId.Value : null, null);
+        }
+
+        return new PartyKey(country, taxId.Value, PersonOf(name, Text(row, "phone")));
+    }
+
+    private static (string Name, string Phone) PersonOf(string name, string? phone) =>
+        (ImportText.Fold(name), new string([.. (phone ?? string.Empty).Where(char.IsAsciiDigit)]));
+
+    private readonly record struct PartyKey(string Country, string? TaxId, (string Name, string Phone)? Person);
 }

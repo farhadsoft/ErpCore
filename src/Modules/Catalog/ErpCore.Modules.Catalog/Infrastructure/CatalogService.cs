@@ -190,7 +190,7 @@ internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant,
             return Result.Failure<PriceItemView>(Field("catalog.price_invalid", "'unitPrice' is a decimal string and not negative.", "/unitPrice"));
         }
 
-        var validFrom = input.ValidFrom ?? DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+        var validFrom = input.ValidFrom ?? await profiles.TodayAsync(clock, cancellationToken);
         var list = new PriceListId(priceListId);
         var product = new ProductId(input.ProductId);
         var item = await db.PriceListItems.FirstOrDefaultAsync(

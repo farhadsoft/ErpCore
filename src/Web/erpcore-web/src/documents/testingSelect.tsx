@@ -6,6 +6,7 @@ export function ReferenceSelect({
   label,
   disabled,
   onChange,
+  inputProps,
 }: {
   entity: string
   ariaLabel: string
@@ -13,11 +14,13 @@ export function ReferenceSelect({
   label: string
   disabled?: boolean
   onChange: (id: string, label: string) => void
+  inputProps?: { 'aria-invalid'?: boolean }
 }) {
   return (
     <button
       type="button"
       aria-label={ariaLabel}
+      aria-invalid={inputProps?.['aria-invalid']}
       disabled={disabled}
       onClick={() => (entity === 'customer' ? onChange('c-1', 'Demo Müştəri MMC') : onChange('p-1', 'Süd 1 L'))}
     >

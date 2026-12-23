@@ -1,15 +1,13 @@
 import { apiFetch } from '../auth/apiFetch'
-import { getJson, withQuery, type Warehouse } from '../journal/api'
+import { getJson, PAGE_SIZE, withQuery, type Warehouse } from '../journal/api'
 import type { PeriodRange } from '../journal/period'
+import type { JournalPage } from '../journal/useJournal'
 import { jsonRequest, readJson } from '../metadata/api'
 
 /**
  * Stock counts and warehouse writes. Quantities stay the decimal strings of the wire; the API decides who may read
  * (`inventory.read`) and write (`inventory.write`).
  */
-
-/** The count list has no paging: one answer carries at most this many, newest first. */
-export const COUNT_LIMIT = 500
 
 export type CountStatus = 'draft' | 'posted'
 
@@ -19,6 +17,9 @@ export type CountSummary = {
   status: CountStatus
   createdAt: string
   lineCount: number
+  /** Given when the count is posted; a draft and a count posted before numbering have none. */
+  number?: string | null
+  documentDate?: string | null
 }
 
 export type CountLine = {
@@ -29,20 +30,35 @@ export type CountLine = {
   difference: string | null
 }
 
-export type Count = { id: string; warehouseId: string; status: CountStatus; lines: CountLine[] }
+export type Count = {
+  id: string
+  warehouseId: string
+  status: CountStatus
+  lines: CountLine[]
+  number?: string | null
+  documentDate?: string | null
+}
 
 export type CountLineInput = { productId: string; countedQuantity: string }
 
-export function listCounts(
+/** One page of counts, newest first; the start of the next page comes in the `Next-Cursor` header. */
+export async function listCounts(
   range: PeriodRange,
   status: string,
   warehouseId: string,
+  cursor: string | null,
   signal: AbortSignal,
-): Promise<CountSummary[]> {
-  return getJson<CountSummary[]>(
-    withQuery('/api/inventory/counts', { status, warehouseId, from: range.from, to: range.to }),
-    signal,
-  )
+): Promise<JournalPage<CountSummary>> {
+  const url = withQuery('/api/inventory/counts', {
+    status,
+    warehouseId,
+    from: range.from,
+    to: range.to,
+    limit: PAGE_SIZE,
+    cursor,
+  })
+  const response = await apiFetch(url, { signal })
+  return { rows: await readJson<CountSummary[]>(response), next: response.headers.get('Next-Cursor') }
 }
 
 export async function getCount(id: string, signal: AbortSignal): Promise<Count> {
@@ -114,11 +130,23 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise
   }
 }
 
+/**
+ * What the post says about the new document. An answer the server replays from before numbering has none of the first
+ * three. `movements` come in line order; a transfer's line has two, the outgoing one first. A server that does not show
+ * costs to this user leaves them out.
+ */
+export type PostedStock = {
+  number?: string | null
+  documentDate?: string | null
+  warnings?: string[]
+  movements: { quantity: string; unitCost?: string | null; totalCost?: { amount: string } | null }[]
+}
+
 /** Posts stock at once: there is no draft, and nothing can be changed afterwards. */
-export async function postStock(kind: PostingKind, input: PostingInput, idempotencyKey: string): Promise<void> {
+export async function postStock(kind: PostingKind, input: PostingInput, idempotencyKey: string): Promise<PostedStock> {
   const request = jsonRequest(input, 'POST')
-  await withTimeout(async (signal) =>
-    readJson(
+  return withTimeout(async (signal) =>
+    readJson<PostedStock>(
       await apiFetch(`/api/inventory/${kind}s`, {
         ...request,
         headers: { ...request.headers, 'Idempotency-Key': idempotencyKey },
@@ -126,6 +154,62 @@ export async function postStock(kind: PostingKind, input: PostingInput, idempote
       }),
     ),
   )
+}
+
+/*
+ * The stored receipts, issues and transfers (GH #772, plan r3.1 PR C). A count has its own list above.
+ */
+
+export type StockDocumentHeader = {
+  id: string
+  /** `legacy` is an old document whose movements do not tell its kind; no journal asks for it. */
+  kind: PostingKind | 'legacy'
+  /** Null on a document posted before numbering. */
+  number: string | null
+  documentDate: string
+  status: 'posted' | 'draft'
+  warehouseId: string
+  /** A transfer's destination. */
+  targetWarehouseId: string | null
+  comment?: string | null
+}
+
+export type StockDocumentRow = StockDocumentHeader & { lineCount: number; hasZeroCost?: boolean }
+
+/** The costs are left out when the server does not show them to this user; the screen then has no cost columns. */
+export type StockDocumentLine = {
+  lineNo: number
+  productId: string
+  quantity: string
+  unitCost?: string | null
+  totalCost?: { amount: string; currency: string } | null
+}
+
+export type StockDocument = StockDocumentHeader & { lines: StockDocumentLine[] }
+
+export async function listStockDocuments(
+  kind: PostingKind,
+  range: PeriodRange,
+  warehouseId: string,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<JournalPage<StockDocumentRow>> {
+  const page = await getJson<{ items: StockDocumentRow[]; nextCursor: string | null }>(
+    withQuery('/api/inventory/documents', {
+      kind,
+      limit: PAGE_SIZE,
+      cursor,
+      from: range.from,
+      to: range.to,
+      warehouseId,
+    }),
+    signal,
+  )
+  return { rows: page.items, next: page.nextCursor }
+}
+
+export function getStockDocument(id: string, signal: AbortSignal): Promise<StockDocument> {
+  return getJson<StockDocument>(`/api/inventory/documents/${id}`, signal)
 }
 
 export type WarehouseInput = { code: string; name: string; isActive: boolean }

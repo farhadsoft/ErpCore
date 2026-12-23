@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import { useIntl, type IntlShape } from 'react-intl'
 import { useDisplayFormat } from '../../i18n/displayFormat'
 import { formatDateTime } from '../../i18n/format'
@@ -118,9 +118,17 @@ export function EmptyState({ title, hint, children }: { title: string; hint?: st
 }
 
 /** A warning above a document or a report. It only says something: nothing under it is blocked. */
-export function Banner({ role = 'status', children }: { role?: 'status' | 'alert'; children: ReactNode }) {
+export function Banner({
+  role = 'status',
+  ref,
+  children,
+}: {
+  role?: 'status' | 'alert'
+  ref?: Ref<HTMLDivElement>
+  children: ReactNode
+}) {
   return (
-    <div role={role} className="state-banner">
+    <div ref={ref} role={role} className="state-banner">
       {children}
     </div>
   )
@@ -132,17 +140,7 @@ export function LockedNotice({ children }: { children: ReactNode }) {
 }
 
 /** A save that failed: the reason, and that the form still holds what was entered. */
-export function saveFailure(intl: IntlShape, reason: string): string {
-  return `${intl.formatMessage(message('form.error'), { reason })} ${intl.formatMessage(message('state.save.kept'))}`
-}
-
-/** A section with nothing built yet. */
-export function SoonSection() {
-  const intl = useIntl()
-
-  return (
-    <div role="status" className="state-empty">
-      <p className="state-title">{intl.formatMessage(message('nav.soon'))}</p>
-    </div>
-  )
+export function saveFailure(intl: IntlShape, reason: string, line?: number): string {
+  const said = intl.formatMessage(message(line === undefined ? 'form.error' : 'form.error.line'), { reason, line })
+  return `${said} ${intl.formatMessage(message('state.save.kept'))}`
 }

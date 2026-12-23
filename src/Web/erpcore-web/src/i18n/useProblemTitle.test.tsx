@@ -38,7 +38,7 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     const { result } = renderHook(() => useFailureText(), { wrapper: inLocale(locale) })
 
     for (const code of CODES) {
-      const said = result.current(problem(code, 'English title from the server.', { '/lines/0': ['English field message.'] }))
+      const { text: said } = result.current(problem(code, 'English title from the server.', { '/lines/0': ['English field message.'] }))
 
       expect(said, code).toBe(catalogs[locale][`refusal.${code}` as keyof typeof en])
       expect(said, code).not.toContain('English')
@@ -61,7 +61,7 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
   it('shows an unknown code as the server\'s title, its field messages and the code', () => {
     const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })
 
-    expect(result.current(problem('sales.brand_new', 'A brand new refusal.', { '/a': ['One.'], '/b': ['Two.'] }))).toBe(
+    expect(result.current(problem('sales.brand_new', 'A brand new refusal.', { '/a': ['One.'], '/b': ['Two.'] })).text).toBe(
       'A brand new refusal. One. Two. (sales.brand_new)',
     )
   })
@@ -69,7 +69,7 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
   it('shows a problem with no code as the server\'s title and field messages only', () => {
     const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })
 
-    expect(result.current(problem(undefined, 'Validation failed', { '/a': ['One.'] }))).toBe('Validation failed One.')
+    expect(result.current(problem(undefined, 'Validation failed', { '/a': ['One.'] })).text).toBe('Validation failed One.')
   })
 
   it('does not take a code that is only an inherited object name for a message', () => {
@@ -93,13 +93,13 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
 
     const refusal = problem('inventory.count_posted', 'The stock count is already posted.')
     expect(title(refusal)).toBe(az['refusal.inventory.count_posted'])
-    expect(inventory(refusal)).toBe(az['refusal.inventory.count_posted'])
-    expect(detail(refusal)).toBe(az['refusal.inventory.count_posted'])
+    expect(inventory(refusal).text).toBe(az['refusal.inventory.count_posted'])
+    expect(detail(refusal).text).toBe(az['refusal.inventory.count_posted'])
   })
 
   it('keeps the inventory limit sentences and the missing-right sentences', () => {
     const { result } = renderHook(() => useInventoryFailure(), { wrapper: inLocale('az') })
 
-    expect(result.current(new ForbiddenError('No.'))).toBe(az['inventory.forbidden'])
+    expect(result.current(new ForbiddenError('No.'))).toEqual({ text: az['inventory.forbidden'] })
   })
 })

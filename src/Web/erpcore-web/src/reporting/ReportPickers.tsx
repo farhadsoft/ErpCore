@@ -65,6 +65,7 @@ export function ProductNameField({ name, text, onText }: { name: string; text: s
         value={chosen}
         label={text}
         creatable={false}
+        freeText
         onChange={(id, label) => {
           choice.current = id
           setChosen(id)

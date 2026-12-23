@@ -2,9 +2,9 @@
 
 ## Məqsəd
 
-Başqa bir şirkətdən gələn dəvəti qəbul etmək: ya ilk şifrənizi quraraq (yeni istifadəçi), ya da mövcud hesabınızla daxil olub qəbul edərək. Şəkillərdə "Az Demo Trading MMC" şirkətinə dəvət olunan uydurma `colleague@az-demo.example.com` (Sales rolu) və "Demo Sp. z o.o." şirkətinə dəvət olunan `owner@az-demo.example.com` görünür.
+Başqa bir şirkətdən gələn dəvəti qəbul etmək: ya ilk şifrənizi quraraq (yeni istifadəçi), ya da mövcud hesabınızla daxil olub qəbul edərək. Şəkillərdə "Az Demo Trading MMC" şirkətinə dəvət olunan uydurma `colleague@az-demo.example.com` (Sales rolu) və həmin şirkətə dəvət olunan `admin@demo.example.com` görünür.
 
-**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Hesab səhifələrinin şəkilləri əvvəlki quruluşu göstərir.
+**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 **Dəvət göndərmək:** bunu Admin **Tənzimləmələr > İstifadəçilər və rollar** ekranında edir: e-poçt ünvanını yazın, rolları işarələyin və **Dəvət et** düyməsini (və ya Ctrl+Enter) sıxın. Siyahını yuxarıda statusa görə süzmək və ya e-poçt üzrə axtarmaq olar. Siyahıda gözləyən hər dəvətin bitmə vaxtı (brauzerinizin saat qurşağında) və vaxtının bitib-bitmədiyi görünür. **Yenidən göndər** yeni bitmə vaxtı olan yeni keçid göndərir, əvvəlki keçid işləməz olur; **Ləğv et** təsdiqdən sonra dəvəti geri götürür. Gözləyən dəvəti olan ünvana təkrar dəvət rədd edilir və onun üçün **Yenidən göndər** düyməsi göstərilir. Göndərmə məhduddur: susmaya görə bir şirkət 24 saatda 50 ünvana məktub göndərə bilər, eyni ünvana isə 60 dəqiqədə bir dəfə (**Yenidən göndər** də daxil). Limit aşıldıqda sorğu rədd edilir (`429`, `identity.invitation_rate_limited`) və heç nə göndərilmir. Hər iki rəqəmi serverin operatoru dəyişə bilər. Dəvət məktubunun özü Azərbaycan dilindədir, bitmə vaxtı Bakı vaxtı ilə yazılır.
 
@@ -56,7 +56,7 @@ Səhifənin qalanı dəvəti **qəbul etməkdən** bəhs edir.
 | `identity.invitation_link_invalid` | "This link is no longer valid. Ask for a new invitation." | Link köhnəlib, dəvət geri alınıb və ya artıq istifadə olunub. Səhifə qəsdən heç bir detal vermir — şirkətdən yeni dəvət istəyin. |
 | `identity.invitation_expired` | "This invitation has expired. Ask the company to send it again." | Dəvətin müddəti bitib (standart 14 gün). Dəvətlər səhifəsində belə dəvət "Accept" düyməsi olmadan görünür. |
 | `identity.invitation_not_found` | "This invitation is not valid any more." | Dəvət sizin hesabınıza aid deyil və ya silinib. |
-| `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin mesajı (məsələn "Passwords must be at least 12 characters.") | Şifrə 12 simvoldan qısa və ya 128-dən uzundur. |
+| `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin mesajı (məsələn "Passwords must be at least 12 characters.") | Şifrə 12 simvoldan qısa və ya 128-dən uzundur, yaxud onda böyük hərf, kiçik hərf, rəqəm və ya xüsusi simvol çatışmır. |
 | (sürət limiti, 429) | "Too many attempts. Try again later." | Hesab səhifələrinin limiti: bir ünvan üçün 60 saniyədə 10 sorğu, bir e-poçt üçün 300 saniyədə 5 sorğu. |
 
 Qeyd: şifrəsi olan istifadəçi dəvət linkindən istifadə edə bilməz — link yalnız şifrəsiz (yeni) istifadəçilər üçündür; mövcud istifadəçi B yolunu izləyir.
@@ -66,9 +66,9 @@ Qeyd: şifrəsi olan istifadəçi dəvət linkindən istifadə edə bilməz — 
 **Tənzimləmələr > İstifadəçilər və rollar** açın. Siyahını `identity.members.read` icazəsi ilə görürsünüz; dəvət etmək və üzvləri dəyişmək üçün `identity.members.manage` lazımdır (`IdentityPermissions.cs`). Birincisi yoxdursa, ekranda "Bu şirkətin üzvlərini görmək üçün icazəniz yoxdur." yazılır.
 
 1. Yuxarıdakı **İstifadəçi dəvət et** qutusunda e-poçt ünvanı, rollar və **Dəvət et** (Ctrl+Enter) var. Qutu yalnız üzvləri idarə edə və rolları oxuya bilən istifadəçiyə göstərilir.
-2. Siyahının sütunları: **E-poçt**, **Rollar**, **Status**, **Dəvətin bitmə vaxtı** və üzvləri idarə edə bilirsinizsə, **Əməliyyatlar**. Siyahıda ad və son giriş vaxtı yoxdur, e-poçt ünvanı göstərilir.
+2. Siyahının sütunları: **E-poçt**, **Rollar**, **Vəziyyət**, **Dəvətin bitmə vaxtı** və üzvləri idarə edə bilirsinizsə, **Əməliyyatlar**. Siyahıda ad və son giriş vaxtı yoxdur, e-poçt ünvanı göstərilir.
 3. Status **Aktiv**, **Dəvət gözləyir**, **Dəvətin vaxtı bitib**, **Deaktiv edilib** və ya **Dəvət ləğv edilib** olur, hərəsinin öz işarəsi var. Siyahının altındakı izah gözləyən və deaktiv statusların mənasını verir.
-4. **Status** və **E-poçt üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 yazı · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
+4. **Vəziyyət** və **E-poçt üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 yazı · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
 5. Yuxarı və aşağı ox düymələri sətirlər arasında keçir. **F2** seçilmiş sətirdə **Rolları dəyiş** pəncərəsini açır (başqa aktiv üzv üçün).
 6. Öz aktiv sətrinizdə "Öz girişiniz burada dəyişdirilmir" yazılır.
 

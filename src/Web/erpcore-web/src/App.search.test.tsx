@@ -44,6 +44,8 @@ function stubApi() {
     vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), window.location.origin).pathname
       if (path === '/api/search') return json(200, hits)
+      if (path === '/api/payments/receivables/i-7')
+        return json(200, { invoiceId: 'i-7', gross: '236.00', credited: '0.00', paid: '0.00', outstanding: '236.00', currency: 'AZN' })
       if (path === '/api/sales/invoices/i-7') return json(200, stored({ id: 'i-7', status: 'posted', number: 'INV/2026/000007' }))
       if (path === '/api/sales/invoices/n-2') {
         return json(200, stored({ id: 'n-2', kind: 'credit_note', status: 'posted', number: 'CN/2026/000002' }))

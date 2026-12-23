@@ -18,7 +18,7 @@ namespace ErpCore.Modules.Numbering.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("numbering")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -60,7 +60,80 @@ namespace ErpCore.Modules.Numbering.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_number_series_tenant_id_code_year");
 
-                    b.ToTable("number_series", "numbering");
+                    b.ToTable("number_series", "numbering", t =>
+                        {
+                            t.HasCheckConstraint("ck_number_series_year", "year = 0 OR year BETWEEN 2000 AND 9999");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Numbering.Domain.SeriesFormat", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<short>("Digits")
+                        .HasColumnType("smallint")
+                        .HasColumnName("digits");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("prefix");
+
+                    b.Property<long>("StartValue")
+                        .HasColumnType("bigint")
+                        .HasColumnName("start_value");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<short>("YearPart")
+                        .HasColumnType("smallint")
+                        .HasColumnName("year_part");
+
+                    b.HasKey("Id")
+                        .HasName("pk_series_formats");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_series_formats_tenant_id_code");
+
+                    b.ToTable("series_formats", "numbering", t =>
+                        {
+                            t.HasCheckConstraint("ck_series_formats_digits", "digits BETWEEN 1 AND 9");
+
+                            t.HasCheckConstraint("ck_series_formats_prefix", "char_length(prefix) <= 16");
+
+                            t.HasCheckConstraint("ck_series_formats_start_value", "start_value BETWEEN 1 AND 999999999");
+
+                            t.HasCheckConstraint("ck_series_formats_year_part", "year_part IN (0, 1)");
+                        });
                 });
 #pragma warning restore 612, 618
         }

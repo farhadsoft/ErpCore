@@ -1,7 +1,7 @@
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
-using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Ledger.Domain;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 
@@ -194,7 +194,8 @@ internal static class PostingRules
             return Mismatch(moved.TotalCost.Currency, baseCurrency);
         }
 
-        var date = DateOnly.FromDateTime(moved.OccurredAt.UtcDateTime);
+        // An event stored before the company's date travelled with it (a failed posting retried later) keeps the UTC date.
+        var date = moved.DocumentDate ?? DateOnly.FromDateTime(moved.OccurredAt.UtcDateTime);
         return Build(date, InventoryMovement, moved.MovementId, $"Stock {moved.Kind}", moved.TotalCost.Currency, lines =>
         {
             if (moved.SourceKey?.StartsWith("sales:", StringComparison.Ordinal) == true)

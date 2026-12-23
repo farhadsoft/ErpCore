@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Net.Http.Headers;
 
 namespace ErpCore.Modules.Sales.Endpoints;
 
@@ -134,7 +135,7 @@ internal static class SalesEndpoints
                     new InvoiceOrderInput(issueDate, saleDate, body.WarehouseId ?? Guid.Empty),
                     cancellationToken);
                 return result.IsSuccess
-                    ? Results.Created($"/api/sales/invoices/{result.Value.Id}", SalesWire.Response(result.Value))
+                    ? InvoiceCreated(result.Value)
                     : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
@@ -158,7 +159,7 @@ internal static class SalesEndpoints
                     new InvoiceFilter(kind, status, customerId, limit ?? 50, cursor, from, to, q, warehouseId, CorrectsInvoiceId: correctsInvoiceId),
                     cancellationToken);
                 return result.IsSuccess
-                    ? Results.Ok(result.Value.Select(SalesWire.Response))
+                    ? InvoiceList(result.Value)
                     : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
@@ -168,7 +169,7 @@ internal static class SalesEndpoints
         group.MapGet("/invoices/{id:guid}", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
             {
                 var result = await sales.GetInvoiceAsync(id, cancellationToken);
-                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+                return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
             .WithSummary("Reads one invoice or credit note");
@@ -211,11 +212,15 @@ internal static class SalesEndpoints
 
                 // A preview is a fresh picture of a draft that may change next second: no cache may keep it.
                 http.Response.Headers.CacheControl = "no-store";
-                http.Response.Headers.ContentDisposition = $"inline; filename=\"{result.Value.FileName}\"";
+                // The name is a word of the company's language (Cyrillic for Ukraine), and a header is ASCII only: SetHttpFileName
+                // writes an ASCII fallback beside the encoded `filename*`.
+                var disposition = new ContentDispositionHeaderValue("inline");
+                disposition.SetHttpFileName(result.Value.FileName);
+                http.Response.Headers.ContentDisposition = disposition.ToString();
                 return Results.File(result.Value.Content, "application/pdf");
             })
             .RequirePermission(SalesPermissions.Read)
-            .WithSummary("Previews a draft invoice or credit note as a PDF with a QARALAMA watermark and no number")
+            .WithSummary("Previews a draft invoice or credit note as a PDF with a draft watermark and no number")
             .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf.");
 
         group.MapPost("/invoices", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
@@ -264,7 +269,7 @@ internal static class SalesEndpoints
                 }
 
                 var result = await sales.UpdateInvoiceAsync(id, parsed.Value, cancellationToken);
-                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+                return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
             .WithSummary("Changes a draft invoice")
@@ -349,10 +354,10 @@ internal static class SalesEndpoints
                 }
 
                 var result = await sales.PostAsync(id, cancellationToken);
-                return result.IsSuccess ? Posted(result.Value) : SalesProblems.Failure(result.Error!);
+                return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Post)
-            .Idempotent<InvoiceView>("sales", Posted)
+            .Idempotent<InvoiceView>("sales", InvoiceOk)
             .WithSummary("Posts a draft invoice or credit note")
             .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction.");
 
@@ -368,17 +373,26 @@ internal static class SalesEndpoints
     private static async Task<IResult> MarkInvoiceAsync(ISalesService sales, Guid id, bool marked, CancellationToken cancellationToken)
     {
         var result = await sales.SetInvoiceDeletionMarkAsync(id, marked, cancellationToken);
-        return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+        return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
     }
 
     // The success answers of the keyed routes: each command records exactly this into its key row, inside its own transaction.
     private static IResult OrderCreated(OrderView order) =>
         Results.Created($"/api/sales/orders/{order.Id}", SalesWire.Response(order));
 
+    // Every answer that holds an invoice goes through one of these three, so its costs are asked about when it is written.
     private static IResult InvoiceCreated(InvoiceView invoice) =>
-        Results.Created($"/api/sales/invoices/{invoice.Id}", SalesWire.Response(invoice));
+        new CostAwareResult(
+            StatusCodes.Status201Created,
+            withCost => Results.Created($"/api/sales/invoices/{invoice.Id}", SalesWire.Response(invoice, withCost)));
 
-    private static IResult Posted(InvoiceView invoice) => Results.Ok(SalesWire.Response(invoice));
+    private static IResult InvoiceOk(InvoiceView invoice) =>
+        new CostAwareResult(StatusCodes.Status200OK, withCost => Results.Ok(SalesWire.Response(invoice, withCost)));
+
+    private static CostAwareResult InvoiceList(IReadOnlyList<InvoiceView> invoices) =>
+        new CostAwareResult(
+            StatusCodes.Status200OK,
+            withCost => Results.Ok(invoices.Select(invoice => SalesWire.Response(invoice, withCost)).ToList()));
 
     private static Result<OrderInput> Parse(OrderBody body)
     {

@@ -21,6 +21,12 @@ public interface IProductQuery
     Task<IReadOnlyDictionary<Guid, string>> GetKindsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The unit codes of the products that exist in the current company, keyed by id, read in one query: a report shows each
+    /// quantity with its unit and never adds two units. An id the company does not have is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>
     /// At most <paramref name="limit"/> products of the current company whose code or name contains <paramref name="text"/>,
     /// case-insensitively, by code. The global search box reads its products here.
     /// </summary>

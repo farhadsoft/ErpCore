@@ -1,0 +1,232 @@
+using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+
+namespace ErpCore.IntegrationTests.Inventory;
+
+/// <summary>
+/// <c>AddStockDocuments</c> on a database with movements (GH #772): every receipt, issue and transfer posted before gets one header
+/// without a number, in its own company, as the migration role that bypasses row-level security; Sales movements and a count's
+/// adjustments get none. Down refuses once a number has been issued.
+/// </summary>
+public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
+{
+    private const string Before = "20261215000002_AddIdempotencySweepFunction";
+
+    private const string ProbePassword = "probe";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly System.Collections.Concurrent.ConcurrentBag<(string Database, string ConnectionString)> _issued = [];
+
+    [Fact]
+    public async Task Old_movements_get_one_header_per_document_in_their_own_company()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, Before, role);
+            var first = Guid.CreateVersion7();
+            var second = Guid.CreateVersion7();
+            var main = Guid.CreateVersion7();
+            var other = Guid.CreateVersion7();
+            var receipt = Guid.CreateVersion7();
+            var issue = Guid.CreateVersion7();
+            var transfer = Guid.CreateVersion7();
+            var sale = Guid.CreateVersion7();
+            var count = Guid.CreateVersion7();
+            var mixed = Guid.CreateVersion7();
+            var foreignReceipt = Guid.CreateVersion7();
+            var actor = Guid.CreateVersion7();
+            await SeedAsync(
+                database,
+                actor,
+                (first, receipt, "receipt", main, 5m, null),
+                (first, issue, "issue", main, -1m, null),
+                (first, transfer, "transfer", main, -2m, null),
+                (first, transfer, "transfer", other, 2m, null),
+                (first, sale, "issue", main, -1m, $"sales:invoice:{Guid.CreateVersion7()}"),
+                (first, count, "count_adjustment", main, -1m, null),
+                (first, mixed, "receipt", main, 1m, null),
+                (first, mixed, "issue", other, -1m, null),
+                (second, foreignReceipt, "receipt", other, 3m, null));
+
+            await MigrateAsync(database, target: null, role);
+
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            string[] expected =
+            [
+                $"{first}|{receipt}|receipt|{main}|",
+                $"{first}|{issue}|issue|{main}|",
+                $"{first}|{transfer}|transfer|{main}|{other}",
+                $"{first}|{mixed}|legacy|{(string.CompareOrdinal(main.ToString(), other.ToString()) < 0 ? main : other)}|",
+                $"{second}|{foreignReceipt}|receipt|{other}|",
+            ];
+            var headers = await TestDatabase.StringsAsync(
+                owner,
+                """
+                SELECT tenant_id || '|' || id || '|' || kind || '|' || warehouse_id || '|' || coalesce(target_warehouse_id::text, '')
+                  FROM inventory.stock_documents
+                 WHERE status = 'posted' AND number IS NULL
+                """,
+                Ct);
+            Assert.Equal(expected.Order(StringComparer.Ordinal), headers.Order(StringComparer.Ordinal));
+            Assert.Equal(0L, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM inventory.stock_documents WHERE id IN ('{sale}', '{count}')", Ct));
+
+            // The date is the UTC date of the movements; who and when come from them, for the creation and for the posting.
+            var record = await TestDatabase.StringsAsync(
+                owner,
+                """
+                SELECT DISTINCT document_date || '|' || (posted_at AT TIME ZONE 'UTC') || '|' || posted_by || '|' || (created_at AT TIME ZONE 'UTC') || '|' || created_by
+                  FROM inventory.stock_documents
+                """,
+                Ct);
+            Assert.Equal([$"2026-12-01|2026-12-01 23:30:00|{actor}|2026-12-01 23:30:00|{actor}"], record);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Down_refuses_once_a_number_was_issued()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            await using (var owner = new NpgsqlConnection(DatabaseConnection(database)))
+            {
+                await owner.OpenAsync(Ct);
+                await TestDatabase.ExecuteAsync(
+                    owner,
+                    $"""
+                    INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, number, document_date, warehouse_id, deletion_marked, created_at, posted_at)
+                    VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'receipt', 'posted', 'MD/2026/0001', DATE '2026-12-22', '{Guid.CreateVersion7()}', false, now(), now())
+                    """,
+                    Ct);
+            }
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, Before, role));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+
+            await using var after = new NpgsqlConnection(DatabaseConnection(database));
+            await after.OpenAsync(Ct);
+            Assert.Equal(1L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM inventory.stock_documents WHERE number = 'MD/2026/0001'", Ct));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    private async Task MigrateAsync(string database, string? target, string username)
+    {
+        var options = new DbContextOptionsBuilder<InventoryDbContext>();
+        options.UseErpPostgres(DatabaseConnection(database, username), typeof(InventoryDbContext));
+
+        await using var context = new InventoryDbContext(options.Options);
+        await context.Database.GetService<IMigrator>().MigrateAsync(target, Ct);
+    }
+
+    /// <summary>Movement rows through the superuser with triggers switched off: the products and warehouses need not exist.</summary>
+    private async Task SeedAsync(
+        string database,
+        Guid actor,
+        params (Guid Tenant, Guid Document, string Kind, Guid Warehouse, decimal Quantity, string? SourceKey)[] rows)
+    {
+        await using var connection = new NpgsqlConnection(DatabaseConnection(database));
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(connection, "SET LOCAL session_replication_role = replica", Ct);
+        var line = 0;
+        foreach (var (tenant, document, kind, warehouse, quantity, sourceKey) in rows)
+        {
+            await using var command = new NpgsqlCommand(
+                """
+                INSERT INTO inventory.stock_movements
+                  (id, tenant_id, document_id, line_no, kind, warehouse_id, product_id, quantity, unit_cost, total_cost, occurred_at, source_key, created_by)
+                VALUES (@id, @tenant, @document, @line, @kind, @warehouse, @product, @quantity, 1, @quantity, TIMESTAMPTZ '2026-12-01 23:30:00+00', @key, @actor)
+                """,
+                connection,
+                transaction);
+            command.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            command.Parameters.AddWithValue("tenant", tenant);
+            command.Parameters.AddWithValue("document", document);
+            command.Parameters.AddWithValue("line", ++line);
+            command.Parameters.AddWithValue("kind", kind);
+            command.Parameters.AddWithValue("warehouse", warehouse);
+            command.Parameters.AddWithValue("product", Guid.CreateVersion7());
+            command.Parameters.AddWithValue("quantity", quantity);
+            command.Parameters.AddWithValue("key", (object?)sourceKey ?? DBNull.Value);
+            command.Parameters.AddWithValue("actor", actor);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        await transaction.CommitAsync(Ct);
+    }
+
+    private async Task<string> CreateDatabaseAsync(string owner)
+    {
+        var database = $"erpcore_stockdocs_{Guid.NewGuid():N}";
+        await ExecuteAsync(postgres.MigrationsConnectionString, $"CREATE DATABASE \"{database}\" OWNER \"{owner}\"");
+        return database;
+    }
+
+    private async Task DropDatabaseAsync(string database)
+    {
+        foreach (var connectionString in _issued.Where(issued => issued.Database == database).Select(issued => issued.ConnectionString))
+        {
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+        }
+
+        await ExecuteAsync(postgres.MigrationsConnectionString, $"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
+    }
+
+    /// <summary>
+    /// The production shape of the migrations role: the owner, bypassing row-level security, but not a superuser, allowed to act as the
+    /// idempotency sweeper that <c>AddIdempotencySweepFunction</c> hands its function to.
+    /// </summary>
+    private async Task<string> CreateRoleAsync()
+    {
+        var role = $"erpcore_stockdocs_owner_{Guid.NewGuid():N}"[..32];
+        await ExecuteAsync(postgres.MigrationsConnectionString, $"""
+            CREATE ROLE {role} WITH LOGIN PASSWORD '{ProbePassword}' NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+            GRANT erpcore_idempotency_sweeper TO {role} WITH SET TRUE, INHERIT FALSE;
+            """);
+        return role;
+    }
+
+    private async Task DropRoleAsync(string role) =>
+        await ExecuteAsync(postgres.MigrationsConnectionString, $"DROP ROLE IF EXISTS {role}");
+
+    private string DatabaseConnection(string database, string? username = null)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(postgres.MigrationsConnectionString) { Database = database };
+        if (username is not null)
+        {
+            builder.Username = username;
+            builder.Password = ProbePassword;
+        }
+
+        _issued.Add((database, builder.ConnectionString));
+        return builder.ConnectionString;
+    }
+
+    private static async Task ExecuteAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+}

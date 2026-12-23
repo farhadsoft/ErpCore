@@ -1,0 +1,101 @@
+# End of the month for the accountant
+
+## Purpose
+
+Check that the month's figures agree with each other before you pass them on. This page describes what the program does today. It is not accounting or tax advice.
+
+You need the **Accountant** or **Admin** role.
+
+**There is no period closing.** Nothing locks a month. A document dated inside the month can still be posted later. Run the checks again just before you pass the figures on.
+
+In the examples the month is December: first day 1 December, last day 31 December.
+
+## 1. Finish the documents
+
+The **Accountant** role cannot post stock documents or counts. Ask a person who can (for example the **Admin**) to do steps 1 and 2.
+
+1. Count stock and post the counts.
+2. Post every goods receipt, goods issue and transfer of the month. A stock document takes the date of the day you post it.
+3. Open **Sales > Sales documents** and filter by status **Draft**. Post the invoices and credit notes that belong to the month. **Post each one on the day it is dated, if you can** ([why](#where-a-difference-comes-from)).
+4. Record the payments that came in. Give each its real payment date.
+5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. The screen has no retry button: ask your administrator. An empty list does not mean that everything is in the journal: stock counts never appear here.
+
+## 2. Is the journal balanced?
+
+1. Open **Reports > Trial balance**. Leave the start of the period empty and set the end to the last day.
+2. In the **Total** row, **Debit** must equal **Credit**.
+
+Keep this result. You compare the balances of accounts 205 and 211 with it. The figure is in **Difference (debit − credit)**.
+
+## 3. What must agree
+
+Do the checks in this order. Account numbers are those of the Azerbaijani chart ([posting reference](posting-reference.md)).
+
+| # | Report | Must equal | In the trial balance |
+|---|---|---|---|
+| 1 | **Reports > Stock balances**, **Settings…** > **As of** = last day, no warehouse or product filter: **Total**, value | Account 205 | Period with no start, end = last day |
+| 2 | **Reports > Receivables**, **As of** = last day, no customer: **Total** row, **Total** column | Account 211 | Period with no start, end = last day |
+| 3 | **Reports > Sales analysis**, **From** and **To** = the month, no customer or product: **Total**, **Net** | Account 601, credit minus debit (the screen shows it with a minus) | The month only |
+| 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
+| 5 | **Sales > Payment receipts**, period = the month: the **Cash** payments added up | Account 221, **Debit** | The month only |
+| 6 | The same list: the **Bank** payments added up | Account 223, **Debit** | The month only |
+
+Notes:
+
+- With a start date the trial balance has no opening balance. That is right for checks 3 to 6. It is wrong for checks 1 and 2.
+- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. In the file the method reads `cash` or `bank`.
+- Account 531 grows with every goods receipt. Nothing clears it, because purchase invoices and supplier payments are not built. No report shows the same figure.
+- Account 701 is the cost of what was sold or issued. No report shows the same figure.
+- To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows at most 500 lines: choose a shorter period if it says so.
+
+## Reading the message above a report
+
+The Sales, Stock and Receivables reports compare one figure with the journal: sales **Net**, the stock value, the receivables total. **No message means that figure agrees.** VAT, payments and the trial balance are not compared. Do all the checks anyway. Only one message shows at a time, in this order:
+
+| Message | What to do |
+|---|---|
+| "N postings failed — see the ledger's posting failures" | Open **Reports > Posting failures**. |
+| "Posting in progress (N documents)" | Wait a moment and press **Generate**. |
+| "Sub-ledger and ledger differ by X" | The report minus the journal is X. See below. |
+| "X is in stock movements the ledger does not post itself (transfers, count adjustments)" | The figures agree, but stock has counts or transfers that wrote no entry. |
+
+While one of the first two shows, a difference is not shown. A customer, product or warehouse filter does not change the message: it is always about the whole report.
+
+## Where a difference comes from
+
+| Cause | What it touches | What you can do today |
+|---|---|---|
+| **Stock counts.** Posting a count changes stock and writes no journal entry. | Stock and account 205 | Explain it (below). There is no screen to enter the entry. |
+| **An invoice or credit note dated before the day it was posted**, across the month end. The journal takes the document's date. Stock moves on the day of posting. Example: dated 31 December, posted 2 January. | Stock and account 205, as of 31 December | Note the document and the cost of its goods (**Account card**, account 205). The difference disappears in reports as of the posting day or later. |
+| **A payment dated before its invoice's date**, across the month end. Example: invoice dated 2 January, payment dated 31 December. | Receivables: the report's total is higher than account 211 by that payment, as of 31 December. **No message shows.** | Note the payment. |
+| **A posting that failed or is still running** | Any check | See the message table above. |
+| **An entry reversed by hand** (API only). Only the journal changes. | Any check | Ask who reversed it. **Account card** shows the line. |
+
+**Warehouse transfers** write no journal entry, but they do not make a difference in the total: the value leaves one warehouse and arrives in the other. The journal has no warehouses, so only the total can be compared.
+
+### Explaining the stock difference from counts
+
+1. Open **Warehouse > Stock movements**. Leave the start of the period empty, set the end to the last day, and choose all warehouses.
+2. Download **XLSX**.
+3. In the file keep the rows where **Kind** is `count_adjustment`. Add up **Total cost**, with the signs.
+4. The sum should equal X in "Sub-ledger and ledger differ by X". It counts **all** counts since the beginning, not only this month's. A shortage gives a minus.
+5. If it does not equal X, look for the other causes in the table.
+
+## Not built yet
+
+- Closing or locking a period.
+- Opening balances and manual journal entries.
+- A VAT report or return.
+- Purchases, supplier payments, cash and bank documents.
+- Changing or cancelling a recorded payment.
+- A download of the trial balance or the account card. Use **Print**.
+
+## For developers
+
+`src/Modules/Reporting/ErpCore.Modules.Reporting/Infrastructure/ReportService.cs` (what is compared), `src/Web/erpcore-web/src/reporting/api.ts` `reconciliationBanner` (which message shows), `src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockQuery.cs` and `StockPostingService.cs` (stock dates), `src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs` (entries).
+
+## Related pages
+
+- [Reports](reports.md)
+- [Posting reference](posting-reference.md)
+- [Stock documents](stock-documents.md)

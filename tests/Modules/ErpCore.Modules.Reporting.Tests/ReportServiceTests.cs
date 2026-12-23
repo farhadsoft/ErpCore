@@ -335,13 +335,142 @@ public sealed class ReportServiceTests
         Assert.Equal(-5m, main.TotalFree);
     }
 
+    [Fact]
+    public async Task Kilograms_and_pieces_are_never_added()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations, goldUnit: "KGM");
+        var ct = TestContext.Current.CancellationToken;
+        Task<Result<StockReportView>> Stock(StockGrouping? grouping) =>
+            service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, grouping, WithReserved: true), ct);
+
+        var flat = (await Stock(null)).Value;
+        Assert.Equal("KGM", Assert.Single(flat.Rows, row => row.ProductId == Gold).Unit);
+        Assert.Equal("C62", Assert.Single(flat.Rows, row => row.ProductId == Widget).Unit);
+        Assert.Equal((null, null, null, null), (flat.TotalQuantity, flat.TotalReserved, flat.TotalFree, flat.TotalUnit));
+        Assert.Equal(550.07m, flat.TotalValue);
+
+        var byWarehouse = (await Stock(StockGrouping.Warehouse)).Value;
+        Assert.Null(byWarehouse.TotalQuantity);
+        var branch = Assert.Single(byWarehouse.Groups!, group => group.Id == Branch);
+        Assert.Equal((null, null, null, null), (branch.Quantity, branch.Reserved, branch.Free, branch.Unit));
+        // A group of one unit keeps its total.
+        var none = Assert.Single(byWarehouse.Groups!, group => group.Id is null);
+        Assert.Equal((0m, 1m, "C62"), (none.Quantity, none.Reserved, none.Unit));
+
+        var byProduct = (await Stock(StockGrouping.Product)).Value;
+        var widget = Assert.Single(byProduct.Groups!, group => group.Id == Widget);
+        Assert.Equal((5m, "C62"), (widget.Quantity, widget.Unit));
+        Assert.Null(byProduct.TotalQuantity);
+
+        var table = ReportTables.Stock(flat);
+        Assert.Equal(["Product", "Quantity", "Unit", "Value", "Reserved", "Free"], table.Columns.Select(column => column.Header));
+    }
+
+    [Theory]
+    [InlineData("Customer")]
+    [InlineData("Period")]
+    [InlineData("Product")]
+    public async Task Sales_add_a_quantity_only_within_one_unit(string by)
+    {
+        var grouping = Enum.Parse<SalesGrouping>(by);
+        var lines = new[]
+        {
+            Line(Invoice, Customer, 100m) with { ProductId = Widget, Quantity = 2m },
+            Line(Invoice, Customer, 50m) with { ProductId = Gold, Quantity = 3m, UnitCode = "KGM" },
+        };
+        var query = new SalesReportQuery(From, To, grouping, null, null, ReportingLimits.PageSize, null);
+        var ct = TestContext.Current.CancellationToken;
+
+        var mixed = (await Service(posting: [], failures: [], lines: lines).SalesAsync(query, ct)).Value;
+        Assert.Equal((null, null), (mixed.Totals.Quantity, mixed.Totals.Unit));
+        if (grouping == SalesGrouping.Product)
+        {
+            Assert.Equal([(2m, "C62"), (3m, "KGM")], mixed.Rows.Select(row => (row.Quantity!.Value, row.Unit!)));
+        }
+        else
+        {
+            var row = Assert.Single(mixed.Rows);
+            Assert.Equal((null, null), (row.Quantity, row.Unit));
+        }
+
+        var oneUnit = lines.Select(line => line with { UnitCode = "C62" }).ToArray();
+        var same = (await Service(posting: [], failures: [], lines: oneUnit).SalesAsync(query, ct)).Value;
+        Assert.Equal((5m, "C62"), (same.Totals.Quantity, same.Totals.Unit));
+    }
+
+    [Fact]
+    public async Task A_product_sold_in_two_units_has_no_quantity_total()
+    {
+        // The card said pieces at the first sale and kilograms at the second; the card today says pieces.
+        var lines = new[]
+        {
+            Line(Invoice, Customer, 100m) with { ProductId = Widget, Quantity = 10m },
+            Line(Invoice, Customer, 50m) with { ProductId = Widget, Quantity = 5m, UnitCode = "KGM" },
+        };
+
+        var report = (await Service(posting: [], failures: [], lines: lines).SalesAsync(
+            new SalesReportQuery(From, To, SalesGrouping.Product, null, null, ReportingLimits.PageSize, null),
+            TestContext.Current.CancellationToken)).Value;
+
+        var row = Assert.Single(report.Rows);
+        Assert.Equal((null, null), (row.Quantity, row.Unit));
+        Assert.Equal((null, null), (report.Totals.Quantity, report.Totals.Unit));
+
+        var table = ReportTables.Sales(report);
+        Assert.Equal((string.Empty, string.Empty), (table.Rows[0][4].Text, table.Rows[0][5].Text));
+        Assert.Equal((string.Empty, string.Empty), (table.Totals![4].Text, table.Totals[5].Text));
+    }
+
+    [Theory]
+    [InlineData("Customer")]
+    [InlineData("Period")]
+    [InlineData("Product")]
+    public async Task A_price_change_in_another_unit_does_not_blank_the_quantity(string by)
+    {
+        // Sold in pieces; the price change is on an older invoice in kilograms, and carries no quantity.
+        var lines = new[]
+        {
+            Line(Invoice, Customer, 100m) with { ProductId = Widget, Quantity = 10m },
+            PriceChange(20m) with { UnitCode = "KGM" },
+        };
+
+        var report = (await Service(posting: [], failures: [], lines: lines).SalesAsync(
+            new SalesReportQuery(From, To, Enum.Parse<SalesGrouping>(by), null, null, ReportingLimits.PageSize, null),
+            TestContext.Current.CancellationToken)).Value;
+
+        var row = Assert.Single(report.Rows);
+        Assert.Equal((10m, "C62", 80m), (row.Quantity, row.Unit, row.Net));
+        Assert.Equal((10m, "C62", 80m), (report.Totals.Quantity, report.Totals.Unit, report.Totals.Net));
+    }
+
+    [Theory]
+    [InlineData("KGM", "KGM")]
+    [InlineData("C62", null)]
+    public async Task A_row_of_price_changes_only_has_zero_quantity_and_a_unit_only_when_they_share_it(string second, string? unit)
+    {
+        var lines = new[]
+        {
+            PriceChange(20m) with { UnitCode = "KGM" },
+            PriceChange(5m) with { UnitCode = second },
+        };
+
+        var report = (await Service(posting: [], failures: [], lines: lines).SalesAsync(
+            new SalesReportQuery(From, To, SalesGrouping.Product, null, null, ReportingLimits.PageSize, null),
+            TestContext.Current.CancellationToken)).Value;
+
+        var row = Assert.Single(report.Rows);
+        Assert.Equal((0m, unit), (row.Quantity, row.Unit));
+        Assert.Equal((0m, unit), (report.Totals.Quantity, report.Totals.Unit));
+    }
+
     private static ReportService Service(
         IReadOnlyList<Guid> posting,
         IReadOnlyList<Guid> failures,
         IReadOnlyList<PostedLineInfo>? lines = null,
         decimal ledgerCredit = 0m,
         IReadOnlyList<StockAsOfRow>? stock = null,
-        IReadOnlyList<ReservationInfo>? reserved = null) =>
+        IReadOnlyList<ReservationInfo>? reserved = null,
+        string? goldUnit = null) =>
         new(
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
             new FakeStock(stock ?? []),
@@ -349,7 +478,7 @@ public sealed class ReportServiceTests
             new FakeReceivables(),
             new FakeLedger(posting, failures, ledgerCredit),
             new FakeParties(),
-            new FakeProducts(),
+            new FakeProducts(goldUnit),
             new FakeProfiles(),
             new FakeReservations(reserved ?? []));
 
@@ -357,7 +486,10 @@ public sealed class ReportServiceTests
         new(From, To, SalesGrouping.Customer, null, null, limit, null);
 
     private static PostedLineInfo Line(Guid invoice, Guid customer, decimal net) =>
-        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN");
+        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN", "C62");
+
+    private static PostedLineInfo PriceChange(decimal net) =>
+        Line(Guid.NewGuid(), Customer, net) with { Kind = SalesDocumentKinds.CreditNote, ProductId = Widget, Quantity = 0m };
 
     private sealed class FakeSales(IReadOnlyList<PostedLineInfo> lines, IReadOnlyList<Guid> posting) : ISalesInvoiceQuery
     {
@@ -441,7 +573,7 @@ public sealed class ReportServiceTests
             Task.FromResult<IReadOnlyList<PartySearchHit>>([]);
     }
 
-    private sealed class FakeProducts : IProductQuery
+    private sealed class FakeProducts(string? goldUnit) : IProductQuery
     {
         public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(true);
 
@@ -452,6 +584,9 @@ public sealed class ReportServiceTests
 
         public Task<IReadOnlyDictionary<Guid, string>> GetKindsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, _ => ProductKinds.Goods));
+
+        public Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Gold && goldUnit is not null ? goldUnit : "C62"));
 
         public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ProductSearchHit>>([]);
@@ -479,6 +614,7 @@ public sealed class ReportServiceTests
                 null,
                 null,
                 null,
-                true));
+                true,
+                "Europe/Warsaw"));
     }
 }

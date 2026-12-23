@@ -3,18 +3,23 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
+using ErpCore.SharedKernel;
 
 namespace ErpCore.IntegrationTests.Reporting;
 
 /// <summary>
-/// A stock movement belongs to the UTC day it happened on, which is the day the ledger posts it: a receipt at 23:59 is in one day's
-/// stock and one at 00:01 the next in the other's. The host's clock is set to 23:59 UTC today and moved two minutes, so the assertion is
+/// A stock movement belongs to the company's day it happened on (GH #53), which is the day the ledger posts it: a receipt at 23:59 is
+/// in one day's stock and one at 00:01 the next in the other's. The host's clock is set to 23:59 in Warsaw today and moved two minutes, so the assertion is
 /// the calendar rule itself and not the wall clock of the run. The date is today rather than a past one because the browser's cookie jar
 /// checks a cookie's expiry against the real clock, and a session dated last January would already be expired.
 /// </summary>
 public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
-    private static readonly DateOnly Boundary = DateOnly.FromDateTime(DateTime.UtcNow);
+    /// <summary>
+    /// The company's today, not the UTC date: that one is yesterday in Warsaw after midnight, and a host clock an hour behind the real
+    /// one hands out cookies that are already expired.
+    /// </summary>
+    private readonly DateOnly _boundary = CompanyTime.Today(DateTimeOffset.UtcNow, "Europe/Warsaw");
 
     private BffHarness _host = null!;
 
@@ -26,7 +31,7 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
     {
         _host = new BffHarness(
             postgres,
-            now: new DateTimeOffset(Boundary.ToDateTime(new TimeOnly(23, 59)), TimeSpan.Zero));
+            now: CompanyTime.StartOfDayUtc(_boundary.AddDays(1), "Europe/Warsaw").AddMinutes(-1));
         await _host.InitializeAsync();
         _sales = SalesHarness.OnHost(_host, "stock-date");
         await _sales.InitializeAsync();
@@ -39,7 +44,7 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
     }
 
     [Fact]
-    public async Task A_receipt_at_2359_utc_belongs_to_that_day_and_one_two_minutes_later_to_the_next()
+    public async Task A_receipt_at_2359_company_time_belongs_to_that_day_and_one_two_minutes_later_to_the_next()
     {
         var warehouse = await _sales.CreateWarehouseAsync();
         var product = await _sales.CreateProductAsync("P-1");
@@ -48,12 +53,12 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
         _host.Clock.Advance(TimeSpan.FromMinutes(2));
         await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 5m, 1.30m));
 
-        var january = await ReadAsync($"/api/reporting/stock?asOf={Boundary:yyyy-MM-dd}");
+        var january = await ReadAsync($"/api/reporting/stock?asOf={_boundary:yyyy-MM-dd}");
         var januaryRow = Assert.Single(january.GetProperty("rows").EnumerateArray());
         Assert.Equal(10m, Amount(januaryRow, "quantity"));
         Assert.Equal(10.00m, Amount(januaryRow, "value"));
 
-        var february = await ReadAsync($"/api/reporting/stock?asOf={Boundary.AddDays(1):yyyy-MM-dd}");
+        var february = await ReadAsync($"/api/reporting/stock?asOf={_boundary.AddDays(1):yyyy-MM-dd}");
         var februaryRow = Assert.Single(february.GetProperty("rows").EnumerateArray());
         Assert.Equal(15m, Amount(februaryRow, "quantity"));
         Assert.Equal(16.50m, Amount(februaryRow, "value"));
@@ -68,7 +73,7 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
         await _sales.TrackedAsync(() => _sales.ReceiveAsync(main, product, 10m, 1.10m));
         await _sales.TrackedAsync(() => _sales.ReceiveAsync(branch, product, 3m, 2.05m));
 
-        var day = $"asOf={Boundary:yyyy-MM-dd}";
+        var day = $"asOf={_boundary:yyyy-MM-dd}";
         var flat = await ReadAsync($"/api/reporting/stock?{day}");
         var split = await ReadAsync($"/api/reporting/stock?{day}&groupBy=warehouse");
 
@@ -95,14 +100,14 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
         Assert.Equal(System.Net.HttpStatusCode.OK, export.StatusCode);
         var csv = System.Text.Encoding.UTF8.GetString((await export.Content.ReadAsByteArrayAsync(Ct))[3..]);
         var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        Assert.Equal("Warehouse,Product,Quantity,Value,Reserved,Free", lines[0]);
+        Assert.Equal("Warehouse,Product,Quantity,Unit,Value,Reserved,Free", lines[0]);
         Assert.Contains(lines, line => line.StartsWith("Warehouse BRANCH,", StringComparison.Ordinal) && line.Contains(",6.15,", StringComparison.Ordinal));
         Assert.DoesNotContain("Warehouse MAIN", csv, StringComparison.Ordinal);
         Assert.StartsWith("Total,", lines[^1], StringComparison.Ordinal);
         Assert.Contains(",6.15,", lines[^1], StringComparison.Ordinal);
 
         // A past date reads as of that date: nothing had been received the day before.
-        var before = await ReadAsync($"/api/reporting/stock?asOf={Boundary.AddDays(-1):yyyy-MM-dd}&groupBy=warehouse");
+        var before = await ReadAsync($"/api/reporting/stock?asOf={_boundary.AddDays(-1):yyyy-MM-dd}&groupBy=warehouse");
         Assert.Empty(before.GetProperty("rows").EnumerateArray());
         Assert.Empty(before.GetProperty("groups").EnumerateArray());
 
@@ -113,7 +118,7 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
     private async Task<JsonElement> ReadAsync(string path)
     {
         var response = await _sales.Client.GetAsync(path, Ct);
-        Assert.True(response.IsSuccessStatusCode, $"{path} answered {(int) response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+        Assert.True(response.IsSuccessStatusCode, $"{path} answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
         return await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
     }
 

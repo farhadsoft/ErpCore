@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatQuantity } from '../i18n/format'
-import { message } from '../i18n/locale'
+import { message, type MessageKey } from '../i18n/locale'
+import { quantityText } from '../reporting/quantityText'
 import { listShortages, type AvailabilityLine } from '../sales/api'
 
 /**
  * Warns that a stored draft invoice asks for more than is free in its warehouse. It only warns: nothing is blocked,
  * and a user who may not read stock sees nothing. It asks once per mount: the form unmounts it while there are unsaved changes.
+ *
+ * Two cases (GH #814): the warehouse holds less than the document asks, or it holds enough but other documents reserved part
+ * of it. `unitOf` is the form's: the server's lines carry no unit.
  */
-export function AvailabilityWarning({ invoiceId }: { invoiceId: string }) {
+export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; unitOf: (productId: string) => string | null }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const [lines, setLines] = useState<AvailabilityLine[]>([])
@@ -24,23 +27,44 @@ export function AvailabilityWarning({ invoiceId }: { invoiceId: string }) {
   }, [invoiceId])
 
   if (lines.length === 0) return null
-  const count = (quantity: string) => formatQuantity(quantity, format)
-  return (
-    <div role="status" className="availability-warning">
-      <p>{intl.formatMessage(message('form.availability.title'))}</p>
-      <ul>
-        {lines.map((line) => (
+  const text = (key: MessageKey) => intl.formatMessage(message(key))
+  const short = lines.filter((line) => Number(line.onHand) < Number(line.requested))
+  const reserved = lines.filter((line) => !short.includes(line))
+  const items = (key: MessageKey, found: AvailabilityLine[]) => (
+    <ul>
+      {found.map((line) => {
+        const figure = (quantity: string) => quantityText(intl, format, quantity, unitOf(line.productId))
+        return (
           <li key={line.productId}>
-            {intl.formatMessage(message('form.availability.line'), {
+            {intl.formatMessage(message(key), {
               product: line.productName,
-              requested: count(line.requested),
-              free: count(line.free),
-              onHand: count(line.onHand),
-              reserved: count(line.reservedByOthers),
+              onHand: figure(line.onHand),
+              requested: figure(line.requested),
+              reserved: figure(line.reservedByOthers),
             })}
           </li>
-        ))}
-      </ul>
+        )
+      })}
+    </ul>
+  )
+  return (
+    <div role="status" className="availability-warning">
+      {short.length > 0 && (
+        <div className="warning-group">
+          <p className="warning-title">{text('form.availability.short.title')}</p>
+          {items('form.availability.short.line', short)}
+          <p>
+            {text('form.availability.short.outcome')} {text('form.availability.next')}
+          </p>
+        </div>
+      )}
+      {reserved.length > 0 && (
+        <div className="warning-group">
+          <p className="warning-title">{text('form.availability.reserved.title')}</p>
+          {items('form.availability.reserved.line', reserved)}
+          <p>{text('form.availability.reserved.outcome')}</p>
+        </div>
+      )}
     </div>
   )
 }

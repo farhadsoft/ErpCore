@@ -26,9 +26,11 @@ function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 }
 
-export function periodRange(choice: PeriodChoice, today: Date = new Date()): PeriodRange {
-  const year = today.getFullYear()
-  const month = today.getMonth()
+/** `today` is the company's (`yyyy-MM-dd`); while it is not known a preset leaves both sides open. */
+export function periodRange(choice: PeriodChoice, today: string): PeriodRange {
+  if (choice.kind === 'preset' && !today) return { from: null, to: null }
+  const year = Number(today.slice(0, 4))
+  const month = Number(today.slice(5, 7)) - 1
   switch (choice.kind) {
     case 'all':
       return { from: null, to: null }

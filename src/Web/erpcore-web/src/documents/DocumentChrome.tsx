@@ -62,7 +62,7 @@ export function FormButton({
   const className = primary ? 'journal-button primary' : shortcut === 'close' ? 'journal-button close-link' : 'journal-button'
   if (offReason) {
     return (
-      <SoonButton className={className} reason={offReason}>
+      <SoonButton className={className} reason={offReason} offKey={shortcut && SHORTCUTS[shortcut].aria}>
         {text}
       </SoonButton>
     )
@@ -81,7 +81,7 @@ export const inForm = (form: RefObject<HTMLElement | null>, target: EventTarget 
   target === document.body || (target instanceof Node && form.current?.contains(target) === true)
 
 /**
- * Ctrl+Enter, Ctrl+S and Esc. Ctrl+Enter only asks the same question the button asks, and Enter alone does nothing. A key with
+ * Ctrl+Enter, Ctrl+S and Esc. A button that is off says why when its key is pressed (GH #820). Ctrl+Enter only asks the same question the button asks, and Enter alone does nothing. A key with
  * no action here is left to the browser; Ctrl+S is taken even when nothing is to be saved, so the page is never "saved".
  */
 export function useDocumentKeys(
@@ -93,6 +93,13 @@ export function useDocumentKeys(
     if (event.ctrlKey) {
       // A Cyrillic layout gives another letter for the same key.
       const isSave = event.key.toLowerCase() === 's' || (event.code === 'KeyS' && !/^[a-z]$/i.test(event.key))
+      const off = form.current?.querySelector<HTMLElement>(
+        `[data-off-key="${event.key === 'Enter' ? SHORTCUTS.postClose.aria : isSave ? SHORTCUTS.save.aria : ''}"]`,
+      )
+      if (off) {
+        if (!event.repeat) off.click()
+        return true
+      }
       const action = event.key === 'Enter' ? actions.postClose : isSave ? actions.save : undefined
       if (!action) return false
       if (!event.repeat) action()

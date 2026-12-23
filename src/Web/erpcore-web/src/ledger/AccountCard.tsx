@@ -5,13 +5,14 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { PeriodPopover } from '../journal/JournalFilters'
-import { ALL_TIME, periodRange, type PeriodChoice } from '../journal/period'
+import { ALL_TIME, type PeriodChoice } from '../journal/period'
 import { ReportFrame } from '../reporting/ReportFrame'
 import { CARD_LIMIT, getAccountCard, getEntry, listAccounts } from './api'
 import { ReadFailure } from './ReadFailure'
 import { sourceTypeName } from './sourceType'
 import { useRead } from './useRead'
 import { EmptyState, Skeleton } from '../components/states'
+import { usePeriodRange } from '../today'
 
 /**
  * The account card: every journal line of one account in a period, oldest first, and the whole entry behind each one.
@@ -24,7 +25,7 @@ export function AccountCard() {
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
   const [entryId, setEntryId] = useState<string | null>(null)
 
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
   const backwards = range.from !== null && range.to !== null && range.from > range.to
   const accounts = useRead('accounts', listAccounts)
   const card = useRead(code === '' || backwards ? null : JSON.stringify([code, range]), (signal) =>
@@ -49,7 +50,7 @@ export function AccountCard() {
       }}
       parameters={
         <>
-          <label>
+          <label className="account-pick">
             {label('movements.account')}
             <select value={code} onChange={(event) => setCode(event.target.value)}>
               <option value="">{label('accountCard.choose')}</option>

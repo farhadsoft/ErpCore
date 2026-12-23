@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
+import { ProductName } from '../catalog/ProductName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatAmount, formatDate, formatQuantity } from '../i18n/format'
+import { formatAmount, formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { getJson, withQuery, type Movement } from '../journal/api'
 import { useReason } from '../journal/useJournal'
-import { useRecordNames } from '../metadata/useRecordNames'
+import { useRecordSummaries } from '../metadata/useRecordNames'
+import { quantityText } from '../reporting/quantityText'
 import { DocumentDialog } from './DocumentDialog'
 
 type Entry = {
@@ -95,7 +97,7 @@ export function MovementsDialog({
     return answer.items
   })
   const stock = useRows<Movement>((signal) => stockOf(sourceType, sourceId, signal))
-  const products = useRecordNames('product', stock && 'rows' in stock ? stock.rows.map((row) => row.productId) : [])
+  const products = useRecordSummaries('product', stock && 'rows' in stock ? stock.rows.map((row) => row.productId) : [])
   const missing = intl.formatMessage(message('sales.missing'))
   const label = (key: MessageKey) => intl.formatMessage(message(key))
 
@@ -128,32 +130,43 @@ export function MovementsDialog({
         }
       </Section>
       <Section title="movements.stock" loaded={stock}>
-        {(rows) => (
-          <table className="document-lines movements">
-            <thead>
-              <tr>
-                <th>{label('journal.column.movement')}</th>
-                <th>{label('journal.column.product')}</th>
-                <th>{label('journal.column.warehouse')}</th>
-                <th className="amount">{label('journal.column.quantity')}</th>
-                <th className="amount">{label('journal.column.totalCost')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{label(KINDS[row.kind])}</td>
-                  <td>{products[row.productId] || missing}</td>
-                  <td>{row.warehouseName || missing}</td>
-                  <td className="amount">{formatQuantity(row.quantity, format)}</td>
-                  <td className="amount">
-                    <MoneyText amount={row.totalCost.amount} currency={row.totalCost.currency} />
-                  </td>
+        {(rows) => {
+          // The server leaves the costs out for a user it does not show them to. On a phone each movement is a block
+          // (phone.css), so every cell says what it is.
+          const withCost = rows.some((row) => row.totalCost !== undefined)
+          return (
+            <table className="document-lines movements stock-movements">
+              <thead>
+                <tr>
+                  <th>{label('journal.column.movement')}</th>
+                  <th>{label('journal.column.product')}</th>
+                  <th>{label('journal.column.warehouse')}</th>
+                  <th className="amount">{label('journal.column.quantity')}</th>
+                  {withCost && <th className="amount">{label('journal.column.totalCost')}</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td data-label={label('journal.column.movement')}>{label(KINDS[row.kind])}</td>
+                    <td data-card="title">
+                      <ProductName product={products[row.productId]} />
+                    </td>
+                    <td data-label={label('journal.column.warehouse')}>{row.warehouseName || missing}</td>
+                    <td className="amount" data-label={label('journal.column.quantity')}>
+                      {quantityText(intl, format, row.quantity, products[row.productId]?.unit ?? null)}
+                    </td>
+                    {withCost && (
+                      <td className="amount" data-label={label('journal.column.totalCost')}>
+                        {row.totalCost ? <MoneyText amount={row.totalCost.amount} currency={row.totalCost.currency} /> : missing}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        }}
       </Section>
       <div className="modal-actions">
         <button type="button" className="journal-button" onClick={onClose}>

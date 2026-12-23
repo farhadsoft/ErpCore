@@ -40,13 +40,15 @@ export const COMPANY_FIELDS = [
   'phone',
 ] as const satisfies ReadonlyArray<keyof Company>
 
-export async function getCompany(signal?: AbortSignal): Promise<{ company: Company; hasLogo: boolean }> {
-  const body = await getJson<Partial<Record<keyof Company, string | null>> & { hasLogo?: boolean }>(
-    '/api/identity/company',
-    signal,
-  )
+/** `baseCurrency` is set when the company is created and no request changes it, so it is not part of the form. */
+export async function getCompany(
+  signal?: AbortSignal,
+): Promise<{ company: Company; hasLogo: boolean; baseCurrency: string }> {
+  const body = await getJson<
+    Partial<Record<keyof Company, string | null>> & { hasLogo?: boolean; baseCurrency?: string | null }
+  >('/api/identity/company', signal)
   const company = Object.fromEntries(COMPANY_FIELDS.map((field) => [field, body[field] ?? ''])) as Company
-  return { company, hasLogo: body.hasLogo === true }
+  return { company, hasLogo: body.hasLogo === true, baseCurrency: body.baseCurrency ?? '' }
 }
 
 /** The whole profile; an empty box is sent as no value. */
@@ -130,4 +132,12 @@ export const getInventorySettings = (signal?: AbortSignal) =>
 export async function saveInventorySettings(settings: InventorySettings): Promise<InventorySettings> {
   const response = await put('/api/inventory/settings', settings)
   return (await response.json()) as InventorySettings
+}
+
+export function getCalendar(signal?: AbortSignal): Promise<{ timeZone: string; today: string }> {
+  return getJson<{ timeZone: string; today: string }>('/api/identity/company/calendar', signal)
+}
+
+export async function saveTimeZone(timeZone: string): Promise<void> {
+  await put('/api/identity/company/time-zone', { timeZone })
 }

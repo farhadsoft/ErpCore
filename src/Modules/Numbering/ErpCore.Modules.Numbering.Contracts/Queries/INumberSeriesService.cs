@@ -11,6 +11,7 @@ public interface INumberSeriesService
     /// that saves the document) and never commits or rolls it back, so a failed save releases the number again and leaves no gap.
     /// A series that does not exist for the current tenant and year is an expected failure, reported as the error code
     /// <c>numbering.series_not_found</c>; it consumes no number and leaves the transaction untouched.
+    /// So is a year outside 2000 to 9999: <c>numbering.year_invalid</c>.
     /// </summary>
     Task<Result<string>> NextAsync(string seriesCode, int year, DbTransaction transaction, CancellationToken cancellationToken);
 

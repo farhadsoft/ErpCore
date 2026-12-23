@@ -6,8 +6,8 @@ using System.Text.RegularExpressions;
 using ErpCore.Api.Bff;
 using ErpCore.Infrastructure.Hosting;
 using ErpCore.Infrastructure.Tenancy;
-using ErpCore.SharedKernel;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace ErpCore.Api.Demo;
@@ -360,7 +360,8 @@ internal sealed partial class DemoSeeder(
 
     private static decimal PriceOf(string code) => DemoPlan.Products.Single(product => product.Code == code).Price;
 
-    private DateOnly Today() => DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+    // The seeded company set no time zone, so its date is its country's (GH #53).
+    private DateOnly Today() => CompanyTime.Today(clock.UtcNow, CompanyTime.DefaultZone(profile.Country));
 
     private async Task<IReadOnlyList<PostedInvoice>> CreateInvoicesAsync(HttpClient client, DemoMasterData master, CancellationToken cancellationToken)
     {

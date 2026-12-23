@@ -172,9 +172,11 @@ ErpCore itself is AGPL-3.0 with the plugin exception (LICENSE, LICENSE-EXCEPTION
 | npm | aria-hidden | 1.2.6 | MIT | Anton Korzunov |
 | npm | client-only | 0.0.1 | MIT |  |
 | npm | clsx | 2.1.1 | MIT | Luke Edwards |
+| npm | core-js (bundled inside pdfjs-dist) | 3.51.0 | MIT | Denis Pushkarev, CoreJS Company |
 | npm | csstype | 3.2.4 | MIT | Fredrik Nicol |
 | npm | idb | 7.1.1 | ISC | Jake Archibald |
 | npm | intl-messageformat | 12.2.1 | BSD-3-Clause | Eric Ferraiuolo |
+| npm | pdfjs-dist | 6.5.438 | Apache-2.0 | Mozilla Foundation |
 | npm | react | 19.3.1 | MIT |  |
 | npm | react-aria | 3.53.1 | Apache-2.0 |  |
 | npm | react-aria-components | 1.22.1 | Apache-2.0 |  |

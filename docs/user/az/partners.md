@@ -4,7 +4,7 @@
 
 Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya baxmaq. Şəkillər AZ demo şirkəti "Nümunə Ticarət MMC" (AZN, VÖEN 1234567891) üzərində, `admin@demo.example.com` (Admin) sessiyası ilə çəkilib; bütün partnyor məlumatları uydurmadır və demo məlumatlardan gəlir.
 
-**Dil qeydi:** forma, sahə adları, siyahının üstündəki düymələr və saxlamadan imtina mesajlarının çoxu **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Tərcüməsi olmayan server mesajları ingiliscədir. Şəkillər ingilis dilindəki ekranı göstərir.
+**Dil qeydi:** forma, sahə adları, siyahının üstündəki düymələr və saxlamadan imtina mesajlarının çoxu **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Tərcüməsi olmayan server mesajları ingiliscədir.
 
 ## İlkin şərtlər
 
@@ -14,11 +14,11 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
 ## Addımlar
 
-1. **Satış > Müştərilər** bəndini açın. Müştəri kataloqu düymələr sırası və "n qeyd" sayı ilə açılır; boş şirkətdə "No records yet." ("Hələ qeyd yoxdur") yazılır.
+1. **Satış > Müştərilər** bəndini açın. Müştəri kataloqu düymələr sırası və "n qeyd" sayı ilə açılır; boş şirkətdə "Hələ qeyd yoxdur." yazılır.
 
    ![](../img/partners/01-customer-list.png)
 
-2. **"+ Yarat" düyməsini basın.** Forma açılır, başlıq "Yeni Müştəri"-dir. Sahələr: **Ad**, **Növ** (Fiziki şəxs / Hüquqi şəxs), **VÖEN**, **Ölkə** (Azərbaycan, Polşa, Ukrayna, Almaniya), **E-poçt**, **Telefon**, **Kredit limiti** (məbləğ + valyuta). Kartda sahələr sütunlarla göstərilir, şirkətinizin əlavə etdiyi sahələr isə "Əlavə sahələr" altındadır. Nümunə: `Xəzər Təchizat MMC`, Hüquqi şəxs, VÖEN `2345678912`, Azərbaycan (e-poçt, telefon və kredit limiti məcburi deyil):
+2. **"Yarat" düyməsini basın.** Forma açılır, başlıq "Yeni Müştəri"-dir. Sahələr: **Ad**, **Növ** (Fiziki şəxs / Hüquqi şəxs), **VÖEN**, **Ölkə** (Azərbaycan, Polşa, Ukrayna, Almaniya), **E-poçt**, **Telefon**, **Kredit limiti** (məbləğ + valyuta). Kartda sahələr sütunlarla göstərilir, şirkətinizin əlavə etdiyi sahələr isə "Əlavə sahələr" altındadır. Nümunə: `Nərgiz Bağ MMC`, Hüquqi şəxs, VÖEN `4567891234`, Azərbaycan (e-poçt, telefon və kredit limiti məcburi deyil):
 
    ![](../img/partners/02-customer-new.png)
 
@@ -34,14 +34,14 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
    ![](../img/partners/05-customer-edit.png)
 
-6. **Təchizatçılar.** **Alış > Təchizatçılar** bəndini açın. Təchizatçıda kredit limiti sahəsi yoxdur. Şəkildə `Şəfəq Logistika MMC`, VÖEN `3456789123` görünür: bu müştəri **Təchizatçı kimi əlavə et** düyməsi ilə təchizatçı da edilib:
+6. **Təchizatçılar.** **Alış > Təchizatçılar** bəndini açın. Təchizatçıda kredit limiti sahəsi yoxdur. Müştəri kartındakı **Təchizatçı kimi əlavə et** düyməsi həmin partnyoru təchizatçı da edir. Şəkildə demo təchizatçıları görünür:
 
    ![](../img/partners/06-supplier-list.png)
 
-7. **Siyahının üstündəki düymələr.** **Yarat** (Ins) boş forma açır. **Kopyala** (F9) seçilmiş qeyddən doldurulmuş yeni forma açır (VÖEN-i ayrıca yazın). **Aç** (F2) seçilmiş qeydi açır. Partnyorlarda başqa əməliyyat yoxdur.
-8. **Partnyoru arxivləmək.** Onu açın, **Aktiv** işarəsini götürün və "Yadda saxla" basın. Sətir siyahıda qalır, üstündən xətt çəkilir və "Silinməyə işarəli" etiketi alır. Bərpa etmək üçün **Aktiv**-i yenidən işarələyin. Yeni partnyor həmişə aktiv yaranır. Həm müştəri, həm təchizatçı olan şirkətin bir ümumi işarəsi var.
+7. **Siyahının üstündəki düymələr.** **Yarat** (Ins) boş forma açır. **Kopyala** (F9) seçilmiş qeyddən doldurulmuş yeni forma açır (VÖEN-i ayrıca yazın). **Aç** (F2) seçilmiş qeydi açır. Partnyorlarda başqa əməliyyat yoxdur. `parties.write` icazəsi olmadıqda siyahıda **Yarat** və **Kopyala**, kartda isə **Kopyala** yoxdur.
+8. **Partnyoru arxivləmək.** Onu açın, **Aktiv** işarəsini götürün və "Yadda saxla" basın. Sətir siyahıda qalır və **Aktiv** sütunu boş olur; üstündən xətt çəkilmir və etiket almır. Bərpa etmək üçün **Aktiv**-i yenidən işarələyin. Yeni partnyor həmişə aktiv yaranır. Həm müştəri, həm təchizatçı olan şirkətin bir ümumi işarəsi var.
 
-Siyahıda hər səhifədə 25 qeyd göstərilir, səhifələmə "Previous" / "Next" düymələri ilədir; başlıqlara klikləməklə sıralama dəyişir.
+Siyahıda hər səhifədə 25 qeyd göstərilir, səhifələmə "Əvvəlki" / "Növbəti" düymələri ilədir; başlıqlara klikləməklə sıralama dəyişir.
 
 ## Partnyor kartı
 
@@ -59,7 +59,7 @@ Yadda saxlanmış müştərini və ya təchizatçını açın: formanın altınd
 
 - **Ünvanlar** üzərində **Əlavə et** (Ins): **Növ** seçin (Hüquqi, Çatdırılma və ya Hesab-faktura), **Küçə və bina**, **Şəhər**, **Poçt indeksi** və **Ölkə kodu** (2 hərf, partnyorun ölkəsindən doldurulur) yazın və yadda saxlayın. **Ünvanın ikinci sətri** məcburi deyil. **Bu növün əsas ünvanı** eyni növün əvvəlki əsas ünvanını əvəz edir.
 - **Əlaqə şəxsləri** üzərində **Əlavə et** (Ins): **Ad** məcburidir; **Vəzifə**, **E-poçt** və **Telefon** məcburi deyil.
-- Hər cədvəlin üzərindəki **Dəyiş** (F2 və ya Enter) və **Sil** (Del) seçdiyiniz sətrə aiddir. **Sil** əvvəlcə soruşur. Yazılmış dəyərləri olan pəncərə bağlananda da soruşulur.
+- Hər cədvəlin üzərindəki **Dəyiş** (F2 və ya Enter) və **Sil** (Del) seçdiyiniz sətrə aiddir. **Sil** əvvəlcə soruşur. Yazılmış dəyərləri olan pəncərə bağlananda da soruşulur. Onlar boz olanda cədvəlin altındakı sətir səbəbi yazır: "Əvvəlcə sətri seçin", boş cədvəldə isə "Əvvəlcə ünvan əlavə edin" / "Əvvəlcə əlaqə şəxsi əlavə edin".
 
 Dəyişiklik üçün `parties.write` icazəsi lazımdır. İcazə olmadıqda (məsələn, Anbar rolu) siyahılar görünür, yadda saxlama və silmə isə icazə olmadığı barədə mesajla rədd edilir.
 
@@ -69,9 +69,9 @@ Bir şirkət bir partnyor olaraq qalır. Yadda saxlanmış müştəridə kartın
 
 ## Partnyor qrupları
 
-Siyahının yanındakı **Qruplar** panelində müştəri və təchizatçılar üçün bir ümumi qrup ağacı görünür (ən çox 5 səviyyə). Qrup yaratmaq və dəyişmək üçün `parties.write` icazəsi lazımdır; icazə olmasa, server dəyişikliyi rədd edir. **Hamısı** bütün siyahını, qrupsuzları da göstərir; qrupu basanda onun və alt qruplarının partnyorları görünür. Axtarış seçilmiş qrupun daxilində işləyir, **CSV** və **XLSX** də süzülmüş siyahını yükləyir. Bu fayllarda **Qrup** sütununda qrupun adı yazılır; qrupsuz partnyorda bu xana boş qalır. Ağacda yuxarı və aşağı ox düymələri ilə hərəkət etmək olar.
+Siyahının yanındakı **Qruplar** panelində müştəri və təchizatçılar üçün bir ümumi qrup ağacı görünür (ən çox 5 səviyyə). Qrup yaratmaq və dəyişmək üçün `parties.write` icazəsi lazımdır; icazə olmasa, qrup düymələri göstərilmir. **Hamısı** bütün siyahını, qrupsuzları da göstərir; qrupu basanda onun və alt qruplarının partnyorları görünür. Axtarış seçilmiş qrupun daxilində işləyir, **CSV** və **XLSX** də süzülmüş siyahını yükləyir. Bu fayllarda **Qrup** sütununda qrupun adı yazılır; qrupsuz partnyorda bu xana boş qalır. Ağacda yuxarı və aşağı ox düymələri ilə hərəkət etmək olar.
 
-Panelin yuxarısındakı düymələr işarə şəklindədir; adını görmək üçün üzərinə gətirin.
+Panelin yuxarısındakı düymələr işarə şəklindədir; adını görmək üçün üzərinə gətirin. **Hamısı** seçiləndə **Adını dəyiş**, **Köçür** və **Sil** boz olur: "Əvvəlcə qrup seçin".
 
 - **+ Qrup** seçilmiş qrupun altında, **Hamısı** seçilibsə ən yuxarı səviyyədə qrup yaradır. Adı yazıb **Yadda saxla** basın.
 - **Adını dəyiş** seçilmiş qrupun adını dəyişir.
@@ -107,8 +107,8 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 | `parties.group_cycle` (422) | "Qrupu özünün və ya alt qrupunun içinə köçürmək olmaz." | Başqa yer seçin. |
 | `parties.group_too_deep` (422) | "Qruplar ən çox 5 səviyyə ola bilər." | Qrupu daha yuxarı səviyyəyə qoyun. |
 | `parties.group_stale` (409) | "Qrup yükləndikdən sonra dəyişib; yenidən cəhd edin." | Qrupu başqası dəyişib; əməliyyatı təkrarlayın. |
-| (forma) | sahənin yanında "Bu sahə mütləqdir" | Məcburi sahə boşdur. |
-| `metadata.record_invalid` (400) | "Bəzi dəyərlər yararsızdır; sahələri yoxlayıb yenidən saxlayın."; sahənin yanındakı mətn serverdəndir (ingiliscə) | Dəyər sxemaya uyğun deyil. |
+| (forma) | sahələrin üstündə "Ad: doldurulmalıdır" (sahənin adı və "doldurulmalıdır") | Məcburi sahə boşdur. |
+| `metadata.record_invalid` (400) | "Bəzi dəyərlər yararsızdır; sahələri yoxlayıb yenidən saxlayın."; sahənin yanındakı mətn hansı qaydanın pozulduğunu seçdiyiniz dildə yazır | Dəyər sxemaya uyğun deyil. |
 | `metadata.record_stale` (409) | "Dəyişiklikləriniz saxlanılmadı.", altında "Qeyd yükləndikdən sonra dəyişib; yenidən yükləyib yenə saxlayın." | Qeydi başqası dəyişib: "Yenidən yüklə" düyməsi ilə təzələyib yenidən saxlayın. Nəsə yazmısınızsa, "Yenidən yüklə" əvvəlcə soruşur. |
 | 403 `metadata.forbidden` | "Bunun üçün icazəniz yoxdur; administratora müraciət edin." | `parties.write` icazəsi yoxdur (məsələn Warehouse rolu). |
 | (forma, onluq) | "Rəqəmləri bir onluq ayırıcı ilə yazın (\".\" və ya \",\"); minlik ayırıcıları dəstəklənmir." | Kredit limiti məbləğində minlik ayırıcı işlətməyin. |
@@ -121,4 +121,4 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 - [studio.md](studio.md) — bu formalara xüsusi sahələr əlavə etmək
 - [navigation.md](navigation.md) — bölmələr və icazələr
 - [sales-documents.md](sales-documents.md) — bu müştərilər üçün qaimələr
-- [not-yet-on-screen.md](not-yet-on-screen.md), [api-appendix.md](api-appendix.md) — qiymət siyahıları (`/api/catalog/*`, yalnız API)
+- [not-yet-on-screen.md](not-yet-on-screen.md), [api-appendix.md](api-appendix.md) — ştrixkodlar (`/api/catalog/*`, yalnız API)

@@ -2,12 +2,13 @@ import type { ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatPercent, formatQuantity } from '../i18n/format'
+import { formatPercent, formatQuantity, formatTrimmedQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
 import { DecimalInput } from './DecimalInput'
-import { blankLine, showTyped, type LineDraft } from './draft'
+import { blankLine, showTyped, unitOfLine, type LineDraft } from './draft'
 import { LineToolbar, useLineTable } from './LineTable'
 import { ReferenceSelect } from './ReferenceSelect'
+import type { Refused, RefusedField } from './refusedAt'
 
 /** The server's amounts for one line: saved on the document, or previewed. */
 export type LineAmounts = { net: string; vat: string; gross: string; vatPercent: string }
@@ -21,14 +22,19 @@ type Props = {
   totals: Totals | null
   currency: string | null
   readOnly: boolean
+  /** What the last refusal pointed at: its row and field are marked. */
+  refused?: Refused | null
+  /** Quantities and discounts without their idle zeros (the order's, GH #813). */
+  trimmed?: boolean
   onChange: (lines: LineDraft[]) => void
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
-export function DocumentLines({ lines, amounts, totals, currency, readOnly, onChange }: Props) {
+export function DocumentLines({ lines, amounts, totals, currency, readOnly, refused, trimmed, onChange }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
+  const figure = trimmed ? formatTrimmedQuantity : formatQuantity
 
   const editLine = (key: string, patch: Partial<LineDraft>) =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)))
@@ -48,6 +54,17 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, onCh
     onAdd: () => onChange([...lines, blankLine()]),
     onRemove: (key) => onChange(lines.filter((line) => line.key !== key)),
   })
+  // The next thing to type after a product is its quantity. The selection window gives the focus back to its field a frame
+  // after it closes, so this waits one frame more.
+  const focusQuantity = (key: string) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const input = table.tableProps.ref.current?.querySelector<HTMLInputElement>(`[data-quantity="${key}"] input`)
+        input?.focus()
+        // Focus turns the shown number back into the stored text, which drops a selection made before it.
+        requestAnimationFrame(() => input?.select())
+      }),
+    )
   const nameOf = (line: LineDraft | undefined) => line?.productLabel || intl.formatMessage(message('form.line.noProduct'))
 
   return (
@@ -73,27 +90,35 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, onCh
         <tbody>
           {lines.map((line, index) => {
             const priced = amounts(line)
-            // The unit is known from the saved line only, and only while the line still names the same product.
-            const unit = [line.server, line.stored].find((known) => known?.productId === line.productId)?.unitCode
+            const unit = unitOfLine(line)
+            const marked = refused && refused.field !== 'date' && refused.key === line.key ? refused.field : null
+            const invalid = (field: RefusedField) => marked === field || undefined
             return (
-              <tr key={line.key} {...table.rowProps(line.key)}>
+              <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked ?? undefined}>
                 <td data-card="index">{index + 1}</td>
                 <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
                   <ReferenceSelect
                     entity="product"
+                    forLine
                     ariaLabel={`${intl.formatMessage(message('form.line.product'))} ${index + 1}`}
                     value={line.productId}
                     label={line.productLabel}
                     disabled={readOnly}
-                    onChange={(productId, productLabel) => editLine(line.key, { productId, productLabel })}
+                    inputProps={{ 'aria-invalid': invalid('productId') }}
+                    onChange={(productId, productLabel, row, left) => {
+                      const unit = row?.unitCode
+                      editLine(line.key, { productId, productLabel, ...(unit ? { stored: { productId, unitCode: unit } } : {}) })
+                      if (row && !left) focusQuantity(line.key)
+                    }}
                   />
                 </td>
-                <td className="amount" data-label={intl.formatMessage(message('form.line.quantity'))}>
+                <td className="amount" data-quantity={line.key} data-label={intl.formatMessage(message('form.line.quantity'))}>
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.quantity'))} ${index + 1}`}
                     value={line.quantity}
                     disabled={readOnly}
-                    show={(wire) => formatQuantity(wire, format)}
+                    invalid={invalid('quantity')}
+                    show={(wire) => figure(wire, format)}
                     onChange={(quantity) => editLine(line.key, { quantity })}
                   />
                 </td>
@@ -103,6 +128,7 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, onCh
                     label={`${intl.formatMessage(message('form.line.price'))} ${index + 1}`}
                     value={line.unitPrice}
                     disabled={readOnly}
+                    invalid={invalid('unitPrice')}
                     show={(wire) => showTyped(wire, format)}
                     onChange={(unitPrice) => editLine(line.key, { unitPrice })}
                   />
@@ -113,7 +139,8 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, onCh
                     label={`${intl.formatMessage(message('form.line.discount'))} ${index + 1}`}
                     value={line.discountPercent}
                     disabled={readOnly}
-                    show={(wire) => formatQuantity(wire, format)}
+                    invalid={invalid('discountPercent')}
+                    show={(wire) => figure(wire, format)}
                     onChange={(discountPercent) => editLine(line.key, { discountPercent })}
                   />
                 </td>
@@ -144,11 +171,14 @@ export function DocumentTotals({
   totals,
   currency,
   vatPercent,
+  children,
 }: {
   totals: Totals | null
   currency: string | null
   /** The one VAT rate of every line, when there is one, so the label can name it. */
   vatPercent: string | null
+  /** What follows the gross: the payment state of a posted invoice. */
+  children?: ReactNode
 }) {
   const intl = useIntl()
   const format = useDisplayFormat()
@@ -168,6 +198,7 @@ export function DocumentTotals({
       <dd>{money(totals?.vat)}</dd>
       <dt>{intl.formatMessage(message('form.totals.gross'))}</dt>
       <dd>{money(totals?.gross)}</dd>
+      {children}
     </dl>
   )
 }

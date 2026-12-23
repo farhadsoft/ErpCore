@@ -38,29 +38,32 @@ describe('Home (UI redesign v1)', () => {
     session.permissions = ['*']
   })
 
-  it('lists every section with every function of the menu', () => {
+  it('lists every section with every function that has a screen, and no section without one (GH #883)', () => {
     renderHome()
 
-    for (const section of SECTIONS) {
+    const ready = SECTIONS.map((section) => ({
+      label: section.label,
+      items: section.groups.flatMap((group) => group.items.filter((item) => item.dest !== undefined)),
+    })).filter((section) => section.items.length > 0)
+
+    for (const section of ready) {
       const card = screen.getByRole('article', { name: say(section.label) })
       const listed = within(card)
         .getAllByRole('listitem')
         .map((row) => row.querySelector('button')?.textContent)
-      expect(listed).toEqual(section.groups.flatMap((group) => group.items.map((item) => say(item.label))))
+      expect(listed).toEqual(section.items.map((item) => say(item.label)))
     }
-    expect(screen.getAllByRole('article')).toHaveLength(SECTIONS.length)
+    expect(screen.getAllByRole('article')).toHaveLength(ready.length)
+    expect(screen.queryByRole('article', { name: say('nav.section.cash') })).toBeNull()
   })
 
-  it('opens a function in its section, and leaves one that is not ready alone', () => {
+  it('opens a function in its section', () => {
     const onOpen = renderHome()
     const card = within(screen.getByRole('article', { name: say('nav.section.sales') }))
 
     fireEvent.click(card.getByRole('button', { name: say('nav.item.priceLists') }))
-    expect(onOpen).toHaveBeenLastCalledWith('sales', ALL_ITEMS.find((item) => item.label === 'nav.item.priceLists')?.id)
 
-    const soon = ALL_ITEMS.find((item) => item.dest === undefined)!
-    fireEvent.click(screen.getAllByRole('button', { name: say(soon.label) })[0])
-    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(onOpen).toHaveBeenLastCalledWith('sales', ALL_ITEMS.find((item) => item.label === 'nav.item.priceLists')?.id)
   })
 
   it('shows no figures', () => {

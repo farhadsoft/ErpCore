@@ -4,6 +4,7 @@ import { normalizeDecimal } from '../metadata/fields'
 import { previewInvoice, type InvoiceInput, type InvoicePreview } from '../sales/api'
 import type { Draft } from './draft'
 import { useFailureText } from './useFailureText'
+import type { Said } from '../i18n/useProblemTitle'
 
 const PREVIEW_DELAY = 300
 // The preview prices lines only; the server does not look the customer or the warehouse up, but the body needs both ids.
@@ -46,12 +47,12 @@ export type Priced = {
  * The server's price of the form as it stands (the SPA never computes an amount). An answer is shown only while the form still
  * holds what it was asked about, so an edited line never stands beside an older amount.
  */
-export function usePreview(draft: Draft, on: boolean): { priced: Priced | null; failure: string | null } {
+export function usePreview(draft: Draft, on: boolean): { priced: Priced | null; failure: Said | null } {
   const reason = useFailureText()
   const request = on ? requestOf(draft) : null
   // The object is new on every render, so the effect follows the body and the line keys as text.
   const asked = request ? JSON.stringify(request) : null
-  const [answer, setAnswer] = useState<{ asked: string; priced: Priced | null; failure: string | null } | null>(null)
+  const [answer, setAnswer] = useState<{ asked: string; priced: Priced | null; failure: Said | null } | null>(null)
 
   useEffect(() => {
     if (!asked) return

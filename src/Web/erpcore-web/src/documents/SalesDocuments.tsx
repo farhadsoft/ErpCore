@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { DocumentJournal } from '../journal/DocumentJournal'
 import type { InvoiceSummary } from '../sales/api'
 import { InvoiceForm } from './InvoiceForm'
@@ -19,6 +21,8 @@ export function SalesDocuments({ kind, initialId, userId }: Props) {
 
   // Qaytarmalar's Yarat: the invoice the return is for is chosen first.
   const [picking, setPicking] = useState(false)
+
+  const mayCredit = can(useAuth().user, 'sales.credit')
 
   const list = () => setView({ mode: 'list' })
 
@@ -42,7 +46,13 @@ export function SalesDocuments({ kind, initialId, userId }: Props) {
         userId={userId}
         onOpenOrder={(id) => setView({ mode: 'order', id })}
         onOpen={(row) => setView({ mode: 'form', id: row.id, copyOf: null })}
-        onCreate={kind === 'invoice' ? () => setView({ mode: 'form', id: null, copyOf: null }) : () => setPicking(true)}
+        onCreate={
+          kind === 'invoice'
+            ? () => setView({ mode: 'form', id: null, copyOf: null })
+            : mayCredit
+              ? () => setPicking(true)
+              : undefined
+        }
         onCopy={kind === 'invoice' ? (row) => setView({ mode: 'form', id: null, copyOf: row.id }) : undefined}
       />
       {picking && (

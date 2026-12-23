@@ -1055,11 +1055,9 @@ internal sealed class SalesService(
                 cancellationToken);
         }
 
-        // Q18: a document is issued today or earlier; sales documents are dated, not planned. v0.1 has no tenant timezone, and the
-        // four target countries are one to four hours ahead of UTC, so a document dated "today" locally can be one day ahead of the
-        // UTC date between local and UTC midnight. One day of tolerance keeps that lawful case working; anything later is refused.
-        var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
-        if (invoice.IssueDate > today.AddDays(1))
+        // Q18: a document is issued today or earlier; sales documents are dated, not planned. "Today" is the company's (GH #53).
+        var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        if (invoice.IssueDate > today)
         {
             return Refuse(invoice, new Error(
                 "sales.issue_date_out_of_order",
@@ -1225,7 +1223,7 @@ internal sealed class SalesService(
                 && other.Kind == invoice.Kind
                 && other.Status == InvoiceStatus.Posted
                 && other.IssueDate.Year == invoice.IssueDate.Year)
-            .MaxAsync(other => (DateOnly?) other.IssueDate, cancellationToken);
+            .MaxAsync(other => (DateOnly?)other.IssueDate, cancellationToken);
         if (latest is { } last && invoice.IssueDate < last)
         {
             return Refuse(invoice, new Error(

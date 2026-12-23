@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { LocaleProvider } from './i18n/LocaleProvider'
@@ -25,8 +25,8 @@ vi.mock('./journal/RegisterJournals', () => ({
   PaymentsJournal: () => <p>page:journal:payments</p>,
   MovementsJournal: () => <p>page:journal:movements</p>,
 }))
-vi.mock('./inventory/StockPostingForm', () => ({
-  StockPostingForm: ({ kind }: { kind: string }) => <p>page:posting:{kind}</p>,
+vi.mock('./journal/StockDocumentsJournal', () => ({
+  StockDocumentsJournal: ({ kind }: { kind: string }) => <p>page:journal:stock:{kind}</p>,
 }))
 vi.mock('./journal/CountsJournal', () => ({
   CountsJournal: () => <p>page:journal:counts</p>,
@@ -143,24 +143,31 @@ describe('App shell (GH #213 PR A)', () => {
     expect(screen.getByText('page:studio:customer')).toBeTruthy()
   })
 
-  it('shows "Tezliklə", not the dashboard, for a section with no live item', () => {
+  it('has no section and no item without a screen (GH #883)', () => {
     renderApp()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pul vəsaitləri' }))
-
-    expect(onScreen()).toBe('Tezliklə')
-    expect(screen.queryByText('page:dashboard')).toBeNull()
-  })
-
-  it('does nothing on a soon item', () => {
-    renderApp()
+    expect(screen.queryByRole('button', { name: 'Pul vəsaitləri' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Alış' }))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Alış sənədləri' }))
-
-    expect(screen.getByText('page:entity:supplier')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Təchizatçılar' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.queryByRole('button', { name: 'Alış sənədləri' })).toBeNull()
   })
+
+  it('opens a screen from every item of every section, and none says "coming soon" (GH #883)', () => {
+    renderApp()
+    const sections = within(screen.getByRole('navigation', { name: az['nav.sections'] }))
+
+    for (const section of sections.getAllByRole('button').slice(1)) {
+      fireEvent.click(section)
+      const items = within(screen.getByRole('navigation', { name: az['nav.submenu'] })).getAllByRole('button')
+      for (const item of items) {
+        fireEvent.click(item)
+        expect(item.getAttribute('aria-current'), item.textContent!).toBe('page')
+        expect(onScreen(), item.textContent!).not.toBe('')
+        expect(screen.queryByText('page:home'), item.textContent!).toBeNull()
+        expect(document.body.innerHTML, item.textContent!).not.toMatch(/Tezliklə|Coming soon/i)
+      }
+    }
+    // It opens every screen: over a second alone, and past the 5 s default while the whole suite runs.
+  }, 20_000)
 
   it.each([
     ['Satış', 'Müştəri sifarişləri', 'orders'],
@@ -185,13 +192,13 @@ describe('App shell (GH #213 PR A)', () => {
     ['Mədaxil', 'receipt'],
     ['Məxaric', 'issue'],
     ['Anbarlar arası yerdəyişmə', 'transfer'],
-  ])('opens the %s form from the Anbar section (ERPCO-249)', (item, kind) => {
+  ])('opens the %s journal from the Anbar section (GH #772)', (item, kind) => {
     renderApp()
     fireEvent.click(screen.getByRole('button', { name: 'Anbar' }))
 
     fireEvent.click(screen.getByRole('button', { name: item }))
 
-    expect(onScreen()).toBe(`page:posting:${kind}`)
+    expect(onScreen()).toBe(`page:journal:stock:${kind}`)
     expect(screen.getByRole('button', { name: item }).getAttribute('aria-current')).toBe('page')
   })
 

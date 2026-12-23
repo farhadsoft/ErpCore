@@ -2,9 +2,9 @@
 
 ## Məqsəd
 
-Şirkətin vəziyyətini bir ekranda görmək: seçilmiş ayın və ondan əvvəlki ayın satışları, açıq və gecikmiş debitor borcları, anbarın dəyəri, son 12 ayın satışları, diqqət tələb edən işlər və ən böyük müştərilər. Şəkillər **PL demo şirkəti "Demo Sp. z o.o."** üzərində çəkilib (valyuta **PLN**, ƏDV 23%) — demo sənədləri bu şirkətdədir; yeni AZ şirkətində sənəd olmadığı üçün satış rəqəmləri sıfır olur.
+Şirkətin vəziyyətini bir ekranda görmək: seçilmiş ayın və ondan əvvəlki ayın satışları, açıq və gecikmiş debitor borcları, anbarın dəyəri, son 12 ayın satışları, diqqət tələb edən işlər və ən böyük müştərilər. Şəkillər **demo şirkəti "Nümunə Ticarət MMC"** üzərində çəkilib (valyuta **AZN**, ƏDV 18%): demo sənədləri bu şirkətdədir; sənədi olmayan yeni şirkətdə satış rəqəmləri sıfır olur.
 
-**Dil qeydi:** naviqasiya və panel seçilmiş interfeys dilinə uyğun dəyişir. Şəkillər köhnədir və əvvəlki quruluşu göstərir.
+**Dil qeydi:** naviqasiya və panel seçilmiş interfeys dilinə uyğun dəyişir.
 
 ## İlkin şərtlər
 
@@ -14,9 +14,9 @@
 
 ## Addımlar
 
-1. **Hesabatlar > Göstəricilər** açın (**Ümumi baxış** qrupu). **Əsas** bölmə və funksiyaların siyahısıdır, rəqəm göstərmir ([naviqasiya](navigation.md)). Başlıq "Əsas göstəricilər"-dir. Yanında **Dövr** (bu ay və ondan əvvəlki 11 ay; keçmiş ay onun son gününə görə göstərilir), **Yenilə** və "<tarix> tarixinə · PLN" sətri ilə son yenilənmə vaxtı var. Admin sessiyasında bütün hissələr görünür:
+1. **Hesabatlar > Göstəricilər** açın (**Ümumi baxış** qrupu). **Əsas** bölmə və funksiyaların siyahısıdır, rəqəm göstərmir ([naviqasiya](navigation.md)). Başlıq "Əsas göstəricilər"-dir. Yanında **Dövr** (bu ay və ondan əvvəlki 11 ay; keçmiş ay onun son gününə görə göstərilir), **Yenilə** və "<tarix> tarixinə · AZN" sətri ilə son yenilənmə vaxtı var. Admin sessiyasında bütün hissələr görünür:
    - dörd kart: seçilmiş ayın və ondan əvvəlki ayın satışları (ƏDV-siz), gecikmiş hissəsi ilə "Açıq debitor borcları" və bitmiş məhsulların sayı ilə "Anbarın dəyəri" (hərəkət görmüş, indi qalığı olmayan məhsullar);
-   - "Satış, son 12 ay": keçirilmiş sənədlərin ƏDV-siz sütunlu qrafiki, mənfi aylar fərqli rəngdə. "Cədvəl kimi göstər" eyni rəqəmləri cədvəldə verir. Telefonda qrafik yana sürüşür və ən yeni aylardan açılır;
+   - "Satış, son 12 ay": keçirilmiş sənədlərin ƏDV-siz sütunlu qrafiki, mənfi aylar fərqli rəngdə. "Cədvəl kimi göstər" eyni rəqəmləri cədvəldə verir. Telefonda qrafikin əvəzinə on iki sətir göstərilir: hər ay üçün zolaq və rəqəm;
    - "Diqqət tələb edir": keçirilməmiş qaralama fakturalar və jurnala yazılmamış əməliyyatlar, hər biri öz ekranına aparır;
    - "Ən böyük müştərilər": seçilmiş ayda satışı ən çox olan beş müştəri, payı ilə, və qalanları üçün bir sətir.
 
@@ -29,14 +29,15 @@
 ## Gözlənilən nəticə
 
 - Admin hər şeyi görür; Sales debitor və anbar kartlarını görmür.
-- Məbləğlər şirkətin valyutasında (demo: PLN) və iki ondalıqla göstərilir.
+- Anbar dəyəri kartı maya dəyəridir. Ona yalnız `reporting.stock` lazımdır, `inventory.cost.read` yox.
+- Məbləğlər şirkətin valyutasında (demo: AZN) və iki ondalıqla göstərilir.
 - Kartlar və qrafik `/api/reporting/dashboard` sorğusundan gəlir; məlumat real vaxtda hesablanır.
 
 ## Tez-tez rast gəlinən xətalar
 
 | Kod / mesaj | Məna | Həll |
 |---|---|---|
-| 403, "Forbidden" | `reporting.dashboard` icazəsi yoxdur; panel səhifəsi xəta mesajı kimi "Forbidden" göstərir. | Admin-dən icazə istəyin. |
+| Menyuda "Göstəricilər" bəndi yoxdur | `reporting.dashboard` icazəsi yoxdur. | Admin-dən icazə istəyin. |
 | "Göstəricilər yüklənir…" | Məlumat hələ yüklənir. | Gözləyin; davam edərsə, səhifəni yeniləyin. |
 | Kartların bir qismi yoxdur | Bu, xəta deyil: rolun həmin kartın icazəsi yoxdur. | Rolun icazələrini yoxlayın. |
 

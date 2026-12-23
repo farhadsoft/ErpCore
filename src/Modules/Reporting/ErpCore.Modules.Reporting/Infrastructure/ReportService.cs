@@ -53,11 +53,13 @@ internal sealed class ReportService(
             _ => ByPeriod(lines),
         };
 
+        var (quantity, unit) = Quantity(lines);
         var totals = new SalesTotals(
             lines.Sum(line => Signed(line, line.Net)),
             lines.Sum(line => Signed(line, line.Vat)),
             lines.Sum(line => Signed(line, line.Gross)),
-            lines.Sum(line => Signed(line, line.Quantity)));
+            quantity,
+            unit);
 
         var reconciliation = await SalesReconciliationAsync(
             query,
@@ -109,10 +111,11 @@ internal sealed class ReportService(
             source = [.. source.Where(row => Fold(ProductName(row.ProductId)).Contains(needle, StringComparison.Ordinal))];
         }
 
+        var units = await products.GetUnitCodesAsync([.. source.Select(row => row.ProductId).Distinct()], cancellationToken);
         var reconciliation = await StockReconciliationAsync(report, query.AsOf, cancellationToken);
         return query.Grouping is { } grouping
-            ? Result.Success(await ByWarehouseAsync(query, grouping, report, source, ProductName, reconciliation, cancellationToken))
-            : Result.Success(ByProductOnly(query, report, source, ProductName, reconciliation));
+            ? Result.Success(await ByWarehouseAsync(query, grouping, report, source, ProductName, units, reconciliation, cancellationToken))
+            : Result.Success(ByProductOnly(query, report, source, ProductName, units, reconciliation));
     }
 
     private static StockReportView ByProductOnly(
@@ -120,6 +123,7 @@ internal sealed class ReportService(
         StockAsOfReport report,
         IReadOnlyList<Holding> source,
         Func<Guid, string> productName,
+        IReadOnlyDictionary<Guid, string> units,
         ReconciliationView reconciliation)
     {
         var holdings = source
@@ -140,19 +144,23 @@ internal sealed class ReportService(
                 productName(holding.ProductId),
                 holding.Quantity,
                 holding.Value,
-                Reserved: query.WithReserved ? holding.Reserved : null))
+                Reserved: query.WithReserved ? holding.Reserved : null,
+                Unit: units.GetValueOrDefault(holding.ProductId)))
             .ToList();
 
         var page = Page(rows, query.Limit, query.Cursor, row => row.ProductId.ToString("N"));
+        var (unit, shared) = SharedUnit(holdings.Select(holding => units.GetValueOrDefault(holding.ProductId)));
+        decimal? total = shared ? holdings.Sum(holding => holding.Quantity) : null;
         return new StockReportView(
             query.AsOf,
             report.Value.Currency.Code,
             page.Rows,
-            holdings.Sum(holding => holding.Quantity),
+            total,
             query.Filtered ? holdings.Sum(holding => holding.Value) : report.Value.Amount,
             page.NextCursor,
             reconciliation,
-            TotalReserved: query.WithReserved ? holdings.Sum(holding => holding.Reserved) : null);
+            TotalReserved: query.WithReserved && shared ? holdings.Sum(holding => holding.Reserved) : null,
+            TotalUnit: unit);
     }
 
     /// <summary>
@@ -166,6 +174,7 @@ internal sealed class ReportService(
         StockAsOfReport report,
         IReadOnlyList<Holding> source,
         Func<Guid, string> productName,
+        IReadOnlyDictionary<Guid, string> units,
         ReconciliationView reconciliation,
         CancellationToken cancellationToken)
     {
@@ -192,7 +201,8 @@ internal sealed class ReportService(
                 row.Value,
                 row.WarehouseId,
                 WarehouseName(row.WarehouseId),
-                query.WithReserved ? row.Reserved : null)))
+                query.WithReserved ? row.Reserved : null,
+                units.GetValueOrDefault(row.ProductId))))
             .ToList();
 
         var groups = held
@@ -201,27 +211,31 @@ internal sealed class ReportService(
             .Select(group =>
             {
                 var first = group.First();
+                var (unit, shared) = SharedUnit(group.Select(row => units.GetValueOrDefault(row.ProductId)));
                 return new StockGroupTotal(
                     grouping == StockGrouping.Warehouse ? first.WarehouseId : first.ProductId,
                     grouping == StockGrouping.Warehouse ? WarehouseName(first.WarehouseId) : productName(first.ProductId),
-                    group.Sum(row => row.Quantity),
+                    shared ? group.Sum(row => row.Quantity) : null,
                     group.Sum(row => row.Value),
-                    query.WithReserved ? group.Sum(row => row.Reserved) : null);
+                    query.WithReserved && shared ? group.Sum(row => row.Reserved) : null,
+                    unit);
             })
             .ToList();
 
         var page = Page(rows, query.Limit, query.Cursor, row => row.Key);
+        var (totalUnit, totalShared) = SharedUnit(held.Select(row => units.GetValueOrDefault(row.ProductId)));
         return new StockReportView(
             query.AsOf,
             report.Value.Currency.Code,
             [.. page.Rows.Select(row => row.Row)],
-            held.Sum(row => row.Quantity),
+            totalShared ? held.Sum(row => row.Quantity) : null,
             query.Filtered ? held.Sum(row => row.Value) : report.Value.Amount,
             page.NextCursor,
             reconciliation,
             grouping,
             groups,
-            query.WithReserved ? held.Sum(row => row.Reserved) : null);
+            query.WithReserved && totalShared ? held.Sum(row => row.Reserved) : null,
+            totalUnit);
     }
 
     /// <summary>Folds case the way the record search does: the Azerbaijani i, ı, I and İ are one letter.</summary>
@@ -351,13 +365,12 @@ internal sealed class ReportService(
         [
             .. lines
                 .GroupBy(line => line.CustomerId)
-                .Select(group => new SalesRow(
+                .Select(group => SalesRowOf(group,
                     group.Key.ToString("N"),
                     names.GetValueOrDefault(group.Key, group.Key.ToString()),
                     group.Sum(line => Signed(line, line.Net)),
                     group.Sum(line => Signed(line, line.Vat)),
-                    group.Sum(line => Signed(line, line.Gross)),
-                    group.Sum(line => Signed(line, line.Quantity))))
+                    group.Sum(line => Signed(line, line.Gross))))
                 .OrderBy(row => row.Key, StringComparer.Ordinal),
         ];
     }
@@ -366,13 +379,12 @@ internal sealed class ReportService(
     [
         .. lines
             .GroupBy(line => line.ProductId)
-            .Select(group => new SalesRow(
+            .Select(group => SalesRowOf(group,
                 group.Key.ToString("N"),
                 group.Last().ProductName,
                 group.Sum(line => Signed(line, line.Net)),
                 group.Sum(line => Signed(line, line.Vat)),
-                group.Sum(line => Signed(line, line.Gross)),
-                group.Sum(line => Signed(line, line.Quantity))))
+                group.Sum(line => Signed(line, line.Gross))))
             .OrderBy(row => row.Key, StringComparer.Ordinal),
     ];
 
@@ -380,15 +392,57 @@ internal sealed class ReportService(
     [
         .. lines
             .GroupBy(line => line.IssueDate.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture))
-            .Select(group => new SalesRow(
+            .Select(group => SalesRowOf(group,
                 group.Key,
                 group.Key,
                 group.Sum(line => Signed(line, line.Net)),
                 group.Sum(line => Signed(line, line.Vat)),
-                group.Sum(line => Signed(line, line.Gross)),
-                group.Sum(line => Signed(line, line.Quantity))))
+                group.Sum(line => Signed(line, line.Gross))))
             .OrderBy(row => row.Key, StringComparer.Ordinal),
     ];
+
+    private static SalesRow SalesRowOf(
+        IEnumerable<PostedLineInfo> lines,
+        string key,
+        string label,
+        decimal net,
+        decimal vat,
+        decimal gross)
+    {
+        var (quantity, unit) = Quantity(lines);
+        return new SalesRow(key, label, net, vat, gross, quantity, unit);
+    }
+
+    // The unit stored on the line, not the product card's: a product's unit may have changed since the sale.
+    // A line without a quantity (a price change) adds nothing, so its unit cannot make the row a mixed one; a row of such lines
+    // only is zero, in their unit when they share it.
+    private static (decimal? Quantity, string? Unit) Quantity(IEnumerable<PostedLineInfo> lines)
+    {
+        var all = lines.ToList();
+        var counted = all.Where(line => line.Quantity != 0m).ToList();
+        if (counted.Count == 0)
+        {
+            return (0m, SharedUnit(all.Select(line => line.UnitCode)).Unit);
+        }
+
+        var (unit, shared) = SharedUnit(counted.Select(line => line.UnitCode));
+        return (shared ? counted.Sum(line => Signed(line, line.Quantity)) : null, unit);
+    }
+
+    /// <summary>
+    /// Whether quantities in these units can be added, and the unit they are in: only when all share one. Nothing adds up to zero;
+    /// an unknown unit (null) is not added to a known one.
+    /// </summary>
+    private static (string? Unit, bool Shared) SharedUnit(IEnumerable<string?> unitCodes)
+    {
+        var codes = unitCodes.Distinct().Take(2).ToList();
+        return codes switch
+        {
+            [] => (null, true),
+            [{ } code] => (code, true),
+            _ => (null, false),
+        };
+    }
 
     private static ReceivablesRow CustomerRow(Guid customerId, string name, IEnumerable<OpenReceivableItem> items, DateOnly asOf)
     {

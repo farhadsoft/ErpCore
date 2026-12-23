@@ -13,7 +13,8 @@ public interface ITenantProfileQuery
 /// One company's profile as the business modules read it: the country whose tax rules apply, the currency, and what a document
 /// prints for the seller. The logo path and content type are what a renderer opens; a document snapshots the address instead.
 /// The legal details: the IBAN, a second tax number and the legal form, null when the company set none, and whether it
-/// issues an e-qaimə (true unless it switched it off).
+/// issues an e-qaimə (true unless it switched it off). The time zone is the one in effect, never empty: what the company set, or its
+/// country's default; <see cref="CompanyTime"/> gives a date in it.
 /// </summary>
 public sealed record TenantProfile(
     TenantId TenantId,
@@ -29,7 +30,8 @@ public sealed record TenantProfile(
     string? Iban,
     string? SecondTaxId,
     string? LegalForm,
-    bool IssueEQaime);
+    bool IssueEQaime,
+    string TimeZone);
 
 /// <summary>A company's registered address, as a document prints it. Line 1 and the city are the minimum a postal address needs.</summary>
 public sealed record CompanyAddress(string Line1, string? Line2, string City, string? PostalCode);

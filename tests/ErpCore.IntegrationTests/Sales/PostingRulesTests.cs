@@ -36,22 +36,6 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_document_dated_today_locally_is_accepted_when_utc_is_still_yesterday()
-    {
-        var setup = await SetupAsync();
-        var today = DateOnly.FromDateTime(_sales.Handler.Clock.UtcNow.UtcDateTime);
-        var tomorrow = today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-        var (locallyToday, _) = await DraftAsync(setup, issueDate: tomorrow);
-        Assert.Equal(HttpStatusCode.OK, (await _sales.PostAsync(locallyToday)).StatusCode);
-
-        var (tooLate, _) = await DraftAsync(setup, issueDate: today.AddDays(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        var refused = await _sales.PostAsync(tooLate);
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("sales.issue_date_out_of_order", await SalesHarness.CodeOf(refused));
-    }
-
-    [Fact]
     public async Task An_out_of_order_issue_date_is_refused_and_releases_the_number()
     {
         var setup = await SetupAsync();
@@ -109,7 +93,7 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
     {
         var (invoice, _) = await DraftAsync(await SetupAsync());
 
-        var cleared = await _sales.Handler.PutJsonAsync("/api/identity/company", new { name = "Acme", taxId = (string?) null });
+        var cleared = await _sales.Handler.PutJsonAsync("/api/identity/company", new { name = "Acme", taxId = (string?)null });
         Assert.Equal(HttpStatusCode.NoContent, cleared.StatusCode);
 
         var refused = await _sales.PostAsync(invoice);

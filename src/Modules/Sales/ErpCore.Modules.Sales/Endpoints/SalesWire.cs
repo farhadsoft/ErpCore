@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.SharedKernel;
 
@@ -80,7 +81,7 @@ internal static class SalesWire
                 DecimalText.Amount(rate.Vat),
                 DecimalText.Amount(rate.Net + rate.Vat)))]);
 
-    public static InvoiceResponse Response(InvoiceView invoice) =>
+    public static InvoiceResponse Response(InvoiceView invoice, bool withCost) =>
         new(
             invoice.Id,
             invoice.Kind,
@@ -97,7 +98,7 @@ internal static class SalesWire
             DecimalText.Amount(invoice.Net),
             DecimalText.Amount(invoice.Vat),
             DecimalText.Amount(invoice.Gross),
-            DecimalText.Amount(invoice.Cost),
+            withCost ? DecimalText.Amount(invoice.Cost) : null,
             DecimalText.Amount(invoice.ExemptAmount ?? 0m),
             invoice.ExemptionBasis,
             invoice.RetentionUntil?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
@@ -123,7 +124,7 @@ internal static class SalesWire
                 DecimalText.Amount(line.Net),
                 DecimalText.Amount(line.Vat),
                 DecimalText.Amount(line.Gross),
-                line.UnitCost is { } unitCost ? DecimalText.Format(unitCost) : null,
+                withCost && line.UnitCost is { } unitCost ? DecimalText.Format(unitCost) : null,
                 line.NewUnitPrice is { } newUnitPrice ? DecimalText.Format(newUnitPrice) : null,
                 line.CreditableQuantity is { } creditable ? DecimalText.Format(creditable) : null,
                 line.CurrentUnitPrice is { } current ? DecimalText.Format(current) : null))],
@@ -272,7 +273,7 @@ internal sealed record InvoiceResponse(
     string Net,
     string Vat,
     string Gross,
-    string Cost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Cost,
     string ExemptAmount,
     string? ExemptionBasis,
     string? RetentionUntil,

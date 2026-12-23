@@ -2,8 +2,10 @@ import { useIntl } from 'react-intl'
 import { traceIdOfCause } from '../auth/problem'
 import type { ProblemError } from '../metadata/api'
 import en from '../locales/en.json'
+import { showTyped } from '../documents/draft'
 import { useDisplayFormat } from './displayFormat'
-import { formatQuantity } from './format'
+import { formatDate, formatQuantity } from './format'
+import { quantityText } from '../reporting/quantityText'
 import { message, type MessageKey } from './locale'
 
 /** The message ids a refusal's code can have, in the order they are tried: the document screens' own, then the record pages'. */
@@ -11,20 +13,48 @@ const CODE_KEYS = ['refusal', 'record.refusal'] as const
 
 /**
  * A refusal in the app language, found by the problem's stable `code`, so the sentence never depends on a server string. The
- * stock shortage prints its own facts in the company's display format, which the server cannot apply. Returns null for a problem
+ * stock shortage and the price rules print their own facts in the company's display format, which the server cannot apply; a
+ * price refusal without well-formed facts falls back to the sentence of its code, which names none. Returns null for a problem
  * with no code or a code this bundle has no message for.
  */
-function useTranslatedProblem(): (problem: ProblemError) => string | null {
+function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) => string | null {
   const intl = useIntl()
   const format = useDisplayFormat()
-  return ({ code, shortage }) => {
+  return ({ code, shortage, price }, unit) => {
     if (shortage) {
+      // The server sends no unit with a shortage: a form that knows the line's adds it (GH #967).
+      const figure = (quantity: string) =>
+        unit ? quantityText(intl, format, quantity, unit) : formatQuantity(quantity, format)
       return intl.formatMessage(message('stock.shortage'), {
         code: shortage.productCode,
+        hasCode: shortage.productCode ? 'yes' : 'no',
         name: shortage.productName,
-        available: formatQuantity(shortage.available, format),
-        requested: formatQuantity(shortage.requested, format),
+        available: figure(shortage.available),
+        requested: figure(shortage.requested),
       })
+    }
+
+    if (price) {
+      switch (price.code) {
+        case 'sales.price_change_not_allowed':
+          return intl.formatMessage(message('refusalFacts.sales.price_change_not_allowed'), {
+            product: price.productName,
+            list: price.listName,
+            // A unit price: every decimal the server sent.
+            price: showTyped(price.listPrice, format),
+          })
+        case 'sales.price_not_in_list':
+          return intl.formatMessage(message('refusalFacts.sales.price_not_in_list'), {
+            product: price.productName,
+            list: price.listName,
+            date: formatDate(price.on, format),
+          })
+        case 'sales.price_date_not_allowed':
+          return intl.formatMessage(
+            message(price.from === price.to ? 'refusalFacts.sales.price_date_not_allowed.day' : 'refusalFacts.sales.price_date_not_allowed'),
+            { from: formatDate(price.from, format), to: formatDate(price.to, format) },
+          )
+      }
     }
 
     if (code === undefined) return null
@@ -33,16 +63,30 @@ function useTranslatedProblem(): (problem: ProblemError) => string | null {
   }
 }
 
+/** A failure as a document screen shows it (GH #814): the sentence, and apart from it the next step and what support needs. */
+export type Said = { text: string; next?: string; reference?: string }
+
 /**
- * What support needs to find a failure: ` [code · id]` (no code part when the sentence already prints it, or the answer had none),
- * from the problem's validated trace id only. Nothing is added when the answer carried no valid id. Plain text, never a link.
+ * What support needs to find a failure: `code · id` (no code part when the sentence already prints it, or the answer had none),
+ * from the problem's validated trace id only. Undefined when the answer carried no valid id. Plain text, never a link.
  */
-export function referenceOf(cause: unknown, codeShown = false): string {
+function supportReference(cause: unknown, codeShown = false): string | undefined {
   const id = traceIdOfCause(cause)
-  if (id === undefined) return ''
+  if (id === undefined) return undefined
   const code = (cause as { code?: unknown }).code
-  return ` [${typeof code === 'string' && !codeShown ? `${code} · ` : ''}${id}]`
+  return typeof code === 'string' && !codeShown ? `${code} · ${id}` : id
 }
+
+/** The same at the end of a sentence, ` [code · id]`, for the screens that have one line to say it all. */
+export function referenceOf(cause: unknown, codeShown = false): string {
+  const reference = supportReference(cause, codeShown)
+  return reference === undefined ? '' : ` [${reference}]`
+}
+
+export const inlineRefusal = ({ text, reference }: Said): string => (reference === undefined ? text : `${text} [${reference}]`)
+
+/** A failure put inside a longer sentence ("The document was not posted: …"): what goes with it stays apart. */
+export const inSentence = (said: Said, sentence: (reason: string) => string): Said => ({ ...said, text: sentence(said.text) })
 
 /** The server's own words and, when it sent one, its code: what a support ticket needs for a refusal this bundle cannot word. */
 function untranslated({ message: title, code }: ProblemError, fields: readonly string[]): string {
@@ -67,17 +111,19 @@ export function useProblemTitle(): (problem: ProblemError) => string {
 
 /**
  * A refusal in full: the app's own sentence where there is one, which already says what the field messages would, else the
- * server's title, its field messages and the code.
+ * server's title, its field messages and the code. What support needs comes apart from the sentence.
  */
-export function useProblemDetail(): (problem: ProblemError) => string {
+export function useProblemDetail(): (problem: ProblemError, unit?: string | null) => Said {
   const intl = useIntl()
   const translated = useTranslatedProblem()
-  return (problem) => {
-    const said = translated(problem)
-    if (said !== null) return said + referenceOf(problem)
-    if (problem.status >= 500 && problem.code === undefined) return intl.formatMessage(message('problem.generic')) + referenceOf(problem)
+  return (problem, unit) => {
+    const said = translated(problem, unit)
+    if (said !== null) return { text: said, reference: supportReference(problem) }
+    if (problem.status >= 500 && problem.code === undefined) {
+      return { text: intl.formatMessage(message('problem.generic')), reference: supportReference(problem) }
+    }
     const fields = Object.values(problem.errors).flat()
     // With field messages the user fixes the input: no reference number beside them.
-    return untranslated(problem, fields) + (fields.length === 0 ? referenceOf(problem, true) : '')
+    return { text: untranslated(problem, fields), reference: fields.length === 0 ? supportReference(problem, true) : undefined }
   }
 }

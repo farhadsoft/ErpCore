@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Identity.Domain;
+using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -55,9 +56,15 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
 
         builder.Entity<Tenant>(entity =>
         {
-            entity.ToTable("tenants", table => table.HasCheckConstraint(
-                "ck_tenants_session_lifetime_hours",
-                $"session_lifetime_hours BETWEEN {Tenant.MinSessionLifetimeHours} AND {Tenant.MaxSessionLifetimeHours}"));
+            entity.ToTable("tenants", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_tenants_session_lifetime_hours",
+                    $"session_lifetime_hours BETWEEN {Tenant.MinSessionLifetimeHours} AND {Tenant.MaxSessionLifetimeHours}");
+                table.HasCheckConstraint(
+                    "ck_tenants_time_zone",
+                    $"time_zone IN ({string.Join(", ", CompanyTime.Zones.Select(zone => $"'{zone}'"))})");
+            });
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).HasMaxLength(200);
             entity.Property(e => e.CountryCode).HasMaxLength(2);
@@ -71,6 +78,7 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
             entity.Property(e => e.Phone).HasMaxLength(40);
             entity.Property(e => e.LogoPath).HasMaxLength(200);
             entity.Property(e => e.LogoContentType).HasMaxLength(20);
+            entity.Property(e => e.TimeZone).HasMaxLength(32);
             entity.Property(e => e.DisplayFormat).HasColumnType("jsonb");
             entity.Property(e => e.Iban).HasMaxLength(34);
             entity.Property(e => e.SecondTaxId).HasMaxLength(20);

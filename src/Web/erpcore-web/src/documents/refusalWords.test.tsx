@@ -1,0 +1,173 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import en from '../locales/en.json'
+import { resetUnsavedChanges } from '../unsaved'
+import { InvoiceForm } from './InvoiceForm'
+import { json, line, stored, stubApi, wrap } from './testing'
+
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
+vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
+vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({}), useRecordSummaries: () => ({}) }))
+
+beforeEach(() => resetUnsavedChanges())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736'
+/** What a problem body carries: a W3C traceparent, of which the page keeps the trace id. */
+const PARENT = `00-${TRACE}-00f067aa0ba902b7-01`
+const INVOICE = '/api/sales/invoices/i-1'
+const milk = { ...line, unitCode: 'LTR' }
+const bread = { ...line, id: 'l-2', lineNo: 2, productId: 'p-2', productName: 'Çörək', unitCode: 'C62' }
+
+const problem = (body: Record<string, unknown>) =>
+  new Response(JSON.stringify({ title: 'Server title.', ...body }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+
+const shortage = (traceId: string) =>
+  problem({
+    code: 'inventory.insufficient_stock',
+    productId: 'p-1',
+    productCode: 'S-1',
+    productName: 'Süd 1 L',
+    available: '2.0000',
+    requested: '5.0000',
+    traceId,
+  })
+
+const inEnglish = () =>
+  render(
+    <IntlProvider locale="en" messages={en} defaultLocale="en">
+      <InvoiceForm id="i-1" onClose={() => undefined} />
+    </IntlProvider>,
+  )
+
+const text = (element: Element | null | undefined) => element?.textContent?.replaceAll('\u00a0', ' ')
+const reference = () => text(document.querySelector('.problem-reference'))
+const next = () => text(document.querySelector('.problem-next'))
+/** The sentence of the dialog, without the next step and the reference under it. */
+const sentence = () => text(screen.getByRole('alertdialog').querySelector('.confirm-text p')?.firstChild as Element)
+
+/** Posts the stored draft and returns once the refusal is on screen. */
+async function refusedPost(refusal: () => Response, show = () => void wrap(<InvoiceForm id="i-1" onClose={() => undefined} />), post = 'Keçir', yes = 'Bəli') {
+  stubApi({ [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })), [`POST ${INVOICE}/post`]: refusal })
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: post }))
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: new RegExp(`^${yes}`) }))
+  await waitFor(() => expect(screen.getByRole('alertdialog').querySelector('.confirm-text p')).not.toBeNull())
+  await waitFor(() => expect(screen.queryByRole('group')).toBeNull())
+}
+
+describe('a refusal on a document says the sentence first and keeps code and trace id apart (GH #814)', () => {
+  it('words a short stock in az, with the unit, the next step and the reference on their own lines', async () => {
+    await refusedPost(() => shortage(PARENT))
+
+    expect(sentence()).toBe('Sənəd keçirilmədi: Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
+    expect(next()).toBe('Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.')
+    expect(reference()).toBe(`Dəstək üçün: inventory.insufficient_stock · ${TRACE}`)
+    expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
+  })
+
+  it('says the same in en', async () => {
+    await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
+
+    expect(sentence()).toBe('The document was not posted: Not enough stock of Süd 1 L (S-1): 2 Litre available, 5 Litre requested.')
+    expect(next()).toBe('Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.')
+    expect(reference()).toBe(`For support: inventory.insufficient_stock · ${TRACE}`)
+  })
+
+  it('gives no next step for another refusal', async () => {
+    await refusedPost(() => problem({ code: 'sales.invoice_posted', traceId: PARENT }))
+
+    expect(sentence()).toBe(
+      'Sənəd keçirilmədi: Qaimə artıq keçirilib: onu dəyişdirmək və ya əvvəlcədən baxmaq olmur; düzəliş üçün kredit qaiməsi yaradın və ya PDF-i yükləyin.',
+    )
+    expect(next()).toBeUndefined()
+    expect(reference()).toBe(`Dəstək üçün: sales.invoice_posted · ${TRACE}`)
+  })
+
+  it('draws no reference line for an answer without a valid trace id', async () => {
+    await refusedPost(() => shortage('<img src=x>'))
+
+    expect(next()).toBeDefined()
+    expect(document.querySelector('.problem-reference')).toBeNull()
+    expect(screen.getByRole('alertdialog').textContent).not.toContain('inventory.insufficient_stock')
+  })
+
+  it.each([
+    ['az', 'Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.'],
+    ['en', 'This product is inactive or marked for deletion. Choose another product or delete the line.'],
+  ])('words a marked product refused on save in %s, not in the server\'s English title', async (locale, said) => {
+    stubApi({
+      [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })),
+      [`PUT ${INVOICE}`]: () => problem({ code: 'sales.product_invalid', traceId: PARENT }),
+    })
+    if (locale === 'en') inEnglish()
+    else wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.change(await screen.findByRole('textbox', { name: locale === 'en' ? 'Quantity 1' : 'Miqdar 1' }), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: locale === 'en' ? 'Save' : 'Yadda saxla' }))
+    const dialog = await screen.findByRole('alertdialog')
+
+    expect(dialog.textContent).toContain(said)
+    expect(dialog.textContent).not.toContain('Server title.')
+    expect(dialog.textContent).not.toContain('[')
+    expect(reference()).toContain(`sales.product_invalid · ${TRACE}`)
+  })
+})
+
+const AVAILABILITY = `${INVOICE}/availability`
+const found = (productId: string, productName: string, requested: string, onHand: string, reserved: string) => ({
+  productId,
+  productName,
+  requested,
+  onHand,
+  reservedByOthers: reserved,
+  free: '0',
+  short: true,
+})
+
+async function warningOf(lines: ReturnType<typeof found>[], show = () => void wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)) {
+  stubApi({
+    [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk, bread] })),
+    [`GET ${AVAILABILITY}`]: () => json(200, { invoiceId: 'i-1', warehouseId: 'w-1', short: true, lines }),
+  })
+  show()
+  await waitFor(() => expect(document.querySelector('.availability-warning')).not.toBeNull())
+  return [...document.querySelectorAll('.availability-warning p, .availability-warning li')].map((element) => text(element))
+}
+
+const SHORT_MILK = found('p-1', 'Süd 1 L', '5.0000', '2.0000', '0.0000')
+const RESERVED_BREAD = found('p-2', 'Çörək', '5.0000', '10.0000', '8.0000')
+
+describe('the warning before posting has two cases (GH #814)', () => {
+  it('says a short warehouse, with what to do, in az', async () => {
+    expect(await warningOf([SHORT_MILK])).toEqual([
+      'Anbarda mal çatmır',
+      'Süd 1 L: anbarda 2 Litr var, bu sənəddə 5 Litr tələb olunur.',
+      'Şirkət mənfi qalığa icazə vermirsə, sənəd keçirilməyəcək. Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.',
+    ])
+  })
+
+  it('says a reservation alone does not stop posting; all that is on hand is not short', async () => {
+    const all = found('p-1', 'Süd 1 L', '5.0000', '5.0000', '1.0000')
+    expect(await warningOf([all, RESERVED_BREAD])).toEqual([
+      'Malın bir hissəsi başqa sənədlər üçün rezerv edilib',
+      'Süd 1 L: anbarda 5 Litr, ondan rezerv 1 Litr, bu sənəddə 5 Litr.',
+      'Çörək: anbarda 10 Ədəd, ondan rezerv 8 Ədəd, bu sənəddə 5 Ədəd.',
+      'Rezerv keçirməyə mane olmur. Amma rezerv edən sənədlərə mal çatmaya bilər.',
+    ])
+  })
+
+  it('shows both cases in en, each product under its own', async () => {
+    expect(await warningOf([RESERVED_BREAD, SHORT_MILK], () => void inEnglish())).toEqual([
+      'Not enough stock in the warehouse',
+      'Süd 1 L: 2 Litre in the warehouse, this document asks for 5 Litre.',
+      'Posting will be refused unless the company allows negative stock. Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.',
+      'Part of the stock is reserved for other documents',
+      'Çörək: 10 Piece in the warehouse, 8 Piece of it reserved, this document asks for 5 Piece.',
+      'The reservation does not stop posting, but the documents that reserved the goods may then be short.',
+    ])
+  })
+})

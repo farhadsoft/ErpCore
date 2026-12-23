@@ -2,21 +2,44 @@
 
 ## Məqsəd
 
-Üç hesabatı (satış, anbar, debitor) oxumaq, filtrləmək və qruplaşdırmaq; həmçinin onları CSV və ya XLSX kimi yükləmək. Faktura PDF-ləri bu ekranda deyil: onları [Satış sənədləri](sales-documents.md) ekranından çap edin. Şəkil 1 və 4 **AZ demo şirkəti "Nümunə Ticarət MMC"** üzərində çəkilib (AZN, ƏDV 18%): demo sənədləri bu şirkətdədir. Digər şəkillər PL demo şirkəti "Demo Sp. z o.o." (PLN, ƏDV 23%) üzərində çəkilib və əvvəlki sol paneli göstərir.
+Üç hesabatı (satış, anbar, debitor) oxumaq, filtrləmək və qruplaşdırmaq; həmçinin onları CSV və ya XLSX kimi yükləmək. Faktura PDF-ləri bu ekranda deyil: onları [Satış sənədləri](sales-documents.md) ekranından çap edin. Şəkillər **AZ demo şirkəti "Nümunə Ticarət MMC"** üzərində çəkilib (AZN, ƏDV 18%): demo sənədləri bu şirkətdədir.
 
-**Dil qeydi:** hesabat ekranı **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Server xətasının səbəbi ingiliscə qalır. Şəkil 1 və 4 ingilis dilindəki ekranı göstərir; digər şəkillər köhnədir: onlarda başlıq, tab, filtr və sütun adları ingiliscədir.
+**Dil qeydi:** hesabat ekranı **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Server xətasının səbəbi ingiliscə qalır. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 ## İlkin şərtlər
 
 - İcazələr: Satış tabı `reporting.sales`, Anbar tabı `reporting.stock`, Debitor borcları tabı `reporting.receivables`, yükləmə düymələri əlavə olaraq `reporting.export` tələb edir. Admin və Accountant-da hamısı var; Sales rolunda yalnız `reporting.sales` var (export yoxdur).
 - Faktura PDF endpoint-i (`GET /api/sales/invoices/{id}/pdf`) üçün `sales.read` icazəsi lazımdır. Onun düyməsi bu ekranda deyil, **Satış sənədləri**ndədir (aşağıda addım 6); `sales.read` həm Admin-də, həm Sales rolunda var.
-- Demo sənədləri təxminən 20 gün əvvələ aiddir: satış hesabatında "Başlanğıc" tarixini genişləndirmək lazım gələ bilər (şəkil 1-dəki kimi).
+- Demo fakturaların tarixi demo məlumatların yaradıldığı gündən 2–75 gün əvvələ düşür: satış hesabatında "Başlanğıc" tarixini genişləndirmək lazım gələ bilər (şəkil 1-dəki kimi).
 
 ## Bütün hesabatlar
 
-Üç hesabat, **Dövriyyə-qalıq cədvəli** və **Hesab kartı** eyni quruluşdadır: parametrlər, sonra **Yarat** (Ctrl+Enter), **Çap** (brauzerin çap pəncərəsi) və hesabatda varsa **CSV** və **XLSX**. Cədvəlin üstündəki sətir rəqəmlərin nəyə aid olduğunu, nə vaxt yaradıldığını və neçə sətir olduğunu göstərir.
+Üç hesabat, **Dövriyyə-qalıq cədvəli** və **Hesab kartı** eyni quruluşdadır: parametrlər, sonra **Yarat** (Ctrl+Enter), **Çap** (brauzerin çap pəncərəsi) və hesabatda varsa **CSV** və **XLSX**. Cədvəlin üstündəki sətir rəqəmlərin nə vaxt yaradıldığını və neçə sətir olduğunu göstərir. Üç hesabatda rəqəmlərin nəyə aid olduğu da yazılır; Hesab kartında hesab göstərilir, dövr isə yox; Dövriyyə-qalıq cədvəlində heç biri göstərilmir.
 
 Çap olunan səhifədə başlıq, həmin sətir və cədvəl olur. Yuxarı panel, pəncərələr zolağı, yan menyu, hesabat tabları, parametrlər və düymələri, aşağıdakı sətir və yeniləmə bildirişi çap olunmur. Ekran tünd mövzuda olsa da, çap açıq mövzuda çıxır.
+
+## Müştəri və ya məhsul seçimi
+
+**Satış** tabında iki məcburi olmayan xana var: **Müştəri** və **Məhsul**. **Debitor borcları** tabında **Müştəri** xanası var. Boş xanada **Hamısı** yazılır: bu, filtr olmadığını bildirir (bütün müştərilər və ya bütün məhsullar). Satış tabındakı müştəri ilə Debitor borcları tabındakı müştəri ayrıca seçilir.
+
+1. Xanaya yazın. Yazmağı dayandırdıqdan az sonra altında ən çoxu 10 uyğun qeyd çıxır. Minimum simvol sayı yoxdur: boş xanada aşağı ox düyməsini bassanız, 10 qeyd göstərilir.
+2. Qeydə klikləyin, ya da ox düymələri ilə üzərinə gəlib **Enter** basın. Hesabat bu filtrlə yenidən yüklənir və cədvəlin üstündəki sətirdə **Müştəri: …** və ya **Məhsul: …** görünür.
+3. Daha uzun siyahı üçün **…** düyməsini və ya **F4** basın. **Axtar** xanası olan seçim pəncərəsi açılır və ən çoxu 50 qeyd göstərir. Pəncərədə **{count} tapıldı**, səhifə dolu olanda isə **İlk 50 nəticə** yazılır: onda siyahını daraltmaq üçün daha çox yazın. Şirkətinizdə qruplar varsa, qruplar üzrə də baxa bilərsiniz. Sətri seçib **Enter** basın, iki dəfə klikləyin, ya da **Seç** basın. Bu pəncərədən yeni qeyd yaratmaq olmur.
+4. Filtri götürmək üçün xanadakı mətni silin.
+
+**Axtarış nəyə baxır.** Məhsullarda: kod, artikul və ad. Müştərilərdə: ad və VÖEN. Şirkətinizin öz mətn sahələri filtrlənən kimi işarələnibsə, onlarda da axtarılır. Yazdığınız mətn sahənin istənilən yerində ola bilər. Böyük və kiçik hərf fərqlənmir; `i`, `ı`, `I` və `İ` eyni hərf sayılır. Siyahı əlifba sırası ilə deyil. Aktiv olmayan qeydlər və silinmək üçün işarələnmiş məhsullar da siyahıda olur.
+
+**Yazılmış mətn.** Uyğun qeydin üstünə klikləməsəniz, **Enter** basın və ya xanadan çıxın. Mətn yalnız bir qeydin tam adı və ya tam kodu olduqda götürülür (VÖEN kifayət deyil). Əks halda xana boş göstərilir, altında **Seçilməyib: “…”. Siyahıdan seçin.** yazılır və hesabat süzülmür. Cədvəlin üstündəki sətrə baxın: filtr yalnız orada müştərinin və ya məhsulun adı yazılanda tətbiq olunub. Seçimdən sonra yenidən yazsanız, seçim götürülür və hesabat onsuz yüklənir.
+
+**Uyğun qeyd yoxdursa və ya axtarış alınmırsa.** Hər iki halda xananın altında siyahı çıxmır; yuxarıdakı **Seçilməyib** qeydi yalnız Enter basanda və ya xanadan çıxanda görünür. Seçim pəncərəsi uyğun qeyd olmayanda **Heç nə tapılmadı.** yazır, axtarış alınmayanda isə xəta mətnini göstərir. Axtarış üçün məhsullarda `catalog.read`, müştərilərdə `parties.read` icazəsi lazımdır; bu iki tabı aça bilən bütün başlanğıc rollarda hər iki icazə var.
+
+**Yükləmələr.** **CSV** və **XLSX** faylında ekrandakı süzülmüş rəqəmlər olur. Faylın adında və sütunlarında seçilmiş müştəri və ya məhsul göstərilmir; faylı başqasına verirsinizsə, bunu ayrıca qeyd edin.
+
+**Üzləşdirmə.** O, seçilmiş müştəri və ya məhsula yox, həmişə bütün hesabata aiddir. Satış tabı bunu qeyddə yazır; Debitor borcları tabında belə qeyd yoxdur.
+
+### Anbar hesabatının məhsul xanası
+
+**Anbar** tabında xana fərqlidir: **Parametrlər…** pəncərəsindəki **Məhsul adının hissəsi**. Xanaya sərbəst yaza bilərsiniz; filtr məhsulun **adının** hissəsinə baxır. Siyahıdan məhsul seçsəniz, onun adı xanaya yazılır, ona görə adında bu mətn olan başqa məhsullar da daxil olur. Seçmədən yazdığınız kod və ya artikul yalnız adlarla müqayisə edilir. Filtr **Yarat** basılanda tətbiq olunur və bu brauzerdə yadda saxlanılır.
 
 ## Yükləmələrdə düstura oxşayan mətn
 
@@ -24,15 +47,17 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
 ## Addımlar
 
-1. **Hesabatlar bölməsini açın** və alt menyuda **Satış təhlili**, **Anbar qalıqları** və ya **Debitor borcları** seçin; hər biri öz tabını açır. "Hesabatlar" ekranında üç tab var: **Satış**, **Anbar**, **Debitor borcları**. Satış tabında filtrlər: **Başlanğıc** (tarix), **Son** (tarix), **Qruplaşdırma** (Müştəri, Məhsul, Ay). "Başlanğıc" tarixini geriyə çəkin ki, köhnə demo sənədləri də düşsün:
+1. **Hesabatlar bölməsini açın** və alt menyuda **Satış təhlili**, **Anbar qalıqları** və ya **Debitor borcları** seçin; hər biri öz tabını açır. Ekranın başlığı seçilmiş tabın adıdır və üç tab var: **Satış**, **Anbar**, **Debitor borcları**. Satış tabında filtrlər: **Başlanğıc** (tarix), **Son** (tarix), **Qruplaşdırma** (Müştəri, Məhsul, Ay), habelə məcburi olmayan **Müştəri** və **Məhsul** ([yuxarıya baxın](#müştəri-və-ya-məhsul-seçimi)). "Başlanğıc" tarixini geriyə çəkin ki, köhnə demo sənədləri də düşsün:
 
    ![](../img/reports/01-sales.png)
 
 2. **Məhsula görə qruplaşdırma.** "Qruplaşdırma" seçimində **Məhsul** seçin — sütunlar: Məhsul, **Məbləğ** (ƏDV-siz), **ƏDV**, **ƏDV daxil məbləğ**, **Miqdar**; sonunda "Cəmi" sətri:
 
+   **Vahidlər.** **Satış** və **Anbar** tablarında miqdar vahidi ilə birlikdə göstərilir. Müxtəlif vahidləri toplamalı olan cəmi, ara cəmi və ya satış sətrində miqdarın yerinə "—" yazılır. **CSV** və **XLSX** fayllarında vahid ayrıca **Unit** sütunundadır və ingiliscə yazılır (Piece, Kilogram). Orada qarışıq sətrin miqdar xanası boşdur. API-də belə miqdar `null` olur (`quantityText.ts`, `ReportTables.cs`, `ReportingWire.cs`).
+
    ![](../img/reports/02-sales-by-product.png)
 
-3. **Anbar hesabatı.** **Anbar** tabına keçin. Qalıqlar anbarlar üzrə göstərilir, hər anbarın altında onun məhsulları olur: hər sətirdə **Miqdar** və **Dəyər**, anbar sətrində anbarın ara cəmi, sonda **Cəmi** sətri. Məhsulları gizlətmək və ya açmaq üçün anbarın adına klikləyin. Mənfi rəqəm qırmızı rəngdədir. Bu günün hesabatında **Miqdar**dan sonra daha iki sütun var: **Rezervdə** (açıq sifarişlərin və onlardan yaradılmış qaralama qaimələrin tutduğu miqdar) və **Sərbəst** (miqdardan rezerv çıxılır; rezerv qalıqdan çoxdursa, mənfi olur). Anbarı olmayan sifarişlərin malları **Anbarsız** sətrindədir. Qalığı olmayan, amma rezerv edilmiş məhsul 0 miqdarla göstərilir. Keçmiş tarixdə bu sütunlar olmur, **Miqdar** göstəricisi söndürüləndə də gizlənir. **Yarat** hesabatı yenidən oxuyur. Ekran şəkli köhnədir və əvvəlki sadə məhsul siyahısını göstərir:
+3. **Anbar hesabatı.** **Anbar** tabına keçin. Qalıqlar anbarlar üzrə göstərilir, hər anbarın altında onun məhsulları olur: hər sətirdə **Miqdar** və **Dəyər**, anbar sətrində anbarın ara cəmi, sonda **Cəmi** sətri. Məhsulları gizlətmək və ya açmaq üçün anbarın adına klikləyin. Mənfi rəqəm qırmızı rəngdədir. Bu günün hesabatında **Miqdar**dan sonra daha iki sütun var: **Rezervdə** (açıq sifarişlərin və onlardan yaradılmış qaralama qaimələrin tutduğu miqdar) və **Sərbəst** (miqdardan rezerv çıxılır; rezerv qalıqdan çoxdursa, mənfi olur). Anbarı olmayan sifarişlərin malları **Anbarsız** sətrindədir. Qalığı olmayan, amma rezerv edilmiş məhsul 0 miqdarla göstərilir. Keçmiş tarixdə bu sütunlar olmur, **Miqdar** göstəricisi söndürüləndə də gizlənir. **Yarat** hesabatı yenidən oxuyur.
 
    ![](../img/reports/03-stock.png)
 
@@ -43,9 +68,11 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
    - **Göstəricilər**: Miqdar, Dəyər (ən azı biri açıq qalır);
    - **Göstərilsin**: **Detal sətirləri** (söndürülübsə yalnız qrup sətirləri), **Yekun cəm**, **Mənfi rəqəmlər qırmızı rəngdə**.
 
-   Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, üzləşdirmə isə bütün hesabata aiddir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar və dəyər sütunları, bu gün üçün isə rezervdə və sərbəst sütunları da olur.
+   Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, üzləşdirmə isə bütün hesabata aiddir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar, vahid və dəyər sütunları, bu gün üçün isə rezervdə və sərbəst sütunları da olur.
 
-4. **Debitor borclar və yaşlanma.** **Debitor borcları** tabında sütunlar: Müştəri, **Vaxtı çatmayıb**, **1-30**, **31-60**, **61-90**, **90+** (gecikmə günləri), **Kredit qalığı**, Cəmi:
+   **Dəyər** anbarın maya dəyəridir. Bu hesabat onu `reporting.stock` icazəsi olan hər kəsə göstərir, `inventory.cost.read` olmasa da.
+
+4. **Debitor borclar və yaşlanma.** **Debitor borcları** tabında filtrlər: **Tarixə** və məcburi olmayan **Müştəri**. Sütunlar: Müştəri, **Vaxtı çatmayıb**, **1-30**, **31-60**, **61-90**, **90+** (gecikmə günləri), **Kredit qalığı**, Cəmi:
 
    ![](../img/reports/04-receivables-ageing.png)
 
@@ -53,9 +80,9 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    ![](../img/reports/05-export-buttons.png)
 
-   Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Linklər adi `<a href="/api/reporting/...">` naviqasiyasıdır və PR #169-dan bəri service worker-in `navigateFallbackDenylist` siyahısı (`src/Web/erpcore-web/src/hostPaths.ts`; `vite.config.ts` onu import edir) bütün host yollarını — `/api`, `/bff`, `/connect`, `/Account`, OpenID Connect callback-ləri, `/.well-known`, `/health`, `/alive`, `/mcp`, `/openapi` — keşlənmiş qabıq (`index.html`) əvəzinə şəbəkəyə buraxır. Əvvəl klik `index.html` qaytarırdı; indi `scripts/smoke-image.sh` yığılmış `/sw.js`-dən denylist-i oxuyur və bir host yolu əskikdirsə image-i uğursuz sayır.
+   Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Klik linkin ünvanına keçmir: tətbiq faylı əvvəlcə özü alır, sonra serverin verdiyi adla yükləmələr qovluğuna saxlayır (`src/Web/erpcore-web/src/components/ExportLinks.tsx`). Yükləmə rədd edilsə və ya alınmasa, hesabatda qalırsınız və mesaj çıxır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**, **Bunu ixrac etmək üçün icazəniz yoxdur.** və ya **Faylı yükləmək mümkün olmadı.** Eyni fayl hələ alınarkən ikinci klik heç nə etmir. Ctrl, Cmd, Shift və ya Alt ilə klik brauzerin öhdəsinə qalır: o, linki özü açır, məsələn yeni tabda; service worker `/api`-ni şəbəkəyə buraxır (PR #169), ona görə həmin sorğu serverə çatır.
 
-6. **Faktura PDF-i.** **Satış > Satış sənədləri**ni açın, **keçirilmiş** sətri seçib **Çap** basın, ya da qaiməni açıb **Çap: Faktura** basın ([satış sənədləri](sales-documents.md)). Fayl `GET /api/sales/invoices/{id}/pdf` ünvanından gəlir (`sales.read` icazəsi). Aşağıdakı şəkildə AZ demo şirkətinin **FV/2026/0001** demo fakturası görünür:
+6. **Faktura PDF-i.** **Satış > Satış sənədləri**ni açın, **keçirilmiş** sətri seçib **Çap** basın, ya da qaiməni açıb **Çap: Faktura** basın ([satış sənədləri](sales-documents.md)). Fayl `GET /api/sales/invoices/{id}/pdf` ünvanından gəlir (`sales.read` icazəsi). Aşağıdakı şəkildə AZ demo şirkətinin **FV/2026/0014** demo fakturasının yuxarı hissəsi görünür. Çap olunan sözlər interfeys dilindən yox, şirkətin ölkəsindən asılıdır: Azərbaycandakı şirkət üçün Azərbaycan dilində, Ukrayna, Polşa və Almaniya üçün həmin ölkənin dilində, qalan ölkələr üçün ingiliscə. Şəkil bu dəyişiklikdən əvvəl çəkilib və köhnə mətni göstərir:
 
    ![](../img/reports/06-invoice-pdf.png)
 
@@ -64,7 +91,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 ## Gözlənilən nəticə
 
 - Hər tab öz cədvəlini və cəmi sətrini göstərir; cəmilər bütün dövrü əhatə edir, bir səhifəni yox.
-- **CSV/XLSX:** export endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri onluq dəqiqliklə ixrac edir və ekrandakı linklər faylı yükləyir: service worker `/api`-ni şəbəkəyə buraxır (PR #169).
+- **CSV/XLSX:** export endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri onluq dəqiqliklə ixrac edir və ekrandakı linklər faylı yükləyir: tətbiq onu alıb saxlayır (addım 5).
 - **Faktura PDF:** **Satış sənədləri**ndə **Çap** ilə, ya da `GET /api/sales/invoices/{id}/pdf` ilə — daxil olmuş sessiya və ya bearer token ilə.
 
 ### Uyğunlaşma (reconciliation) bannerləri
@@ -72,8 +99,14 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 Serverin göndərdiyi vəziyyətə görə cədvəlin üstündə banner çıxa bilər:
 - "Jurnala yazılır (N sənəd)" — N sənədin mühasibatlaşdırması hələ gedir; rəqəmlər jurnala çatanda fərq yox olur.
 - "N əməliyyat jurnala yazılmadı — jurnaldakı yazılış xətalarına baxın" — **Hesabatlar > Jurnala yazılmayan əməliyyatlar** səhifəsinə baxın ([aşağıda](#jurnala-yazılmayan-əməliyyatlar)).
-- "Subuçot ilə jurnal arasında fərq: X PLN" — subuçot ilə jurnal arasında X fərq var.
-- "X PLN jurnalın özünün yazmadığı anbar hərəkətlərindədir (yerdəyişmələr, inventarizasiya düzəlişləri)" — jurnal bu hərəkətləri özü yazmır.
+- "Subuçot ilə jurnal arasında fərq: X AZN" — **Satış** və **Debitor borcları** tablarında subuçot ilə jurnal arasında X fərq var. Məbləğlər şirkətin valyutasında göstərilir; AZN nümunədir.
+
+**Anbar** tabında filtrsiz hesabat anbarın dəyərini jurnalla belə müqayisə edir:
+- "Anbarın dəyəri jurnalla üst-üstə düşür: X AZN" — fərq yoxdur.
+- "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı sayımdandır. Sayımın nəticəsi artıq anbar qalığında var; jurnal bu fərqi hələ yazmır, mühasibinizə bildirin.
+- "Anbar ilə jurnal arasında fərq: X AZN" — fərqin hamısının və ya bir hissəsinin səbəbi burada görünmür. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, mühasibinizə bildirin.
+
+Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.
 - Qeyd: "Üzləşdirmə yalnız filtrsiz hesabat üçün göstərilir."
 
 ## Dövriyyə-qalıq cədvəli

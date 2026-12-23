@@ -44,9 +44,9 @@ internal static class BffAuthentication
     }
 
     /// <summary>
-    /// The scheme that authenticates a request before the tenant middleware runs. <c>/mcp</c> accepts a token only, in the header or
-    /// in the <c>access_token</c> form field or query parameter, so it is always read as a bearer request: the company membership is
-    /// then checked for the same caller the endpoint authorizes.
+    /// The scheme that authenticates a request before the tenant middleware runs. <c>/mcp</c> accepts a token only, in the
+    /// <c>Authorization</c> header, so it is always read as a bearer request: the company membership is then checked for the same
+    /// caller the endpoint authorizes.
     /// </summary>
     private static string DefaultScheme(HttpRequest request) =>
         request.Path.StartsWithSegments("/mcp", StringComparison.OrdinalIgnoreCase) || CarriesBearer(request)

@@ -12,8 +12,11 @@ import { createCreditNote, type CreditKind, type CreditNoteInput, type InvoiceDe
 import { useUnsavedChanges } from '../unsaved'
 import { DecimalInput } from './DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
-import { showTyped, todayIso } from './draft'
+import { showTyped } from './draft'
+import { useCompanyToday } from '../today'
 import { useFailureText } from './useFailureText'
+import { ProblemText } from '../components/ProblemText'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { saveFailure } from '../components/states'
 
 const KINDS: CreditKind[] = ['return', 'price']
@@ -40,12 +43,13 @@ export function CreditNoteForm({
   const form = useRef<HTMLElement>(null)
 
   const [kind, setKind] = useState<CreditKind>('return')
-  const [issueDate, setIssueDate] = useState(() => todayIso())
+  const [issueDate, setIssueDate] = useState('')
+  useCompanyToday((today) => setIssueDate((typed) => typed || today))
   // Typed per kind and line, so a quantity never turns into a price when the kind is switched.
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [leaving, setLeaving] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Said | null>(null)
 
   const changed = Object.values(typed).some((value) => value.trim() !== '')
   useUnsavedChanges(changed)
@@ -60,11 +64,11 @@ export function CreditNoteForm({
       .map((line) => ({ invoiceLineId: line.id, value: normalizeDecimal((typed[slot(line.id)] ?? '').trim()) }))
       .filter((line) => line.value !== '')
     if (!issueDate) {
-      setError(intl.formatMessage(message('form.required'), { fields: intl.formatMessage(message('form.field.issueDate')) }))
+      setError({ text: intl.formatMessage(message('form.required'), { fields: intl.formatMessage(message('form.field.issueDate')) }) })
       return
     }
     if (filled.length === 0) {
-      setError(intl.formatMessage(message(kind === 'return' ? 'credit.required.return' : 'credit.required.price')))
+      setError({ text: intl.formatMessage(message(kind === 'return' ? 'credit.required.return' : 'credit.required.price')) })
       return
     }
     const input: CreditNoteInput = {
@@ -79,7 +83,7 @@ export function CreditNoteForm({
       const note = await keys.run(`credit:${invoice.id}:${JSON.stringify(input)}`, (key) => createCreditNote(invoice.id, input, key))
       onCreated(note.id)
     } catch (cause) {
-      setError(saveFailure(intl, reason(cause)))
+      setError(inSentence(reason(cause), (said) => saveFailure(intl, said)))
       setBusy(false)
     }
   }
@@ -111,7 +115,7 @@ export function CreditNoteForm({
       {error && (
         <ConfirmDialog
           title={intl.formatMessage(message('dialog.error'))}
-          message={error}
+          message={<ProblemText said={error} />}
           cancelLabel={intl.formatMessage(message('dialog.ok'))}
           onCancel={() => setError(null)}
         />
@@ -136,9 +140,9 @@ export function CreditNoteForm({
           </label>
         </div>
 
-        {/* The table scrolls by itself on a narrow screen; the rest of the form stays put. */}
+        {/* On a phone each line is a card, so that the box to type in is never off the screen (GH #930). */}
         <div className="records">
-          <table className="document-lines">
+          <table className="document-lines" data-cards>
             <thead>
               <tr>
                 <th>{intl.formatMessage(message('form.line.no'))}</th>
@@ -154,15 +158,27 @@ export function CreditNoteForm({
             <tbody>
               {lines.map((line) => (
                 <tr key={line.id}>
-                  <td>{line.lineNo}</td>
-                  <td>{line.productName}</td>
-                  <td>{line.unitCode ? unitName(intl, line.unitCode) : ''}</td>
-                  <td className="amount">{formatQuantity(line.quantity, format)}</td>
-                  <td className="amount">{showTyped(line.unitPrice, format)}</td>
+                  <td data-card="index">{line.lineNo}</td>
+                  <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
+                    {line.productName}
+                  </td>
+                  <td data-label={intl.formatMessage(message('form.line.unit'))}>
+                    {line.unitCode ? unitName(intl, line.unitCode) : ''}
+                  </td>
+                  <td className="amount" data-label={intl.formatMessage(message('credit.line.invoiced'))}>
+                    {formatQuantity(line.quantity, format)}
+                  </td>
+                  <td className="amount" data-label={intl.formatMessage(message('credit.line.invoicePrice'))}>
+                    {showTyped(line.unitPrice, format)}
+                  </td>
                   {/* Both are the server's, from posted credit notes only: what a save can still take, at which price. */}
-                  <td className="amount">{line.creditableQuantity ? formatQuantity(line.creditableQuantity, format) : ''}</td>
-                  <td className="amount">{line.currentUnitPrice ? showTyped(line.currentUnitPrice, format) : ''}</td>
-                  <td className="amount">
+                  <td className="amount" data-label={intl.formatMessage(message('credit.line.creditable'))}>
+                    {line.creditableQuantity ? formatQuantity(line.creditableQuantity, format) : ''}
+                  </td>
+                  <td className="amount" data-label={intl.formatMessage(message('credit.line.currentPrice'))}>
+                    {line.currentUnitPrice ? showTyped(line.currentUnitPrice, format) : ''}
+                  </td>
+                  <td className="amount" data-card="entry" data-label={column}>
                     <DecimalInput
                       key={kind}
                       label={`${column} ${line.lineNo}`}

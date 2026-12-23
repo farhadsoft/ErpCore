@@ -7,6 +7,7 @@
 @import './styles/dialog.css';
 @import './styles/dashboard.css';
 @import './styles/studio.css';
+@import './styles/pdf.css';
 @import './styles/phone.css';
 
 /*
@@ -102,6 +103,12 @@ textarea {
   background: var(--surface);
   color: var(--ink);
 }
+/* A field the form's own check refused (GH #771): red border, the message is in the alert above. */
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: var(--error);
+}
 button {
   font: inherit;
   font-weight: 600;
@@ -145,6 +152,10 @@ pre {
 }
 .records {
   overflow-x: auto;
+}
+/* A document's own box must not clip: the list under a product field ends below a short document (GH #1003). */
+.records.document {
+  overflow-x: visible;
 }
 .journal-search {
   display: flex;
@@ -249,6 +260,24 @@ header {
   padding: 0.5rem 0.75rem;
   font-size: 0.9rem;
 }
+
+/* The stock tab against the journal (GH #42): agreement is a quiet line, a difference a count explains is a calm box. */
+.report-page .ledger-note {
+  margin: var(--space-2) 0;
+  border-inline-start-color: var(--amber);
+  font-size: inherit;
+}
+.report-page .ledger-note > strong,
+.report-page .state-banner > strong {
+  display: block;
+}
+.ledger-match {
+  margin: var(--space-2) 0;
+  font-size: var(--text-13);
+}
+.ledger-match .state {
+  white-space: normal;
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -321,6 +350,16 @@ tr.total td {
 .availability-warning p,
 .availability-warning ul {
   margin: 0;
+}
+.availability-warning p,
+.availability-warning li {
+  overflow-wrap: anywhere;
+}
+.availability-warning .warning-title {
+  font-weight: 700;
+}
+.availability-warning .warning-group + .warning-group {
+  margin-block-start: var(--space-3);
 }
 
 /* The build the tab runs is older than the server's: a status, never a dialog, so it cannot interrupt typing. */

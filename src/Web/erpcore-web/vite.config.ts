@@ -35,6 +35,8 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true,
+        // pdf.js (GH #895) is fetched when a PDF is first shown, not by everybody at install.
+        globIgnores: ['**/assets/pdfEngine-*.js', '**/assets/pdf.worker*.js'],
         // A new worker takes over at once, so the page's controllerchange reload lands on the new bundle.
         clientsClaim: true,
         skipWaiting: true,
@@ -68,5 +70,5 @@ export default defineConfig({
     },
   },
   build: { outDir: 'dist' },
-  test: { environment: 'jsdom' },
+  test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'] },
 })

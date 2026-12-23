@@ -10,6 +10,8 @@ import uk from '../locales/uk.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { unitName, unitNameKey } from './unitName'
 
+// An admin is signed in: what each right offers is documents/rights.test.tsx.
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('../documents/ReferenceSelect', async () => await import('../documents/testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
 

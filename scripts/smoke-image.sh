@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Smoke-runs a built ErpCore image exactly the way self-hosting starts it: ASPNETCORE_ENVIRONMENT=Production (so Wolverine's
 # TypeLoadMode.Static default reads the pre-built handlers), a fresh PostgreSQL 17 with the restricted
-# erpcore_app role from deploy/postgres/init, migrations on startup, self-signed Identity certificates.
-# Exit 0 only when /health turns green and stays green for 15 seconds; on any failure the app's log tail is printed.
+# erpcore_app role from deploy/postgres/init, self-signed Identity certificates, and migrations in their own `--migrate` run, which
+# alone gets the database owner's connection string.
+# Exit 0 only when /health turns green and stays green for 15 seconds and the app container holds no owner credential; on any
+# failure the app's log tail is printed.
 # Usage: scripts/smoke-image.sh <image>
 set -euo pipefail
 
@@ -14,7 +16,7 @@ tmp="$(mktemp -d /tmp/erpcore-smoke.XXXXXX)"
 chmod 755 "$tmp"
 
 cleanup() {
-  docker rm -f "$name-app" "$name-pg" >/dev/null 2>&1 || true
+  docker rm -f "$name-app" "$name-migrate" "$name-pg" >/dev/null 2>&1 || true
   docker network rm "$name-net" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
@@ -57,25 +59,37 @@ if [ "$streak" -lt 3 ]; then
   exit 1
 fi
 
-docker run -d --name "$name-app" --network "$name-net" \
-  -e ASPNETCORE_ENVIRONMENT=Production \
-  -e "ConnectionStrings__erpcore=Host=$name-pg;Database=erpcore;Username=erpcore_app;Password=smoke_app;GSS Encryption Mode=Disable" \
+# What the shipped compose gives both of its erpcore containers (x-erpcore-environment), with the smoke values.
+shared_env=(
+  -e ASPNETCORE_ENVIRONMENT=Production
+  -e "ConnectionStrings__erpcore=Host=$name-pg;Database=erpcore;Username=erpcore_app;Password=smoke_app;GSS Encryption Mode=Disable"
+  -e Storage__Path=/tmp/files
+  -e Plugins__Path=/tmp/no-plugins
+  -e Identity__SigningCertificate__Path=/certs/signing.pfx
+  -e Identity__SigningCertificate__Password=smoke
+  -e Identity__EncryptionCertificate__Path=/certs/encryption.pfx
+  -e Identity__EncryptionCertificate__Password=smoke
+  -e DataProtection__Certificate__Path=/certs/dataprotection.pfx
+  -e DataProtection__Certificate__Password=smoke
+  -e Email__From=noreply@smoke.local
+  -e Email__Smtp__Host=smtp.smoke.local
+  -e Email__Smtp__Port=587
+  -e Identity__PublicOrigin=http://localhost:8080
+  -e Identity__Bff__ClientSecret=smoke-secret
+  -e Identity__Bff__BackchannelBaseUrl=http://localhost:8080
+)
+
+# The erpcore-migrate service: the only container that gets the database owner's connection string. It applies and exits.
+docker run --rm --name "$name-migrate" --network "$name-net" "${shared_env[@]}" \
   -e "ConnectionStrings__erpcore_migrations=Host=$name-pg;Database=erpcore;Username=erpcore;Password=smoke_pg;GSS Encryption Mode=Disable" \
-  -e Database__MigrateOnStartup=true \
-  -e Storage__Path=/tmp/files \
-  -e Plugins__Path=/tmp/no-plugins \
-  -e Identity__SigningCertificate__Path=/certs/signing.pfx \
-  -e Identity__SigningCertificate__Password=smoke \
-  -e Identity__EncryptionCertificate__Path=/certs/encryption.pfx \
-  -e Identity__EncryptionCertificate__Password=smoke \
-  -e DataProtection__Certificate__Path=/certs/dataprotection.pfx \
-  -e DataProtection__Certificate__Password=smoke \
-  -e Email__From=noreply@smoke.local \
-  -e Email__Smtp__Host=smtp.smoke.local \
-  -e Email__Smtp__Port=587 \
-  -e Identity__PublicOrigin=http://localhost:8080 \
-  -e Identity__Bff__ClientSecret=smoke-secret \
-  -e Identity__Bff__BackchannelBaseUrl=http://localhost:8080 \
+  -v "$tmp:/certs:ro" \
+  "$image" --migrate >"$tmp/migrate.log" 2>&1 || {
+  echo "smoke: --migrate failed" >&2
+  tail -n 200 "$tmp/migrate.log" >&2
+  exit 1
+}
+
+docker run -d --name "$name-app" --network "$name-net" "${shared_env[@]}" \
   -v "$tmp:/certs:ro" \
   "$image" >/dev/null
 
@@ -107,6 +121,14 @@ for _ in $(seq 1 5); do
 done
 
 echo "smoke: healthy after $((SECONDS - start))s and stable for 15s"
+
+# The running app must not have been handed the owner's login in any form. Read into a variable first: under pipefail, a
+# `grep -q` that stops early can fail the pipe and pass the check. The environment itself is never printed.
+app_environment="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$name-app")"
+if grep -qE 'erpcore_migrations|MigrateOnStartup|POSTGRES_PASSWORD|smoke_pg' <<<"$app_environment"; then
+  fail "the app container was given the database owner's credentials"
+fi
+echo "smoke: migrated in its own step; the app runs without the owner's connection string"
 
 # The SPA's shell must revalidate and the server must name its build, or a tab keeps running the bundle it was opened with.
 shell() { docker run --rm --network "$name-net" curlimages/curl:8.11.1 -fsS -m 5 -H 'Host: localhost:8080' "http://$name-app:8080$1"; }

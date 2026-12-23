@@ -68,6 +68,7 @@ internal static class InventoryExportEndpoints
                 string? format,
                 string? csv,
                 IInventoryService inventory,
+                ICostAccess costs,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
@@ -86,6 +87,7 @@ internal static class InventoryExportEndpoints
                 }
 
                 var movements = result.Value.Items;
+                var seesCost = await costs.CanReadAsync(cancellationToken);
                 var table = new ExportTable(
                     "Stock movements",
                     "stock-movements",
@@ -98,9 +100,14 @@ internal static class InventoryExportEndpoints
                         new ExportColumn("Warehouse", ExportCellKind.Text),
                         new ExportColumn("Product id", ExportCellKind.Text),
                         new ExportColumn("Quantity", ExportCellKind.Quantity),
-                        new ExportColumn("Unit cost", ExportCellKind.Quantity),
-                        new ExportColumn("Total cost", ExportCellKind.Money),
-                        new ExportColumn("Currency", ExportCellKind.Text),
+                        .. seesCost
+                            ? (ExportColumn[])
+                            [
+                                new("Unit cost", ExportCellKind.Quantity),
+                                new("Total cost", ExportCellKind.Money),
+                                new("Currency", ExportCellKind.Text),
+                            ]
+                            : [],
                     ],
                     [
                         .. movements.Select(movement => (IReadOnlyList<ExportCell>)
@@ -113,9 +120,14 @@ internal static class InventoryExportEndpoints
                             ExportCell.Of(result.Value.WarehouseNames?.GetValueOrDefault(movement.WarehouseId) ?? string.Empty),
                             ExportCell.Of(movement.ProductId),
                             ExportCell.Quantity(movement.Quantity),
-                            ExportCell.Quantity(movement.UnitCost),
-                            ExportCell.Money(movement.TotalCost.Amount),
-                            ExportCell.Of(movement.TotalCost.Currency.Code),
+                            .. seesCost
+                                ? (ExportCell[])
+                                [
+                                    ExportCell.Quantity(movement.UnitCost),
+                                    ExportCell.Money(movement.TotalCost.Amount),
+                                    ExportCell.Of(movement.TotalCost.Currency.Code),
+                                ]
+                                : [],
                         ]),
                     ],
                     null);
@@ -136,7 +148,7 @@ internal static class InventoryExportEndpoints
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock movements, newest first, as CSV or XLSX")
             .WithDescription("The movement list's filters (productId, warehouseId, from, to, sourceType with sourceId), without paging: "
-                + "100 000 movements or more is 413 reporting.export_too_large.");
+                + "100 000 movements or more is 413 reporting.export_too_large. The cost columns are left out without inventory.cost.read.");
 
         group.MapGet("/counts/export", async (
                 string? status,
@@ -170,7 +182,7 @@ internal static class InventoryExportEndpoints
                         new ExportColumn("Lines", ExportCellKind.Text),
                     ],
                     [
-                        .. result.Value.Select(count => (IReadOnlyList<ExportCell>)
+                        .. result.Value.Items.Select(count => (IReadOnlyList<ExportCell>)
                         [
                             ExportCell.Of(count.Id),
                             ExportCell.Of(count.WarehouseId),
@@ -185,7 +197,7 @@ internal static class InventoryExportEndpoints
                 return await ListExport.FileAsync(
                     "inventory.counts",
                     table,
-                    result.Value.Count,
+                    result.Value.Items.Count,
                     format,
                     csv,
                     new { status, warehouseId, from, to },
@@ -195,7 +207,7 @@ internal static class InventoryExportEndpoints
             .RequirePermission(InventoryPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock counts, newest first, as CSV or XLSX")
-            .WithDescription("The count list's filters: status (draft or posted), warehouseId, and from/to, the UTC day the count was started.");
+            .WithDescription("The count list's filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date.");
 
         return group;
     }

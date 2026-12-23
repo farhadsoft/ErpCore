@@ -2,6 +2,75 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.2] - 2026-12-24
+
+### Added
+
+- **The invoice can be shown and shared from a phone:** the PDF opens on a screen of its own with **Share**, **Print** and **Download**. Tried in a phone-sized browser, not on a real phone. The invoice and return forms also fit a phone.
+- **Stock document numbers and journals.** Every goods receipt, goods issue, warehouse transfer and posted stock count gets a number for the company and year; documents posted before the upgrade stay without one. Receipts, issues and transfers open as a list with filters. API: `GET /api/inventory/documents` and `/documents/{id}`.
+- **A company time zone** (**Settings > Company**). Stock documents, journal entries, stock as of a date and report defaults use the company's date, not UTC. A sales document dated after the company's today is refused.
+- **Price lists on screen:** create the standard two lists with one button, or add your own.
+- **Invoice and credit note PDFs** print in Azerbaijani, Ukrainian, Polish or German by the company's country, otherwise in English, in a new layout.
+- **A posted invoice says whether it is paid, part paid or still owed** (needs `payments.read`).
+- **Load products and customers from an XLSX or CSV file (API only, no screen; prices are not loaded).** It checks first and saves only with `apply=true`; it needs the read and write permission of the record. API: `GET /api/metadata/records/{entity}/import/template`, `POST /api/metadata/records/{entity}/import`.
+- **A warning after posting** names each stock line that went in or out at cost 0.
+- **Refusals and the warning before posting read in plain words:** a refusal on a document form no longer ends in `[code · id]`; the code and trace id stand on their own small line you can select and copy for support. Too little stock says what to do next, and the warning before posting tells apart a warehouse that is short from goods only reserved for other documents (a reservation alone does not stop posting). A post refused from the Sales documents list is said the same way as from inside the document.
+- **Open windows:** see them all in one list, find the ones with unsaved changes, close all at once.
+- **Units in reports:** each row of the stock report and the sales analysis shows its unit, CSV and XLSX have a **Unit** column, and a total that would add different units is empty (`null` in the API).
+- **The question before posting stock shows what you are posting:** a goods receipt, issue, transfer or stocktaking lists its lines, their number and the total quantity of each unit. A receipt also shows each line's amount and the total cost without VAT. A reopened stocktaking waits until its products are read. On a short screen only the list scrolls, so the totals stay in view.
+- **So does the question before posting an invoice or a credit note:** it names the warehouse and lists the lines with units and amounts, their number, the total quantity of each unit and the amount. A credit note for a **Price reduction** shows each new price, with no warehouse or total quantity, since nothing moves. The amounts include VAT and are labelled as on the document.
+- **The screen says why a button is off:** a line under the journal, document, address, contact person and group buttons says what to do first, and pressing a greyed button shows the reason beside it.
+
+### Changed
+
+- **Warehouse screens name the product and show its unit.** Stock movements, posted stock documents, stocktaking and the **Actions** window show the name with the code in grey, not the code alone. Quantities show their unit, and they and report quantities have no extra zeros. Saved sales orders and product cells in lists show the name too.
+- **While you enter a stock document**, each line shows the product code and the unit, and a refusal for lack of stock names the product first.
+- **The restore script is stricter.** It stops when the clone is not at the backup's version, always builds the app from the clone, and never overwrites `.env`, `certs`, `data/files` or `plugins`; the new `--set-aside` renames them first.
+- **Only what works is shown:** menu items and buttons with no screen yet are hidden, and the **Cash and bank** section is gone until it has a screen.
+- **Screens and PDFs read more clearly:** PDFs print unit names and words instead of codes; form labels sit next to their fields; a typed name that was not chosen is shown as not chosen; a refused sales line is named; the base currency is shown in **Settings > Company**; the stock report says what its difference means.
+- **Buttons follow your rights:** Create buttons that your role does not allow are no longer offered, for example a payment receipt or a return for the Sales role. Without the right to change them, the product, customer and supplier lists offer no **Create**, **Copy** or deletion mark, the product card is locked, and customer and supplier cards have no **Copy**. **Warehouses** and **Stocktaking** offer no **Create** without `inventory.write`.
+- **Stock work starts on a stock screen:** after sign-in the Warehouse role lands on **Goods receipt**, not on **Customers**.
+- **Units of measure** lists the units by name, without the UN code.
+- **A posted invoice tells a member who cannot make a credit note who can:** an accountant or an administrator. A posted credit note no longer carries the notice about correcting it with a credit note.
+- **The stock count list's period** (and its CSV and XLSX downloads) goes by a posted count's document date, the date the list shows. A draft, and a count posted before the upgrade, go by the day they were started in the company's time zone. 0.1.1 used the start day in UTC.
+- **The `inventory:` source key is reserved** on stock receipts, issues and transfers: other callers get `422 inventory.source_key_reserved`.
+- **Stock costs need the new permission "see cost" (`inventory.cost.read`).** Admin, Accountant and Warehouse have it; Sales does not, and a custom role has it only after you add it. Without it, stock balances, movements, documents and exports show quantities but no cost. The places under Known limits still show cost.
+- **Invoices show what the goods cost only with "see cost" (`inventory.cost.read`).** Without it, the API's invoice and credit note answers leave out
+  the cost. Sales does not have the permission, and a custom role has it only after you add it.
+- **Managing members who see cost.** A member who manages members but lacks this permission can no longer assign Accountant or Warehouse, or change or act on a member who already holds either.
+- **Access tokens are read from the `Authorization` header only.** A client that sent one in the `access_token` query parameter or form field
+  must send it in the header.
+
+### Fixed
+
+- **On a new goods receipt, goods issue or stock count with few lines, the product list opens whole:** it was cut off by the box of the document.
+- **Reports offer only what your rights allow:** a member no longer sees a report tab, **Print** or a CSV or XLSX button that the server would refuse.
+- **Close on a return started from the Returns list goes back to the list,** not to the invoice.
+- **Home** says that nothing needs attention also to a member who may read only one of the two counts.
+- **On a phone,** the **Saved.** message stands above the Save bar, not over it; stock document and stocktaking cards no longer show a bare line count or an empty comment; the product card's price table fits; the groups panel of a list starts folded.
+- A tab scrolled almost out of the open-windows strip no longer leaves a lone close button.
+- **Invoice PDFs rendered at the same moment could place text past the margin** (0.1.1 too). A stored PDF is served as it is: after upgrading, open the ones that matter and check the layout.
+- The language picked on the sign-in page stays after sign-in.
+- On a phone, the sales report, receivables, the stock report and the account box on the account card fit the screen.
+- On a phone, a long document title keeps its date beside it.
+- Saving a new product without a kind says **Kind: choose Goods or Service**, not "Goods: is required".
+- **A restore no longer reports failure when `ERPCORE_PORT` holds an address** (0.1.1 did), for example `127.0.0.1:8080`: the script asks that address for `/health` and compares the row counts.
+- **A backup can be taken after a failed upgrade.** `scripts/backup.sh` no longer fails when the new version could not update the database and ErpCore is down.
+
+### Known limits
+
+- Cost still shows in the ledger screens, the stock report, the dashboard's stock value and the audit log, to anyone allowed to open them.
+- A code rule for products and warehouses can be saved through the API, but no code is assigned from it yet.
+- **The 0.1.1 restore script**, which you run when you go back to 0.1.1, reports failure when `ERPCORE_PORT` holds an address, for example `127.0.0.1:8080`: it stops with `/health ... was not green after 180s` even when the app is healthy, and does not compare the row counts. The data is restored by then: do not run it again. Check `/health` at that address and compare `counts.txt` by hand.
+- An invoice dated after the company's today (possible before the upgrade) stops new invoices in that series from posting until that day.
+- After going back to 0.1.1, the numbers of invoices issued after the upgrade are handed out again.
+
+### Upgrade notes
+
+This release changes the database; the upgrade applies the changes by itself. No new setting is needed. Make a backup first ([Upgrading](docs/self-hosting.md#upgrading)).
+
+Goods receipts, goods issues, warehouse transfers and stock counts posted before the upgrade stay without a number. They are not renumbered.
+
 ## [0.1.1] - 2026-12-22
 
 ### Added
@@ -10,7 +79,7 @@ Notable user-visible, operational and security changes.
 - **Settings > Sessions:** a company Admin sets the session lifetime in hours on the Settings page (1 to 720). It was API only in 0.1.0.
 - **Create a return from the Returns list.** The **Create** button opens a picker of posted invoices and then the credit note form. An empty Returns list says how to start one.
 - **Product and customer pickers in the reports.** The sales, stock and receivables report filters choose a product or customer from a list instead of typing an id or text. The CSV and XLSX links carry the same filters.
-- **The product form's VAT rate is a list** of the company's enabled rates, with the company's standard rate preselected on a new product. A rate that was turned off stays visible, marked "not in force", on a product that already holds it.
+- **The product form's VAT rate is a list** of the company's enabled rates, with the company's standard rate preselected on a new product once one is set in **Settings > Company**, **Tax** tab; a new company has none. A rate that was turned off stays visible, marked "not in force", on a product that already holds it.
 - **Empty screens say what to do next:** an empty list offers "Create the first one", and Home and the account card show a short hint.
 - **A fuller demo company:** `scripts/local-up.sh --seed` now creates two warehouses, six customers, three suppliers, eight products, two price lists, 14 posted invoices over the last 75 days with payments and one credit note, so Home, the receivables ageing and the key figures are not empty.
 

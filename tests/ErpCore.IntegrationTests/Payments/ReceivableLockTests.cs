@@ -56,7 +56,7 @@ public sealed class ReceivableLockTests(PostgresFixture postgres) : IAsyncLifeti
 
         var created = await _sales.Handler.PostJsonAsync(
             $"/api/sales/invoices/{invoice}/credit-notes",
-            new { issueDate = Today, lines = new[] { new { invoiceLineId = line, quantity = "1" } } });
+            new { issueDate = _sales.Today, lines = new[] { new { invoiceLineId = line, quantity = "1" } } });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var note = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
@@ -67,8 +67,6 @@ public sealed class ReceivableLockTests(PostgresFixture postgres) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.OK, (await posted).StatusCode);
     }
 
-    private static string Today => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-
     private static Task<int> LockAsync(NpgsqlConnection connection, Guid invoice) =>
         TestDatabase.ExecuteAsync(
             connection,
@@ -78,7 +76,7 @@ public sealed class ReceivableLockTests(PostgresFixture postgres) : IAsyncLifeti
     private Task<HttpResponseMessage> RecordAsync(Guid invoice, string amount) =>
         _sales.Handler.PostJsonAsync(
             "/api/payments/payments",
-            new { invoiceId = invoice, amount, method = "bank", paymentDate = Today });
+            new { invoiceId = invoice, amount, method = "bank", paymentDate = _sales.Today });
 
     private async Task<(Guid Invoice, Guid Line)> PostedInvoiceAsync()
     {

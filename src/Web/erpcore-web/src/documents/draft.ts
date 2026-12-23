@@ -18,7 +18,7 @@ export type LineDraft = {
   unitPrice: string
   discountPercent: string
   server: InvoiceLine | null
-  /** An order's line has no invoice line behind it: the unit the server named, for the product it named it for. */
+  /** The unit of a line with no invoice line behind it (an order's, or a fresh pick), and the product it belongs to. */
   stored?: { productId: string; unitCode: string } | null
 }
 
@@ -44,17 +44,8 @@ export function blankLine(): LineDraft {
   return { key: newLineKey(), productId: '', productLabel: '', quantity: '1', unitPrice: '', discountPercent: '0', server: null }
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-/** Today as a wire date, from the device's calendar (no `Intl`). */
-export function todayIso(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
-export function blankDraft(): Draft {
-  const today = todayIso()
+/** `today` is the company's; a form that opens before the server has answered it starts with empty dates. */
+export function blankDraft(today = ''): Draft {
   return {
     customerId: '',
     customerLabel: '',
@@ -74,8 +65,8 @@ export function draftOf(detail: InvoiceDetail, keepServer = true): Draft {
     customerId: detail.customerId,
     customerLabel: detail.buyerName ?? '',
     warehouseId: detail.warehouseId,
-    issueDate: keepServer ? detail.issueDate : todayIso(),
-    saleDate: keepServer ? detail.saleDate : todayIso(),
+    issueDate: keepServer ? detail.issueDate : '',
+    saleDate: keepServer ? detail.saleDate : '',
     dueDate: keepServer ? (detail.dueDate ?? '') : '',
     exemptionBasis: detail.exemptionBasis ?? '',
     comment: detail.comment ?? '',
@@ -87,9 +78,15 @@ export function draftOf(detail: InvoiceDetail, keepServer = true): Draft {
       unitPrice: line.unitPrice,
       discountPercent: line.discountPercent,
       server: keepServer ? line : null,
+      // A copy forgets the line but not its unit, so the form and the question can still say it.
+      ...(!keepServer && line.unitCode ? { stored: { productId: line.productId, unitCode: line.unitCode } } : {}),
     })),
   }
 }
+
+/** The unit of the saved line or of the pick, and only while the line still names that product. */
+export const unitOfLine = (line: LineDraft): string | null =>
+  [line.server, line.stored].find((known) => known?.productId === line.productId)?.unitCode ?? null
 
 /** A line nobody has touched: it is not saved and not asked for. */
 export function isBlankLine(line: LineDraft): boolean {

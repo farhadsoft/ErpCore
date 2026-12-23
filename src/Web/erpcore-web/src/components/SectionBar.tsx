@@ -13,7 +13,7 @@ type SectionBarProps = {
 }
 
 /**
- * The section menu in the header: home ("Əsas"), then the sections the member may see (the design's six for a holder of every permission), Alt+1 … Alt+6. The active one carries
+ * The section menu in the header: home ("Əsas"), then the sections the member may see (five of the design's six until Cash and bank has a screen), Alt+1 … Alt+5. The active one carries
  * `aria-current`; a click opens the section's first live item (the shell decides what that is). The arrows move between entries,
  * Enter and Space press.
  */
@@ -21,7 +21,7 @@ export function SectionBar({ sectionId, onPick, onHome }: SectionBarProps) {
   const intl = useIntl()
   const { sections } = useNavigation()
 
-  // Alt+1 … Alt+6 opens a section. `code`, not `key`: with Alt some layouts type another character. AltGr arrives with Ctrl.
+  // Alt and a digit opens that section. `code`, not `key`: with Alt some layouts type another character. AltGr arrives with Ctrl.
   useShellKey((event) => {
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
     const digit = /^Digit([1-9])$/.exec(event.code)?.[1]

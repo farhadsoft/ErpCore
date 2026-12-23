@@ -67,7 +67,9 @@ describe('the document form', () => {
     await open()
 
     expect(screen.getByRole('heading', { name: 'Qaimə (qaralama)' }).parentElement!.textContent).toBe('Qaimə (qaralama), 05.12.2026')
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Nömrə' }).value).toBe('—')
+    // A draft has no number yet: it is said as text, not shown in a box (GH #881).
+    expect(screen.queryByRole('textbox', { name: 'Nömrə' })).toBeNull()
+    expect(screen.getByText('Nömrə', { selector: '.document-fields span' }).parentElement!.textContent).toBe('NömrəKeçiriləndə verilir')
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Valyuta' }).value).toBe('AZN')
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Mallar (1)', 'Əlavə'])
     for (const name of ['Keçir və bağla', 'Yadda saxla', 'Keçir', 'Silinməyə işarələ', 'Bağla']) expect(button(name)).toBeTruthy()

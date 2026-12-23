@@ -134,6 +134,7 @@ describe('PartyDetails', () => {
     fireEvent.click(button('Save'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
+    await screen.findByRole('cell', { name: 'Aysel Aliyeva' })
     choose('Aysel Aliyeva')
     fireEvent.click(button('Edit Aysel Aliyeva'))
     type('Email', '')
@@ -316,8 +317,8 @@ describe('PartyDetails', () => {
     renderDetails()
     await screen.findByRole('table', { name: 'Addresses' })
     const addresses = within(screen.getByRole('region', { name: 'Addresses' }))
-    expect(addresses.getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true)
-    expect(addresses.getByRole('button', { name: 'Delete' })).toHaveProperty('disabled', true)
+    expect(addresses.getByRole('button', { name: 'Edit' }).getAttribute('aria-disabled')).toBe('true')
+    expect(addresses.getByRole('button', { name: 'Delete' }).getAttribute('aria-disabled')).toBe('true')
 
     choose('Anbar 2, Gate 3')
     expect(row('Anbar 2, Gate 3').getAttribute('aria-current')).toBe('true')
@@ -337,6 +338,27 @@ describe('PartyDetails', () => {
     fireEvent.keyDown(row('Aysel Aliyeva'), { key: 'Insert' })
     expect(input('Name')).toHaveProperty('value', '')
     expect(writes).toEqual([])
+  })
+
+  it('says in words why Edit and Delete are off, under their own table, and on a tap or a key (GH #820)', async () => {
+    stub({ read: () => json({ addresses: [], contacts: stored.contacts }) })
+    renderDetails()
+    await screen.findByRole('table', { name: 'Contact persons' })
+    const panel = (name: string) => screen.getByRole('region', { name })
+    const line = (name: string) => panel(name).querySelector('.off-reasons')?.textContent ?? null
+    const bubble = () => document.querySelector('.off-bubble')?.textContent ?? null
+    expect(line('Addresses')).toBe('Add an address first: Edit, Delete.')
+    expect(line('Contact persons')).toBe('Select a row first: Edit, Delete.')
+
+    fireEvent.click(within(panel('Addresses')).getByRole('button', { name: 'Edit' }))
+    expect(bubble()).toBe('Add an address first.')
+    fireEvent.pointerDown(document.body)
+    expect(bubble()).toBeNull()
+    fireEvent.keyDown(within(panel('Contact persons')).getByRole('button', { name: 'Add contact person' }), { key: 'Delete' })
+    expect(bubble()).toBe('Select a row first.')
+
+    choose('Aysel Aliyeva')
+    await waitFor(() => expect(line('Contact persons')).toBeNull())
   })
 
   it('offers to try again when the party cannot be read', async () => {

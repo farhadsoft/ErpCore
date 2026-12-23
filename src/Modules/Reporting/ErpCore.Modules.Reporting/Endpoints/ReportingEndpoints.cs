@@ -2,6 +2,7 @@ using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Modules.Audit.Contracts;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Reporting.Application;
 using ErpCore.Modules.Reporting.Contracts;
 using ErpCore.SharedKernel;
@@ -28,11 +29,12 @@ internal static class ReportingEndpoints
                 Guid? productId,
                 int? limit,
                 string? cursor,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 CancellationToken cancellationToken) =>
             {
-                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingWire.Limit(limit), cursor, clock);
+                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -52,12 +54,13 @@ internal static class ReportingEndpoints
                 Guid? productId,
                 string? format,
                 string? csv,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingLimits.ExportRows, null, clock);
+                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -86,11 +89,12 @@ internal static class ReportingEndpoints
                 string? product,
                 int? limit,
                 string? cursor,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, clock);
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -109,12 +113,13 @@ internal static class ReportingEndpoints
                 string? product,
                 string? format,
                 string? csv,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, clock);
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -148,11 +153,12 @@ internal static class ReportingEndpoints
                 Guid? customerId,
                 int? limit,
                 string? cursor,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 CancellationToken cancellationToken) =>
             {
-                var query = ReceivablesQuery(asOf, customerId, ReportingWire.Limit(limit), cursor, clock);
+                var query = ReceivablesQuery(asOf, customerId, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -169,12 +175,13 @@ internal static class ReportingEndpoints
                 Guid? customerId,
                 string? format,
                 string? csv,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var query = ReceivablesQuery(asOf, customerId, ReportingLimits.ExportRows, null, clock);
+                var query = ReceivablesQuery(asOf, customerId, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -200,11 +207,12 @@ internal static class ReportingEndpoints
                 string? asOf,
                 HttpContext context,
                 IAuthorizationService authorization,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 CancellationToken cancellationToken) =>
             {
-                var date = ReportingWire.AsOf(asOf, Today(clock));
+                var date = ReportingWire.AsOf(asOf, await profiles.TodayAsync(clock, cancellationToken));
                 if (date.IsFailure)
                 {
                     return ReportingProblems.Failure(date.Error!);
@@ -234,7 +242,7 @@ internal static class ReportingEndpoints
         Guid? productId,
         int limit,
         string? cursor,
-        IClock clock)
+        DateOnly today)
     {
         var grouping = ReportingWire.Grouping(groupBy);
         if (grouping.IsFailure)
@@ -242,7 +250,7 @@ internal static class ReportingEndpoints
             return Result.Failure<SalesReportQuery>(grouping.Error!);
         }
 
-        var range = ReportingWire.Range(from, to, Today(clock));
+        var range = ReportingWire.Range(from, to, today);
         return range.IsFailure
             ? Result.Failure<SalesReportQuery>(range.Error!)
             : Result.Success(new SalesReportQuery(range.Value.From, range.Value.To, grouping.Value, customerId, productId, limit, cursor));
@@ -255,7 +263,7 @@ internal static class ReportingEndpoints
         string? product,
         int limit,
         string? cursor,
-        IClock clock)
+        DateOnly today)
     {
         var grouping = ReportingWire.StockGrouping(groupBy);
         if (grouping.IsFailure)
@@ -263,7 +271,6 @@ internal static class ReportingEndpoints
             return Result.Failure<StockReportQuery>(grouping.Error!);
         }
 
-        var today = Today(clock);
         var date = ReportingWire.AsOf(asOf, today);
         return date.IsFailure
             ? Result.Failure<StockReportQuery>(date.Error!)
@@ -278,9 +285,9 @@ internal static class ReportingEndpoints
                 WithReserved: date.Value >= today));
     }
 
-    private static Result<ReceivablesReportQuery> ReceivablesQuery(string? asOf, Guid? customerId, int limit, string? cursor, IClock clock)
+    private static Result<ReceivablesReportQuery> ReceivablesQuery(string? asOf, Guid? customerId, int limit, string? cursor, DateOnly today)
     {
-        var date = ReportingWire.AsOf(asOf, Today(clock));
+        var date = ReportingWire.AsOf(asOf, today);
         return date.IsFailure
             ? Result.Failure<ReceivablesReportQuery>(date.Error!)
             : Result.Success(new ReceivablesReportQuery(date.Value, customerId, limit, cursor));
@@ -313,8 +320,6 @@ internal static class ReportingEndpoints
             cancellationToken);
         return ExportWriter.File(file);
     }
-
-    private static DateOnly Today(IClock clock) => DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
 }
 
 /// <summary>Reporting's RFC 7807 mapping: a mixed currency is a conflict, too large an export is 413, the rest is the caller's input.</summary>

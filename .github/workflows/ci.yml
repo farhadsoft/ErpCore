@@ -81,6 +81,8 @@ jobs:
               # NetworkRetentionScheduleTests reads this page: the one docs file a .NET test depends on.
               docs/self-hosting.md) docs=true; dotnet=true ;;
               *.md|docs/*|ROADMAP.md|CLAUDE.md) docs=true ;;
+              # OwnerConnectionTests and LoggingConfigurationTests read this file.
+              deploy/docker-compose.yml) dotnet=true; docker=true ;;
               deploy/*|Dockerfile|scripts/smoke-image.sh) docker=true ;;
               # The image restores and builds with these: a version bump or SDK pin can break it as surely as a .cs file.
               Directory.*.props|*.slnx|global.json) dotnet=true; docker=true ;;

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookupField } from './LookupField'
@@ -34,5 +35,180 @@ describe('a reference field inside a pop-up (ERPCO-270)', () => {
     fireEvent.keyDown(field, { key: 'Escape' })
 
     expect(close).toHaveBeenCalledTimes(1)
+  })
+})
+
+const SHOPS = [
+  { id: 'w-1', label: 'Mağaza 1', cells: ['A-1', 'Mağaza 1'] },
+  { id: 'w-10', label: 'Mağaza 10', cells: ['A-10', 'Mağaza 10'] },
+]
+
+const shops = (query: string) =>
+  Promise.resolve(SHOPS.filter((row) => row.cells.some((cell) => cell.toLowerCase().includes(query.toLowerCase()))))
+
+function Shop({ onChoice, freeText }: { onChoice: (id: string, left?: boolean) => void; freeText?: boolean }) {
+  const [chosen, setChosen] = useState({ id: '', label: '' })
+  return (
+    <form>
+      <LookupField
+        ariaLabel="Anbar"
+        value={chosen.id}
+        label={chosen.label}
+        freeText={freeText}
+        columns={['Kod', 'Ad']}
+        search={shops}
+        onChange={(id, label, _row, left) => {
+          setChosen({ id, label })
+          if (id) onChoice(id, left)
+        }}
+      />
+      <button type="button">Keçir</button>
+    </form>
+  )
+}
+
+/** Types into the box; `answered` waits for the quick list, without it the box is left before the search has run. */
+async function type(text: string, answered = true) {
+  const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Anbar' })
+  act(() => field.focus())
+  fireEvent.change(field, { target: { value: text } })
+  if (answered) await screen.findAllByRole('option')
+  return field
+}
+
+const leave = () => act(() => screen.getByRole('button', { name: 'Keçir' }).focus())
+
+describe('text typed in a reference field and not clicked in the list (GH #913)', () => {
+  afterEach(cleanup)
+
+  const setup = (freeText?: boolean) => {
+    const chose = vi.fn()
+    wrap(<Shop onChoice={chose} freeText={freeText} />)
+    return chose
+  }
+
+  it('takes the entry whose whole code was typed', async () => {
+    const chose = setup()
+    const field = await type('a-10')
+
+    leave()
+
+    expect(chose).toHaveBeenCalledWith('w-10', true)
+    expect(field.value).toBe('Mağaza 10')
+  })
+
+  it('takes the entry whose whole name was typed, among longer ones', async () => {
+    const chose = setup()
+    const field = await type('mağaza 1')
+
+    leave()
+
+    await waitFor(() => expect(field.value).toBe('Mağaza 1'))
+    expect(chose).toHaveBeenCalledWith('w-1', true)
+  })
+
+  it('takes it also when the box is left before the search answered', async () => {
+    const chose = setup()
+    const field = await type('Mağaza 10', false)
+
+    leave()
+
+    await waitFor(() => expect(field.value).toBe('Mağaza 10'))
+    expect(chose).toHaveBeenCalledWith('w-10', true)
+  })
+
+  it('takes it on Enter and keeps the form from being sent', async () => {
+    const chose = setup()
+    const field = await type('Mağaza 1')
+
+    const kept = !fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(kept).toBe(true)
+    await waitFor(() => expect(chose).toHaveBeenCalledWith('w-1', false))
+  })
+
+  it.each([
+    ['two entries match', 'Mağ'],
+    ['nothing matches', 'Anbar 9'],
+    // An inactive "Mağaza 1" is not listed: its name must not take "Mağaza 10" in its place.
+    ['only a part of the one name found matches', '10'],
+  ])('leaves no filled box when %s, and says so under it', async (_case, text) => {
+    const chose = setup()
+    const field = await type(text, false)
+
+    leave()
+
+    await screen.findByText(`Seçilməyib: “${text}”. Siyahıdan seçin.`)
+    expect(chose).not.toHaveBeenCalled()
+    expect(field.value).toBe('')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(field.getAttribute('aria-describedby')).toBe(screen.getByText(/Seçilməyib/).id)
+
+    // Back in the box the typed text is there to correct, and typing takes the note away.
+    act(() => field.focus())
+    expect(field.value).toBe(text)
+    fireEvent.change(field, { target: { value: `${text} ` } })
+    expect(screen.queryByText(/Seçilməyib/)).toBeNull()
+  })
+
+  it.each([
+    ['Ctrl+Enter', { key: 'Enter', ctrlKey: true }],
+    ['Ctrl+S', { key: 's', ctrlKey: true }],
+    ['⌘S', { key: 's', metaKey: true }],
+  ])('claims %s until the typed text is taken, so the form is not saved without it', async (_case, key) => {
+    const chose = setup()
+    const field = await type('Mağaza 1', false)
+
+    const kept = !fireEvent.keyDown(field, key)
+
+    expect(kept).toBe(true)
+    await waitFor(() => expect(chose).toHaveBeenCalledWith('w-1', false))
+    expect(fireEvent.keyDown(field, key)).toBe(true)
+  })
+
+  it('drops an answer that arrives after more was typed', async () => {
+    const chose = setup()
+    const field = await type('Mağaza 1', false)
+
+    leave()
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: 'Mağ' } })
+    await act(async () => {})
+
+    expect(chose).not.toHaveBeenCalled()
+    expect(field.value).toBe('Mağ')
+    expect(screen.queryByText(/Seçilməyib/)).toBeNull()
+  })
+
+  it('says nothing about a box that was emptied', async () => {
+    setup()
+    const field = await type('Mağ')
+    fireEvent.change(field, { target: { value: '' } })
+
+    leave()
+
+    expect(screen.queryByText(/Seçilməyib/)).toBeNull()
+  })
+
+  it('leaves the choice to the selection window that was opened', async () => {
+    const chose = setup()
+    const field = await type('Mağaza 1')
+
+    fireEvent.keyDown(field, { key: 'F4' })
+
+    await screen.findByRole('dialog')
+    expect(chose).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Seçilməyib/)).toBeNull()
+  })
+
+  it('leaves a free-text filter as it was typed', async () => {
+    const chose = setup(true)
+    const field = await type('10')
+
+    leave()
+
+    expect(field.value).toBe('10')
+    expect(chose).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Seçilməyib/)).toBeNull()
   })
 })

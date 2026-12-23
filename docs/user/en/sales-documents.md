@@ -17,7 +17,7 @@ Open **Sales > Sales documents**. It is also the first screen after sign-in.
 - Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Responsible** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it opens that order, and **Close** brings you back.
 - **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Responsible** too.
 - Newest documents come first, 50 to a page; the arrows under the table turn the pages. The row count shows "+" while there are more.
-- **Total, page** adds the amounts of the rows on screen, one line for each currency. It is not the total of the whole list.
+- **Total, this page** adds the amounts of the rows on screen, one line for each currency. It is not the total of the whole list.
 - Click a row to select it (or move with the arrow keys). Click the number, double-click the row or press Enter to open it.
 
 | Button | Key | What it does |
@@ -28,9 +28,9 @@ Open **Sales > Sales documents**. It is also the first screen after sign-in.
 | **Mark for deletion** | Del | Marks the selected draft after you confirm. **Unmark** takes the mark off. Nothing is deleted. A marked draft cannot be posted |
 | **Print** | | Downloads the PDF of the selected posted document |
 
-A disabled button shows why when you point at it, for example "Select a row first." or "Only a posted document can be printed." The keys do nothing while you type in a field. A keyboard without Ins uses the button.
+A line under the buttons says why some are greyed and names them, for example "Select a row first: Copy, Post, Mark for deletion, Print." Press a greyed button, or its key, to see the reason beside it; "Post the document first" and "Only for a draft" are two such reasons. The same applies on a sales document. The keys do nothing while you type in a field. A keyboard without Ins uses the button.
 
-The row under the toolbar filters the list. **Period** limits it by issue date: All, This month, Last month, This quarter, This year, or From / To. **Counterparty** picks one customer. **Status** takes Posted, Draft or Marked for deletion, **Warehouse** one warehouse, and **Search** looks in the number and the customer or buyer name. **Clear** removes them all.
+The row under the toolbar filters the list. **Period** limits it by issue date: All, This month, Last month, This quarter, This year, or From / To. **Customer** picks one customer. **Status** takes Posted, Draft or Marked for deletion, **Warehouse** one warehouse, and **Search** looks in the number and the customer or buyer name. **Clear** removes them all.
 
 **Download.** In the toolbar, **CSV** and **XLSX** download the list with the period, counterparty, search text, status and warehouse you chose. **Customer orders** has the same buttons (period, search text, counterparty and status), and so does **Payment receipts** (period). The order and sales document files end with two columns: **Comment** and **Responsible id**, the internal id of the user who created the document (empty for older documents). The buttons need the list's read permission and `reporting.export` (starter roles Admin and Accountant).
 
@@ -38,17 +38,21 @@ While a save or post is on its way, the invoice and order fields are locked. The
 
 ## Create an invoice
 
-1. Press **+ Create**. The form is titled "New invoice".
-2. Choose the **Customer**, the **Warehouse**, the **Date** and the **Sale date** (both dates are today by default). Type part of a name, or press the choose button (or F4) to open a selection window: search, move with the arrow keys, press Enter or double-click to choose, Esc to close. **+ Create** in the window adds a new record. The **Product** field on each line works the same way.
+1. Press **Create**. The form is titled "New invoice".
+2. Choose the **Customer**, the **Warehouse**, the **Date** and the **Sale date** (both are today by default; today is the date in the company's [time zone](settings.md), not your device's). Type part of a name, or press the choose button (or F4) to open a selection window: search, move with the arrow keys, press Enter or double-click to choose, Esc to close. **Create** in the window adds a new record; it is offered only with the right to add one (customer `parties.write`, product `catalog.write`, warehouse `inventory.write`). The **Product** field on each line works the same way. If you type without picking from the list and leave the box (or press Enter), the text is taken only when it is the whole name or code of exactly one record; otherwise the box is shown empty with **Not chosen: “…”. Pick from the list.**
 3. On the **Goods** tab, for each line choose the **Product** and enter **Quantity** (1 by default), **Price** and, if needed, **Discount (%)**. Decimals may be typed with a comma or a dot. **Add line** (Ins) adds a line, **Delete line** (Del) removes the current one. Move between rows with the arrow keys; F2 edits a cell and Esc returns to the row. Empty lines are ignored.
 4. If needed: **Additional** tab — **Due date** and **VAT exemption basis**; below the table, **Comment** (up to 1000 characters; it is not printed on the PDF).
 5. Amount, VAT and Total appear while you type; the server calculates them. Press **Save** to keep the draft.
 6. Press **Post** or **Post and close** and confirm with "Yes" (Enter does not confirm; Esc cancels). Unsaved changes are saved first. A posted document gets its number and can no longer be changed; it is corrected with a credit note.
 7. For a posted invoice, **Print: Invoice** downloads the PDF.
 
+On a phone, **Post and close** and **Save** (on a posted invoice, **Print: Invoice** and, when something can be made from it, **Create based on**) are fixed at the foot of the screen. **More** and **Close** are in a row near the top. The invoice's other buttons named on this page are under **More**, and one that is off says why there.
+
 **Close** (Esc) returns to the list. **Save** also works with Ctrl+S and **Post and close** with Ctrl+Enter; posting always asks for confirmation. If there are unsaved changes it asks "Changes are not saved. Do you want to leave?". Opening another section or item from the menu, or the **ErpCore** name, asks nothing: the document stays in its window as you left it. Closing that window from its tab asks the same question.
 
-On a posted invoice, **Actions** shows its journal entries and stock movements. **Create based on** records a payment or makes a [credit note](#returns-credit-notes).
+On a posted invoice, **Actions** shows its journal entries and stock movements. **Create based on** records a payment (needs `payments.write`) or makes a [credit note](#returns-credit-notes) (needs `sales.credit`). It offers only what your rights allow; with neither right there is no **Create based on** button.
+
+A posted invoice says under its totals (on a phone, under its status) whether it is **Not paid**, **Partly paid** or **Paid in full**, with the amount still to be paid and any credit notes. If more was paid than is due, it says **To give back to the buyer**; if credit notes cover it all, **Nothing to pay**. The line needs the permission to read payments. The journal does not show it yet.
 
 ## Comments on orders and invoices
 
@@ -60,7 +64,7 @@ An order or an invoice can carry a comment of up to 1000 characters. Type it in 
 
 Open **Sales > Customer orders**.
 
-1. Press **+ Create**. Choose the customer and the date, add the lines, and press **Save**. **Warehouse** is optional: it is where the goods are reserved (below). **Comment** is optional too; the invoice made from the order gets it.
+1. Press **Create**. Choose the customer and the date, add the lines, and press **Save**. **Warehouse** is optional: it is where the goods are reserved (below). **Comment** is optional too; the invoice made from the order gets it.
 2. Press **Create based on** and choose **Sales invoice**. The order's warehouse is already chosen; pick one if the order names none. Choose the date, then press **Create**.
 3. A draft invoice opens. The order shows **Invoiced** and can no longer be changed.
 
@@ -68,7 +72,7 @@ No invoice is made from an order that is not saved or is marked for deletion.
 
 **Reserved goods.** An open order reserves its goods, and so does the draft invoice made from it, until the invoice is posted or the document is marked for deletion. Services are not reserved. The [stock report](reports.md) shows what is reserved and what is free. An order without a warehouse is counted on the report's **No warehouse** line. A reservation does not stop another document from being posted: posting checks only the stock that is there.
 
-**Low stock warning.** A saved draft invoice that asks for more goods than are free in its warehouse (stock minus what other documents reserve) lists them above the header. It only warns: you can still save and post. The warning is hidden while you have unsaved changes, and needs the permission to read stock.
+**Low stock warning.** A saved draft invoice that asks for more goods than are free in its warehouse (stock minus what other documents reserve) lists them above the header. It is only a warning and you can still save. Posting is refused if the stock on hand is not enough and the company does not allow negative stock. The warning is hidden while you have unsaved changes, and needs the permission to read stock.
 
 ## Record a payment
 
@@ -82,13 +86,15 @@ You need `payments.write` (roles Admin and Accountant).
 
 ## Not enough stock
 
-A posting that needs more than the warehouse holds is refused. The message names the product: "Not enough stock of {code} {name}: {available} available, {requested} requested." The quantities follow the company's number format. Lower the quantity or bring the goods into the warehouse, then post again.
+A posting that needs more than the warehouse holds is refused. The message names the product: "Not enough stock of {name} ({code}): {available} available, {requested} requested." A product without a code has no brackets. The quantities follow the company's number format. Lower the quantity or bring the goods into the warehouse, then post again.
 
 ## Returns (credit notes)
 
 **Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin and Accountant).
 
-1. Open a posted invoice. Press **Create based on** and choose **Credit note**. The form is titled "New credit note for {number}".
+With `sales.credit`, **Create** (Ins) on the **Returns** list opens the **Choose the invoice to return** window: choose a posted invoice, and the credit note form of step 1 opens. Without that right the list has no **Create**.
+
+1. Open a posted invoice. Press **Create based on** and choose **Return (credit note)**. The form is titled "New credit note for {number}".
 2. Choose the type: **Goods return** or **Price reduction**. Check the issue date (today by default).
 3. For a return, type the quantity returned on each line that applies. Services are not listed: "A service cannot be returned; reduce its price instead." For a price reduction, type the new price.
    Each line also shows **Still creditable** (the invoiced quantity minus what posted returns took) and **Current price** (the price of the latest posted price reduction, else the invoice price). Draft credit notes are not counted. A return cannot be more than **Still creditable**, and a new price must be lower than **Current price** (PR #450).
@@ -103,7 +109,11 @@ Press **Document structure** on a saved order, invoice or credit note. A window 
 
 ## Preview a draft as PDF
 
-On an unposted invoice or credit note, press **Preview (PDF)** (PR #289). The button works only when the document is saved and unchanged; otherwise it says "Save it first." The PDF carries a draft watermark and is not stored.
+On an unposted invoice or credit note, press **Preview (PDF)** (PR #289). The button works only when the document is saved and unchanged; otherwise it says "Save the document first." The PDF carries a draft watermark and is not stored.
+
+## The PDF on a phone
+
+On a phone, **Print** does not download the file at once: the PDF opens on a screen of its own, and on a posted invoice or credit note the button is called **Show: Invoice**. **Share** hands the file to the apps on the phone (it is not offered where the browser cannot share a file), **Print** prints it and **Download** saves it. Double tap or pinch to enlarge; **Close** or the phone's Back returns to the document. **Preview (PDF)** of a draft opens the same screen with **Download** only.
 
 ## Common errors
 
@@ -111,7 +121,8 @@ On an unposted invoice or credit note, press **Preview (PDF)** (PR #289). The bu
 |---|---|---|
 | "Fill in: …" | A required value is missing; the message names it (with the line number) | Fill it in |
 | "The document was not saved: …" | The server refused the save, for example because someone else changed the draft (`sales.stale_version`) | Read the reason; reopen the draft if it changed |
-| "The document was not posted: …" | For example not enough stock, a missing VAT exemption basis, or an issue date earlier than the last posted one | Correct the value the reason names |
+| "The document was not posted: …" | For example not enough stock, or a missing VAT exemption basis | Correct the value the reason names |
+| "The document was not posted: The issue date is after today." | The app shows this sentence for two cases: the date is after today in the company's time zone, **or** it is earlier than the latest posted invoice (for a credit note: credit note) of that year | Use today or earlier, but not before that latest date. If that latest date is after today (possible for an invoice posted before the upgrade), wait until that day |
 | "You do not have access to sales documents." | Your role has no permission | Ask an Admin |
 
 ## Related pages

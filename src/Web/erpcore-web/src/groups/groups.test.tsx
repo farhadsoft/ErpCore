@@ -154,6 +154,26 @@ describe('the product list browsed by group', () => {
     )
   })
 
+  it('says below the tree which buttons wait for a group, and on a tap (GH #820)', async () => {
+    stub()
+    wrap(<EntityPage entity="product" />)
+    await node('Drinks')
+    const line = () => document.querySelector('.group-panel .off-reasons')?.textContent ?? null
+    const names = [text['groups.rename'], text['groups.move'], text['groups.delete']]
+    await waitFor(() => expect(line()).toBe(`${text['groups.chooseFirst'].replace(/\.$/, '')}: ${names.join(', ')}.`))
+    // Below the tree, so nothing above the tree moves when a group is chosen.
+    const list = screen.getByRole('list', { name: text['groups.title'] })
+    expect(list.compareDocumentPosition(document.querySelector('.group-panel .off-reasons')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(button(text['groups.move']))
+    expect(document.querySelector('.off-bubble')?.textContent).toBe(text['groups.chooseFirst'])
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(await node('Drinks'))
+    await waitFor(() => expect(line()).toBeNull())
+    expect(button(text['groups.move']).getAttribute('aria-disabled')).toBeNull()
+  })
+
   it('moves along the tree with the arrow keys', async () => {
     stub()
     wrap(<EntityPage entity="product" />)
@@ -459,3 +479,41 @@ describe.each(['customer', 'supplier'])('the %s list and picker', (entity) => {
     await waitFor(() => expect(lists(calls, entity).at(-1)?.where).toEqual([group('g-soft')]))
   })
 })
+
+describe('the group panel on a phone (GH #1005)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const narrow = () =>
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+
+  it('starts folded under its title, opens to the tree and the writes, and names the chosen group', async () => {
+    narrow()
+    stub()
+    wrap(<EntityPage entity="product" />)
+    const fold = await screen.findByRole('button', { name: 'Qruplar Hamısı' })
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Qruplar' })).toBeNull()
+    expect(screen.queryByRole('button', { name: text['groups.create'] })).toBeNull()
+
+    fireEvent.click(fold)
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: text['groups.create'] })).toBeTruthy()
+    const tree = await screen.findByRole('list', { name: 'Qruplar' })
+    fireEvent.click(await within(tree).findByRole('button', { name: 'Food' }))
+    fireEvent.click(fold)
+    expect(screen.getByRole('button', { name: 'Qruplar Food' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Qruplar' })).toBeNull()
+  })
+
+  it('stays open and has no fold button on a wide screen', async () => {
+    stub()
+    wrap(<EntityPage entity="product" />)
+    const tree = await screen.findByRole('list', { name: 'Qruplar' })
+    await within(tree).findByRole('button', { name: 'Food' })
+    expect(document.querySelector('.group-fold')).toBeNull()
+  })
+})
+

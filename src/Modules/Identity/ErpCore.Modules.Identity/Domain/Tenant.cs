@@ -85,6 +85,13 @@ internal sealed class Tenant
     public string? DisplayFormat { get; private set; }
 
     /// <summary>
+    /// The company's time zone (GH #53), one of <see cref="CompanyTime.Zones"/>, or null for its country's default. Only
+    /// <c>CompanyProfileService</c> writes it, after the closed-list check; the database holds the same list.
+    /// </summary>
+    [NotPersonalData("a company's time zone, one of a closed list")]
+    public string? TimeZone { get; private set; }
+
+    /// <summary>
     /// The company's bank account as an IBAN, normalised (no spaces, upper case) and checksum-checked by the caller.
     /// Personal data: a sole trader's account identifies a person.
     /// </summary>
@@ -176,6 +183,17 @@ internal sealed class Tenant
         ArgumentOutOfRangeException.ThrowIfLessThan(hours, MinSessionLifetimeHours);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(hours, MaxSessionLifetimeHours);
         SessionLifetimeHours = hours;
+    }
+
+    /// <summary>Saves a time zone; the caller answers one outside the list.</summary>
+    public void SetTimeZone(string zone)
+    {
+        if (!CompanyTime.IsSupported(zone))
+        {
+            throw new ArgumentException("Not one of the company time zones.", nameof(zone));
+        }
+
+        TimeZone = zone;
     }
 
     /// <summary>Saves a validated display-format snapshot, or clears it with null.</summary>

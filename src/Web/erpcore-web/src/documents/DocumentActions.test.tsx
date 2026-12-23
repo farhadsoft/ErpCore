@@ -8,8 +8,13 @@ import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { json, line, posted, preview, stored, stubApi, wrap } from './testing'
 
+// An admin is signed in: what each right offers is rights.test.tsx.
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
-vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
+vi.mock('../metadata/useRecordNames', () => ({
+  useRecordNames: () => ({ 'p-1': 'Süd 1 L' }),
+  useRecordSummaries: () => ({ 'p-1': { name: 'Süd 1 L', code: 'SD-1', unit: 'LTR' } }),
+}))
 
 beforeEach(() => resetUnsavedChanges())
 afterEach(() => {
@@ -127,6 +132,31 @@ describe('document movements', () => {
     }
   })
 
+  it('names the product with its code and unit, and tells a phone what each cell is (GH #967)', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, posted()),
+      'GET /api/ledger/entries': () => json(403, { title: 'Forbidden' }),
+      'GET /api/inventory/movements': () => json(200, movements),
+    })
+    form()
+    fireEvent.click(await opened())
+    const dialog = await screen.findByRole('dialog', { name: 'Hərəkətlər' })
+    await within(dialog).findByText('Məxaric')
+    const row = dialog.querySelector('.stock-movements tbody tr')!
+    const cells = [...row.children].map((cell) => [
+      cell.textContent?.replace(/\s/g, ' '),
+      cell.getAttribute('data-card'),
+      cell.getAttribute('data-label'),
+    ])
+    expect(cells).toEqual([
+      ['Məxaric', null, az['journal.column.movement']],
+      ['Süd 1 L SD-1', 'title', null],
+      ['Əsas anbar', null, az['journal.column.warehouse']],
+      ['2 Litr', null, az['journal.column.quantity']],
+      ['14,00 ₼', null, az['journal.column.totalCost']],
+    ])
+  })
+
   it('keeps the stock movements when the entries are not the user\'s to read', async () => {
     stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, posted()),
@@ -140,11 +170,26 @@ describe('document movements', () => {
     await within(dialog).findByText('Məxaric')
   })
 
+  it('has no cost column for stock movements that come without costs', async () => {
+    const [withCost] = movements.items
+    const items = [{ ...withCost, totalCost: undefined }]
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, posted()),
+      'GET /api/ledger/entries': () => json(403, { title: 'Forbidden' }),
+      'GET /api/inventory/movements': () => json(200, { items, nextCursor: null }),
+    })
+    form()
+    fireEvent.click(await opened())
+    const dialog = await screen.findByRole('dialog', { name: 'Hərəkətlər' })
+    await within(dialog).findByText('Məxaric')
+    expect(within(dialog).queryByText(az['journal.column.totalCost'])).toBeNull()
+  })
+
   it('has no movements to show before posting, and says so', async () => {
     stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
     form()
     expect(off(await opened())).toBe(true)
-    expect(screen.getByText('Hərəkətlər sənəd keçirildikdən sonra yaranır.')).toBeTruthy()
+    expect(screen.getByText(az['journal.reason.postFirst'], { selector: '#' + (await opened()).getAttribute('aria-describedby') })).toBeTruthy()
   })
 })
 
@@ -163,6 +208,8 @@ describe('create from the invoice', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Ödəniş qəbzi' }))
     const dialog = await screen.findByRole('dialog', { name: 'Ödəniş qəbzi' })
     await waitFor(() => expect(amountOf(dialog).value).toContain('23'))
+    // The payment's date is the company's today, which arrives after the window; saved before it, nothing is sent.
+    await waitFor(() => expect(dialog.querySelector<HTMLInputElement>('input[type="date"]')!.value).not.toBe(''))
     return dialog
   }
   const amountOf = (dialog: HTMLElement) => within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Məbləğ' })
@@ -224,7 +271,7 @@ describe('create from the invoice', () => {
     form()
     await opened()
     expect(off(button('Əsasında yarat ▾'))).toBe(true)
-    expect(screen.getByText(az['form.action.printFirst'], { selector: '#' + button('Əsasında yarat ▾').getAttribute('aria-describedby') })).toBeTruthy()
+    expect(screen.getByText(az['journal.reason.postFirst'], { selector: '#' + button('Əsasında yarat ▾').getAttribute('aria-describedby') })).toBeTruthy()
   })
 })
 

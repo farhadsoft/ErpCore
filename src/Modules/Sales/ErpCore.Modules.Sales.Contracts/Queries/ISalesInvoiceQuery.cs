@@ -66,7 +66,8 @@ public sealed record PostedLineInfo(
     decimal Net,
     decimal Vat,
     decimal Gross,
-    string Currency);
+    string Currency,
+    string UnitCode);
 
 /// <summary>The two kinds a posted document can be; the reports sum a credit note negative.</summary>
 public static class SalesDocumentKinds

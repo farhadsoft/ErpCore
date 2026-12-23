@@ -19,6 +19,7 @@ internal static class ReportTables
                 new ExportColumn("VAT", ExportCellKind.Money),
                 new ExportColumn("Gross", ExportCellKind.Money),
                 new ExportColumn("Quantity", ExportCellKind.Quantity),
+                new ExportColumn("Unit", ExportCellKind.Text),
             ],
             [
                 .. view.Rows.Select(row => (IReadOnlyList<ExportCell>)
@@ -27,7 +28,8 @@ internal static class ReportTables
                     ExportCell.Money(row.Net),
                     ExportCell.Money(row.Vat),
                     ExportCell.Money(row.Gross),
-                    ExportCell.Quantity(row.Quantity),
+                    Quantity(row.Quantity),
+                    Unit(row.Unit),
                 ]),
             ],
             [
@@ -35,7 +37,8 @@ internal static class ReportTables
                 ExportCell.Money(view.Totals.Net),
                 ExportCell.Money(view.Totals.Vat),
                 ExportCell.Money(view.Totals.Gross),
-                ExportCell.Quantity(view.Totals.Quantity),
+                Quantity(view.Totals.Quantity),
+                Unit(view.Totals.Unit),
             ]);
 
     /// <summary>
@@ -45,10 +48,12 @@ internal static class ReportTables
     public static ExportTable Stock(StockReportView view)
     {
         var breakdown = view.Grouping is not null;
-        var reserved = view.TotalReserved is not null;
+        // A mixed-unit report has no reserved total, so the rows say too whether there are reservations.
+        var reserved = view.TotalReserved is not null || view.Rows.Any(row => row.Reserved is not null);
         List<ExportColumn> columns = breakdown ? [new ExportColumn("Warehouse", ExportCellKind.Text)] : [];
         columns.Add(new ExportColumn("Product", ExportCellKind.Text));
         columns.Add(new ExportColumn("Quantity", ExportCellKind.Quantity));
+        columns.Add(new ExportColumn("Unit", ExportCellKind.Text));
         columns.Add(new ExportColumn("Value", ExportCellKind.Money));
         if (reserved)
         {
@@ -61,6 +66,7 @@ internal static class ReportTables
             List<ExportCell> cells = breakdown ? [ExportCell.Of(row.WarehouseName ?? string.Empty)] : [];
             cells.Add(ExportCell.Of(row.ProductName));
             cells.Add(ExportCell.Quantity(row.Quantity));
+            cells.Add(Unit(row.Unit));
             cells.Add(ExportCell.Money(row.Value));
             if (reserved)
             {
@@ -77,12 +83,13 @@ internal static class ReportTables
             total.Add(ExportCell.Of(string.Empty));
         }
 
-        total.Add(ExportCell.Quantity(view.TotalQuantity));
+        total.Add(Quantity(view.TotalQuantity));
+        total.Add(Unit(view.TotalUnit));
         total.Add(ExportCell.Money(view.TotalValue));
         if (reserved)
         {
-            total.Add(ExportCell.Quantity(view.TotalReserved ?? 0m));
-            total.Add(ExportCell.Quantity(view.TotalFree ?? 0m));
+            total.Add(Quantity(view.TotalReserved));
+            total.Add(Quantity(view.TotalFree));
         }
 
         return new(
@@ -130,6 +137,26 @@ internal static class ReportTables
                 ExportCell.Money(view.Totals.CreditBalance),
                 ExportCell.Money(view.Totals.Total),
             ]);
+
+    /// <summary>A quantity cell, empty where the report would have to add different units.</summary>
+    private static ExportCell Quantity(decimal? quantity) =>
+        quantity is { } known ? ExportCell.Quantity(known) : ExportCell.Of(string.Empty);
+
+    // The files are written in English, so a unit is its English name, not the UN/ECE code.
+    private static ExportCell Unit(string? code) => ExportCell.Of(code switch
+    {
+        "C62" => "Piece",
+        "KGM" => "Kilogram",
+        "GRM" => "Gram",
+        "LTR" => "Litre",
+        "MTR" => "Metre",
+        "MTK" => "Square metre",
+        "HUR" => "Hour",
+        "DAY" => "Day",
+        "SET" => "Set",
+        "KMT" => "Kilometre",
+        _ => code ?? string.Empty,
+    });
 
     private static string Label(string grouping) => grouping switch
     {

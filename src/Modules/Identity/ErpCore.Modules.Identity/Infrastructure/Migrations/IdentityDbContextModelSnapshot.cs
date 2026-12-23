@@ -278,12 +278,19 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("tax_id");
 
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("time_zone");
+
                     b.HasKey("Id")
                         .HasName("pk_tenants");
 
                     b.ToTable("tenants", "identity", t =>
                         {
                             t.HasCheckConstraint("ck_tenants_session_lifetime_hours", "session_lifetime_hours BETWEEN 1 AND 720");
+
+                            t.HasCheckConstraint("ck_tenants_time_zone", "time_zone IN ('Asia/Baku', 'Europe/Kyiv', 'Europe/Warsaw', 'Europe/Berlin', 'UTC')");
                         });
                 });
 

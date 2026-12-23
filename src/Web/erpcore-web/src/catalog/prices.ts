@@ -27,6 +27,32 @@ export async function readProductPrices(productId: string, on: string, signal: A
   return { lists, prices: found.filter((price) => price !== null) }
 }
 
+/** The lists every company starts from. The names are data, the same in every language; the first one is the default. */
+const STANDARD_PRICE_LISTS = ['Satış', 'Topdan'] as const
+
+/** The standard lists still to create: none once the company has a list of its own. */
+export function missingStandardLists(lists: ReadonlyArray<PriceList>): string[] {
+  const own = lists.some((list) => !STANDARD_PRICE_LISTS.some((name) => name === list.name))
+  return own ? [] : STANDARD_PRICE_LISTS.filter((name) => !lists.some((list) => list.name === name))
+}
+
+/** Creates a price list in the company's base currency; a new default takes the mark off the old one. */
+export async function createPriceList(name: string, isDefault: boolean): Promise<void> {
+  await readJson(await apiFetch('/api/catalog/price-lists', jsonRequest({ name, isDefault }, 'POST')))
+}
+
+/**
+ * Creates the standard lists the company does not have yet, asked from the server again so another window's work is not repeated.
+ * It stops at the first failure: what was created stays.
+ */
+export async function createStandardPriceLists(): Promise<void> {
+  const lists = await getJson<PriceList[]>('/api/catalog/price-lists')
+  const hasDefault = lists.some((list) => list.isDefault)
+  for (const name of missingStandardLists(lists)) {
+    await createPriceList(name, !hasDefault && name === STANDARD_PRICE_LISTS[0])
+  }
+}
+
 /** Sets the net price of a product in a list from a date. */
 export async function setPrice(listId: string, productId: string, unitPrice: string, validFrom: string): Promise<void> {
   await readJson(

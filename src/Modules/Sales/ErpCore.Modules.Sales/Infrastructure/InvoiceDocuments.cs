@@ -61,11 +61,13 @@ internal sealed partial class InvoiceDocuments(
         byte[] content;
         if (document is null)
         {
+            var profile = await profiles.GetCurrentAsync(cancellationToken);
+            var labels = InvoiceLabels.For(profile?.CountryCode);
             var path = $"tenants/{invoice.TenantId.Value:N}/invoices/{invoice.Id.Value:N}.pdf";
             var adopted = await TryReadAsync(path, cancellationToken);
             if (adopted is null)
             {
-                content = await RenderAsync(invoice, Seller(invoice), Buyer(invoice), isDraft: false, cancellationToken);
+                content = await RenderAsync(invoice, Seller(invoice), Buyer(invoice), profile, labels, isDraft: false, cancellationToken);
                 await using var source = new MemoryStream(content, writable: false);
                 await storage.SaveAsync(path, source, cancellationToken);
             }
@@ -80,7 +82,7 @@ internal sealed partial class InvoiceDocuments(
                 invoice.Id,
                 path,
                 Hash(content),
-                InvoicePdfRenderer.Version,
+                InvoicePdfRenderer.VersionFor(labels),
                 clock.UtcNow));
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -139,8 +141,9 @@ internal sealed partial class InvoiceDocuments(
             buyer?.Address?.Country));
 
         // Rendered fresh on every request and never written to storage or the document table: only posting issues a document.
-        var content = await RenderAsync(invoice, seller, buyerParty, isDraft: true, cancellationToken);
-        return Result.Success(new InvoiceFile(content, InvoicePdfRenderer.DraftWatermark + ".pdf"));
+        var labels = InvoiceLabels.For(profile?.CountryCode);
+        var content = await RenderAsync(invoice, seller, buyerParty, profile, labels, isDraft: true, cancellationToken);
+        return Result.Success(new InvoiceFile(content, labels.DraftWatermark + ".pdf"));
     }
 
     /// <summary>The bytes of the stored file, or null when nothing is stored at that key yet.</summary>
@@ -164,6 +167,8 @@ internal sealed partial class InvoiceDocuments(
         Invoice invoice,
         DocumentParty seller,
         DocumentParty buyer,
+        TenantProfile? profile,
+        InvoiceLabels labels,
         bool isDraft,
         CancellationToken cancellationToken)
     {
@@ -182,8 +187,10 @@ internal sealed partial class InvoiceDocuments(
         }
 
         var model = new InvoiceDocumentModel(
-            invoice.Kind == InvoiceKind.CreditNote ? "KOREKTA" : "FAKTURA VAT",
-            invoice.IsPriceChange ? "Credit note (price reduction)" : invoice.Kind == InvoiceKind.CreditNote ? "Credit note" : "Invoice",
+            labels,
+            invoice.IsPriceChange ? labels.PriceCreditTitle
+                : invoice.Kind == InvoiceKind.CreditNote ? labels.ReturnCreditTitle
+                : labels.InvoiceTitle,
             isDraft ? string.Empty : invoice.Number!,
             invoice.IssueDate,
             invoice.SaleDate,
@@ -202,17 +209,18 @@ internal sealed partial class InvoiceDocuments(
                 line.DiscountPercent,
                 line.NetAmount,
                 line.VatPercent,
+                line.VatCategory,
                 line.VatAmount,
                 line.GrossAmount,
                 line.NewUnitPrice)).ToList(),
             // One row per rate code, not per percent: PL zero-rated (0) and exempt (zw) are both 0 % and must never print as one row,
             // or the printed exempt-sales total would not reconcile with the table (art. 106e ust. 1 pkt 13 and 19).
-            lines.GroupBy(line => new { line.VatRateCode, line.VatPercent })
+            lines.GroupBy(line => new { line.VatRateCode, line.VatPercent, line.VatCategory })
                 .OrderBy(group => group.Key.VatPercent)
                 .ThenBy(group => group.Key.VatRateCode, StringComparer.Ordinal)
                 .Select(group => new VatSummaryModel(
-                    group.Key.VatRateCode,
                     group.Key.VatPercent,
+                    group.Key.VatCategory,
                     group.Sum(line => line.NetAmount),
                     group.Sum(line => line.VatAmount)))
                 .ToList(),
@@ -227,12 +235,11 @@ internal sealed partial class InvoiceDocuments(
             invoice.ExemptionBasis,
             isDraft);
 
-        return InvoicePdfRenderer.Render(model, await LogoAsync(cancellationToken));
+        return InvoicePdfRenderer.Render(model, await LogoAsync(profile, cancellationToken));
     }
 
-    private async Task<byte[]?> LogoAsync(CancellationToken cancellationToken)
+    private async Task<byte[]?> LogoAsync(TenantProfile? profile, CancellationToken cancellationToken)
     {
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
         if (profile?.LogoPath is not { Length: > 0 } path)
         {
             return null;

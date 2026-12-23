@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import en from '../locales/en.json'
 import { WindowContext } from '../components/windowContext'
 import { DashboardPage } from './DashboardPage'
 
@@ -125,7 +126,58 @@ describe('DashboardPage (GH #472)', () => {
     expect(onOpen).toHaveBeenCalledWith('sales', 'sales.documents')
   })
 
-  // A part the member may not read is refused by the server: it is left out, and "nothing needs attention" is not claimed.
+  // A count the member may not read is not theirs to act on, so an empty box still says there is nothing (GH #1005).
+  it.each([
+    ['az', az, 'Diqqət tələb edir', 'Hazırda diqqət tələb edən bir şey yoxdur.'],
+    ['en', en, 'Needs attention', 'Nothing needs attention right now.'],
+  ])('says in %s that nothing needs attention to a member who may not read the posting errors', async (locale, messages, heading, nothing) => {
+    stubApi((url) => (url.startsWith('/api/sales/invoices') ? [] : url.startsWith('/api/ledger') ? undefined : answer(url)))
+    render(
+      <IntlProvider locale={locale} messages={messages}>
+        <DashboardPage />
+      </IntlProvider>,
+    )
+
+    const box = (await screen.findByRole('heading', { level: 3, name: heading })).parentElement!
+    expect(within(box).getByText(nothing)).toBeTruthy()
+    expect(within(box).queryAllByRole('listitem')).toEqual([])
+  })
+
+  it('does not say nothing needs attention while a readable count is above zero', async () => {
+    stubApi((url) => (url.startsWith('/api/ledger') ? undefined : answer(url)))
+    renderInAzerbaijani(() => {})
+
+    const box = (await screen.findByRole('heading', { level: 3, name: 'Diqqət tələb edir' })).parentElement!
+    expect(box.textContent).toBe('Diqqət tələb edir2qaralama faktura keçirilməyib')
+  })
+
+  // A count that failed is not a count of nothing: the box keeps quiet about it (GH #1005).
+  it.each([
+    ['az', az, 'Diqqət tələb edir', 'Hazırda diqqət tələb edən bir şey yoxdur.', '/api/ledger'],
+    ['az', az, 'Diqqət tələb edir', 'Hazırda diqqət tələb edən bir şey yoxdur.', '/api/sales/invoices'],
+    ['en', en, 'Needs attention', 'Nothing needs attention right now.', '/api/ledger'],
+    ['en', en, 'Needs attention', 'Nothing needs attention right now.', '/api/sales/invoices'],
+  ])('does not say in %s that nothing needs attention when a count failed (case %#)', async (locale, messages, heading, nothing, failing) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.startsWith(failing)) return new Response('', { status: 500 })
+        return new Response(JSON.stringify(url.startsWith('/api/sales/invoices') ? [] : answer(url)), { status: 200 })
+      }),
+    )
+    render(
+      <IntlProvider locale={locale} messages={messages}>
+        <DashboardPage />
+      </IntlProvider>,
+    )
+
+    // The box is there for the count that was read.
+    expect(await screen.findByRole('heading', { level: 3, name: heading })).toBeTruthy()
+    expect(screen.queryByText(nothing)).toBeNull()
+  })
+
+  // A part the member may not read is refused by the server and left out.
   it('leaves out what the member may not read', async () => {
     stubApi((url) => (url.startsWith('/api/reporting/dashboard') ? { ...dashboard, sales: null } : url.startsWith('/api/sales') ? undefined : []))
     renderInAzerbaijani()
@@ -133,7 +185,7 @@ describe('DashboardPage (GH #472)', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'Diqqət tələb edir' })).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByRole('img')).toBeNull()
-    expect(screen.queryByText('Hazırda diqqət tələb edən bir şey yoxdur.')).toBeNull()
+    expect(screen.getByText('Hazırda diqqət tələb edən bir şey yoxdur.')).toBeTruthy()
   })
 
   it('reads a past month as of its last day', async () => {

@@ -8,22 +8,22 @@ Change the company details and logo, choose how numbers and dates look, choose t
 
 | Tab | To see it | To save | Starter roles that can save |
 |---|---|---|---|
-| **Company** | any signed-in member | `identity.company.manage` | Admin |
-| **Legal details** | any signed-in member | `identity.company.manage` | Admin |
-| **Formats** | any signed-in member | `identity.formats.manage` | Admin |
+| **Company** | `identity.company.manage` or `identity.formats.manage` (to open Settings) | `identity.company.manage` | Admin |
+| **Legal details** | `identity.company.manage` or `identity.formats.manage` (to open Settings) | `identity.company.manage` | Admin |
+| **Formats** | `identity.company.manage` or `identity.formats.manage` (to open Settings) | `identity.formats.manage` | Admin |
 | **Tax** | `catalog.read` | `catalog.vat.manage` | Admin |
-| **Warehouse settings** | `inventory.settings.manage` | `inventory.settings.manage` | Admin, Accountant |
+| **Warehouse settings** | `inventory.settings.manage` | `inventory.settings.manage` | Admin (the Accountant role has the permission but no menu item opens this page) |
 | **Sessions** | `identity.company.manage` | `identity.company.manage` | Admin |
 
 ## Steps
 
-1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats**. The page is titled "Settings" and has up to six tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings** and **Sessions**. Legal details, Tax, Warehouse settings and Sessions have no menu item of their own; the Sessions tab appears only for a member who holds `identity.company.manage`.
+1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats** (each is shown only with its manage permission). The page is titled "Settings" and has up to six tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings** and **Sessions**. Legal details, Tax, Warehouse settings and Sessions have no menu item of their own; the Sessions tab appears only for a member who holds `identity.company.manage`.
 2. Change the fields of one tab. "You have unsaved changes." appears.
 3. Press **Save** (or Ctrl+S) at the top of the tab. "Saved." appears. **Discard changes** puts the saved values back. Each tab saves on its own. If you switch settings tab or close the window with unsaved changes, you are asked first; another screen keeps the window as you left it.
 
 ### Company
 
-The fields stand in two groups: **Company** (**Name**, required, and **Tax ID**) and **Contact and address** (**Phone**, **Email**, **Address**, **Address, second line**, **City**, **Postal code**). These are the seller details printed on documents. Once any address box is filled, Address and City are required. The logo (PNG or JPEG, at most 512 KB) is saved as soon as you pick the file, without **Save**. There are no country or currency fields.
+The fields stand in two groups: **Company** (**Name**, required, **Tax ID**, and **Base currency**) and **Contact and address** (**Phone**, **Email**, **Address**, **Address, second line**, **City**, **Postal code**). These are the seller details printed on documents. Once any address box is filled, Address and City are required. The logo (PNG or JPEG, at most 512 KB) is saved as soon as you pick the file, without **Save**. **Time zone** is saved as soon as you pick it too; it decides which date is today for new documents, numbers and reports. The list has Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin and UTC. **Base currency** is read-only: it is set when the company is created, and reports and the ledger use it. There is no country field.
 
 ### Legal details
 

@@ -82,6 +82,7 @@ const company = (name: string): Company => ({
   secondTaxId: null,
   legalForm: null,
   issueEQaime: true,
+  baseCurrency: 'AZN',
 })
 
 const json = (body: unknown, status = 200) =>
@@ -245,6 +246,24 @@ const loaded = {
 }
 
 describe('Company tab', () => {
+  it('shows the base currency read-only, says when it is set and never sends it (GH #769)', async () => {
+    server.companies['t-a'].baseCurrency = 'PLN'
+    await openSettings('Company')
+    await screen.findByDisplayValue('1234567891')
+
+    const currency = input('Base currency')
+    expect(currency.value).toBe('PLN')
+    expect(currency.readOnly).toBe(true)
+    const hint = document.getElementById(currency.getAttribute('aria-describedby') ?? '')
+    expect(hint?.textContent).toBe('Set when the company is created; reports and the ledger use it.')
+
+    fireEvent.change(input('Name'), { target: { value: 'Renamed' } })
+    fireEvent.submit(input('Name').closest('form')!)
+    await screen.findByText('Saved.')
+    const sent = server.calls.find((call) => call.method === 'PUT' && call.path === '/api/identity/company')!
+    expect(sent.body).not.toHaveProperty('baseCurrency')
+  })
+
   it('shows the saved profile, saves every field and shows it after a reload', async () => {
     await openSettings('Company')
     await loaded.Company()
@@ -357,7 +376,10 @@ describe('Company tab', () => {
     screen.getByText('No logo yet.')
 
     const file = new File(['x'], 'logo.png', { type: 'image/png' })
-    fireEvent.change(screen.getByLabelText(en['settings.company.logo.choose']), { target: { files: [file] } })
+    const picker = screen.getByLabelText(en['settings.company.logo.choose'])
+    // The browser's own button and "No file chosen" are in its language, not the app's: only our label shows (GH #887).
+    expect(picker.classList.contains('visually-hidden')).toBe(true)
+    fireEvent.change(picker, { target: { files: [file] } })
 
     await screen.findByText('A logo is saved.')
     expect(server.calls[0].path).toBe('/api/identity/company/logo')

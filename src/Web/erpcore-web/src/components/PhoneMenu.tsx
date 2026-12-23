@@ -14,7 +14,7 @@ type PhoneMenuProps = {
   onHome: () => void
   onNavigate: (section: Section, item: NavItem) => void
   companySwitcher?: ReactNode
-  /** The open windows; whatever is picked or closed there closes the menu first. */
+  /** The list of open windows, at the top; a pick there closes the menu first. */
   windows: (close: () => void) => ReactNode
   /** The language switch and the user menu, and the assistant for who has it. */
   footer: (close: () => void) => ReactNode
@@ -83,6 +83,7 @@ export function PhoneMenu({ sectionId, itemId, onHome, onNavigate, companySwitch
                 <HoldMenu.Provider value={setHeld}>{companySwitcher}</HoldMenu.Provider>
               </div>
             )}
+            <div className="phone-menu-windows">{windows(close)}</div>
             <nav aria-label={intl.formatMessage(message('nav.sections'))}>
               <button
                 type="button"
@@ -123,7 +124,6 @@ export function PhoneMenu({ sectionId, itemId, onHome, onNavigate, companySwitch
                 )
               })}
             </nav>
-            <div className="phone-menu-windows">{windows(close)}</div>
             <div className="phone-menu-foot">{footer(close)}</div>
           </Dialog>
         </Modal>

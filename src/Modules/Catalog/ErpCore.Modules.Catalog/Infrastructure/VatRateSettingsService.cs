@@ -56,7 +56,7 @@ internal sealed class VatRateSettingsService(
             return Result.Failure<VatRateDto>(new Error("catalog.tenant_required", "The company profile is missing."));
         }
 
-        var on = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+        var on = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
         var rates = VatRates.For(profile.CountryCode, on);
         var rate = rates.FirstOrDefault(candidate => string.Equals(candidate.Code, code, StringComparison.Ordinal));
         if (rate is null)

@@ -4,7 +4,7 @@
 #   scripts/backup.sh                  # writes ~/erpcore-backup/<date-time>/
 #   scripts/backup.sh --out <folder>   # writes a new folder of your choice (it must not exist yet)
 #
-# erpcore-app is stopped for the dump, so the database and the files match, and it is started again however the script ends.
+# A running erpcore-app is stopped for the dump, so the database and the files match, and started again however the script ends.
 # The folder (mode 700) holds, every file mode 600: erpcore.dump (pg_dump -Fc), files.tar.gz (data/files, plugins),
 # secrets.tar.gz (certs, .env), counts.txt (row counts of five tables), version.txt. It is a credential bundle:
 # keep it encrypted and off this machine. The script prints sizes and seconds, never a secret value.
@@ -79,9 +79,14 @@ total=$SECONDS
 step=$SECONDS
 lap() { echo "$1: $((SECONDS - step))s"; step=$SECONDS; }
 
-dc stop erpcore-app >&2
-app_stopped=true
-lap "stop app"
+# Only an app that runs now is stopped and started again. After a failed upgrade its container exists but never started, and
+# `start` would run the failed migration again, fail, and take the backup with it.
+running=$(dc ps -q --status running --status restarting erpcore-app)
+if [[ -n "$running" ]]; then
+  dc stop erpcore-app >&2
+  app_stopped=true
+  lap "stop app"
+fi
 
 dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<<"$COUNT_SQL" >"$OUT/counts.txt"
 if [[ $(wc -l <"$OUT/counts.txt") -ne 5 ]]; then echo "backup: the row count query did not return five lines" >&2; exit 1; fi
@@ -105,9 +110,11 @@ git rev-parse HEAD >"$OUT/version.txt" 2>/dev/null || echo unknown >"$OUT/versio
 chmod 600 "$OUT"/*
 chmod 700 "$OUT"
 
-dc start erpcore-app >&2
-app_stopped=false
-lap "start app"
+if $app_stopped; then
+  dc start erpcore-app >&2
+  app_stopped=false
+  lap "start app"
+fi
 
 for f in erpcore.dump files.tar.gz secrets.tar.gz counts.txt version.txt; do
   echo "$f: $(wc -c <"$OUT/$f" | tr -d ' ') bytes"

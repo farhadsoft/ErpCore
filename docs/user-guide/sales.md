@@ -38,7 +38,7 @@ Role needed: `sales.write` to create/edit a draft; `sales.post` to post; `sales.
 1. Call `POST /api/sales/invoices` with `{ "customerId": "<guid>", "issueDate": "yyyy-MM-dd", "warehouseId": "<guid>", "lines": [...] }` and an optional `Idempotency-Key` header (`201 Created`, recorded inside the create transaction in `SalesService.CreateInvoiceAsync`).
 2. Post the draft with `POST /api/sales/invoices/{id}/post` and an optional `Idempotency-Key` header.
 3. Result: in one transaction, `SalesService.PostAsync` allocates the gapless legal number (`INumberSeriesService`), records stock movements (`IStockService`), publishes `SalesInvoicePosted` and `StockMoved` to the Wolverine outbox, and writes the `200 OK` answer into `sales.idempotency_keys`. If the host crashes right after commit, a client retry with the same `Idempotency-Key` replays the `200 OK` posted invoice with `Idempotent-Replay: true` and never consumes a second number or moves stock twice (`IdempotencyRouteTests.cs`).
-4. Download the immutable SHA-256-verified PDF: in the web app, select the posted row in **Sales > Sales documents** and press **Print** (workflow 4 below), or call `GET /api/sales/invoices/{id}/pdf` (`sales.read`) with the session cookie — `curl`, or the URL in a signed-in browser tab, which reaches the host because the service worker leaves `/api` to the network (PR #169).
+4. Download the immutable SHA-256-verified PDF: in the web app, select the posted row in **Sales > Sales documents** and press **Print** (workflow 4 below), or call `GET /api/sales/invoices/{id}/pdf` (`sales.read`) with the session cookie — `curl`, or the URL in a signed-in browser tab, which reaches the host because the service worker leaves `/api` to the network (PR #169). The PDF is in the language of the company's country: `AZ` Azerbaijani, `UA` Ukrainian, `PL` Polish, `DE` German, any other or none English. The browser language and the buyer's country change nothing (`InvoiceLabels.cs`, PR #853).
 5. Email the posted document to the buyer address snapped on the invoice via `POST /api/sales/invoices/{id}/send` with `{}` (`202 Accepted`; passing a `"to"` field is refused with `sales.recipient_override_forbidden`).
 
 ### 3. Correct a posted invoice with a credit note (API)
@@ -60,7 +60,7 @@ Role needed: `sales.read` to see documents, `sales.write` to create and save, `s
 1. Sign in. The app opens **Sales > Sales documents** (az **Satış > Satış sənədləri**).
 2. Result: the journal lists invoices newest first, 50 at a time; the arrows under the table turn the pages. **Sales > Returns** lists credit notes in the same journal, read-only.
 3. Click a row to select it; click the number, double-click or press Enter to open it. **Copy** opens a new invoice filled from the selected one, **Post** posts a selected draft after a confirmation, **Print** downloads the PDF of a selected posted document. A disabled button says why.
-4. **+ Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. **+ Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`).
+4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`).
 5. Amount, VAT and Total come from the server while you type (preview); **Save** stores the draft. The screen calculates no money itself. **Post** or **Post and close** saves unsaved changes, then posts after a confirmation, with an `Idempotency-Key`.
 6. **Close** (Esc) asks before leaving unsaved changes. Another section, menu item or the **ErpCore** name also asks first; **Stay** keeps the form (PR #253, `App.tsx`, `App.unsaved.test.tsx`).
 
@@ -131,7 +131,7 @@ Merged in PR #249 (GH #238). Role needed: `sales.write`. For the screen, see wor
 Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft (`documents/InvoiceForm.tsx`, PR #289; API PR #256, `SalesEndpoints.cs`).
 
 1. Call `GET /api/sales/invoices/{id}/pdf-preview` for a draft invoice or credit note.
-2. Result: a PDF in the posted layout with a diagonal `QARALAMA` watermark and no number. It shows the customer and company data as they are now (`InvoiceDocuments.cs`).
+2. Result: a PDF in the posted layout with a diagonal draft watermark and no number. The watermark is in the invoice language: `QARALAMA` (az), `DRAFT` (en), `WERSJA ROBOCZA` (pl), `ENTWURF` (de) or the Ukrainian word (`Infrastructure/Pdf/InvoiceLabels.cs`). It shows the customer and company data as they are now (`InvoiceDocuments.cs`).
 3. It is not stored or mailed. A posted document answers `409 sales.invoice_posted`; use `/pdf` (`InvoicePdfTests.cs`).
 
 ### `Idempotency-Key` rules across keyed Sales routes (PR #151, GH #128)
@@ -144,7 +144,7 @@ Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft
 
 Merged in PR #260. Roles: `sales.write` for orders and invoices, `sales.post` to post, `payments.write` to record a payment (`Admin` or `Accountant`; `Sales` has only `payments.read`, `StarterRoles.cs`).
 
-1. Open **Sales > Customer orders** and press **+ Create**. The form is titled "New order".
+1. Open **Sales > Customer orders** and press **Create**. The form is titled "New order".
 2. Choose the customer and the date, add the lines, and press **Save**. The title becomes "Order of {date}". Amounts update while you type (`OrderForm.tsx`).
 3. Press **Create based on** and choose **Sales invoice**. Choose the warehouse and the date, then press **Create**. A draft invoice opens (`InvoiceFromOrderDialog.tsx`).
 4. The order is now **Invoiced** and cannot be changed. It offers **Open the invoice**.
@@ -207,7 +207,7 @@ On screen: type **Comment** below the lines on the order or invoice form (`Comme
 
 Start `scripts/local-up.sh --seed` and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
 
-1. **Sales > Customer orders** > **+ Create**. Choose a customer and the product Gadget, quantity `10`, price `32`. **Expected:** Amount PLN 320.00, VAT PLN 73.60, Total PLN 393.60. Press **Save**. **Expected:** "Saved."
+1. **Sales > Customer orders** > **Create**. Choose a customer and the product Gadget, quantity `10`, price `32`. **Expected:** Amount PLN 320.00, VAT PLN 73.60, Total PLN 393.60. Press **Save**. **Expected:** "Saved."
 2. **Create based on** > **Sales invoice**, warehouse **Main warehouse**, **Create**. **Expected:** a draft invoice with the same line.
 3. **Post**, **Continue**. **Expected:** the invoice has a number and the status **Posted**.
 4. **Create based on** > **Payment receipt**. **Expected:** "Still to be paid: PLN 393.60". Enter `200.00`, press **Save**. **Expected:** "Payment recorded."
@@ -228,7 +228,7 @@ Steps 1 to 6 were clicked through on a local demo stack on 2026-12-13. Step 7 is
    - **Expected result:** **Sales > Sales documents** lists the seeded posted invoices; the seeded credit note is under **Sales > Returns** (`DemoSeeder.cs` posts all three, so the seed has no draft). The demo company is Polish, so amounts carry `PLN`; `i18n/format.ts` prints `₼` only for `AZN`.
 3. Select a posted row and press **Print**.
    - **Expected result:** the browser saves a `.pdf` named from the server's `Content-Disposition` header; the address bar still reads `/`.
-4. Press **+ Create**, then **Save** with the form empty.
+4. Press **Create**, then **Save** with the form empty.
    - **Expected result:** "Fill in: …" names the missing values and no request is sent.
 5. Choose a customer, a warehouse, a product, quantity and price, then **Save**.
    - **Expected result:** Amount, VAT and Total appear while you type; **Save** sends one `POST /api/sales/invoices`.
@@ -274,7 +274,7 @@ The screen does not let you repeat a key, so verify idempotent replay from the s
 
 ## How to test it in the UI (leaving an unsaved invoice, PR #253)
 
-1. Open **Sales > Sales documents** and press **+ Create**.
+1. Open **Sales > Sales documents** and press **Create**.
 2. Type a quantity. Do not save.
 3. Click another section. Expected: "Changes are not saved. Do you want to leave?".
 4. Press **Stay**. Expected: the form keeps your value.
@@ -284,11 +284,11 @@ The screen does not let you repeat a key, so verify idempotent replay from the s
 
 These steps are written from the code and have not been clicked through.
 
-1. Start the demo stack (`scripts/local-up.sh --seed`), sign in, open **Sales > Sales documents** and press **+ Create**.
+1. Start the demo stack (`scripts/local-up.sh --seed`), sign in, open **Sales > Sales documents** and press **Create**.
 2. Click the **Customer** field and press F4. **Expected:** a window titled "Customer: select" with a search box and a list.
 3. Type part of a name, move with the arrow keys, press Enter. **Expected:** the window closes and the field holds that customer.
 4. Open it again and press Esc. **Expected:** the window closes and the field is unchanged.
-5. Open the product window and press **+ Create**. **Expected:** a record form opens inside the window; its field labels and its **Save** button follow the UI language.
+5. Open the product window and press **Create**. **Expected:** a record form opens inside the window; its field labels and its **Save** button follow the UI language.
 
 Credit notes have their own steps in the next section.
 
@@ -306,7 +306,7 @@ Sign in as Admin or Accountant.
 
 Start the demo stack (`scripts/local-up.sh --seed`) and sign in as the admin.
 
-1. **Sales > Customer orders** > **+ Create**. Choose a customer and a product, press **Save**. Press **Document structure**. **Expected:** only the order, marked "(this document)".
+1. **Sales > Customer orders** > **Create**. Choose a customer and a product, press **Save**. Press **Document structure**. **Expected:** only the order, marked "(this document)".
 2. **Close**. **Create based on** > **Sales invoice**, choose the warehouse, then **Create**. On the draft invoice press **Document structure**. **Expected:** the order, then the invoice labelled Draft. No totals.
 3. **Close**, **Post**, confirm. **Create based on** > **Payment receipt**, record part of the amount. Press **Document structure**. **Expected:** the payment with a minus, and four totals.
 4. **Close**. **Create based on** > **Credit note**, fill a quantity, **Save**. On the draft note press **Document structure**. **Expected:** the note shows "not counted".

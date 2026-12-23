@@ -41,6 +41,7 @@ function stub(refusal?: Refusal, reads: Partial<Record<'definition' | 'record' |
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       const method = init?.method ?? 'GET'
       // The group panel asks whether the user may write its tree: nothing is written.
@@ -376,6 +377,7 @@ describe('typed values are not dropped without asking (GH #418)', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = String(input)
         if ((init?.method ?? 'GET') !== 'GET') {
           refused = true
@@ -452,6 +454,7 @@ describe('EntityPage partner details', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = new URL(String(input), 'http://localhost').pathname
         reads.push(url)
         if (url === `/api/metadata/entities/${entity}`) return json({ name: entity, label: { en: entity }, fields: [{ name: 'name', type: 'string', label: { en: 'Name' } }] })
@@ -478,6 +481,7 @@ describe('EntityPage partner details', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = new URL(String(input), 'http://localhost').pathname
         if (url === '/api/parties/x-1/roles' && init?.method === 'POST') {
           version = 2
@@ -505,6 +509,7 @@ describe('EntityPage partner details', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = new URL(String(input), 'http://localhost').pathname
         if (url === '/api/metadata/entities/customer')
           return json({
@@ -545,6 +550,7 @@ describe('EntityPage partner details', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = new URL(String(input), 'http://localhost').pathname
         if (url === `/api/metadata/entities/${entity}`)
           return json({

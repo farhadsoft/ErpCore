@@ -1,10 +1,26 @@
-import { useId, type ReactNode } from 'react'
+import { useId, type ReactNode, type Ref } from 'react'
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { DialogMark } from './icons'
 import { useWindowState } from './windowContext'
 
 /** One labelled fact about the record the question is about; a row without a value is not shown. */
 export type ConfirmDetail = readonly [label: string, value: ReactNode]
+
+const withValue = (rows: ConfirmDetail[] | undefined) =>
+  rows?.filter(([, value]) => value !== null && value !== undefined && value !== '') ?? []
+
+function Facts({ id, className, rows }: { id: string; className: string; rows: ConfirmDetail[] }) {
+  return (
+    <dl id={id} className={className}>
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
 
 /**
  * The one modal question or warning: the question, the record it is about, what follows, and the answers. It
@@ -13,19 +29,29 @@ export type ConfirmDetail = readonly [label: string, value: ReactNode]
  * warning with its single button.
  */
 export function ConfirmDialog({
+  className,
   title,
   details,
+  list,
+  totals,
   message,
   confirmLabel,
   otherLabel,
   cancelLabel,
   enterConfirms = false,
+  confirmDisabled = false,
+  cancelRef,
   onConfirm,
   onOther,
   onCancel,
 }: {
+  /** For a question that needs its own width. */
+  className?: string
   title: string
   details?: ConfirmDetail[]
+  /** What the record holds, between its facts and its totals. It is not read as part of the question's description. */
+  list?: ReactNode
+  totals?: ConfirmDetail[]
   message?: ReactNode
   confirmLabel?: string
   /** A second way on, where the question has one. */
@@ -33,43 +59,41 @@ export function ConfirmDialog({
   cancelLabel: string
   /** Never for posting or anything else that cannot be undone. */
   enterConfirms?: boolean
+  /** Yes waits, for example for what is being confirmed to arrive. */
+  confirmDisabled?: boolean
+  cancelRef?: Ref<HTMLButtonElement>
   onConfirm?: () => void
   onOther?: () => void
   onCancel: () => void
 }) {
   const { shown: onScreen } = useWindowState()
   const facts = useId()
+  const sums = useId()
   const text = useId()
-  const shown = details?.filter(([, value]) => value !== null && value !== undefined && value !== '') ?? []
-  const described = [shown.length > 0 && facts, Boolean(message) && text].filter(Boolean).join(' ')
+  const shown = withValue(details)
+  const added = withValue(totals)
+  const described = [shown.length > 0 && facts, added.length > 0 && sums, Boolean(message) && text].filter(Boolean).join(' ')
 
   // In a window that is not on screen the dialog waits (GH #477).
   if (!onScreen) return null
 
   return (
     <ModalOverlay className="modal-overlay" isOpen onOpenChange={(open) => !open && onCancel()}>
-      <Modal className="modal confirm">
+      <Modal className={className ? `modal confirm ${className}` : 'modal confirm'}>
         <Dialog role="alertdialog" className="modal-dialog confirm-dialog" aria-describedby={described || undefined}>
           <div className="confirm-body">
             <DialogMark warning={!confirmLabel} />
             <div className="confirm-text">
               <Heading slot="title">{title}</Heading>
-              {shown.length > 0 && (
-                <dl id={facts} className="confirm-details">
-                  {shown.map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+              {shown.length > 0 && <Facts id={facts} className="confirm-details" rows={shown} />}
+              {list}
+              {added.length > 0 && <Facts id={sums} className="confirm-details confirm-totals" rows={added} />}
               {message && <p id={text}>{message}</p>}
             </div>
           </div>
           <div className="modal-actions">
             {confirmLabel && (
-              <Button className="journal-button primary" autoFocus={enterConfirms} onPress={onConfirm}>
+              <Button className="journal-button primary" autoFocus={enterConfirms} isDisabled={confirmDisabled} onPress={onConfirm}>
                 {confirmLabel}
                 {enterConfirms && <kbd aria-hidden="true">Enter</kbd>}
               </Button>
@@ -79,7 +103,7 @@ export function ConfirmDialog({
                 {otherLabel}
               </Button>
             )}
-            <Button className="journal-button" autoFocus={!confirmLabel || !enterConfirms} onPress={onCancel}>
+            <Button ref={cancelRef} className="journal-button" autoFocus={!confirmLabel || !enterConfirms} onPress={onCancel}>
               {cancelLabel}
               <kbd aria-hidden="true">Esc</kbd>
             </Button>

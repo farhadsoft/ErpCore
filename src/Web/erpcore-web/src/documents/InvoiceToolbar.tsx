@@ -1,0 +1,136 @@
+import { useIntl } from 'react-intl'
+import { OffToolbar } from '../components/OffToolbar'
+import { SoonButton } from '../components/Soon'
+import { usePhone } from '../components/usePhone'
+import { message, type MessageKey } from '../i18n/locale'
+import { CreateFromMenu, type CreateItem } from './CreateFromMenu'
+import { FormButton } from './DocumentChrome'
+import { MoreMenu, type MoreItem } from './MoreMenu'
+
+/** Why each button cannot be used now, or null when it can. */
+export type InvoiceOff = Record<'post' | 'save' | 'print' | 'preview' | 'mark' | 'create' | 'structure' | 'movements', string | null>
+
+type Props = {
+  title: string
+  busy: boolean
+  posted: boolean
+  marked: boolean
+  off: InvoiceOff
+  createItems: CreateItem[]
+  onPostClose: () => void
+  onPost: () => void
+  onSave: () => void
+  onPrint: () => void
+  onPreview: () => void
+  onMark: () => void
+  onStructure: () => void
+  onMovements: () => void
+  onClose: () => void
+}
+
+/**
+ * The bar of the invoice form. On a wide screen every button is in one row. On a phone the bar at the foot holds what the
+ * document is for now (save and post a draft, print a posted one), "Bağla" stays beside "Daha çox", and the rest is inside
+ * that menu, each with its reason when it is off (GH #820). A button that can never be used again is not drawn there.
+ */
+export function InvoiceToolbar(props: Props) {
+  const { title, busy, posted, marked, off, createItems } = props
+  const intl = useIntl()
+  const phone = usePhone()
+  const text = (key: MessageKey) => intl.formatMessage(message(key))
+  const markLabel: MessageKey = marked ? 'journal.action.unmark' : 'journal.action.markDeleted'
+
+  const postClose = (
+    <FormButton text={text('form.action.postClose')} shortcut="postClose" primary offReason={off.post} busy={busy} onClick={props.onPostClose} />
+  )
+  const save = <FormButton text={text('form.action.save')} shortcut="save" offReason={off.save} busy={busy} onClick={props.onSave} />
+  // A phone shows the document first, with share, print and download there (GH #895).
+  const print = (
+    <FormButton
+      text={text(phone ? 'form.action.show' : 'form.action.print')}
+      primary={phone}
+      offReason={off.print}
+      busy={busy}
+      onClick={props.onPrint}
+    />
+  )
+  // With nothing to offer there is no button at all, not even a dimmed one (GH #919).
+  const creates = createItems.length > 0
+  const create = creates && <CreateFromMenu offReason={off.create} items={createItems} />
+  const close = <FormButton text={text('form.close')} shortcut="close" onClick={props.onClose} />
+
+  if (phone) {
+    const mark: MoreItem = { id: 'mark', label: markLabel, offReason: off.mark, onChoose: props.onMark }
+    const items: MoreItem[] = [
+      ...(posted
+        ? [mark]
+        : [
+            // A marked draft cannot be posted until the mark is off.
+            ...(marked ? [] : [{ id: 'post', label: 'journal.action.post' as const, offReason: off.post, onChoose: props.onPost }]),
+            { id: 'print', label: 'form.action.print' as const, offReason: off.print, onChoose: props.onPrint },
+            { id: 'preview', label: 'form.action.preview' as const, offReason: off.preview, onChoose: props.onPreview },
+          ]),
+      // In the menu it is always off: what can be made is in the bar at the foot.
+      ...(creates && off.create ? [{ id: 'create', label: 'form.action.basedOn' as const, offReason: off.create, onChoose: () => {} }] : []),
+      { id: 'structure', label: 'structure.title', offReason: off.structure, onChoose: props.onStructure },
+      { id: 'movements', label: 'form.action.more', offReason: off.movements, onChoose: props.onMovements },
+      ...(posted ? [] : [{ ...mark, apart: true }]),
+    ]
+
+    return (
+      <div className="journal-toolbar list-toolbar phone-toolbar" role="toolbar" aria-label={title}>
+        <span className="document-primary">
+          {posted ? (
+            <>
+              {print}
+              {!off.create && create}
+            </>
+          ) : (
+            <>
+              {!marked && postClose}
+              {save}
+            </>
+          )}
+        </span>
+        <MoreMenu items={items} busy={busy} />
+        <span className="journal-toolbar-end">{close}</span>
+      </div>
+    )
+  }
+
+  return (
+    <OffToolbar busy={busy} className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
+      <span className="document-primary">
+        {postClose}
+        {save}
+      </span>
+      <FormButton text={text('journal.action.post')} offReason={off.post} busy={busy} onClick={props.onPost} />
+      <span className="journal-separator" aria-hidden="true" />
+      {print}
+      {!posted && <FormButton text={text('form.action.preview')} offReason={off.preview} busy={busy} onClick={props.onPreview} />}
+      <FormButton text={text(markLabel)} offReason={off.mark} busy={busy} onClick={props.onMark} />
+      <span className="journal-toolbar-end">
+        {create}
+        {off.structure ? (
+          <SoonButton className="journal-button" reason={off.structure}>
+            {text('structure.title')}
+          </SoonButton>
+        ) : (
+          <button type="button" className="journal-button" onClick={props.onStructure}>
+            {text('structure.title')}
+          </button>
+        )}
+        {off.movements ? (
+          <SoonButton className="journal-button" reason={off.movements}>
+            {text('form.action.more')}
+          </SoonButton>
+        ) : (
+          <button type="button" className="journal-button" onClick={props.onMovements}>
+            {text('form.action.more')}
+          </button>
+        )}
+        {close}
+      </span>
+    </OffToolbar>
+  )
+}

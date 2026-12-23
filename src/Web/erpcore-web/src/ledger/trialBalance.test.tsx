@@ -27,6 +27,7 @@ function stubApi(answer: (url: URL) => Response) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       urls.push(url)
       return answer(url)

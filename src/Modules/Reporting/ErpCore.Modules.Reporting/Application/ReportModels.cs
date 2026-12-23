@@ -63,21 +63,26 @@ internal sealed record SalesReportView(
     SalesTotals Totals,
     ReconciliationView Reconciliation);
 
-internal sealed record SalesRow(string Key, string Label, decimal Net, decimal Vat, decimal Gross, decimal Quantity);
+/// <remarks>
+/// <see cref="Quantity"/> is null when the row adds products of different units, which is no quantity; <see cref="Unit"/> is the
+/// unit code every product in it shares.
+/// </remarks>
+internal sealed record SalesRow(string Key, string Label, decimal Net, decimal Vat, decimal Gross, decimal? Quantity, string? Unit = null);
 
-internal sealed record SalesTotals(decimal Net, decimal Vat, decimal Gross, decimal Quantity);
+internal sealed record SalesTotals(decimal Net, decimal Vat, decimal Gross, decimal? Quantity, string? Unit = null);
 
 internal sealed record StockReportView(
     DateOnly AsOf,
     string Currency,
     IReadOnlyList<StockRow> Rows,
-    decimal TotalQuantity,
+    decimal? TotalQuantity,
     decimal TotalValue,
     string? NextCursor,
     ReconciliationView Reconciliation,
     StockGrouping? Grouping = null,
     IReadOnlyList<StockGroupTotal>? Groups = null,
-    decimal? TotalReserved = null)
+    decimal? TotalReserved = null,
+    string? TotalUnit = null)
 {
     /// <summary>The label of reservations whose order names no warehouse; the web shows its own translation.</summary>
     public const string NoWarehouse = "No warehouse";
@@ -97,14 +102,15 @@ internal sealed record StockRow(
     decimal Value,
     Guid? WarehouseId = null,
     string? WarehouseName = null,
-    decimal? Reserved = null)
+    decimal? Reserved = null,
+    string? Unit = null)
 {
     public decimal? Free => Reserved is { } reserved ? Quantity - reserved : null;
 }
 
 /// <summary>The subtotal of one group of the breakdown (a warehouse, or a product), summed on the server over every row, not one page.</summary>
 /// <remarks>A null <see cref="Id"/> is the "No warehouse" group of reservations whose order names none.</remarks>
-internal sealed record StockGroupTotal(Guid? Id, string Name, decimal Quantity, decimal Value, decimal? Reserved = null)
+internal sealed record StockGroupTotal(Guid? Id, string Name, decimal? Quantity, decimal Value, decimal? Reserved = null, string? Unit = null)
 {
     public decimal? Free => Reserved is { } reserved ? Quantity - reserved : null;
 }

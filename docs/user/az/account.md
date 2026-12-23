@@ -4,7 +4,7 @@
 
 Şifrəni unutmusunuzsa bərpa etmək, təsdiq məktubu gəlməyibsə yenidən göndərmək. Şəkillər "Az Demo Trading MMC" şirkətinin sahibi `owner@az-demo.example.com` üzərində çəkilib.
 
-**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Hesab səhifələrinin şəkilləri əvvəlki quruluşu göstərir.
+**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 ## İlkin şərtlər
 
@@ -34,7 +34,7 @@
 
    ![](../img/account/03-resend-confirmation.png)
 
-6. **"Send the link again" ("Keçidi yenidən göndər") düyməsini basın.** Başlıq "Message sent" ("Məktub göndərildi") olur. Cavab: "If that address belongs to an account that still needs confirming, a new link is on its way." — "Bu ünvan hələ təsdiqlənməmiş hesaba aiddirsə, yeni keçid göndərilir." Köhnə link artıq işləmir — yalnız ən son link etibarlıdır.
+6. **"Send the link again" ("Keçidi yenidən göndər") düyməsini basın.** Başlıq "Message sent" ("Məktub göndərildi") olur. Cavab: "If that address belongs to an account that still needs confirming, a new link is on its way." — "Bu ünvan hələ təsdiqlənməmiş hesaba aiddirsə, yeni keçid göndərilir." Əvvəlki link də müddəti bitənədək (24 saat) işləyir.
 
 ## Gözlənilən nəticə
 
@@ -46,7 +46,7 @@
 
 | Kod | Ekrandakı mesaj | Səbəb və həll |
 |---|---|---|
-| `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin mesajı (məsələn "Passwords must be at least 12 characters.") | Yeni şifrə 12 simvoldan qısa və ya 128-dən uzundur. |
+| `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin mesajı (məsələn "Passwords must be at least 12 characters.") | Şifrə 12 simvoldan qısa və ya 128-dən uzundur, yaxud onda böyük hərf, kiçik hərf, rəqəm və ya xüsusi simvol çatışmır. |
 | `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | Bərpa/təsdiq linki köhnəlib, artıq istifadə olunub və ya səhvdir. Yeni link istəyin. |
 | (formsız) | "The link is incomplete." | Linkdə `userId` parametri yoxdur — link tam köçürülməyib. |
 | (formsız) | "Enter your email address." | E-poçt sahəsi boş göndərilib. |

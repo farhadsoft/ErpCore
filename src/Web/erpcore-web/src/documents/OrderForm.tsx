@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import type { ConfirmDetail } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
+import { useShownRefusal } from '../components/useShownRefusal'
+import { OffToolbar } from '../components/OffToolbar'
 import { SoonButton } from '../components/Soon'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
@@ -18,12 +20,17 @@ import { CreateFromMenu } from './CreateFromMenu'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
 import { DocumentStructureDialog } from './DocumentStructureDialog'
 import { DocumentLines, DocumentTotals, sharedPercent } from './DocumentLines'
-import type { Draft, LineDraft, Missing } from './draft'
+import type { Draft, LineDraft } from './draft'
 import { FIELD_LABELS } from './fieldLabels'
+import { useAsked } from './useAsked'
 import { InvoiceFromOrderDialog } from './InvoiceFromOrderDialog'
 import { missingInOrder, orderDraft, orderInput } from './orderDraft'
+import { useCompanyToday } from '../today'
 import { ReferenceSelect } from './ReferenceSelect'
+import { refusedAt, refusedLine, type Refused } from './refusedAt'
 import { useFailureText } from './useFailureText'
+import { ProblemText } from '../components/ProblemText'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { usePreview } from './usePreview'
 import { WarehouseSelect } from './WarehouseSelect'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
@@ -48,7 +55,7 @@ export function OrderForm({ id, onClose, onOpenInvoice }: Props) {
     const abort = new AbortController()
     getOrder(id, abort.signal).then(
       (order) => !abort.signal.aborted && setLoaded(order),
-      (cause: unknown) => !abort.signal.aborted && setFailed({ reason: reason(cause), cause }),
+      (cause: unknown) => !abort.signal.aborted && setFailed({ reason: reason(cause).text, cause }),
     )
     return () => abort.abort()
     // The failure text reads the locale; a language change must not reload the order.
@@ -89,12 +96,20 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const [order, setOrder] = useState<OrderDetail | null>(initial)
   const [draft, setDraft] = useState<Draft>(() => orderDraft(initial))
   const [saved, setSaved] = useState<string>(() => JSON.stringify(orderInput(orderDraft(initial))))
+  // A new order gets the company's date when the server answers: a typed date stays, and the form is not marked changed.
+  useCompanyToday((today) => {
+    if (initial || !today) return
+    setDraft((current) => ({ ...current, issueDate: current.issueDate || today }))
+    const blank = JSON.stringify(orderInput(orderDraft(null)))
+    setSaved((current) => (current === blank ? JSON.stringify(orderInput(orderDraft(null, today))) : current))
+  })
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmMark, setConfirmMark] = useState(false)
   const [invoicing, setInvoicing] = useState(false)
   const [structure, setStructure] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Said | null>(null)
+  const [refused, setRefused] = useState<Refused | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [keys] = useState(() => new ActionKeys())
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
@@ -126,18 +141,27 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
 
   function edit(patch: Partial<Draft>) {
     setNotice(null)
+    setRefused(null)
     setDraft((current) => ({ ...current, ...patch }))
   }
 
+  const missing = useAsked(
+    missingInOrder(draft).map((gap) => ({
+      ...gap,
+      id: gap.line === undefined ? gap.field : `${gap.field}:${draft.lines[gap.line - 1].key}`,
+    })),
+  )
+  const fields = missing.left.map((gap) => {
+    const field = intl.formatMessage(message(FIELD_LABELS[gap.field]))
+    return gap.line === undefined ? field : intl.formatMessage(message('form.required.line'), { field, line: gap.line })
+  })
+  const alert = error ?? (fields.length > 0 ? { text: intl.formatMessage(message('form.required'), { fields: fields.join(', ') }) } : null)
+  const [holdRefusal, showRefusal] = useShownRefusal(error)
+
   function complete(): boolean {
-    const gaps: Missing[] = missingInOrder(draft)
-    if (gaps.length === 0) return true
-    const fields = gaps.map((gap) => {
-      const field = intl.formatMessage(message(FIELD_LABELS[gap.field]))
-      return gap.line === undefined ? field : intl.formatMessage(message('form.required.line'), { field, line: gap.line })
-    })
+    if (missing.ask()) return true
+    showRefusal()
     setNotice(null)
-    setError(intl.formatMessage(message('form.required'), { fields: fields.join(', ') }))
     return false
   }
 
@@ -163,14 +187,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     try {
       await markOrder(order.id, value)
     } catch (cause) {
-      setError(intl.formatMessage(message('journal.mark.failed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('journal.mark.failed'), { reason: said })))
       setBusy(false)
       return
     }
     try {
       show(await getOrder(order.id))
     } catch (cause) {
-      setError(intl.formatMessage(message('form.loadFailed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('form.loadFailed'), { reason: said })))
     } finally {
       setBusy(false)
     }
@@ -178,6 +202,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
 
   async function onSave() {
     setError(null)
+    setRefused(null)
     if (!complete()) return
     setBusy(true)
     try {
@@ -188,7 +213,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
       show(next)
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
-      setError(saveFailure(intl, reason(cause)))
+      const at = refusedAt(cause, draft)
+      setRefused(at)
+      setError(inSentence(reason(cause), (said) => saveFailure(intl, said, refusedLine(at))))
     } finally {
       setBusy(false)
     }
@@ -239,7 +266,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     <section className="records document" aria-busy={busy} ref={form}>
       <DocumentHeading title={title} status={{ state: readOnly ? 'invoiced' : status, text: statusText }} unsaved={changed && !readOnly} />
 
-      <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
+      <OffToolbar busy={busy} className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
         <span className="document-primary">
           <FormButton
             text={intl.formatMessage(message('form.action.save'))}
@@ -277,13 +304,13 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           )}
           <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={leave} />
         </span>
-      </div>
+      </OffToolbar>
 
       {confirmLeave && <LeaveDialog onLeave={onClose} onStay={() => setConfirmLeave(false)} />}
       {confirmMark && <MarkConfirm details={facts} onConfirm={() => void onMark(true)} onCancel={() => setConfirmMark(false)} />}
-      {error && (
-        <p role="alert" className="error">
-          {error}
+      {alert && (
+        <p role="alert" className="error" ref={holdRefusal}>
+          <ProblemText said={alert} />
         </p>
       )}
       {notice && (
@@ -310,7 +337,12 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         <div className="document-fields">
           <label>
             {intl.formatMessage(message('form.field.issueDate'))}
-            <input type="date" value={draft.issueDate} disabled={readOnly} onChange={(event) => edit({ issueDate: event.target.value })} />
+            <input
+              type="date"
+              value={draft.issueDate}
+              disabled={readOnly}
+              aria-invalid={refused?.field === 'date' || undefined}
+              onChange={(event) => edit({ issueDate: event.target.value })} />
           </label>
           <label>
             {intl.formatMessage(message('form.field.customer'))}
@@ -365,6 +397,8 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           totals={preview.priced}
           currency={currency}
           readOnly={readOnly}
+          refused={refused}
+          trimmed
           onChange={(next) => edit({ lines: next })}
         />
       </fieldset>
@@ -377,7 +411,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
       </div>
       {preview.failure && (
         <p role="status" className="muted">
-          {intl.formatMessage(message('form.preview.failed'), { reason: preview.failure })}
+          <ProblemText said={inSentence(preview.failure, (said) => intl.formatMessage(message('form.preview.failed'), { reason: said }))} />
         </p>
       )}
     </section>

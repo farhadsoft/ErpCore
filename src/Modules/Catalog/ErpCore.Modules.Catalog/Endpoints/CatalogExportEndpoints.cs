@@ -4,6 +4,7 @@ using ErpCore.Infrastructure.Export;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Reporting.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
@@ -64,11 +65,12 @@ internal static class CatalogExportEndpoints
                 string? format,
                 string? csv,
                 IVatPolicyQuery vat,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+                var today = await profiles.TodayAsync(clock, cancellationToken);
                 var rates = (await vat.GetAsync(today, cancellationToken))?.Rates ?? [];
                 var table = new ExportTable(
                     "VAT rates",

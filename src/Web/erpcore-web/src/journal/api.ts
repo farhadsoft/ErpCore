@@ -81,8 +81,9 @@ export type Movement = {
   warehouseName: string | null
   productId: string
   quantity: string
-  unitCost: string
-  totalCost: { amount: string; currency: string }
+  /** Both costs are left out when the server does not show them to this user; the screen then has no cost columns. */
+  unitCost?: string
+  totalCost?: { amount: string; currency: string }
   occurredAt: string
 }
 

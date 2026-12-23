@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import en from '../locales/en.json'
 import { ReportsPage } from './ReportsPage'
 
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { permissions: ['*'] } }) }))
+
 /* UI redesign v1, the report pattern: parameters, Generate (Ctrl+Enter), Print, summary line, subtotals and a grand total. */
 
 const reconciliation = {
@@ -34,6 +36,7 @@ function stub() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === '/api/inventory/warehouses') return new Response('[]', { status: 200 })
       reads.push(url.pathname)
@@ -96,6 +99,7 @@ describe('the report pattern', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = new URL(String(input), 'http://localhost')
         if (url.pathname === '/api/inventory/warehouses') return new Response('[]', { status: 200 })
         if (fail) return new Response('{}', { status: 500 })

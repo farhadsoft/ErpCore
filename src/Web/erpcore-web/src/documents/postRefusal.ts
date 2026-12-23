@@ -1,0 +1,29 @@
+import type { IntlShape } from 'react-intl'
+import { message } from '../i18n/locale'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { ProblemError } from '../metadata/api'
+import { unitOfLine, type Draft } from './draft'
+import { refusedAt, refusedLine, type Refused } from './refusedAt'
+
+/**
+ * Why a sales document was not posted, as its form and its list both say it (GH #814): the sentence, with the line the refusal
+ * points at and a shortage in that line's unit; the next step for a short stock; and apart from them what support needs.
+ * `sent` is the document the server holds and `reason` words the failure itself. `refused` is where to mark the form.
+ */
+export function postRefusal(
+  intl: IntlShape,
+  reason: (cause: unknown, unit?: string | null) => Said,
+  cause: unknown,
+  sent: Draft,
+): { said: Said; refused: Refused | null } {
+  const refused = refusedAt(cause, sent)
+  const line = refusedLine(refused)
+  // A shortage counts in the unit of the line that is short.
+  const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
+  const short = sent.lines.find((row) => row.productId === lacked)
+  const failed = inSentence(reason(cause, short && unitOfLine(short)), (said) =>
+    intl.formatMessage(message(line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
+  )
+  const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
+  return { said: lacking ? { ...failed, next: intl.formatMessage(message('form.availability.next')) } : failed, refused }
+}

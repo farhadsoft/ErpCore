@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ErpCore.SharedKernel;
 
 namespace ErpCore.IntegrationTests.Sales;
 
@@ -144,8 +145,8 @@ public sealed class JournalFilterTests(PostgresFixture postgres) : IAsyncLifetim
     {
         var warehouse = await _sales.CreateWarehouseAsync("MAIN");
         var product = await _sales.CreateProductAsync();
-        // Read the day on both sides of the receipts, so a run across 00:00 UTC cannot put them in the "other" day.
-        var dayBefore = DateOnly.FromDateTime(DateTime.UtcNow);
+        // Read the day on both sides of the receipts, so a run across the company's midnight cannot put them in the "other" day.
+        var dayBefore = CompanyTime.Today(DateTimeOffset.UtcNow, "Europe/Warsaw");
         await _sales.ReceiveAsync(warehouse, product, 5m, 1m);
         await _sales.ReceiveAsync(warehouse, product, 3m, 1m);
 
@@ -154,7 +155,7 @@ public sealed class JournalFilterTests(PostgresFixture postgres) : IAsyncLifetim
         Assert.Equal([3m, 5m], items.Select(item => SalesHarness.Amount(item.GetProperty("quantity"))));
         Assert.Equal("Warehouse MAIN", items[0].GetProperty("warehouseName").GetString());
 
-        var dayAfter = DateOnly.FromDateTime(DateTime.UtcNow);
+        var dayAfter = CompanyTime.Today(DateTimeOffset.UtcNow, "Europe/Warsaw");
         var tomorrow = dayAfter.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var yesterday = dayBefore.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal(2, (await _sales.Client.GetFromJsonAsync<JsonElement>(

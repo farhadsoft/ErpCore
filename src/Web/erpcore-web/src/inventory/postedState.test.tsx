@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import { watchScrolling } from '../testingScroll'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { POST_TIMEOUT_MS, type PostingKind } from './api'
 import { CountForm } from './CountForm'
@@ -14,7 +15,10 @@ import { StockPostingForm } from './StockPostingForm'
  */
 vi.setConfig({ testTimeout: 15_000 })
 
-vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
+vi.mock('../metadata/useRecordNames', () => ({
+  useRecordNames: () => ({ 'p-1': 'Süd 1 L' }),
+  useRecordSummaries: () => ({ 'p-1': { name: 'Süd 1 L', code: null, unit: null } }),
+}))
 
 vi.mock('../documents/ReferenceSelect', () => ({
   ReferenceSelect: ({
@@ -76,6 +80,8 @@ function stubApi(answers: Record<string, Answer>) {
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const route = `${init?.method ?? 'GET'} ${new URL(String(input), window.location.origin).pathname}`
+      // The receipt form reads the company's currency for the question before posting: not a call of the posting.
+      if (route === 'GET /api/identity/company') return Promise.resolve(json(200, { baseCurrency: 'AZN' }))
       calls.push(route)
       const answer = answers[route]
       if (!answer) return Promise.resolve(json(404, { title: 'Not stubbed' }))
@@ -114,10 +120,10 @@ const toolbar = () => within(screen.getByRole('toolbar'))
 const section = () => screen.getByRole('toolbar').closest('section')!
 const dialog = () => screen.queryByRole('alertdialog')
 const yes = () => fireEvent.click(within(dialog()!).getByRole('button', { name: az['journal.confirm.yes'] }))
-const reference = az['state.details.reference'].replace('{id}', TRACE)
+// The trace id alone where the sentence already prints the server's code; `code · id` beside the app's own sentence.
+const reference = `Dəstək üçün: ${TRACE}`
 
-/** A button that is off: marked so, and not `disabled`, which is what shows the wait cursor. */
-const isOff = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true' && !button.matches(':disabled')
+/** Neither off (`aria-disabled`) nor `disabled`, which is what shows the wait cursor. */
 const isUsable = (button: HTMLElement) => !button.matches(':disabled') && button.getAttribute('aria-disabled') !== 'true'
 
 afterEach(() => {
@@ -159,15 +165,13 @@ const expectNoPostingButtons = () => {
 }
 
 describe.each(['receipt', 'issue', 'transfer'] as const)('the %s form (GH #772)', (kind) => {
-  it('has the document toolbar while a draft: post and close first, save not yet there, post, close', () => {
+  it('has the document toolbar while a draft: post and close first, post, close, and no save (GH #883)', () => {
     showStock(kind)
 
     const postClose = toolbar().getByRole('button', { name: az['form.action.postClose'] })
     expect(postClose.className).toContain('primary')
     expect(postClose.getAttribute('aria-keyshortcuts')).toBe('Control+Enter')
-    const save = toolbar().getByRole('button', { name: az['form.action.save'] })
-    expect(isOff(save)).toBe(true)
-    expect(save.getAttribute('title')).toBe(az['nav.soon'])
+    expect(maybe(az['form.action.save'])).toBeNull()
     expect(isUsable(toolbar().getByRole('button', { name: az['journal.action.post'] }))).toBe(true)
     expect(toolbar().getByRole('button', { name: az['form.close'] }).getAttribute('aria-keyshortcuts')).toBe('Escape')
   })
@@ -206,11 +210,12 @@ describe.each(['receipt', 'issue', 'transfer'] as const)('the %s form (GH #772)'
     [500, { title: 'Server error', code: 'inventory.failed', traceId: TRACEPARENT }],
     [409, { title: 'Refused', code: 'inventory.insufficient_stock', traceId: TRACEPARENT }],
   ])('gives the form back after a %s, with the reference to quote', async (status, body) => {
+    const quoted = status === 409 ? `Dəstək üçün: inventory.insufficient_stock · ${TRACE}` : reference
     stubApi({ [`POST ${PATH[kind]}`]: () => json(status, body) })
     postStockForm(kind)
 
     await screen.findByRole('alert')
-    expect(document.body.textContent).toContain(reference)
+    expect(document.querySelector('.problem-reference')!.textContent).toBe(quoted)
     expect(isUsable(toolbar().getByRole('button', { name: az['journal.action.post'] }))).toBe(true)
     expect(section().getAttribute('aria-busy')).toBe('false')
     expect(screen.queryByText(az['posting.progress'])).toBeNull()
@@ -336,6 +341,19 @@ describe('the count form (GH #772)', () => {
     expect(document.body.textContent).toContain(reference)
     expect(isUsable(post())).toBe(true)
     expect(section().getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('brings a refused post into view (GH #946)', async () => {
+    const view = watchScrolling()
+    stubApi(routes(() => json(500, { title: 'Server error', code: 'inventory.failed', traceId: TRACEPARENT })))
+    render(wrap(<CountForm id={null} onClose={() => {}} />))
+    fillCount()
+    fireEvent.click(post())
+    yes()
+
+    const alert = await screen.findByRole('alert')
+    expect(view.scrolled).toHaveBeenLastCalledWith(alert)
+    view.restore()
   })
 
   it('gives the form back when the server stays silent, also when looking the count up stays silent', async () => {

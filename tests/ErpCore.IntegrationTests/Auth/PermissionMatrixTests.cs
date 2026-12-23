@@ -40,6 +40,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
     private static readonly Dictionary<string, string> AuthOnly = new(StringComparer.Ordinal)
     {
         ["GET /api/identity/company"] = "the signed-in member's own company name, shown in the app shell",
+        ["GET /api/identity/company/calendar"] = "the company's time zone and today, which every member's forms and reports start from",
         ["GET /api/identity/company/display-format"] = "the company's date and number format every screen renders with",
         ["GET /api/identity/me/tenants"] = "the companies the signed-in user belongs to, for the company switcher",
         ["GET /api/search/"] = "each kind of hit needs its module's read permission in the handler (parties, catalog, sales)",
@@ -47,6 +48,8 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         ["GET /api/metadata/records/{entity}/{id:guid}"] = "the entity's read permission is checked in the handler: record rows below",
         ["POST /api/metadata/records/{entity}"] = "the entity's write permission is checked in the handler: record rows below",
         ["PUT /api/metadata/records/{entity}/{id:guid}"] = "the entity's write permission is checked in the handler: record rows below",
+        ["GET /api/metadata/records/{entity}/import/template"] = "the entity's read and write permissions are checked in the handler: import rows below",
+        ["POST /api/metadata/records/{entity}/import"] = "the entity's read and write permissions are checked in the handler: import rows below",
     };
 
     /// <summary>The /api routes that answer without a session (EndpointAuthorizationTests owns the reasons).</summary>
@@ -72,6 +75,8 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/catalog/price-lists/export", "catalog.read", 200),
         new("GET", "/api/catalog/price-lists/export", "reporting.export", 200),
         new("GET", "/api/catalog/product-groups", "catalog.read", 200),
+        new("GET", "/api/catalog/settings/product-code", "catalog.read", 200),
+        new("GET", "/api/catalog/settings/product-code/preview", "catalog.read", 200),
         new("GET", "/api/catalog/units", "catalog.read", 200),
         new("GET", "/api/catalog/vat-rates", "catalog.read", 200),
         new("GET", "/api/catalog/vat-rates/export", "catalog.read", 200),
@@ -85,10 +90,14 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/inventory/counts/{id:guid}", "inventory.read", 404),
         new("GET", "/api/inventory/counts/export", "inventory.read", 200),
         new("GET", "/api/inventory/counts/export", "reporting.export", 200),
+        new("GET", "/api/inventory/documents", "inventory.read", 200),
+        new("GET", "/api/inventory/documents/{id:guid}", "inventory.read", 404),
         new("GET", "/api/inventory/movements", "inventory.read", 200),
         new("GET", "/api/inventory/movements/export", "inventory.read", 200),
         new("GET", "/api/inventory/movements/export", "reporting.export", 200),
         new("GET", "/api/inventory/settings", "inventory.settings.manage", 200),
+        new("GET", "/api/inventory/settings/warehouse-code", "inventory.read", 200),
+        new("GET", "/api/inventory/settings/warehouse-code/preview", "inventory.read", 200),
         new("GET", "/api/inventory/warehouses", "inventory.read", 200),
         new("GET", "/api/inventory/warehouses/export", "inventory.read", 200),
         new("GET", "/api/inventory/warehouses/export", "reporting.export", 200),
@@ -177,15 +186,18 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/sales/orders/{id:guid}/unmark-for-deletion", "sales.write", 404),
         new("PUT", "/api/catalog/price-lists/{id:guid}/items", "catalog.write", 404),
         new("PUT", "/api/catalog/product-groups/{id:guid}", "catalog.write", 404),
+        new("PUT", "/api/catalog/settings/product-code", "catalog.settings.manage", 400),
         new("PUT", "/api/catalog/vat-rates/{code}", "catalog.vat.manage", 400),
         new("PUT", "/api/identity/company", "identity.company.manage", 400),
         new("PUT", "/api/identity/company/display-format", "identity.formats.manage", 400),
         new("PUT", "/api/identity/company/legal", "identity.company.manage", 400),
         new("PUT", "/api/identity/company/logo", "identity.company.manage", 400),
         new("PUT", "/api/identity/company/session-lifetime", "identity.company.manage", 400),
+        new("PUT", "/api/identity/company/time-zone", "identity.company.manage", 400),
         new("PUT", "/api/identity/members/{membershipId:guid}/roles", "identity.members.manage", 404),
         new("PUT", "/api/inventory/counts/{id:guid}/lines", "inventory.write", 400),
         new("PUT", "/api/inventory/settings", "inventory.settings.manage", 200),
+        new("PUT", "/api/inventory/settings/warehouse-code", "inventory.settings.manage", 400),
         new("PUT", "/api/inventory/warehouses/{id:guid}", "inventory.write", 404),
         new("PUT", "/api/ledger/accounts/{code}", "ledger.manage", 404),
         new("PUT", "/api/ledger/roles/{role}", "ledger.manage", 404),
@@ -218,6 +230,14 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/metadata/records/{entity}/{id:guid}", "metadata.records.write", 400, "memo"),
         new("GET", "/api/metadata/records/{entity}/export", "metadata.records.read", 404, "memo"),
         new("GET", "/api/metadata/records/{entity}/export", "reporting.export", 404, "memo"),
+        new("GET", "/api/metadata/records/{entity}/import/template", "parties.read", 200, "customer"),
+        new("GET", "/api/metadata/records/{entity}/import/template", "parties.write", 200, "customer"),
+        new("POST", "/api/metadata/records/{entity}/import", "parties.read", 415, "customer"),
+        new("POST", "/api/metadata/records/{entity}/import", "parties.write", 415, "customer"),
+        new("GET", "/api/metadata/records/{entity}/import/template", "catalog.read", 200, "product"),
+        new("GET", "/api/metadata/records/{entity}/import/template", "catalog.write", 200, "product"),
+        new("POST", "/api/metadata/records/{entity}/import", "catalog.read", 415, "product"),
+        new("POST", "/api/metadata/records/{entity}/import", "catalog.write", 415, "product"),
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -282,6 +302,17 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
                 if (!route.StartsWith(RecordsPrefix, StringComparison.Ordinal))
                 {
                     expected.UnionWith(permissions.Select(permission => $"{key} {permission}"));
+                    continue;
+                }
+
+                // An import route is there for two entities only, and checks the entity's read and write permission.
+                if (route.StartsWith(RecordsPrefix + "/import", StringComparison.Ordinal))
+                {
+                    foreach (var (entity, read, write) in entities.Where(candidate => candidate.Item1 is "customer" or "product"))
+                    {
+                        expected.UnionWith(new[] { read, write }.Select(permission => $"{key} {permission} [{entity}]"));
+                    }
+
                     continue;
                 }
 

@@ -3,16 +3,16 @@ import { ForbiddenError } from '../auth/apiFetch'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
-import { useProblemDetail } from '../i18n/useProblemTitle'
+import { useProblemDetail, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 
 /** What a failed inventory request says: the app's sentence for a broken bound or a known code, else the server's title, field messages and code. */
-export function useInventoryFailure(): (cause: unknown) => string {
+export function useInventoryFailure(): (cause: unknown, unit?: string | null) => Said {
   const intl = useIntl()
   const detail = useProblemDetail()
   const format = useDisplayFormat()
-  return (cause) => {
-    if (cause instanceof ForbiddenError) return intl.formatMessage(message('inventory.forbidden'))
+  return (cause, unit) => {
+    if (cause instanceof ForbiddenError) return { text: intl.formatMessage(message('inventory.forbidden')) }
     if (cause instanceof ProblemError) {
       if (cause.limit) {
         // The bound is the server's; the line is the first field it names.
@@ -20,15 +20,17 @@ export function useInventoryFailure(): (cause: unknown) => string {
         const line = Object.keys(cause.errors)
           .map((pointer) => /^\/lines\/(\d+)\//.exec(pointer))
           .find(Boolean)
-        if (cause.limit.rule === 'source_key_length') return intl.formatMessage(message('inventory.limit.sourceKey'), { max })
-        if (cause.limit.rule === 'line_count') return intl.formatMessage(message('inventory.limit.lines'), { max })
+        if (cause.limit.rule === 'source_key_length') return { text: intl.formatMessage(message('inventory.limit.sourceKey'), { max }) }
+        if (cause.limit.rule === 'line_count') return { text: intl.formatMessage(message('inventory.limit.lines'), { max }) }
         if (cause.limit.rule === 'amount_range')
-          return line
-            ? intl.formatMessage(message('inventory.limit.amount'), { line: Number(line[1]) + 1, max })
-            : intl.formatMessage(message('inventory.limit.balance'))
+          return {
+            text: line
+              ? intl.formatMessage(message('inventory.limit.amount'), { line: Number(line[1]) + 1, max })
+              : intl.formatMessage(message('inventory.limit.balance')),
+          }
       }
-      return detail(cause)
+      return detail(cause, unit)
     }
-    return cause instanceof Error ? cause.message : String(cause)
+    return { text: cause instanceof Error ? cause.message : String(cause) }
   }
 }

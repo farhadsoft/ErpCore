@@ -14,7 +14,10 @@ vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: session.permissions } }),
 }))
 
-vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({}) }))
+vi.mock('../metadata/useRecordNames', () => ({
+  useRecordNames: () => ({}),
+  useRecordSummaries: () => ({}),
+}))
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })

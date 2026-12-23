@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.SharedKernel;
@@ -8,18 +9,20 @@ namespace ErpCore.Modules.Inventory.Endpoints;
 /// Inventory on the wire. Every quantity and cost travels as a decimal string, never as a JSON number: a number is a float to some
 /// clients, and an amount must not lose its last digit. The in-process contracts stay <see cref="decimal"/>; this is where they meet
 /// JSON, under the same rule the catalog's prices and the metadata API follow.
+///
+/// Every answer that can carry a cost takes <c>seesCost</c> with no default (ERPCO-398): without
+/// <see cref="InventoryPermissions.CostRead"/> a cost, and anything that says something about one, is left out, never written as 0.
 /// </summary>
 internal static class InventoryWire
 {
     /// <summary>
-    /// The posting a public route asks for. A source key that starts like Sales' own is refused: that form is reserved
-    /// (<see cref="MovementSources.SalesKeyPrefix"/>).
+    /// The posting a public route asks for. A source key that starts like one Sales or this module stamps itself is refused: those
+    /// forms are reserved (<see cref="MovementSources.SalesKeyPrefix"/>, <see cref="MovementSources.InventoryKeyPrefix"/>).
     /// </summary>
     public static Result<StockPosting> ToPosting(StockPostingBody body, string kind)
     {
-        if (body.SourceKey?.StartsWith(MovementSources.SalesKeyPrefix, StringComparison.Ordinal) == true)
+        if (ReservedFor(body.SourceKey) is { } message)
         {
-            const string message = "A source key that starts with 'sales:' is reserved for sales documents.";
             return Result.Failure<StockPosting>(new Error(
                 "inventory.source_key_reserved",
                 message,
@@ -76,11 +79,67 @@ internal static class InventoryWire
         return Result.Success<IReadOnlyList<CountLineInput>>(lines);
     }
 
-    public static PostingResponse Posting(StockPostingResult posted) =>
-        new(posted.DocumentId, [.. posted.Movements.Select(movement => Movement(movement))]);
-
-    public static MovementResponse Movement(StockMovementDto movement, string? warehouseName = null) =>
+    public static PostingResponse Posting(StockDocumentView posted, bool seesCost) =>
         new(
+            posted.Posting.DocumentId,
+            [.. posted.Posting.Movements.Select(movement => Movement(movement, seesCost))],
+            posted.Number,
+            posted.DocumentDate,
+            posted.Status,
+            // Both warnings say that a cost is 0.
+            seesCost ? posted.Warnings : []);
+
+    private static string? ReservedFor(string? sourceKey) => sourceKey switch
+    {
+        not null when sourceKey.StartsWith(MovementSources.SalesKeyPrefix, StringComparison.Ordinal) =>
+            "A source key that starts with 'sales:' is reserved for sales documents.",
+        not null when sourceKey.StartsWith(MovementSources.InventoryKeyPrefix, StringComparison.Ordinal) =>
+            "A source key that starts with 'inventory:' is reserved for stock documents the system posts itself.",
+        _ => null,
+    };
+
+    /// <summary>A row of the document journal. <c>hasZeroCost</c> says something about cost, like the fields of <see cref="Cost"/>.</summary>
+    public static DocumentRowResponse DocumentRow(StockDocumentRow row, bool seesCost) =>
+        new(
+            row.Header.Id,
+            row.Header.Kind,
+            row.Header.Number,
+            row.Header.DocumentDate,
+            row.Header.Status,
+            row.Header.WarehouseId,
+            row.Header.TargetWarehouseId,
+            row.Header.Comment,
+            row.LineCount,
+            seesCost ? row.HasZeroCost : null);
+
+    public static DocumentResponse Document(StockDocumentDetail document, bool seesCost) =>
+        new(
+            document.Header.Id,
+            document.Header.Kind,
+            document.Header.Number,
+            document.Header.DocumentDate,
+            document.Header.Status,
+            document.Header.WarehouseId,
+            document.Header.TargetWarehouseId,
+            document.Header.Comment,
+            [.. document.Lines.Select(line => DocumentLine(line, seesCost))]);
+
+    private static DocumentLineResponse DocumentLine(StockDocumentLineView line, bool seesCost)
+    {
+        var (unitCost, totalCost) = Cost(line.UnitCost, line.TotalCost, seesCost);
+        return new(line.LineNo, line.ProductId, DecimalText.Format(line.Quantity), unitCost, totalCost);
+    }
+
+    /// <summary>The one place that writes the cost of a movement or a document line.</summary>
+    private static (string? UnitCost, MoneyResponse? TotalCost) Cost(decimal unitCost, Money totalCost, bool seesCost) =>
+        seesCost
+            ? (DecimalText.Format(unitCost), new MoneyResponse(DecimalText.Amount(totalCost.Amount), totalCost.Currency.Code))
+            : (null, null);
+
+    public static MovementResponse Movement(StockMovementDto movement, bool seesCost, string? warehouseName = null)
+    {
+        var (unitCost, totalCost) = Cost(movement.UnitCost, movement.TotalCost, seesCost);
+        return new(
             movement.Id,
             movement.DocumentId,
             movement.LineNo,
@@ -88,16 +147,17 @@ internal static class InventoryWire
             movement.WarehouseId,
             movement.ProductId,
             DecimalText.Format(movement.Quantity),
-            DecimalText.Format(movement.UnitCost),
-            new MoneyResponse(DecimalText.Amount(movement.TotalCost.Amount), movement.TotalCost.Currency.Code),
+            unitCost,
+            totalCost,
             movement.OccurredAt,
             warehouseName);
+    }
 
-    public static BalanceResponse Balance(StockBalanceDto balance) =>
+    public static BalanceResponse Balance(StockBalanceDto balance, bool seesCost) =>
         new(
             DecimalText.Format(balance.Quantity),
-            DecimalText.Amount(balance.TotalCost.Amount),
-            DecimalText.Format(balance.AverageCost.Amount),
+            seesCost ? DecimalText.Amount(balance.TotalCost.Amount) : null,
+            seesCost ? DecimalText.Format(balance.AverageCost.Amount) : null,
             balance.TotalCost.Currency.Code);
 
     public static CountResponse Count(StockCountView count) =>
@@ -106,6 +166,8 @@ internal static class InventoryWire
             count.WarehouseId,
             count.Status,
             count.DocumentId,
+            count.Number,
+            count.DocumentDate,
             [.. count.Lines.Select(line => new CountLineResponse(
                 line.Id,
                 line.ProductId,
@@ -114,7 +176,7 @@ internal static class InventoryWire
                 line.ExpectedQuantity is { } known ? DecimalText.Format(line.CountedQuantity - known) : null))]);
 
     public static CountSummaryResponse CountSummary(StockCountSummary count) =>
-        new(count.Id, count.WarehouseId, count.Status, count.DocumentId, count.CreatedAt, count.PostedAt, count.LineCount);
+        new(count.Id, count.WarehouseId, count.Status, count.DocumentId, count.CreatedAt, count.PostedAt, count.LineCount, count.Number, count.DocumentDate);
 
     private static Error? Parse(string? text, string what, string field, out decimal value) =>
         DecimalText.TryParse(text, out value)
@@ -139,8 +201,14 @@ internal sealed record CountBody(Guid WarehouseId, IReadOnlyList<CountLineBody>?
 
 internal sealed record CountLineBody(Guid ProductId, string? CountedQuantity);
 
-/// <summary>A posted document: its movements, with the events left to the in-process caller.</summary>
-internal sealed record PostingResponse(Guid DocumentId, IReadOnlyList<MovementResponse> Movements);
+/// <summary>A posted document: its movements, number, date (UTC) and warnings, which are empty when there is nothing to say.</summary>
+internal sealed record PostingResponse(
+    Guid DocumentId,
+    IReadOnlyList<MovementResponse> Movements,
+    string Number,
+    DateOnly DocumentDate,
+    string Status,
+    IReadOnlyList<string> Warnings);
 
 internal sealed record MovementResponse(
     Guid Id,
@@ -150,21 +218,58 @@ internal sealed record MovementResponse(
     Guid WarehouseId,
     Guid ProductId,
     string Quantity,
-    string UnitCost,
-    MoneyResponse TotalCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost,
     DateTimeOffset OccurredAt,
     string? WarehouseName = null);
+
+/// <summary>A stock document in the journal; <c>number</c> is null on a document older than the numbering.</summary>
+internal sealed record DocumentRowResponse(
+    Guid Id,
+    string Kind,
+    string? Number,
+    DateOnly DocumentDate,
+    string Status,
+    Guid WarehouseId,
+    Guid? TargetWarehouseId,
+    string? Comment,
+    int LineCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasZeroCost);
+
+internal sealed record DocumentResponse(
+    Guid Id,
+    string Kind,
+    string? Number,
+    DateOnly DocumentDate,
+    string Status,
+    Guid WarehouseId,
+    Guid? TargetWarehouseId,
+    string? Comment,
+    IReadOnlyList<DocumentLineResponse> Lines);
+
+internal sealed record DocumentLineResponse(
+    int LineNo,
+    Guid ProductId,
+    string Quantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost);
 
 /// <summary>A money value on the wire: the amount as a decimal string, then its currency code.</summary>
 internal sealed record MoneyResponse(string Amount, string Currency);
 
-internal sealed record BalanceResponse(string Quantity, string TotalCost, string AverageCost, string Currency);
+internal sealed record BalanceResponse(
+    string Quantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TotalCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AverageCost,
+    string Currency);
 
 internal sealed record CountResponse(
     Guid Id,
     Guid WarehouseId,
     string Status,
     Guid? DocumentId,
+    string? Number,
+    DateOnly? DocumentDate,
     IReadOnlyList<CountLineResponse> Lines);
 
 /// <summary>One counted line. The expected quantity and the difference (counted minus expected) are known once the count is posted.</summary>
@@ -177,4 +282,6 @@ internal sealed record CountSummaryResponse(
     Guid? DocumentId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? PostedAt,
-    int LineCount);
+    int LineCount,
+    string? Number,
+    DateOnly? DocumentDate);

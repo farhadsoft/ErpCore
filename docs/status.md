@@ -5,9 +5,9 @@
 > Later changes are described in [CHANGELOG.md](../CHANGELOG.md); sections 1–2 below were not all rewritten for them. Some lines were updated again on 2026-12-15.
 >
 > **English summary.**
-> - **Ready on screen:** accounts and company switch; users and roles (invite, resend, revoke, change roles, disable); customers, suppliers (with addresses, contact persons and adding the second role), products and their group trees; warehouses; customer orders, sales invoices, credit notes, payment receipts, document structure and movements; goods receipt, issue, transfer and stock counts; sales, stock (with Reserved and Free), receivables and trial balance reports with downloads where listed below; chart of accounts, account card and posting failures; audit log; company settings; Studio; search.
-> - **API only:** emailing an invoice; deleting a sales order; editing price lists and barcodes; retrying a posting failure and journal reversal; mapping ledger account roles; a list of all journal entries.
-> - **Not started:** purchases, cash and bank documents (menu items say "coming soon"), e-qaimə.
+> - **Ready on screen:** accounts and company switch; users and roles (invite, resend, revoke, change roles, disable); customers, suppliers (with addresses, contact persons and adding the second role), products and their group trees; warehouses; customer orders, sales invoices, credit notes, payment receipts, document structure and movements; goods receipt, issue and transfer (each with a journal and a read-only view of a posted document) and stock counts; sales, stock (with Reserved and Free), receivables and trial balance reports with downloads where listed below; chart of accounts, account card and posting failures; audit log; company settings; Studio; search.
+> - **API only:** emailing an invoice; deleting a sales order; barcodes; retrying a posting failure and journal reversal; mapping ledger account roles; a list of all journal entries; loading products and customers from an XLSX or CSV file (no prices).
+> - **Not started:** purchases, cash and bank documents, e-qaimə.
 > - **Partial:** AI assistant (off until the operator configures a provider; never tried with a live model), MCP (one tool), Rules and Importing (skeletons).
 > - **Formats:** company number and date formats are on screen. ADR-0010 was amended for them ([ADR-0012](adr/0012-presentation-is-configuration.md)).
 >
@@ -16,14 +16,13 @@
 Bu sənəd sahibkar üçün funksiya vəziyyətidir: nə ekranda var (**Hazır**), nə qismən işləyir və ya yalnız API ilədir (**Backend hazır, ekran yoxdur**), nə planlaşdırılır. Əsas dil Azərbaycan dilidir; ingilis dili xülasəsi yuxarıdadır. **Daimi layihə qaydası ([ADR-0007](adr/0007-no-riba.md), `NoInterestTests`):** ErpCore-da **riba (faiz / sələm) yoxdur** — gecikmə faizi, faizli hissəli ödəniş/kredit, faiz hesablanması və ya sistem tərəfindən yaradılan faiz gəlir/xərc müxabirləşmələri heç vaxt olmur.
 
 Sübut bazası: 2026-12-14. Kod oxunub; testlər bu yeniləmə üçün işlədilməyib və **heç bir ekran brauzerdə kliklənməyib**. Aşağıdakı yoxlama siyahıları sahibkarın özünün keçməsi üçündür.
-- Ekran şəkilləri (`docs/user/img/`) 2026-12-09-da, yeni menyu və görünüşdən əvvəl çəkilib; bugünkü ekranla uyğun gəlmir.
 - Bələdçi: [docs/user/README.md](user/README.md) (az əsas, en güzgü) və modul səhifələri: [docs/user-guide/feature-status.md](user-guide/feature-status.md).
 
 ---
 
 ## 1. Hazır (Ready) — sahibkarın klikləyə bildiyi ekranlar
 
-Hər bölmə sahibi özünün yoxlaya biləcəyi addım siyahısıdır: addımlar, gözlənilən nəticə, bələdçi linki və sübut (test adı və/yaxud bu gün çəkilmiş şəkil). Qeyd: şəkillərdə naviqasiya və sahə adları az, başlıq/düymə/xəta mesajları ingiliscədir; bələdçi hər yazını ekranda göründüyü kimi izah edir.
+Hər bölmə sahibi özünün yoxlaya biləcəyi addım siyahısıdır: addımlar, gözlənilən nəticə, bələdçi linki və sübut (test adı və/yaxud şəkil).
 
 ### 1.1 Qeydiyyat, e-poçt təsdiqi, təsdiq linkinin yenidən göndərilməsi
 
@@ -64,14 +63,14 @@ Bələdçi: [az/invitations](user/az/invitations.md) · [en](user/en/invitations
 
 Bələdçi: [az/navigation](user/az/navigation.md) · [en](user/en/navigation.md) · modul detalları: [user-guide/web-shell.md](user-guide/web-shell.md)
 
-- [ ] SPA açılır: yuxarıda yeddi bölmə — **Satış**, **Alış**, **Anbar**, **Kassa və bank**, **Kataloqlar**, **Hesabatlar**, **Ayarlar** — solda seçilmiş bölmənin alt menyusu. Girişdən sonra **Satış > Satış sənədləri** açılır (`navigation.ts`).
-- [ ] Ekranı olmayan bəndlər **Tezliklə** nişanı daşıyır və açılmır: **Alış**-ın sənədləri və təhlili, **Kassa və bank**-ın bütün bəndləri. **AI köməkçi** düyməsi yalnız `metadata.definitions.manage` icazəsi olanlarda görünür; provayder qurulmayıbsa, panel bunu yazır.
+- [ ] SPA açılır: yuxarıda beş bölmə — **Satış**, **Alış**, **Anbar**, **Hesabatlar**, **Tənzimləmələr** — solda seçilmiş bölmənin alt menyusu. Girişdən sonra **Satış > Satış sənədləri** açılır (`navigation.ts`).
+- [ ] Ekranı olmayan bəndlər menyuda göstərilmir. **AI köməkçi** düyməsi yalnız `metadata.definitions.manage` icazəsi olanlarda görünür; provayder qurulmayıbsa, panel bunu yazır.
 - [ ] Mövzu seçimi üç variant verir: **İşıq** (☀), **Qaranlıq** (☾) və **Avtomatik** (◐); o, yuxarı panelin sonundakı **istifadəçi menyusundadır**. İşıq/Qaranlıq brauzerdə (`erpcore.theme`) saxlanılır; Avtomatik açarı silir və əməliyyat sistemini **canlı** izləyir — sistem görünüşü dəyişəndə səhifə yenidən yüklənmədən palitra dəyişir. Heç bir açar yoxdursa (ilk giriş) Avtomatik sayılır.
 - [ ] Dil düyməsi yuxarı panelin sağında **EN** və **AZ** seçimlərini verir və dili **səhifəni yenidən yükləmədən** dəyişir (`LocaleProvider`, `erpcore.locale`); rəqəmlər, pul və tarixlər də dilin preset-ini izləyir (`i18n/presets.ts`); şirkətin saxladığı format varsa, veb onu yükləyib tətbiq edir (§1.13). Ukrayna kataloqu mövcuddur, amma `OFFERED_LOCALES` `['en','az']` olduğu üçün təklif edilmir (D5).
 - [ ] Bütün ekranlar Calm Ledger palitrası və repozitoridə saxlanılan şriftlərlə çəkilir: mətn Source Sans 3, rəqəmlər IBM Plex Mono, ₼ ayrıca 1,148 B-lıq üzdən; heç nə xarici saytdan yüklənmir.
 - [ ] İstifadəçi menyusu (`SessionBar.tsx`) e-poçtu və onun ilk hərfi olan avatarı göstərir, menyuda mövzu bölməsi və **Çıxış** var (çıxış antiforgery tokenli gizli formanı göndərir); şirkət seçimi isə yuxarı panelə, **ErpCore** adının yanına köçürülüb (`TenantSwitcher.tsx`, react-aria `MenuTrigger`) və ikinci şirkətə keçir (`POST /bff/tenant`, yalnız `204`-də reload) — məlumatlar yeni şirkətə görə dəyişir. Cari şirkəti yenidən seçmək heç nə göndərmir.
 
-**Gözlənilən nəticə:** naviqasiya biznes dilindədir və seçilmiş dilə uyğundur; **Tezliklə** bəndləri görünür, amma heç nə açmır; şirkət dəyişəndə yalnız o şirkətin məlumatları görünür (RLS); dil dəyişəndə səhifə yenidən yüklənmir və yarımçıq forma itmir; hər iki mövzuda tətbiqin çəkdiyi 27 mətn və 5 UI cütü WCAG AA-ya uyğundur (tokenlərin özündən hesablanır; bütün mümkün kombinasiyalar yoxlanmır); bölmə paneli, alt menyu, yuxarı panel və açıq menyular üzərində axe pozuntusu yoxdur.
+**Gözlənilən nəticə:** naviqasiya biznes dilindədir və seçilmiş dilə uyğundur; ekranı olmayan bəndlər menyuda yoxdur; şirkət dəyişəndə yalnız o şirkətin məlumatları görünür (RLS); dil dəyişəndə səhifə yenidən yüklənmir və yarımçıq forma itmir; hər iki mövzuda tətbiqin çəkdiyi 27 mətn və 5 UI cütü WCAG AA-ya uyğundur (tokenlərin özündən hesablanır; bütün mümkün kombinasiyalar yoxlanmır); bölmə paneli, alt menyu, yuxarı panel və açıq menyular üzərində axe pozuntusu yoxdur.
 **Sübut:** `App.test.tsx` (9), `components/SectionBar.test.tsx` (5), `components/SideNav.test.tsx` (7), `components/TopBar.test.tsx` (14), `auth/TenantSwitcher.test.tsx`, `i18n/i18n.test.ts`, `theme.test.ts`, `styles/fonts.test.ts`, `styles/external.test.ts`, `TenancyTests` (say: test fayllarındakı `it` bəndləri; 12 Dec yeniləməsi üçün işlədilməyib) + `user/img/navigation/01-sidenav.png` … `04-dark-theme.png` (şəkillər əvvəlki sol panelli görünüşdür).
 
 ### 1.5 Müştərilər və təchizatçılar
@@ -94,8 +93,8 @@ Bələdçi: [az/products](user/az/products.md) · [en](user/en/products.md)
 - [ ] Yeni məhsul: vahid, ƏDV dərəcəsi, növ (mal/xidmət); səhv doldurma validation xətası verir.
 - [ ] Saxlanılır və siyahıda görünür.
 
-**Gözlənilən nəticə:** `/api/metadata/records/product` ilə CRUD; Sales rolunun yazmağa icazəsi yoxdur (403 "Forbidden" — `user/img/permissions/02-sales-records.png`).
-**Sübut:** `CatalogProductTests`, `ProductQueryTests` + `user/img/products/01-list.png`, `02-form.png`, `03-validation-error.png`, `04-saved.png`.
+**Gözlənilən nəticə:** `/api/metadata/records/product` ilə CRUD; Sales rolunun yazmağa icazəsi yoxdur (403 `metadata.forbidden` — `user/img/permissions/02-sales-records.png`).
+**Sübut:** `CatalogProductTests`, `ProductQueryTests` + `user/img/products/01-list.png`, `02-form.png`, `04-saved.png`.
 
 ### 1.7 Studio: xüsusi sahələr, versiyalar, rollback
 
@@ -107,7 +106,7 @@ Bələdçi: [az/studio](user/az/studio.md) · [en](user/en/studio.md)
 - [ ] Versiyalar siyahısı görünür; əvvəlki versiyaya rollback işləyir.
 - [ ] Xüsusi seçim (`enum`) sahəsində **Edit options**: adı dəyişmək, seçim əlavə etmək və istifadə olunmayan seçimi silmək; qeyddə saxlanan seçimin silinməsi rədd edilir (`metadata.option_in_use`).
 
-**Gözlənilən nəticə:** dəyişiklik JSON Patch kimi JSON Schema ilə yoxlanılır, versiyalanır və geri qaytarıla bilir; Sales rolunda Studio 403 verir (`user/img/permissions/01-sales-studio.png`).
+**Gözlənilən nəticə:** dəyişiklik JSON Patch kimi JSON Schema ilə yoxlanılır, versiyalanır və geri qaytarıla bilir; Sales rolunun menyusunda Studio bəndi yoxdur (`user/img/permissions/01-sales-studio.png`).
 **Sübut:** `StudioPage.test.tsx`, `DiscountFieldE2ETests`, `OverlayVersioningTests` + `user/img/studio/01-fields.png` … `06-rolled-back.png` (6 şəkil).
 
 ### 1.8 İdarə paneli (Dashboard)
@@ -137,7 +136,7 @@ Bələdçi: [az/reports](user/az/reports.md) · [en](user/en/reports.md)
 Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sales-documents.md) · [user-guide/sales](user-guide/sales.md)
 
 - [ ] **Satış > Satış sənədləri** açılır: qaimələr ən yenidən köhnəyə, hər dəfə 50 sətir; **Daha çox göstər** davamını əlavə edir. **Dövr** və **Filtr** nömrə, müştəri, anbar, məbləğ və statusa görə daraldır.
-- [ ] **+ Yarat**: müştəri, anbar, tarix və məhsul sətirləri doldurulur, **Yadda saxla** — məbləğləri server hesablayır; **Keçir** təsdiqdən sonra nömrə verir.
+- [ ] **Yarat**: müştəri, anbar, tarix və məhsul sətirləri doldurulur, **Yadda saxla** — məbləğləri server hesablayır; **Keçir** təsdiqdən sonra nömrə verir.
 - [ ] Keçirilmiş sənəddə **Çap** PDF-i yükləyir; qaralama çap edilmir.
 - [ ] **Satış > Qaytarmalar** kredit qaimələrini göstərir və çap edir; yeni kredit qaiməsi keçirilmiş fakturadan yaradılır (§1.11).
 
@@ -146,7 +145,7 @@ Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sal
 
 ### 1.11 Sifariş, ödəniş, kredit qaiməsi, sənədin strukturu
 
-- [ ] **Satış > Müştəri sifarişləri** > **+ Yarat**: sifariş qaralaması (anbar və şərh istəyə bağlıdır), sonra **Əsasında yarat** ilə faktura.
+- [ ] **Satış > Müştəri sifarişləri** > **Yarat**: sifariş qaralaması (anbar və şərh istəyə bağlıdır), sonra **Əsasında yarat** ilə faktura.
 - [ ] Keçirilmiş fakturadan ödəniş qəbulu və kredit qaiməsi (mal qaytarılması və ya qiymət azalması) yaradılır. **Satış > Ödəniş qəbzləri** siyahısı görünür.
 - [ ] Sənəd formasında strukturu (sifariş → faktura → kredit qaimələri və ödənişlər, qalan məbləğ) və hərəkətləri açmaq olur.
 
@@ -158,8 +157,8 @@ Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sal
 - [ ] **Anbar** bölməsi: anbar yaratmaq/redaktə, mal qəbulu, mal çıxışı, anbarlararası köçürmə, inventarizasiya, mal hərəkətləri.
 - [ ] **Qalıqlar** hesabatı anbar və ya məhsul üzrə, bu gün üçün **Rezerv** və **Sərbəst** sütunları ilə.
 
-**Gözlənilən nəticə:** sərbəst qalıqdan çox istənəndə faktura qaralaması xəbərdarlıq edir, heç nə bloklanmır. **Qismən:** qəbul, çıxış və köçürmənin qaralaması, nömrəsi və siyahısı yoxdur. İnventarizasiyada xidmət məhsulu seçilə bilir, amma keçirmə rədd edilir (`inventory.product_not_stocked`). Köçürmə və inventarizasiya fərqi mühasibat jurnalına yazılmır.
-**Sübut:** `inventory/inventory.test.tsx`, `inventory/posting.test.tsx`, `pages/StockReport.test.tsx`, `StockPostingTests`, `CountPostingTests`, `ReservationTests`.
+**Gözlənilən nəticə:** sərbəst qalıqdan çox istənəndə faktura qaralaması xəbərdarlıq edir, heç nə bloklanmır. Qəbul, çıxış və köçürmənin hər biri jurnalla açılır; keçirmədən sonra nömrə və tarix görünür, maya dəyəri 0 olan sətir üçün xəbərdarlıq çıxır. **Qismən:** qəbul, çıxış və köçürmənin qaralaması yoxdur. İnventarizasiyada xidmət məhsulu seçilə bilir, amma keçirmə rədd edilir (`inventory.product_not_stocked`). Köçürmə və inventarizasiya fərqi mühasibat jurnalına yazılmır.
+**Sübut:** `inventory/inventory.test.tsx`, `inventory/posting.test.tsx`, `inventory/StockDocuments.test.tsx`, `pages/StockReport.test.tsx`, `StockPostingTests`, `CountPostingTests`, `ReservationTests`.
 
 ### 1.13 Şirkət ayarları
 
@@ -203,11 +202,12 @@ Bu funksiyalar backend-də hazırdır və testləri keçir, amma SPA-da kliklən
 |---|---|---|---|
 | 1 | Fakturanı e-poçtla göndərmək | `POST /api/sales/invoices/{id}/send` | `InvoiceSendTests` |
 | 2 | Satış sifarişini silmək (yaratmaq və redaktə ekrandadır) | `/api/sales/orders` | `OrderInvoiceTests` |
-| 3 | Qiymət siyahılarını redaktə etmək (ekranda yalnız oxunur), ştrixkodlar | `/api/catalog/*` | `BarcodesTests` |
+| 3 | Ştrixkodlar | `/api/catalog/*` | `BarcodesTests` |
 | 4 | Uğursuz postlamanın təkrar cəhdi, storno | `/api/ledger/*` | `LedgerPostingTests`, `JournalAppendOnlyTests` |
 | 5 | Mühasibat hesab rollarının təyini | `GET /api/ledger/roles`, `PUT /api/ledger/roles/{role}` | `LedgerPostingTests` |
 | 6 | Audit silmə/purge/şəbəkə məlumatı müddəti (yalnız skript) | `scripts/audit-maintenance.sh` | `AuditMaintenanceTests`, `AuditNetworkRetentionTests` |
 | 7 | MCP (bir alət: şirkətin rolları) | `/mcp` (bearer token + icazə) | `McpToolPermissionTests`, `McpToolRegistryTests` |
+| 8 | Məhsul və anbar kodu qaydası və növbəti kodun önizləməsi (saxlayanda kod hələ verilmir, əl ilə yazılır) | `GET`/`PUT /api/catalog/settings/product-code`, `/api/inventory/settings/warehouse-code`, hər birinin altında `/preview` | `CodeRuleEndpointsTests`, `CodeSeriesServiceTests` |
 
 Nömrələmə (`Numbering`) ayrıca ekran və ya HTTP endpoint istəmir: sənəd nömrələri postlama tranzaksiyasında daxili çağırılır (`NumberSeriesServiceTests`).
 
@@ -217,10 +217,10 @@ Nömrələmə (`Numbering`) ayrıca ekran və ya HTTP endpoint istəmir: sənəd
 
 ### 3.1 ROADMAP-in işarələnməmiş maddələri
 
-[ROADMAP.md](../ROADMAP.md) mənbədir; Bu dəyişiklik ROADMAP maddəsi deyil, ona görə heç bir checkbox dəyişmir.
+[ROADMAP.md](../ROADMAP.md) mənbədir; Bu dəyişiklik ROADMAP maddəsi deyil, ona görə heç bir checkbox dəyişmir. Faza nömrələri layihənin ətraflı daxili planına aiddir; açıq [ROADMAP.md](../ROADMAP.md) qısa siyahıdır.
 
 - **Faza 6 — AI konfiqurator:** endpoint-lər, `openai-compatible` provayder və Studio-da **AI-dan soruş** paneli `main`-dədir. Provayder qurulmayıbsa, funksiya sönülüdür; canlı modellə sınanmayıb. Limitlər yaddaşdadır (self-hosting.md). Bələdçi: [ai-configurator.md](ai-configurator.md).
-- **Faza 7 — Import/miqrasiya (7.1–7.2):** Excel/CSV import (AI sütun xəritələmə, dry run); tam tenant export/import.
+- **Faza 7 — Import/miqrasiya (7.1–7.2):** Excel/CSV import (AI sütun xəritələmə, dry run); tam tenant export/import. Qismən: məhsul və müştərilərin XLSX/CSV faylından yüklənməsi serverdə var (əvvəlcə heç nə saxlamayan yoxlama ilə); ekranı yoxdur, qiymətlər yüklənmir, AI sütun xəritələməsi yoxdur (GH #875, [API əlavəsi](user/az/api-appendix.md)).
 - **Faza 8 — Self-host və əməliyyat hazırlığı (8.1–8.6):** backup/restore, upgrade proseduru, first-run wizard, təhlükəsizlik keçidi, lokalizasiya (en/pl/uk/ru/az), performans baseline.
 - **Faza 9 — erpcore.cloud (9.1–9.5):** hosting, avtomatik provisioning, planlar/billing, hüquqi sənədlər, status page.
 - **Faza 10 — açıq mənbə buraxılışı (10.1–10.5):** hüquqi baxış/CLA, erpcore.dev, README screenshot/demo video, v0.1.0 tag.
@@ -252,7 +252,7 @@ Siyahı 2026-12-09 tarixində açıq tapşırıqlardan seçilib; vəziyyətlər 
 
 **Web shell və UX:**
 - Format konfiqurasiyası açıqdır: P0 ([ADR-0012](adr/0012-presentation-is-configuration.md)), P1 (veb formatter və az/en/uk preset-ləri) və P2 (`identity.tenants.display_format`, `identity.formats.manage`, API) `main`-dədir; veb saxlanılan formatı yükləyir və Ayarlar ekranı var (§1.13); PDF və e-poçt (P4) qalır və ayrıca təsdiq tələb edir.
-- Calm Ledger: PR0a (ADR-0010 + dizayn qeydləri), PR1 (tokenlər/şriftlər/mövzu), sonra (no-external-host skanı `ts`/`tsx`-ə və `vite.config.ts`-ə genişləndi: 6 fayldan 67-yə, protocol-relative URL-lər də tutulur), **PR2a (dizayn olunmuş sol panel, 20 px xətt ikonları, şirkət menyu düyməsi, nav yazıları kataloqda, `styles/components.css`)** və **PR2b (yuxarı panel, yenidən yüklənməyən dil seçimi, mövzunu və çıxışı özündə saxlayan istifadəçi menyusu, gizli `uk` karkası, `formatLocaleOf`)** `main`-dədir. Qalır — PR0b (Playwright), PR2c–PR7b (ekranların özləri, `uk`-ın təklif edilməsi, alias qatının silinməsi; pul formatı üçün PR2c-nin yerinə format konfiqurasiyası durur). Sonrakı yenidənqurma PR2a-nın sol panelini yeddi bölməli yuxarı panel və alt menyu ilə əvəz etdi. Şrift işi bağlanıb, amma yalnız Inter hissəsində: `InterVariable.woff2` silinib, üç Source Sans 3 üzü isə hələ köhnə `format('woff2-variations')` hint-i ilə bəyan olunur (`fonts.css:20`, `:29`, `:38`) — MDN/caniuse Safari-nin bu formatı qəbul etmədiyini yazır, brauzerdə yoxlanılmayıb. İkinci qalıq: `scripts/docs-screenshots.sh` yeni yuxarı panelin sildiyi həm `.session`, həm də `.theme-toggle` siniflərindən hələ istifadə edir (`:136`, `:141`, `:298`, `:300`, `:302`, `:304`), ona görə `set -euo pipefail` (`:17`) altında icra `capture_getting_started`-dəki `logout` çağırışında (`:234` → `:141`) dayanır, `capture_navigation` (`:267`) heç işə düşmür və `06-first-screen`-dən sonra heç bir şəkil çəkilmir — 43 şəkil köhnə qalır, səhv şəkil isə çəkilmir. Yalnız mövzu addımını istifadəçi menyusuna yönəltmək kifayət etmir: giriş, çıxış, şirkət dəyişmə və mövzu addımları birlikdə yenidən yazılmalıdır (çıxış üçün artıq düymə yoxdur — forma `hidden`-dir və `requestSubmit()` ilə göndərilir).
+- Calm Ledger: PR0a (ADR-0010 + dizayn qeydləri), PR1 (tokenlər/şriftlər/mövzu), sonra (no-external-host skanı `ts`/`tsx`-ə və `vite.config.ts`-ə genişləndi: 6 fayldan 67-yə, protocol-relative URL-lər də tutulur), **PR2a (dizayn olunmuş sol panel, 20 px xətt ikonları, şirkət menyu düyməsi, nav yazıları kataloqda, `styles/components.css`)** və **PR2b (yuxarı panel, yenidən yüklənməyən dil seçimi, mövzunu və çıxışı özündə saxlayan istifadəçi menyusu, gizli `uk` karkası, `formatLocaleOf`)** `main`-dədir. Qalır — PR0b (Playwright), PR2c–PR7b (ekranların özləri, `uk`-ın təklif edilməsi, alias qatının silinməsi; pul formatı üçün PR2c-nin yerinə format konfiqurasiyası durur). Sonrakı yenidənqurma PR2a-nın sol panelini yeddi bölməli yuxarı panel və alt menyu ilə əvəz etdi. Şrift işi bağlanıb, amma yalnız Inter hissəsində: `InterVariable.woff2` silinib, üç Source Sans 3 üzü isə hələ köhnə `format('woff2-variations')` hint-i ilə bəyan olunur (`fonts.css:20`, `:29`, `:38`) — MDN/caniuse Safari-nin bu formatı qəbul etmədiyini yazır, brauzerdə yoxlanılmayıb. İkinci qalıq: `scripts/docs-screenshots.sh` yeni yuxarı panelin sildiyi həm `.session`, həm də `.theme-toggle` siniflərindən hələ istifadə edir (`:136`, `:141`, `:298`, `:300`, `:302`, `:304`), ona görə `set -euo pipefail` (`:17`) altında icra `capture_getting_started`-dəki `logout` çağırışında (`:234` → `:141`) dayanır, `capture_navigation` (`:267`) heç işə düşmür və `06-first-screen`-dən sonra heç bir şəkil çəkilmir. Yalnız mövzu addımını istifadəçi menyusuna yönəltmək kifayət etmir: giriş, çıxış, şirkət dəyişmə və mövzu addımları birlikdə yenidən yazılmalıdır (çıxış üçün artıq düymə yoxdur — forma `hidden`-dir və `requestSubmit()` ilə göndərilir).
 
 **Üzvlər və dəvətlər:**
 - Dəvət e-poçtu tam az dilində; Şirkətə görə dəvət ömrü; Dəvət: refused-save sonrası state, tenant filter, ikinci şirkət link mesajı
@@ -263,9 +263,9 @@ Siyahı 2026-12-09 tarixində açıq tapşırıqlardan seçilib; vəziyyətlər 
 **Hesabatlar:**
 - `unresolvedFailures` şirkət səviyyəsindədir, hesabatın özünə görə deyil; Statement timeout yoxdur; Həcm benchmark ölçülməyib
 
-### 3.3 "Tezliklə" bəndləri → a2 rollout addımları
+### 3.3 Ekranı olmayan bəndlər → a2 rollout addımları
 
-**Tezliklə** nişanı daşıyan bəndlər (`navigation.ts`): **Alış** — alış sənədləri, təchizatçı sifarişləri, qaytarmalar, alış təhlili; **Kassa və bank** — mədaxil, məxaric, bank çıxarışı, kassalar, bank hesabları, pul axını. Qalan bəndlərin ekranı var.
+Menyuda göstərilməyən bəndlər (`navigation.ts`): **Alış** — alış sənədləri, təchizatçı sifarişləri, qaytarmalar, alış təhlili; **Pul vəsaitləri** — mədaxil, məxaric, bank çıxarışı, kassalar, bank hesabları, pul axını. Qalan bəndlərin ekranı var.
 
 ### 3.4 e-qaimə paneli (blocked)
 

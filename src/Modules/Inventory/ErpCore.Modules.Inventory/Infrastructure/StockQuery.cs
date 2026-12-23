@@ -34,9 +34,11 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
         var currency = await BaseCurrencyAsync(cancellationToken);
 
-        // A movement belongs to the UTC calendar day of occurred_at, which is the date the ledger posts it on.
+        // A movement belongs to its stored date, the company's, which is the date the ledger posts it on. One recorded before the
+        // date was stored belongs to the UTC day of occurred_at, as its ledger entry does.
         var cutoff = new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var movements = db.Movements.AsNoTracking().Where(movement => movement.OccurredAt < cutoff);
+        var movements = db.Movements.AsNoTracking().Where(movement => movement.MovementDate <= asOf
+            || (movement.MovementDate == null && movement.OccurredAt < cutoff));
 
         var totals = await movements
             .GroupBy(movement => new { movement.WarehouseId, movement.ProductId })

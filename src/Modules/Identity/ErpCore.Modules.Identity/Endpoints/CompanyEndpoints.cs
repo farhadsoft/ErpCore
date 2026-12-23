@@ -29,6 +29,8 @@ internal static class CompanyEndpoints
         group.MapPut("/company/logo", SetLogoAsync).RequirePermission(IdentityPermissions.CompanyManage);
         group.MapGet("/company/session-lifetime", GetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage);
         group.MapPut("/company/session-lifetime", SetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage);
+        group.MapGet("/company/calendar", GetCalendarAsync).RequireAuthorization();
+        group.MapPut("/company/time-zone", SetTimeZoneAsync).RequirePermission(IdentityPermissions.CompanyManage);
         group.MapGet("/company/display-format", GetDisplayFormatAsync).RequireAuthorization();
         group.MapPut("/company/display-format", SetDisplayFormatAsync).RequirePermission(IdentityPermissions.FormatsManage);
 
@@ -37,7 +39,8 @@ internal static class CompanyEndpoints
 
     /// <summary>
     /// The address comes as stored, not from the profile: the profile drops an address without its first line and city, and the
-    /// settings form, which saves back what it reads, would then clear it (GH #284).
+    /// settings form, which saves back what it reads, would then clear it (GH #284). The base currency is read-only: it is set when
+    /// the company is created, and no request changes it (GH #769).
     /// </summary>
     private static async Task<IResult> GetAsync(
         [FromServices] ITenantProfileQuery profiles,
@@ -66,6 +69,7 @@ internal static class CompanyEndpoints
             secondTaxId = profile.SecondTaxId,
             legalForm = profile.LegalForm,
             issueEQaime = profile.IssueEQaime,
+            baseCurrency = profile.BaseCurrency.Code,
         });
     }
 
@@ -144,6 +148,27 @@ internal static class CompanyEndpoints
             ? ToResult(await company.SetSessionLifetimeAsync(hours, cancellationToken))
             : Failure(new Error("identity.session_lifetime_invalid", "Send the session lifetime in whole hours (hours)."));
 
+    /// <summary>
+    /// Any member: the forms and reports of every member start from the company's today, not the device's (GH #53).
+    /// </summary>
+    private static async Task<IResult> GetCalendarAsync(
+        [FromServices] ITenantProfileQuery profiles,
+        [FromServices] IClock clock,
+        CancellationToken cancellationToken)
+    {
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        return profile is null
+            ? Failure(new Error("identity.company_not_found", "The current token names no company."))
+            : Results.Ok(new { timeZone = profile.TimeZone, today = CompanyTime.Today(clock.UtcNow, profile.TimeZone) });
+    }
+
+    /// <summary>A missing or unknown <c>timeZone</c> is refused rather than guessed; the service checks the closed list.</summary>
+    private static async Task<IResult> SetTimeZoneAsync(
+        [FromBody] TimeZoneBody body,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken) =>
+        ToResult(await company.SetTimeZoneAsync(body.TimeZone, cancellationToken));
+
     /// <summary>Any member: the screens of every member print with it. <c>format</c> is null when the company saved none.</summary>
     private static async Task<IResult> GetDisplayFormatAsync(
         [FromServices] IDisplayFormat formats,
@@ -208,4 +233,6 @@ internal static class CompanyEndpoints
     internal sealed record LegalDetailsBody(string? Iban, string? SecondTaxId, string? LegalForm, bool? IssueEQaime);
 
     internal sealed record SessionLifetimeBody(int? Hours);
+
+    internal sealed record TimeZoneBody(string? TimeZone);
 }

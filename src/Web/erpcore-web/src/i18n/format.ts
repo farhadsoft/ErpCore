@@ -173,6 +173,21 @@ export function formatQuantity(quantity: string, format: DisplayFormat): string 
   return parsed.negative && !isZero(parsed) ? `${TRUE_MINUS}${body}` : body
 }
 
+/** A wire decimal without the fraction's idle zeros (`100.0000` → `100`): digits are only dropped, never rounded. */
+export function trimZeros(quantity: string): string {
+  return /^-?\d+\.\d+$/.test(quantity) ? quantity.replace(/\.?0+$/, '') : quantity
+}
+
+/** A stock or report quantity, without its idle zeros. Never for a unit cost, a price or a percent: those print as sent. */
+export function formatTrimmedQuantity(quantity: string, format: DisplayFormat): string {
+  return formatQuantity(trimZeros(quantity), format)
+}
+
+/** A unit cost as typed or sent: idle zeros dropped, never under two decimals, never rounded. */
+export function formatUnitCost(cost: string, format: DisplayFormat): string {
+  return formatAmount(trimZeros(cost), { ...format, money: { ...format.money, decimals: 'auto' } })
+}
+
 /** A percent, as sent (`18` → `18%`, `18.5` → `18,5%` with a comma decimal). The sign is always `%`; only the gap is a choice. */
 export function formatPercent(percent: string, format: DisplayFormat): string {
   const parsed = parse(percent)

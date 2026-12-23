@@ -4,6 +4,8 @@ import type { EntityDefinition, FieldErrors, FieldRules, RecordPage, RecordView 
 
 /** What an `inventory.insufficient_stock` refusal says about itself; the quantities are the wire's decimal strings. */
 export interface StockShortage {
+  /** Which line is short, so a form can add its unit. */
+  productId?: string
   productCode: string
   productName: string
   available: string
@@ -14,12 +16,12 @@ export interface StockShortage {
 export function shortageOf(body: unknown): StockShortage | undefined {
   const facts = body as Partial<Record<keyof StockShortage | 'code', unknown>> | null
   if (facts?.code !== 'inventory.insufficient_stock') return undefined
-  const { productCode, productName, available, requested } = facts
+  const { productId, productCode, productName, available, requested } = facts as Record<string, unknown>
   return typeof productCode === 'string' &&
     typeof productName === 'string' &&
     typeof available === 'string' &&
     typeof requested === 'string'
-    ? { productCode, productName, available, requested }
+    ? { ...(typeof productId === 'string' && { productId }), productCode, productName, available, requested }
     : undefined
 }
 
@@ -35,6 +37,36 @@ export function limitOf(body: unknown): InputLimit | undefined {
   return typeof limit?.rule === 'string' && typeof limit.max === 'string' ? { rule: limit.rule, max: limit.max } : undefined
 }
 
+/** What a refused price rule says about itself (GH #841): names as stored, the price and dates as the wire sends them. */
+export type PriceFacts =
+  | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
+  | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string }
+  | { code: 'sales.price_date_not_allowed'; from: string; to: string }
+
+/*
+ * The longest text taken for each name: twice what the server stores (64, 200 and 100 characters), because JavaScript counts some
+ * characters as two. Markup is a legitimate part of a name ("Tube <20 mm>") and is shown as typed: a fact is only ever text.
+ */
+const name = (max: number) => (value: unknown) => typeof value === 'string' && value !== '' && value.length <= max
+const day = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+const price = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^\d+(\.\d+)?$/.test(value)
+
+const PRICE_FACTS = {
+  'sales.price_change_not_allowed': { productCode: name(128), productName: name(400), listName: name(200), listPrice: price },
+  'sales.price_not_in_list': { productCode: name(128), productName: name(400), listName: name(200), on: day },
+  'sales.price_date_not_allowed': { from: day, to: day },
+}
+
+/** The price facts a problem body carries, or undefined when its code has none or any of them is missing or not well formed. */
+export function priceOf(body: unknown): PriceFacts | undefined {
+  const facts = body as Record<string, unknown> | null
+  const code = facts?.code
+  if (!facts || typeof code !== 'string' || !Object.hasOwn(PRICE_FACTS, code)) return undefined
+  const checks = Object.entries(PRICE_FACTS[code as keyof typeof PRICE_FACTS])
+  if (!checks.every(([key, valid]) => valid(facts[key]))) return undefined
+  return Object.fromEntries([['code', code], ...checks.map(([key]) => [key, facts[key]])]) as PriceFacts
+}
+
 /** A failed metadata call: the problem's status and code, and the messages that belong to single fields. */
 export class ProblemError extends Error {
   readonly status: number
@@ -45,6 +77,7 @@ export class ProblemError extends Error {
   readonly limit: InputLimit | undefined
   /** The 32 hex digits of the answer's trace, when the host sent a valid one (what support looks a failure up by). */
   readonly traceId: string | undefined
+  readonly price: PriceFacts | undefined
 
   constructor(
     status: number,
@@ -55,6 +88,7 @@ export class ProblemError extends Error {
     rules: FieldRules = {},
     limit?: InputLimit,
     traceId?: string,
+    price?: PriceFacts,
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -65,6 +99,7 @@ export class ProblemError extends Error {
     this.rules = rules
     this.limit = limit
     this.traceId = traceId
+    this.price = price
   }
 }
 
@@ -95,7 +130,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId)
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body))
 }
 
 export async function readJson<T>(response: Response): Promise<T> {

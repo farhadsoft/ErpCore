@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
+import { unitName } from '../catalog/unitName'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { amount, type StockReport, type StockRow } from './api'
+import { quantityText } from './quantityText'
 import type { StockSettings } from './stockSettings'
 
 const FOLD = { open: '▾', closed: '▸' }
@@ -17,7 +18,9 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
   const byWarehouse = report.groupBy === 'warehouse'
 
   // The figures of open orders are quantities, so they go with that indicator; a past date has none.
-  const reservations = settings.quantity && report.totalReserved != null
+  // A mixed-unit report has no reserved total, so the rows say too whether there are reservations.
+  const reservations =
+    settings.quantity && (report.totalReserved != null || report.rows.some((row) => row.reserved != null))
   const warehouseName = (id: string | null, name: string) => (id === null ? t('reports.stock.noWarehouse') : name)
 
   const rows = new Map<string, StockRow[]>()
@@ -37,36 +40,58 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
     })
   }
 
-  const figure = (value: string, text: string) => (
-    <td className={settings.negativeRed && Number(value) < 0 ? 'negative' : undefined}>{text}</td>
+  const figure = (value: string, content: ReactNode, place: { 'data-label'?: string; 'data-card'?: string }) => (
+    <td role="cell" className={settings.negativeRed && Number(value) < 0 ? 'negative' : undefined} {...place}>
+      {content}
+    </td>
   )
-  const count = (quantity: string) => figure(quantity, formatQuantity(quantity, format))
-  const figures = (quantity: string, value: string, reserved: string | null, free: string | null) => (
+  // The unit stands apart: a phone says it once, in the quantity's label, and leaves it off the three figures.
+  const count = (quantity: string | null, unit: string | null, label: string) =>
+    figure(
+      quantity ?? '0',
+      <>
+        {quantityText(intl, format, quantity, null)}
+        {quantity !== null && unit && <span className="unit">{` ${unitName(intl, unit)}`}</span>}
+      </>,
+      { 'data-label': label },
+    )
+  const quantityLabel = (quantity: string | null, unit: string | null) =>
+    quantity !== null && unit ? `${t('reports.column.quantity')}, ${unitName(intl, unit)}` : t('reports.column.quantity')
+  const figures = (
+    line: { quantity: string | null; unit: string | null; reserved: string | null; free: string | null },
+    value: string,
+  ) => (
     <>
-      {settings.quantity && count(quantity)}
+      {settings.quantity && count(line.quantity, line.unit, quantityLabel(line.quantity, line.unit))}
       {reservations && (
         <>
-          {count(reserved ?? '0')}
-          {count(free ?? '0')}
+          {count(line.reserved, line.unit, t('reports.column.reserved'))}
+          {count(line.free, line.unit, t('reports.column.free'))}
         </>
       )}
-      {settings.value && figure(value, amount(value, format))}
+      {settings.value && figure(value, amount(value, format), { 'data-card': 'aside' })}
     </>
   )
 
   return (
-    <table className="stock-report">
-      <thead>
-        <tr>
-          <th>{t(byWarehouse ? 'reports.stock.column.warehouseProduct' : 'reports.stock.column.productWarehouse')}</th>
-          {settings.quantity && <th>{t('reports.column.quantity')}</th>}
+    <table className="stock-report" role="table" data-cards>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" data-card="title">
+            {t(byWarehouse ? 'reports.stock.column.warehouseProduct' : 'reports.stock.column.productWarehouse')}
+          </th>
+          {settings.quantity && <th role="columnheader">{t('reports.column.quantity')}</th>}
           {reservations && (
             <>
-              <th>{t('reports.column.reserved')}</th>
-              <th>{t('reports.column.free')}</th>
+              <th role="columnheader">{t('reports.column.reserved')}</th>
+              <th role="columnheader">{t('reports.column.free')}</th>
             </>
           )}
-          {settings.value && <th>{t('reports.column.value')}</th>}
+          {settings.value && (
+            <th role="columnheader" data-card="aside">
+              {t('reports.column.value')}
+            </th>
+          )}
         </tr>
       </thead>
       {report.groups.map((group) => {
@@ -74,9 +99,9 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
         const name = byWarehouse ? warehouseName(group.id, group.name) : group.name
         const open = !closed.has(id)
         return (
-          <tbody key={id}>
-            <tr className="group">
-              <th scope="row">
+          <tbody key={id} role="rowgroup">
+            <tr role="row" className="group">
+              <th role="rowheader" scope="row" data-card="title">
                 {settings.detailRows ? (
                   <button type="button" aria-expanded={open} onClick={() => toggle(id)}>
                     <span aria-hidden="true">{open ? FOLD.open : FOLD.closed}</span> {name}
@@ -85,24 +110,36 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
                   name
                 )}
               </th>
-              {figures(group.quantity, group.value, group.reserved, group.free)}
+              {figures(group, group.value)}
             </tr>
             {settings.detailRows &&
               open &&
               rows.get(id)?.map((row) => (
-                <tr key={`${row.warehouseId}.${row.productId}`} className="detail">
-                  <td>{byWarehouse ? row.productName : warehouseName(row.warehouseId, row.warehouseName)}</td>
-                  {figures(row.quantity, row.value, row.reserved, row.free)}
+                <tr key={`${row.warehouseId}.${row.productId}`} role="row" className="detail">
+                  <td role="cell" data-card="title">
+                    {byWarehouse ? row.productName : warehouseName(row.warehouseId, row.warehouseName)}
+                  </td>
+                  {figures(row, row.value)}
                 </tr>
               ))}
           </tbody>
         )
       })}
       {settings.grandTotals && (
-        <tfoot>
-          <tr className="total">
-            <td>{t('reports.total')}</td>
-            {figures(report.totalQuantity, report.totalValue, report.totalReserved, report.totalFree)}
+        <tfoot role="rowgroup">
+          <tr role="row" className="total">
+            <td role="cell" data-card="title">
+              {t('reports.total')}
+            </td>
+            {figures(
+              {
+                quantity: report.totalQuantity,
+                unit: report.totalUnit,
+                reserved: report.totalReserved,
+                free: report.totalFree,
+              },
+              report.totalValue,
+            )}
           </tr>
         </tfoot>
       )}

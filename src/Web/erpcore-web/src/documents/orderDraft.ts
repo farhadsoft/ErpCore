@@ -6,8 +6,8 @@ import { blankDraft, inputOf, missingFields, newLineKey, type Draft, type Missin
  * sale date, due date or exemption basis.
  */
 
-export function orderDraft(order: OrderDetail | null): Draft {
-  const blank = blankDraft()
+export function orderDraft(order: OrderDetail | null, today = ''): Draft {
+  const blank = blankDraft(today)
   if (!order) return { ...blank, saleDate: '' }
   return {
     ...blank,

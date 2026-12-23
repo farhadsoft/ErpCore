@@ -7,6 +7,7 @@ namespace ErpCore.Modules.Inventory.Contracts;
 /// <paramref name="TotalCost"/> are signed the same way: positive into a warehouse, negative out of it. A transfer publishes one
 /// negative and one positive movement. <paramref name="SourceKey"/> is the document that caused the movement, when there is one
 /// (<c>sales:invoice:…</c>), so a consumer can tell a sales-driven movement from a warehouse one.
+/// <paramref name="DocumentDate"/> is the company's calendar date of the movement; it is empty only on an event stored before GH #53.
 /// </summary>
 public sealed record StockMoved(
     Guid MovementId,
@@ -19,4 +20,5 @@ public sealed record StockMoved(
     Money TotalCost,
     DateTimeOffset OccurredAt,
     string? SourceKey,
-    Guid? ActorUserId) : ICompanyEvent;
+    Guid? ActorUserId,
+    DateOnly? DocumentDate = null) : ICompanyEvent;

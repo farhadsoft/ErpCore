@@ -67,6 +67,8 @@ type Props<Row> = {
   onClear?: () => void
   /** What an empty table says, where the journal has better words than the general ones. */
   empty?: { none: MessageKey; filtered: MessageKey; hint?: MessageKey }
+  /** What an empty table offers in place of "create the first one", where the journal has a better first step. */
+  emptyAction?: ReactNode
   /** A line under the table. */
   hint?: MessageKey
 }
@@ -101,6 +103,7 @@ export function JournalView<Row>({
   filtered = false,
   onClear,
   empty = { none: 'journal.empty.rows', filtered: 'journal.empty.rowsFiltered' },
+  emptyAction,
   hint,
 }: Props<Row>) {
   const intl = useIntl()
@@ -235,8 +238,10 @@ export function JournalView<Row>({
             <button type="button" className="journal-button" onClick={onClear}>
               {intl.formatMessage(message('journal.empty.clear'))}
             </button>
+          ) : !filtered && emptyAction ? (
+            emptyAction
           ) : !filtered && actions.create?.kind === 'live' ? (
-            <button type="button" className="journal-button primary" disabled={actions.create.busy} onClick={actions.create.onClick}>
+            <button type="button" className="journal-button primary state-create" disabled={actions.create.busy} onClick={actions.create.onClick}>
               {intl.formatMessage(message('state.empty.create'))}
               <kbd aria-hidden="true">Ins</kbd>
             </button>

@@ -7,6 +7,7 @@ import {
   formatMoneyParts,
   formatPercent,
   formatQuantity,
+  formatTrimmedQuantity,
   parseDatePattern,
   type DisplayFormat,
 } from './format'
@@ -69,6 +70,29 @@ describe('presets print the owner\u2019s strings', () => {
     expect(formatPercent('18', PRESETS.en)).toBe('18%')
     expect(formatPercent('18.5', PRESETS.en)).toBe('18.5%')
     expect(formatPercent('18.5', PRESETS.az)).toBe('18,5%')
+  })
+
+  it('prints a stock quantity without idle zeros and never rounds it (GH #967)', () => {
+    const cases: [string, string, string][] = [
+      // [wire, en, az]
+      ['100.0000', '100', '100'],
+      ['2.5000', '2.5', '2,5'],
+      ['0.0125', '0.0125', '0,0125'],
+      ['0.0001', '0.0001', '0,0001'],
+      ['0.0000', '0', '0'],
+      ['-0.0000', '0', '0'],
+      ['-2.0000', `${M}2`, `${M}2`],
+      ['12500.0000', '12,500', `12${N}500`],
+      ['1234.5000', '1,234.5', `1${N}234,5`],
+      ['100', '100', '100'],
+    ]
+    for (const [wire, en, az] of cases) {
+      expect([wire, formatTrimmedQuantity(wire, PRESETS.en), formatTrimmedQuantity(wire, PRESETS.az)]).toEqual([wire, en, az])
+    }
+    expect(formatTrimmedQuantity('NaN', PRESETS.az)).toBe('NaN')
+    // Unit costs, prices and percentages keep what was sent.
+    expect(formatQuantity('3.2000', PRESETS.en)).toBe('3.2000')
+    expect(formatPercent('18.00', PRESETS.en)).toBe('18.00%')
   })
 
   it('prints dates as main did: ISO for en, dd.MM.yyyy for az and uk', () => {

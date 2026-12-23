@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { ProductName } from '../catalog/ProductName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { useRecordNames } from '../metadata/useRecordNames'
+import { useRecordSummaries } from '../metadata/useRecordNames'
+import { quantityText } from '../reporting/quantityText'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { ColumnChooser } from './ColumnChooser'
 import { ORDER_COLUMNS, useHiddenColumns, type ColumnId } from './columns'
@@ -19,7 +21,7 @@ import {
 } from './JournalFilters'
 import type { JournalAction, JournalActions } from './JournalToolbar'
 import { JournalView } from './JournalView'
-import { ALL_TIME, periodRange, type PeriodChoice } from './period'
+import { ALL_TIME, type PeriodChoice } from './period'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { LIST_EXPORTS } from '../reporting/api'
 import { useInvoiceRefs } from './useInvoiceRefs'
@@ -29,6 +31,7 @@ import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJo
 import { useMemberNames } from './useMemberNames'
 import { markOrder } from '../sales/orders'
 import { useWindowState } from '../components/windowContext'
+import { usePeriodRange } from '../today'
 
 /*
  * The journals of dated rows: customer orders, payment receipts and stock movements, each on the endpoint that already
@@ -51,7 +54,7 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
   const [text, setText] = useState('')
   const [customer, setCustomer] = useState({ id: '', label: '' })
   const [status, setStatus] = useState<'draft' | 'invoiced' | 'marked' | ''>('')
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
   const needle = useDebounced(text).trim()
   const filter = { q: needle, customerId: customer.id, status }
   const journal = useJournal<SalesOrder>(
@@ -90,7 +93,7 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
         markDeleted: !selected
           ? off('journal.reason.select')
           : selected.status !== 'draft'
-            ? off('journal.reason.markDraftOnly')
+            ? off('journal.reason.onlyDraft')
             : {
                 kind: 'live',
                 label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
@@ -201,7 +204,7 @@ export function PaymentsJournal() {
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
   // The endpoint answers every payment at once; the table (and the invoice look-ups behind it) shows 50 of them a page.
   const [page, setPage] = useState(0)
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
   const journal = useJournal<Payment>(
     JSON.stringify(range),
     (_cursor, signal) => listPayments(range, signal),
@@ -275,13 +278,13 @@ export function MovementsJournal() {
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
   const [warehouseId, setWarehouseId] = useState('')
   const [warehouses, setWarehouses] = useState<readonly WarehouseName[]>([])
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
   const journal = useJournal<Movement>(
     JSON.stringify([range, warehouseId]),
     (cursor, signal) => listMovements(range, warehouseId, cursor, signal),
     'journal.forbidden',
   )
-  const products = useRecordNames(
+  const products = useRecordSummaries(
     'product',
     journal.rows.map((movement) => movement.productId),
   )
@@ -300,6 +303,9 @@ export function MovementsJournal() {
     setWarehouseId('')
   }
 
+  // The server leaves the costs out for a user it does not show them to.
+  const withCost = journal.rows.some((movement) => movement.totalCost !== undefined)
+
   return (
     <JournalView
       title="nav.item.stockMovements"
@@ -317,23 +323,32 @@ export function MovementsJournal() {
       columns={[
         { label: 'journal.column.date', cell: (movement) => formatDateTime(movement.occurredAt, format) },
         { label: 'journal.column.movement', cell: (movement) => intl.formatMessage(message(KINDS[movement.kind])) },
-        { label: 'journal.column.product', cell: (movement) => products[movement.productId] || missing },
+        { label: 'journal.column.product', cell: (movement) => <ProductName product={products[movement.productId]} /> },
         { label: 'journal.column.warehouse', cell: (movement) => movement.warehouseName || missing },
         {
           label: 'journal.column.quantity',
           numeric: true,
-          cell: (movement) => formatQuantity(movement.quantity, format),
+          cell: (movement) => quantityText(intl, format, movement.quantity, products[movement.productId]?.unit ?? null),
         },
-        {
-          label: 'journal.column.unitCost',
-          numeric: true,
-          cell: (movement) => formatQuantity(movement.unitCost, format),
-        },
-        {
-          label: 'journal.column.totalCost',
-          numeric: true,
-          cell: (movement) => <MoneyText amount={movement.totalCost.amount} currency={movement.totalCost.currency} />,
-        },
+        ...(withCost
+          ? [
+              {
+                label: 'journal.column.unitCost' as const,
+                numeric: true,
+                cell: (movement: Movement) => (movement.unitCost ? formatQuantity(movement.unitCost, format) : missing),
+              },
+              {
+                label: 'journal.column.totalCost' as const,
+                numeric: true,
+                cell: (movement: Movement) =>
+                  movement.totalCost ? (
+                    <MoneyText amount={movement.totalCost.amount} currency={movement.totalCost.currency} />
+                  ) : (
+                    missing
+                  ),
+              },
+            ]
+          : []),
       ]}
       rows={journal.rows}
       rowKey={(movement) => movement.id}

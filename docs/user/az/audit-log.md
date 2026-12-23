@@ -34,7 +34,7 @@ Qeydlər filtrə uyğundur. Eyni vaxtda bir neçə sətir açıq ola bilər. Cə
 ## Məhdudiyyətlər
 
 - Uğursuz giriş cəhdləri və hesab bloklanmaları bu ekranda görünmür: onlar şirkət jurnalından kənarda saxlanılır, ona görə **Əməliyyat** siyahısında yoxdur.
-- **Qeyd növü** və **Qeyd ID-si** sərbəst mətndir. Texniki adı bilmək lazımdır, məsələn `identity.session`.
+- **Qeyd növü** sahəsində yazdıqca adlar təklif olunur (məsələn, «Giriş seansı»); texniki ad da qəbul edilir. **Qeyd ID-si** sərbəst mətndir.
 
 ## Tez-tez rast gəlinən xətalar
 

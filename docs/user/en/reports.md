@@ -2,21 +2,44 @@
 
 ## Purpose
 
-Read, filter and group the three reports (sales, stock, receivables), and download them as CSV or XLSX. Invoice PDFs are not on this screen: print them from [Sales documents](sales-documents.md). Screenshots 1 and 4 were taken on the **AZ demo company "Nümunə Ticarət MMC"** (AZN, VAT 18%): the demo documents live in that company. The other screenshots were taken on the PL demo company "Demo Sp. z o.o." (PLN, VAT 23%) and show the earlier sidebar.
+Read, filter and group the three reports (sales, stock, receivables), and download them as CSV or XLSX. Invoice PDFs are not on this screen: print them from [Sales documents](sales-documents.md). The screenshots were taken on the **AZ demo company "Nümunə Ticarət MMC"** (AZN, VAT 18%): the demo documents live in that company.
 
-**Language note:** the report screen follows the **EN / AZ** switch. This page quotes the English screen. The reason in a server error stays English. Screenshots 1 and 4 show the English screen; the other screenshots are older and show Azerbaijani navigation labels.
+**Language note:** the report screen follows the **EN / AZ** switch. This page quotes the English screen. The reason in a server error stays English. The screenshots show the Azerbaijani screen.
 
 ## Prerequisites
 
 - Permissions: the Sales tab needs `reporting.sales`, the Stock tab `reporting.stock`, the Receivables tab `reporting.receivables`; the download buttons additionally require `reporting.export`. Admin and Accountant have all of them; the Sales role has only `reporting.sales` (no export).
 - The invoice PDF endpoint (`GET /api/sales/invoices/{id}/pdf`) needs the `sales.read` permission. Its button is under **Sales documents**, not here (step 6 below); Admin and the Sales role both hold `sales.read`.
-- The demo documents are about 20 days old: you may need to widen the "From" date in the sales report (as in screenshot 1).
+- The demo invoices are dated 2 to 75 days before the day the demo data was created: you may need to widen the "From" date in the sales report (as in screenshot 1).
 
 ## Every report
 
-The three reports, **Trial balance** and **Account card** have one layout: the parameters, then **Generate** (Ctrl+Enter), **Print** (the browser's print window) and, where the report has them, **CSV** and **XLSX**. Above the table a summary line says what the figures are of, when they were made and how many lines there are.
+The three reports, **Trial balance** and **Account card** have one layout: the parameters, then **Generate** (Ctrl+Enter), **Print** (the browser's print window) and, where the report has them, **CSV** and **XLSX**. Above the table a summary line shows when the figures were made and how many lines there are. The three reports also show what the figures are of; Account card shows the account but not the period, and Trial balance shows neither.
 
 The printed page holds the title, the summary line and the table. The top bar, the window strip, the side menu, the report tabs, the parameters with their buttons, the status line and the update banner are left out. It prints in the light theme, also when the screen is dark.
+
+## Choosing a customer or a product
+
+The **Sales** tab has two optional boxes, **Customer** and **Product**. The **Receivables** tab has **Customer**. An empty box shows **All** and means no filter: all customers, or all products. The Sales customer and the Receivables customer are separate choices.
+
+1. Type in the box. Up to 10 matches appear under it shortly after you stop typing. There is no minimum number of characters: in an empty box, press the down arrow to list 10 records.
+2. Click a match, or move to it with the arrow keys and press **Enter**. The report reloads with that filter, and the summary line shows **Customer: …** or **Product: …**.
+3. For a longer list, press the **…** button or **F4**. A selection window opens with a **Search** box and shows up to 50 records. It says **{count} found**, or **First 50 results** when the page is full: then type more to narrow the list. If your company has groups, you can also browse by group. Select a row and press **Enter**, double-click it, or press **Choose**. You cannot create a record from this window.
+4. To remove the filter, delete the text in the box.
+
+**What the search matches.** Products: code, article and name. Customers: name and tax ID. Your company's own text fields are also searched if they are marked filterable. The text may be anywhere in the field. Letter case is ignored, and `i`, `ı`, `I` and `İ` count as the same letter. The list is not in alphabetical order. Inactive records and products marked for deletion are listed too.
+
+**Typed text.** If you do not click a match, press **Enter** or leave the box. The text is taken only when it is the whole name or whole code of exactly one record (the tax ID is not enough). Otherwise the box is shown empty with the note **Not chosen: “…”. Pick from the list.**, and the report is not filtered. Check the summary line: a filter is applied only when it names the customer or product. Typing again after a choice removes the choice, and the report reloads without it.
+
+**No match, or a failed search.** Under the box, no list appears in either case; the **Not chosen** note above comes only when you press Enter or leave the box. The selection window says **Nothing found.** when nothing matches, and shows the error text when the search fails. Searching needs `catalog.read` for products and `parties.read` for customers; the starter roles that can open these two tabs have both.
+
+**Downloads.** **CSV** and **XLSX** hold the same filtered figures as the screen. The file name and the columns do not name the chosen customer or product, so note it yourself if you pass the file on.
+
+**Reconciliation.** It always covers the whole report, not the chosen customer or product. The Sales tab says so in a note; the Receivables tab has no note.
+
+### The product box of the stock report
+
+The **Stock** tab has a different box: **Product name contains**, inside **Settings…**. It filters by a part of the product **name**, typed freely. Choosing a product from the list puts its name in the box, so other products whose names contain that name are included too. A code or an article that you type without choosing is compared with names only. The filter applies when you press **Generate**, and this browser remembers it.
 
 ## Text that looks like a formula in downloads
 
@@ -24,15 +47,17 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
 ## Steps
 
-1. **Open the Reports section** and pick **Sales analysis**, **Stock balances** or **Receivables** in the sub-menu; each opens its tab. The "Reports" screen has three tabs: **Sales**, **Stock**, **Receivables**. The Sales tab's filters: **From** (start date), **To** (end date), **Group by** (grouping: Customer, Product, Month). Pull the "From" date back so the older demo documents are included:
+1. **Open the Reports section** and pick **Sales analysis**, **Stock balances** or **Receivables** in the sub-menu; each opens its tab. The screen is headed with the chosen tab's name and has three tabs: **Sales**, **Stock**, **Receivables**. The Sales tab's filters: **From** (start date), **To** (end date), **Group by** (grouping: Customer, Product, Month), and the optional **Customer** and **Product** ([see above](#choosing-a-customer-or-a-product)). Pull the "From" date back so the older demo documents are included:
 
    ![](../img/reports/01-sales.png)
 
 2. **Grouping by product.** Choose **Product** in "Group by" — the columns: Product, **Net** (excluding VAT), **VAT**, **Gross** (including VAT), **Quantity**; a "Total" row at the end:
 
+   **Units.** A quantity is shown with its unit, on the **Sales** and **Stock** tabs. A total, subtotal or sales row that would add different units shows "—" instead of a quantity. In the **CSV** and **XLSX** files the unit is in its own **Unit** column, written in English (Piece, Kilogram). There the quantity cell of a mixed row is empty. In the API such a quantity is `null` (`quantityText.ts`, `ReportTables.cs`, `ReportingWire.cs`).
+
    ![](../img/reports/02-sales-by-product.png)
 
-3. **The stock report.** Switch to the **Stock** tab. Balances are shown by warehouse, with the products of each warehouse under it: **Quantity** and **Value** on every line, the warehouse line carrying its subtotal, and a **Total** row at the end. Click a warehouse name to fold or unfold its products. A negative figure is red. On today's report two more columns follow **Quantity**: **Reserved** (held by open orders and the draft invoices made from them) and **Free** (quantity less reserved, negative when more is reserved than is there). Goods of orders that name no warehouse are on the **No warehouse** line. A reserved product with no stock is listed with quantity 0. A past date has neither column, and switching off the **Quantity** indicator hides them too. **Generate** reads the report again. The screenshot is older and shows the earlier single list of products:
+3. **The stock report.** Switch to the **Stock** tab. Balances are shown by warehouse, with the products of each warehouse under it: **Quantity** and **Value** on every line, the warehouse line carrying its subtotal, and a **Total** row at the end. Click a warehouse name to fold or unfold its products. A negative figure is red. On today's report two more columns follow **Quantity**: **Reserved** (held by open orders and the draft invoices made from them) and **Free** (quantity less reserved, negative when more is reserved than is there). Goods of orders that name no warehouse are on the **No warehouse** line. A reserved product with no stock is listed with quantity 0. A past date has neither column, and switching off the **Quantity** indicator hides them too. **Generate** reads the report again.
 
    ![](../img/reports/03-stock.png)
 
@@ -43,9 +68,11 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
    - **Indicators**: Quantity, Value (at least one stays on);
    - **Show**: **Detail rows** (off: only the group lines), **Grand totals**, **Negative figures in red**.
 
-   The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the reconciliation stays that of the whole report. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity and value columns, and for today also reserved and free.
+   The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the reconciliation stays that of the whole report. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity, unit and value columns, and for today also reserved and free.
 
-4. **Receivables and ageing.** On the **Receivables** tab the columns: Customer, **Current** (not yet due), **1-30**, **31-60**, **61-90**, **90+** (days overdue), **Credit balance**, Total:
+   **Value** is a stock cost. This report shows it to everyone with `reporting.stock`, also without `inventory.cost.read`.
+
+4. **Receivables and ageing.** The **Receivables** tab's filters are **As of** and the optional **Customer**. The columns: Customer, **Current** (not yet due), **1-30**, **31-60**, **61-90**, **90+** (days overdue), **Credit balance**, Total:
 
    ![](../img/reports/04-receivables-ageing.png)
 
@@ -53,9 +80,9 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
    ![](../img/reports/05-export-buttons.png)
 
-   Clicking one downloads the file — for example `sales-2026-12-01-2026-12-09-customer.csv` — and the tab stays on the report. The links are plain `<a href="/api/reporting/...">` navigations, and since PR #169 the service worker's `navigateFallbackDenylist` (`src/Web/erpcore-web/src/hostPaths.ts`, imported by `vite.config.ts`) leaves every host path — `/api`, `/bff`, `/connect`, `/Account`, the OpenID Connect callbacks, `/.well-known`, `/health`, `/alive`, `/mcp`, `/openapi` — to the network instead of answering with the cached app shell. Before that fix, a click returned `index.html`; `scripts/smoke-image.sh` now reads the denylist out of the built `/sw.js` and fails the image if a host path is missing from it.
+   Clicking one downloads the file — for example `sales-2026-12-01-2026-12-09-customer.csv` — and the tab stays on the report. The click does not open the link: the app fetches the file and then saves it to your downloads (`src/Web/erpcore-web/src/components/ExportLinks.tsx`), under the name the server gives it. If the download is refused or fails, you stay on the report and a message appears: **The export has 100 000 rows or more. Narrow the filter and try again.**, **You do not have permission to export this.** or **The file could not be downloaded.** A second click while the same file is still being fetched does nothing. A click with Ctrl, Cmd, Shift or Alt is left to the browser, which follows the link itself, for example into a new tab; the service worker leaves `/api` to the network (PR #169), so that request reaches the server.
 
-6. **The invoice PDF.** Open **Sales > Sales documents**, select a **posted** row and press **Print**, or open the invoice and press **Print: Invoice** ([sales documents](sales-documents.md)). The file comes from `GET /api/sales/invoices/{id}/pdf` (`sales.read` permission). The screenshot below shows demo invoice **FV/2026/0001** of the AZ demo company:
+6. **The invoice PDF.** Open **Sales > Sales documents**, select a **posted** row and press **Print**, or open the invoice and press **Print: Invoice** ([sales documents](sales-documents.md)). The file comes from `GET /api/sales/invoices/{id}/pdf` (`sales.read` permission). The screenshot below shows the top of demo invoice **FV/2026/0014** of the AZ demo company. The printed words follow the company's country, not the interface language: Azerbaijani for a company in Azerbaijan, Ukrainian, Polish or German for those countries, English for any other. The screenshot was taken before this change and still shows the old wording:
 
    ![](../img/reports/06-invoice-pdf.png)
 
@@ -64,7 +91,7 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 ## Expected result
 
 - Each tab shows its own table and total row; the totals cover the whole period, not one page.
-- **CSV/XLSX:** the export endpoints (`GET /api/reporting/{tab}/export`) send amounts with full decimal precision, and the on-screen links download the file: the service worker leaves `/api` to the network (PR #169).
+- **CSV/XLSX:** the export endpoints (`GET /api/reporting/{tab}/export`) send amounts with full decimal precision, and the on-screen links download the file: the app fetches it and saves it (step 5).
 - **Invoice PDF:** downloaded with **Print** under **Sales documents**, or from `GET /api/sales/invoices/{id}/pdf` with a signed-in session or a bearer token.
 
 ### Reconciliation banners
@@ -72,8 +99,14 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 A banner may appear above the table, in the app language, depending on the state the server sends:
 - "Posting in progress (N document(s))" — the posting of N documents is still running; the difference disappears once the figures reach the ledger.
 - "N postings failed — see the ledger's posting failures" — N postings failed; see **Reports > Posting failures** ([below](#posting-failures)).
-- "Sub-ledger and ledger differ by X PLN" — there is a difference of X between the sub-ledger and the ledger.
-- "X PLN is in stock movements the ledger does not post itself (transfers, count adjustments)" — this amount sits in stock movements (transfers, count adjustments) that the ledger does not post itself.
+- "Sub-ledger and ledger differ by X AZN" — on the **Sales** and **Receivables** tabs, there is a difference of X between the sub-ledger and the ledger. The amounts show your company's currency; AZN is an example.
+
+On the **Stock** tab an unfiltered report compares the stock value with the journal:
+- "Stock value matches the journal: X AZN" — there is no difference.
+- "The difference of X AZN comes from stock counts" — a count explains all of it. The count is already in the stock figures; the journal does not record the difference yet, so tell your accountant.
+- "Stock and journal differ by X AZN" — the cause of all or part of it is not shown. Open the report again in a few minutes; if it stays, tell your accountant.
+
+With a warehouse or product filter this comparison is not shown.
 - Note: "Reconciliation is shown for the unfiltered report only."
 
 ## Trial balance

@@ -4,7 +4,6 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import en from '../locales/en.json'
-import { SECTIONS } from '../navigation'
 import { SectionBar } from './SectionBar'
 
 // The menu shows what the member's permissions allow (AC2-15); most tests are a holder of every permission.
@@ -30,7 +29,7 @@ describe('SectionBar', () => {
     session.permissions = ['*']
   })
 
-  it('has home and the six sections of the design in its order and words (az)', () => {
+  it('has home and the sections that have a screen, in the design order and words (az)', () => {
     renderBar()
 
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
@@ -38,7 +37,6 @@ describe('SectionBar', () => {
       'Satış',
       'Alış',
       'Anbar',
-      'Pul vəsaitləri',
       'Hesabatlar',
       'Tənzimləmələr',
     ])
@@ -53,7 +51,6 @@ describe('SectionBar', () => {
       'Sales',
       'Purchases',
       'Warehouse',
-      'Cash and bank',
       'Reports',
       'Settings',
     ])
@@ -76,7 +73,7 @@ describe('SectionBar', () => {
     const { onPick, onHome } = renderBar()
 
     fireEvent.click(screen.getByRole('button', { name: 'Anbar' }))
-    expect(onPick).toHaveBeenCalledWith(SECTIONS[2])
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 'warehouse' }))
     fireEvent.click(screen.getByRole('button', { name: 'Əsas' }))
     expect(onHome).toHaveBeenCalledOnce()
 
@@ -86,7 +83,7 @@ describe('SectionBar', () => {
     expect(document.activeElement).toBe(buttons[1])
     fireEvent.keyDown(buttons[1], { key: 'ArrowLeft' })
     fireEvent.keyDown(buttons[0], { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(buttons[6])
+    expect(document.activeElement).toBe(buttons[5])
   })
 
   it('opens a section with Alt+digit, but leaves a character typed with Option to the text field', () => {
@@ -99,7 +96,7 @@ describe('SectionBar', () => {
 
     expect(fireEvent.keyDown(field, { altKey: true, code: 'Digit5', key: '5' })).toBe(false)
     expect(fireEvent.keyDown(document.body, { altKey: true, code: 'Digit2', key: '™' })).toBe(false)
-    expect(onPick.mock.calls.map(([section]) => section)).toEqual([SECTIONS[4], SECTIONS[1]])
+    expect(onPick.mock.calls.map(([section]) => section.id)).toEqual(['settings', 'purchases'])
     field.remove()
   })
 

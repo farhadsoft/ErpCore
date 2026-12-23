@@ -9,12 +9,18 @@ export function DecimalInput({
   label,
   value,
   disabled,
+  invalid,
+  describedBy,
   show,
   onChange,
 }: {
   label: string
   value: string
   disabled?: boolean
+  /** The server refused this value. */
+  invalid?: boolean
+  /** The id of the text that says more about the field, its unit for one. */
+  describedBy?: string
   show: (wire: string) => string
   onChange: (value: string) => void
 }) {
@@ -25,6 +31,8 @@ export function DecimalInput({
       type="text"
       inputMode="decimal"
       aria-label={label}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       value={(focused && !disabled) || wire === '' ? value : show(wire)}
       disabled={disabled}
       onFocus={() => setFocused(true)}

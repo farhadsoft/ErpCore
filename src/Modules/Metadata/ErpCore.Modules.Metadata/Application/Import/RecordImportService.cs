@@ -1,0 +1,357 @@
+using System.Text.Json.Nodes;
+using ErpCore.Infrastructure.Import;
+using ErpCore.Infrastructure.Records;
+using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace ErpCore.Modules.Metadata.Application.Import;
+
+/// <summary>
+/// Loads the records of a file. A preview checks every row with the rules of a save and writes nothing. An apply checks the file again,
+/// saves nothing when any row is bad, and otherwise creates the rows one by one through <see cref="RecordService"/>, each in its own
+/// transaction as the form does; a row the company already has is skipped, so loading a file again adds only what is missing.
+///
+/// A file holds names, tax IDs and phone numbers, and a parser's or the database's message can quote them: a failure is logged as the
+/// type of the exception and the number of the row, never the exception itself.
+/// </summary>
+internal sealed partial class RecordImportService(
+    RecordService records,
+    RecordSchemas schemas,
+    ITenantProfileQuery profiles,
+    ITenantContext tenant,
+    IServiceScopeFactory scopes,
+    ImportLock importLock,
+    ImportSlot slot,
+    ILogger<RecordImportService> logger)
+{
+    /// <summary>How many of the other rows with the same record a row names: a file of one row repeated would name every row in every row.</summary>
+    private const int NamedDuplicates = 10;
+
+    public async Task<Result<ImportReport>> RunAsync(
+        ImportProfile profile,
+        byte[] content,
+        bool isCsv,
+        bool apply,
+        CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<ImportReport>(new Error("metadata.tenant_required", "Records are written inside a company."));
+        }
+
+        await using var held = apply ? await importLock.TryAcquireAsync(tenantId, profile.Entity, cancellationToken) : null;
+        if (apply && held is null)
+        {
+            return Result.Failure<ImportReport>(new Error(
+                "metadata.import_running", "Another file is being loaded into this list; wait until it has finished."));
+        }
+
+        if (!slot.TryTake())
+        {
+            return Result.Failure<ImportReport>(new Error(
+                "metadata.import_busy", "The server is reading another file; try again in a moment."));
+        }
+
+        try
+        {
+            var sheet = isCsv
+                ? ImportFileReader.ReadCsv(content, ImportProfile.Limits)
+                : ImportFileReader.ReadXlsx(content, ImportProfile.Limits);
+            if (sheet.IsFailure)
+            {
+                return Result.Failure<ImportReport>(ForCaller(sheet.Error!));
+            }
+
+            return await RunAsync(profile, sheet.Value, apply, cancellationToken);
+        }
+        finally
+        {
+            slot.Release();
+        }
+    }
+
+    private async Task<Result<ImportReport>> RunAsync(
+        ImportProfile profile,
+        ImportSheet sheet,
+        bool apply,
+        CancellationToken cancellationToken)
+    {
+        var progress = new Progress();
+        try
+        {
+            var check = await CheckAsync(profile, sheet, progress, cancellationToken);
+            if (check.IsFailure)
+            {
+                return Result.Failure<ImportReport>(check.Error!);
+            }
+
+            var preview = new ImportReport(false, [.. check.Value.Select(row => row.Report)]);
+            if (!apply)
+            {
+                return Result.Success(preview);
+            }
+
+            return check.Value.Any(row => row.Report.Outcome == ImportOutcomes.Invalid)
+                ? Result.Failure<ImportReport>(new Error(
+                    "metadata.import_rows_invalid",
+                    "Some rows are not right, so nothing was saved.",
+                    Extensions: new Dictionary<string, object?> { ["counts"] = preview.Counts, ["rows"] = preview.Rows }))
+                : Result.Success(await SaveAsync(profile.Entity, check.Value, progress, cancellationToken));
+        }
+        catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            Log.Stopped(logger, profile.Entity, progress.Row, exception.GetType().Name);
+            var done = new ImportReport(apply, progress.Done);
+            return Result.Failure<ImportReport>(new Error(
+                "metadata.import_stopped",
+                "The import stopped because of a server error. Load the same file again to finish it: what was saved is not added twice.",
+                Extensions: new Dictionary<string, object?> { ["counts"] = done.Counts, ["row"] = progress.Row }));
+        }
+    }
+
+    private async Task<Result<IReadOnlyList<CheckedRow>>> CheckAsync(
+        ImportProfile profile,
+        ImportSheet sheet,
+        Progress progress,
+        CancellationToken cancellationToken)
+    {
+        var schema = await schemas.GetAsync(profile.Entity, cancellationToken);
+        if (schema.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<CheckedRow>>(schema.Error!);
+        }
+
+        var company = await profiles.GetCurrentAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The company of the request has no profile.");
+        var columns = new ImportFields(schema.Value.Definition, profile).Bind(sheet.Header);
+        if (columns.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<CheckedRow>>(columns.Error!);
+        }
+
+        var provider = Provider(profile.Entity);
+        var rows = new List<(ImportRow Row, JsonObject Data, List<ImportRowError> Errors)>(sheet.Rows.Count);
+        foreach (var row in sheet.Rows)
+        {
+            progress.Row = row.Number;
+            var errors = new List<ImportRowError>();
+            var data = Values(row, columns.Value, company.BaseCurrency, errors);
+            var check = await provider.CheckAsync(data, company.CountryCode, cancellationToken);
+            foreach (var problem in check.Problems)
+            {
+                Add(errors, problem, columns.Value);
+            }
+
+            if (await records.ValidateAsync(schema.Value, check.Data, cancellationToken) is { } invalid)
+            {
+                Add(errors, invalid, columns.Value);
+            }
+
+            rows.Add((row, check.Data, errors));
+        }
+
+        progress.Row = null;
+        var matches = await provider.FindExistingAsync([.. rows.Select(row => row.Data)], cancellationToken);
+        return Result.Success<IReadOnlyList<CheckedRow>>(
+        [
+            .. rows.Select((row, index) =>
+            {
+                var match = matches[index];
+                if (match.Problem is { } problem)
+                {
+                    Add(row.Errors, problem, columns.Value);
+                }
+
+                if (match.SameRows.Count > 0)
+                {
+                    int[] same = [.. match.SameRows.Take(NamedDuplicates).Select(other => rows[other].Row.Number)];
+                    row.Errors.Add(new ImportRowError(
+                        null, null, "metadata.import_duplicate_row", $"The file holds this record more than once: rows {string.Join(", ", same)}.", Rows: same));
+                }
+
+                var outcome = row.Errors.Count > 0
+                    ? ImportOutcomes.Invalid
+                    : match.Existing is null ? ImportOutcomes.New : ImportOutcomes.Existing;
+                return new CheckedRow(
+                    new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing, row.Errors),
+                    row.Data);
+            }),
+        ]);
+    }
+
+    /// <summary>The row's cells as the record API takes them; an empty cell is a field the row leaves out.</summary>
+    private static JsonObject Values(ImportRow row, IReadOnlyList<ImportField?> columns, Currency currency, List<ImportRowError> errors)
+    {
+        var data = new JsonObject();
+        for (var index = 0; index < row.Cells.Count; index++)
+        {
+            var cell = row[index];
+            if (cell.IsEmpty)
+            {
+                continue;
+            }
+
+            if (index >= columns.Count || columns[index] is not { } field)
+            {
+                errors.Add(new ImportRowError(
+                    null, index + 1, "metadata.import_cell_without_header", "The cell has a value, but its column has no name in the first row."));
+                continue;
+            }
+
+            var (value, problem) = ImportCells.Read(field, cell, currency);
+            if (problem is null)
+            {
+                data[field.Name] = value;
+            }
+            else
+            {
+                errors.Add(new ImportRowError(field.Name, index + 1, problem.Code, problem.Message));
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// Creates the new rows. Each has a service scope of its own: the module's context starts empty for it, and its messages go out with
+    /// its own transaction (a message context sends the messages of its first save only).
+    /// </summary>
+    private async Task<ImportReport> SaveAsync(
+        string entity,
+        IReadOnlyList<CheckedRow> rows,
+        Progress progress,
+        CancellationToken cancellationToken)
+    {
+        foreach (var (report, data) in rows)
+        {
+            progress.Row = report.Number;
+            if (report.Outcome == ImportOutcomes.Existing)
+            {
+                progress.Done.Add(report with { Outcome = ImportOutcomes.Skipped });
+                continue;
+            }
+
+            await using var scope = Scope();
+            var created = await scope.ServiceProvider.GetRequiredService<RecordService>()
+                .CreateAsync(entity, (JsonObject)data.DeepClone(), cancellationToken);
+            progress.Done.Add(created.IsSuccess
+                ? report with { Outcome = ImportOutcomes.Created }
+                : await RefusedAsync(entity, report, data, created.Error!, cancellationToken));
+        }
+
+        return new ImportReport(true, progress.Done);
+    }
+
+    /// <summary>
+    /// A row that passed the check and was refused by the save. When someone created the record in between, the company has it and the row is
+    /// skipped like any other it has; a tax ID a supplier took in between, and every other refusal, is a failed row.
+    /// </summary>
+    private async Task<ImportRowReport> RefusedAsync(
+        string entity,
+        ImportRowReport report,
+        JsonObject data,
+        Error refusal,
+        CancellationToken cancellationToken)
+    {
+        var reason = refusal;
+        if (refusal.Code is "catalog.code_taken" or "parties.tax_id_taken")
+        {
+            await using var scope = Scope();
+            var provider = scope.ServiceProvider.GetRequiredService<RecordService>().Provider(entity)!;
+            var match = (await provider.FindExistingAsync([data], cancellationToken))[0];
+            if (match.Existing is not null)
+            {
+                return report with { Outcome = ImportOutcomes.Skipped, Existing = match.Existing };
+            }
+
+            reason = match.Problem ?? refusal;
+        }
+
+        var errors = new List<ImportRowError>();
+        Add(errors, reason, []);
+        return report with { Outcome = ImportOutcomes.Failed, Errors = errors };
+    }
+
+    private AsyncServiceScope Scope()
+    {
+        var scope = scopes.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<TenantContext>();
+        context.Current = tenant.Current;
+        context.UserId = tenant.UserId;
+        return scope;
+    }
+
+    private IRecordProvider Provider(string entity) =>
+        records.Provider(entity) ?? throw new InvalidOperationException($"'{entity}' has no module that stores it.");
+
+    /// <summary>
+    /// Adds a problem to its row, one entry per field. The first problem of a field stands: a cell that could not be read, then the
+    /// module's own words, then the definition's, so one mistake is not told three times. The schema also reports on the row as a whole
+    /// that one of its fields is wrong; that says nothing next to the field itself.
+    /// </summary>
+    private static void Add(List<ImportRowError> errors, Error problem, IReadOnlyList<ImportField?> columns)
+    {
+        if (problem.Fields is not { Count: > 0 } fields)
+        {
+            errors.Add(new ImportRowError(null, null, problem.Code, problem.Message));
+            return;
+        }
+
+        var rules = problem.Extensions?.GetValueOrDefault("fieldRules") as IReadOnlyDictionary<string, object?>;
+        foreach (var (pointer, messages) in fields)
+        {
+            var name = pointer.TrimStart('/').Split('/')[0];
+            if (name.Length == 0 && fields.Count > 1)
+            {
+                continue;
+            }
+
+            if (errors.Any(error => error.Field == name))
+            {
+                continue;
+            }
+
+            var column = columns.Index().FirstOrDefault(column => column.Item?.Name == name, (-1, null)).Index;
+            errors.Add(new ImportRowError(
+                name, column < 0 ? null : column + 1, problem.Code, string.Join("; ", messages), rules?.GetValueOrDefault(pointer)));
+        }
+    }
+
+    /// <summary>An unreadable file's exception type goes to the log; the caller gets the advice only.</summary>
+    private Error ForCaller(Error error)
+    {
+        if (error.Extensions?.GetValueOrDefault(ImportFileReader.CauseKey) is not string cause)
+        {
+            return error;
+        }
+
+        Log.Unreadable(logger, cause);
+        return error with { Extensions = null };
+    }
+
+    private static string? Text(JsonObject data, string name) =>
+        data[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>A checked row and the completed values a save would store.</summary>
+    private sealed record CheckedRow(ImportRowReport Report, JsonObject Data);
+
+    /// <summary>How far an import got, for the answer and the log when it stops.</summary>
+    private sealed class Progress
+    {
+        public int? Row { get; set; }
+
+        public List<ImportRowReport> Done { get; } = [];
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(Level = LogLevel.Information, Message = "An uploaded file could not be read: {ExceptionType}")]
+        public static partial void Unreadable(ILogger logger, string exceptionType);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "The import of {Entity} records stopped at row {Row}: {ExceptionType}")]
+        public static partial void Stopped(ILogger logger, string entity, int? row, string exceptionType);
+    }
+}

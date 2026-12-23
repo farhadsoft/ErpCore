@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { ForbiddenError } from '../auth/apiFetch'
 import { useWindowState } from '../components/windowContext'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatDate, formatDateTime, formatMoney, formatQuantity } from '../i18n/format'
@@ -27,11 +28,16 @@ function monthEnd(month: string): string {
   return `${month}-${new Date(Date.UTC(year, number, 0)).getUTCDate()}`
 }
 
-/** What needs attention now; a count the member may not read stays null and its line is left out. */
+/**
+ * What needs attention now. A count the member may not read is null and its line is left out; one that could not be read is
+ * undefined: its line is left out too, and nothing is said about there being nothing to do (GH #1005).
+ */
 interface Attention {
-  drafts: string | null
-  failures: number | null
+  drafts: string | null | undefined
+  failures: number | null | undefined
 }
+
+const unread = (cause: unknown) => (cause instanceof ForbiddenError ? null : undefined)
 
 /**
  * Key figures (design "Dashboard"): sales, receivables and stock as of the chosen month, a twelve-month sales chart, what needs
@@ -74,12 +80,9 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
     void Promise.all([
       listInvoices(null, signal, { kind: 'invoice', status: 'draft' }).then(
         (drafts) => (drafts.length >= INVOICE_PAGE_SIZE ? `${drafts.length}+` : String(drafts.length)),
-        () => null,
+        unread,
       ),
-      listPostingFailures(true, signal).then(
-        (failures) => failures.length,
-        () => null,
-      ),
+      listPostingFailures(true, signal).then((failures) => failures.length, unread),
     ]).then(([drafts, failures]) => {
       if (!signal.aborted) setAttention({ drafts, failures })
     })
@@ -185,24 +188,27 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
         )}
 
         <div className="dashboard-side">
-          {(attention.drafts !== null || attention.failures !== null) && (
+          {(attention.drafts != null || attention.failures != null) && (
             <section className="dashboard-card">
               <h3>{text('dashboard.attention')}</h3>
               <ul className="dashboard-attention">
-                {attention.drafts !== null && attention.drafts !== '0' && (
+                {attention.drafts != null && attention.drafts !== '0' && (
                   <li>
                     <strong>{attention.drafts}</strong>
                     {link('sales', 'sales.documents', text('dashboard.attention.drafts'))}
                   </li>
                 )}
-                {attention.failures !== null && attention.failures > 0 && (
+                {attention.failures != null && attention.failures > 0 && (
                   <li>
                     <strong>{attention.failures}</strong>
                     {link('reports', 'reports.postingFailures', text('dashboard.attention.failures'))}
                   </li>
                 )}
               </ul>
-              {attention.drafts === '0' && attention.failures === 0 && <p className="muted">{text('dashboard.attention.none')}</p>}
+              {/* A count the member may not read is not theirs to act on: an empty box says so either way (GH #1005). */}
+              {(attention.drafts === null || attention.drafts === '0') && (attention.failures === null || attention.failures === 0) && (
+                <p className="muted">{text('dashboard.attention.none')}</p>
+              )}
             </section>
           )}
           {data.sales && top && top.month === current && top.report.rows.length > 0 && (

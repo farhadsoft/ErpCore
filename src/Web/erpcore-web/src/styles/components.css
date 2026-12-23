@@ -45,14 +45,102 @@
   background: var(--red-tint);
 }
 
-/* The open-windows strip: the screens opened since sign-in, the current one raised out of it. */
+/*
+ * The open-windows strip (GH #817): Home's tab stays at the start and the "Windows (N)" button at the end; only the tabs between
+ * them scroll.
+ */
 .window-strip {
+  position: relative;
   display: flex;
+  align-items: stretch;
   gap: 2px;
-  overflow-x: auto;
+  min-width: 0;
   padding: 0 var(--space-4);
   border-bottom: 1px solid var(--rule-strong);
   background: var(--strip);
+}
+
+.window-scroll {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+
+.window-scroll .window-tab {
+  scroll-snap-align: start;
+}
+
+/* A tab nearly scrolled out leaves only its "x" beside the arrow (GH #1005). Unseen, not removed: the keyboard still reaches it. */
+.window-scroll .window-tab[data-cut]:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.window-scroll .window-open {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.window-home {
+  border-inline-end: 1px solid var(--rule-strong);
+}
+
+.window-scroll-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.window-tools {
+  display: flex;
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-2);
+}
+
+.window-list-button {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-1);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.window-list-button .ico,
+.window-scroll-button .ico {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* The mark of a window with unsaved work: a shape, not a colour. */
+.window-open .ico,
+.window-row-open .ico {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 5px;
+  vertical-align: -2px;
 }
 
 .window-tab {
@@ -114,6 +202,133 @@
 .window-close .ico {
   width: 12px;
   height: 12px;
+}
+
+/* "Close" and "Close all others": at the end of the strip, over the tabs that scroll under it. */
+.window-list {
+  box-sizing: border-box;
+  width: 320px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+}
+
+.window-list-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  outline: none;
+}
+
+.window-list h2 {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--rule);
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+
+.window-list ul,
+.phone-windows ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.window-list ul {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 520px;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.window-row {
+  display: flex;
+  align-items: stretch;
+  border-inline-start: 3px solid transparent;
+}
+
+.window-row[data-current] {
+  border-inline-start-color: var(--mark);
+  background: var(--current);
+}
+
+.window-row button {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.window-row .window-row-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 2px var(--space-3);
+  text-align: start;
+}
+
+.window-row[data-current] .window-row-open {
+  font-weight: 600;
+}
+
+.window-row-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.window-row-state {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.window-row .window-row-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+.window-row .window-row-close .ico {
+  width: 12px;
+  height: 12px;
+}
+
+.window-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-block-start: 1px solid var(--rule);
+}
+
+.window-actions-reason {
+  width: 100%;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.modal.unsaved-dialog {
+  max-width: min(540px, 100%);
+}
+
+.unsaved-dialog .modal-actions {
+  flex-wrap: wrap;
 }
 
 /* The status bar: the keys that work on this screen, and who is signed in. It stays at the foot of the window. */
@@ -383,12 +598,6 @@ kbd {
 
 .nav-item[aria-current='page'] .ico {
   color: var(--accent);
-}
-
-/* A screen still being built: visible in its place, not operable. Its text keeps the third ink, not an opacity, for contrast. */
-.nav-item[aria-disabled='true'] {
-  color: var(--ink-3);
-  cursor: not-allowed;
 }
 
 .company[data-focus-visible],
@@ -809,6 +1018,36 @@ fieldset.form-body {
   cursor: default;
 }
 
+/* Why the buttons of the bar above are off (GH #820); its line stays while empty. */
+.off-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  min-height: 1.5em;
+  margin: 0 0 var(--space-2);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  line-height: 1.5;
+}
+
+.off-mark::before {
+  content: 'ⓘ ';
+}
+
+/* The same reason beside a button that was pressed while off. Placed by the button (components/Soon.tsx). */
+.off-bubble {
+  position: fixed;
+  z-index: 20;
+  max-width: 240px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-1);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: var(--text-13);
+  line-height: 1.4;
+  box-shadow: var(--elevation-2);
+}
+
 /* The wait cursor is for a request that is out, not for a button that is off for good (GH #772). */
 [aria-busy='true'] .journal-button:disabled {
   cursor: progress;
@@ -1135,6 +1374,19 @@ fieldset.form-body {
   font-size: var(--text-13);
 }
 
+/* A first step a journal offers above its rows. */
+.journal-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* In the middle of an empty journal the line stands under its button. */
+.state-empty .journal-offer {
+  flex-direction: column;
+}
+
 .popover {
   position: relative;
 }
@@ -1254,14 +1506,15 @@ fieldset.form-body {
   gap: var(--space-2) var(--space-3);
 }
 
+/* One line of text: the date follows the title's last word, so a long title wraps together with its date. */
 .document-title {
-  display: flex;
-  align-items: baseline;
   font-size: var(--text-20);
+  line-height: var(--line-20);
   font-weight: 600;
 }
 
 .document-title h2 {
+  display: inline;
   margin: 0;
 }
 
@@ -1282,7 +1535,8 @@ fieldset.form-body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   align-items: center;
-  gap: var(--space-2) var(--space-6);
+  /* The space between two pairs is several times the space inside one, so a label reads with its own box (GH #881). */
+  gap: var(--space-3) var(--space-7);
   margin-block: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--rule);
@@ -1295,14 +1549,38 @@ fieldset.form-body {
   grid-template-columns: 104px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
+  /* The label ends at its box; the columns of boxes stay aligned. */
+  text-align: end;
+}
+
+.document-fields > :is(label, div) > * {
+  text-align: start;
+}
+
+.document-fields > div > span:first-child {
+  text-align: end;
 }
 
 .document-fields > div > button {
   justify-self: start;
 }
 
+/* What the server has not given yet: text in the field's place, with no box to type in (GH #881). */
+.document-fields .field-pending {
+  display: flex;
+  align-items: center;
+  min-height: var(--input);
+  padding-inline: var(--space-2);
+  color: var(--muted);
+}
+
 .document-fields input[readonly] {
   background: var(--sunken);
+}
+
+/* A refusal scrolled into view keeps clear of the bar at the foot of the window (GH #946). */
+.document [role='alert'] {
+  scroll-margin-block: 6rem;
 }
 
 .document .document-tabs {
@@ -1329,6 +1607,15 @@ fieldset.form-body {
   border: 1px solid var(--rule);
   border-radius: var(--radius-2);
   background: var(--surface);
+}
+
+/* The line table is what is wide, so its box scrolls sideways; while a list is open in it, nothing may cut the list (GH #1003). */
+.line-panel {
+  overflow-x: auto;
+}
+
+.line-panel:has([role='listbox']) {
+  overflow-x: visible;
 }
 
 .document [role='tabpanel'] {
@@ -1393,6 +1680,11 @@ fieldset.form-body {
 .document-lines :is(th, td).amount,
 .document-lines td.amount input {
   text-align: end;
+}
+
+/* The row a refusal points at (GH #841); its field has the red border of every refused input. */
+.document-lines tbody tr[data-refused] > td:first-child {
+  box-shadow: inset 3px 0 0 var(--error);
 }
 
 .document-lines tbody tr[aria-current='true'] {
@@ -1461,6 +1753,41 @@ fieldset.form-body {
   font-weight: 600;
 }
 
+/* The payment state of a posted invoice: under the totals here, under the status on a phone. The term is for screen readers. */
+.document-totals .paid-term {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.paid-line,
+.paid-line-mark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.document-totals .paid-line {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--rule);
+  font-weight: 400;
+}
+
+.paid-line-mark[data-state='paid'] .ico {
+  color: var(--green);
+}
+
+.paid-line-top {
+  display: none;
+}
+
 /* The modals over a document: payment receipt, invoice from an order, movements. */
 .modal-overlay {
   position: fixed;
@@ -1503,6 +1830,33 @@ fieldset.form-body {
 
 .movements .amount {
   text-align: end;
+}
+
+/* A product's code, quieter than its name (GH #967). A long code wraps rather than widening the list. */
+.product-code {
+  margin-inline-start: var(--space-1);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* A line being entered: the code under the picker, the unit beside the quantity box (GH #967). */
+.line-code {
+  display: block;
+  margin: var(--space-1) 0 0;
+}
+
+.quantity-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Room for a unit's name, taken or not, so the boxes of a column line up. */
+.quantity-unit {
+  min-width: 7em;
+  text-align: start;
 }
 
 /* Document structure: order → invoice → credit notes and payments, one indented row per document. */
@@ -1601,20 +1955,30 @@ fieldset.form-body {
   background: var(--amber-tint);
 }
 
+.settings-fields input[readonly] {
+  background: var(--sunken);
+}
+
 .settings-hint {
   grid-column: 1 / -1;
   margin: 0;
 }
 
+/* A label drawn as a button: the file input inside it is hidden, so the label shows its focus and its busy state. */
 .settings-file {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
+  justify-self: start;
+  align-self: start;
+  max-width: 100%;
 }
 
-/* A file input is as wide as its button and file name: it must not push a narrow page sideways. */
-.settings-file input {
-  max-width: 100%;
+.settings-file:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.settings-file:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .settings [role='tabpanel'] {
@@ -1681,6 +2045,56 @@ fieldset.form-body {
 .picker [role='option']:hover,
 .picker [role='option'][aria-selected='true'] {
   background: var(--accent-tint);
+}
+
+/* A product on a document line: code, name and unit in columns, with a heading above and the keys below (GH #821). */
+.picker-pop {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-start: 0;
+  width: max(100%, min(32rem, 90vw));
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+  font-weight: 400;
+  text-align: start;
+}
+
+.picker .picker-pop [role='listbox'] {
+  position: static;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  /* The heading keeps the same room, so a scrollbar that takes width does not push the last column off its heading. */
+  scrollbar-gutter: stable;
+}
+
+.picker-head,
+.picker .picker-pop [role='option'] {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 6rem;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-13);
+  overflow-wrap: anywhere;
+}
+
+.picker-head {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  border-block-end: 1px solid var(--rule);
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.picker-foot {
+  padding: var(--space-1) var(--space-3);
+  border-block-start: 1px solid var(--rule);
 }
 
 /* The selection window of a reference field (ERPCO-270): dark title bar, tools, rows, footer, edge to edge. */
@@ -1918,6 +2332,172 @@ fieldset.form-body {
   background: var(--panel);
 }
 
+/* The question before posting (GH #968): wider, and only its list of lines scrolls. */
+.modal.confirm.posting {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, 100%);
+}
+
+.confirm.posting .confirm-dialog,
+.confirm.posting .confirm-text {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The mark sits beside the title only, so the facts, the lines and the totals get the whole width. */
+.confirm.posting .confirm-body {
+  position: relative;
+  min-height: 0;
+  /* The list gives way first. Only a screen too short even for one line of it scrolls what is above the answers. */
+  overflow: auto;
+}
+
+.confirm.posting .dialog-mark {
+  position: absolute;
+  inset-block-start: var(--space-4);
+  inset-inline-start: var(--space-5);
+}
+
+.confirm.posting .confirm-text > h2 {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline-start: calc(32px + var(--space-4));
+}
+
+.confirm.posting .confirm-text > * {
+  flex: none;
+}
+
+.confirm.posting .confirm-text > .post-lines {
+  flex: 0 1 auto;
+  /* One line's height: a short list stays as short as its lines. */
+  min-height: 2.25rem;
+  overflow: auto;
+}
+
+/* The box that stands in for the lines keeps its height, so the question does not jump when they arrive. */
+.confirm.posting .confirm-text > .post-lines.pending {
+  min-height: 7rem;
+}
+
+.post-lines {
+  margin-block-start: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-1);
+  font-size: var(--text-13);
+}
+
+/* The lines of a document posted from its list, while they are read or when they could not be. */
+.post-lines.pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.post-lines.pending.failed {
+  border-color: var(--error);
+  background: var(--red-tint);
+}
+
+.post-lines.pending [role='status'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.post-lines.pending [role='status']::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--rule);
+  border-block-start-color: var(--ink-2);
+  border-radius: 50%;
+  animation: post-lines-wait 0.8s linear infinite;
+}
+
+@keyframes post-lines-wait {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-lines.pending [role='status']::before {
+    animation: none;
+  }
+}
+
+.post-lines table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+  /* The dialog's text may break anywhere; in the table only a product's name does, or narrow columns break words apart. */
+  overflow-wrap: normal;
+}
+
+.post-lines td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+.post-lines :is(th, td):not(.amount) {
+  text-align: start;
+}
+
+.post-lines :is(th, td).amount {
+  text-align: end;
+}
+
+.post-lines td.amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-lines th {
+  position: sticky;
+  inset-block-start: 0;
+  vertical-align: bottom;
+  background: var(--panel);
+}
+
+.post-lines tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.confirm-totals {
+  border: 0;
+  padding-inline: 0;
+  background: none;
+}
+
+.confirm-details.confirm-totals > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.confirm-totals dt {
+  flex: none;
+}
+
+.confirm-totals dd {
+  text-align: end;
+  font-weight: 600;
+}
+
+.confirm-totals strong {
+  font-size: var(--text-17);
+}
+
+.post-figure {
+  white-space: nowrap;
+}
+
 .toast {
   position: fixed;
   z-index: 110;
@@ -1963,13 +2543,6 @@ fieldset.form-body {
   border-color: var(--error);
 }
 
-/* A field the form's own check refused (GH #771): red border, the message is in the alert above. */
-input[aria-invalid='true'],
-select[aria-invalid='true'],
-textarea[aria-invalid='true'] {
-  border-color: var(--error);
-}
-
 .account-form label.account-active {
   display: flex;
   align-items: center;
@@ -1989,6 +2562,24 @@ textarea[aria-invalid='true'] {
   max-width: 16rem;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A warning under a number or a cost: an icon and words, so it is not told by colour alone. */
+.warn-icon {
+  width: 13px;
+  height: 13px;
+  margin-inline-end: var(--space-1);
+  vertical-align: -2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.cell-note {
+  display: block;
+  color: var(--amber);
+  font-size: var(--text-13);
   white-space: nowrap;
 }
 
@@ -2218,7 +2809,7 @@ textarea[aria-invalid='true'] {
   background: var(--surface);
 }
 
-.product-card .card-form > :is(.list-toolbar, .error) {
+.product-card .card-form > :is(.list-toolbar, .error, .form-errors) {
   grid-column: 1 / -1;
 }
 
@@ -2234,6 +2825,11 @@ textarea[aria-invalid='true'] {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* A card the member may not save: its boxes look like the locked ones of a posted document (GH #894). */
+.product-card .card-form fieldset:disabled :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  background: var(--sunken);
 }
 
 .product-card .card-form .field {
@@ -2418,11 +3014,6 @@ textarea[aria-invalid='true'] {
   font-weight: 600;
 }
 
-.home-group .home-link[aria-disabled='true'] {
-  color: var(--ink-3);
-  cursor: default;
-}
-
 .home-used {
   flex: 1 1 260px;
   padding-bottom: var(--space-3);
@@ -2503,4 +3094,21 @@ textarea[aria-invalid='true'] {
   .report-page .report-paper :is(tr.total th, tr.total td, tfoot th, tfoot td) {
     print-color-adjust: exact;
   }
+}
+
+/* A failure's next step, and under it the code and trace id to quote to support (GH #814): small, grey and selectable. */
+.problem-next,
+.problem-reference {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.problem-next {
+  margin-block-start: var(--space-3);
+}
+.problem-reference {
+  margin-block-start: var(--space-2);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  font-weight: 400;
+  user-select: text;
 }

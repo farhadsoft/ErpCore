@@ -10,7 +10,7 @@ import { resetUnsavedChanges } from './unsaved'
 // This file renders the whole shell; see App.unsaved.test.tsx for why its limit is longer.
 vi.setConfig({ testTimeout: 15_000 })
 
-/* GH #772: a stock document is its own window, so "post and close" and "close" must take that window away. */
+/* GH #772: a new stock document opens from its journal, so "post and close" and "close" must lead back there. */
 
 vi.mock('./auth/AuthProvider', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -52,6 +52,7 @@ function memoryStorage(): Storage {
 const strip = () => within(screen.getByRole('navigation', { name: az['nav.windows'] }))
 const windowTab = () => strip().queryByRole('button', { name: az['nav.window.open'].replace('{name}', az['nav.item.goodsReceipt']) })
 const toolbarButton = (name: string) => within(screen.getByRole('toolbar', { name: az['nav.item.goodsReceipt'] })).getByRole('button', { name })
+const create = () => screen.getByRole('button', { name: az['journal.action.create'] })
 const quantity = () => screen.getByLabelText<HTMLInputElement>(`${az['posting.quantity']} (sətir 1)`)
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const warehouse = () => screen.getByRole('combobox', { name: az['form.field.warehouse'] })
@@ -60,6 +61,12 @@ async function openReceipt() {
   // The section bar is first; the phone menu repeats it.
   fireEvent.click((await screen.findAllByRole('button', { name: az['nav.section.warehouse'] }))[0])
   fireEvent.click(screen.getByRole('button', { name: az['nav.item.goodsReceipt'] }))
+  await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+}
+
+async function newReceipt() {
+  await openReceipt()
+  fireEvent.click(create())
   await screen.findByRole('toolbar', { name: az['nav.item.goodsReceipt'] })
 }
 
@@ -79,8 +86,9 @@ describe('Closing a stock document window (GH #772)', () => {
     )
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body: unknown = init?.method === 'POST' ? { documentId: 'd-1', movements: [] } : []
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const journal = String(input).includes('/api/inventory/documents?')
+        const body: unknown = init?.method === 'POST' ? { documentId: 'd-1', movements: [] } : journal ? { items: [], nextCursor: null } : []
         return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }),
     )
@@ -96,26 +104,31 @@ describe('Closing a stock document window (GH #772)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('takes the window away after "post and close", without a question, and the next one is blank', async () => {
-    await openReceipt()
+  it('goes back to the journal after "post and close", without a question, and the next one is blank', async () => {
+    await newReceipt()
     fill()
     fireEvent.click(toolbarButton(az['form.action.postClose']))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
 
-    await vi.waitFor(() => expect(windowTab()).toBeNull())
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(windowTab()).not.toBeNull()
 
-    await openReceipt()
+    fireEvent.click(create())
     expect(quantity().value).toBe('')
   })
 
   it('asks before "close" drops a filled draft', async () => {
-    await openReceipt()
+    await newReceipt()
     fill()
     fireEvent.click(toolbarButton(az['form.close']))
 
     expect(screen.getByRole('alertdialog').textContent).toContain(az['form.leave.confirm'])
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['form.leave.no'] }))
     expect(quantity().value).toBe('2')
+
+    fireEvent.click(toolbarButton(az['form.close']))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['form.leave.yes'] }))
+    expect(screen.getByRole('toolbar', { name: az['journal.toolbar'] })).toBeTruthy()
   })
 })

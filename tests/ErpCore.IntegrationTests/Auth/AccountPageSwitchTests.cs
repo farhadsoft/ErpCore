@@ -56,6 +56,23 @@ public sealed class AccountPageSwitchTests(PostgresFixture postgres) : IAsyncLif
     }
 
     [Fact]
+    public async Task A_pick_is_left_for_the_app_to_read_once()
+    {
+        var picked = await _harness.Client.GetAsync("/Account/Login?lang=az", Ct);
+        var cookie = Assert.Single(
+            picked.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith("erpcore.lang.picked=", StringComparison.Ordinal));
+        Assert.StartsWith("erpcore.lang.picked=az;", cookie, StringComparison.Ordinal);
+        Assert.DoesNotContain("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+
+        // A page that only remembers the choice leaves nothing: the app must not take an old pick for a new one.
+        var next = await _harness.Client.GetAsync("/Account/ForgotPassword", Ct);
+        Assert.DoesNotContain(
+            next.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
+            value => value.StartsWith("erpcore.lang.picked=", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_language_the_pages_do_not_speak_is_ignored()
     {
         Speak("az");
@@ -65,7 +82,7 @@ public sealed class AccountPageSwitchTests(PostgresFixture postgres) : IAsyncLif
         Assert.Contains("<html lang=\"az\">", await TextAsync(response), StringComparison.Ordinal);
         Assert.DoesNotContain(
             response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
-            cookie => cookie.StartsWith("erpcore.lang=", StringComparison.Ordinal));
+            cookie => cookie.StartsWith("erpcore.lang", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -71,7 +71,7 @@ A payment is recorded against one posted sales invoice and cannot exceed what is
 
 ## Manual stock receipt and goods issue
 
-These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: the day you press **Post**, by the UTC date. Between 00:00 and 04:00 in Baku this is the previous day. You cannot choose it. Description: `Stock receipt` or `Stock issue`, one entry per line.
+These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: the day you press **Post**, by your company's time zone. You cannot choose it. Description: `Stock receipt` or `Stock issue`, one entry per line.
 
 | Document | Debit | Credit | Amount |
 |---|---|---|---|
@@ -97,7 +97,7 @@ The stock movements made by a sales invoice or credit note write no entry of the
 - **Warehouse transfers.** No entry.
 - **Sales orders** and unposted drafts.
 - **Purchases:** purchase documents, supplier orders, supplier returns, supplier payments and input VAT are not built.
-- **Cash and bank documents** in the **Cash and bank** menu are not built. Customer payments are recorded from the invoice.
+- **Cash and bank documents** are not built, so the menu has no **Cash and bank** section yet. Customer payments are recorded from the invoice.
 - **Manual journal entries** and **opening balances:** there is no screen or API to enter them.
 - **Period closing:** not built.
 

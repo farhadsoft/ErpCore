@@ -69,6 +69,11 @@ const openMenu = () => {
   return within(screen.getByRole('dialog', { name: az['nav.menu'] }))
 }
 const menuShown = () => screen.queryByRole('dialog', { name: az['nav.menu'] }) !== null
+/** The list of open windows is closed until asked for (GH #817). */
+const openWindows = (menu: ReturnType<typeof openMenu>) => {
+  fireEvent.click(menu.getByRole('button', { name: new RegExp(`^${az['nav.window.listTitle'].split(' (')[0]}`) }))
+  return within(menu.getByRole('navigation', { name: az['nav.windows'] }))
+}
 
 describe('phone menu', () => {
   it('opens at the current section, and a screen picked in another section closes it', () => {
@@ -90,7 +95,7 @@ describe('phone menu', () => {
     renderApp()
     click('Alış')
     let menu = openMenu()
-    fireEvent.click(menu.getByRole('button', { name: az['nav.window.open'].replace('{name}', 'Satış sənədləri') }))
+    fireEvent.click(openWindows(menu).getByRole('button', { name: 'Satış sənədləri' }))
     expect(menuShown()).toBe(false)
     expect(screen.getByRole('button', { name: 'Satış' }).getAttribute('aria-current')).toBe('page')
 
@@ -106,7 +111,7 @@ describe('phone menu', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '9' } })
 
     const menu = openMenu()
-    fireEvent.click(menu.getByRole('button', { name: az['nav.window.close'].replace('{name}', 'Satış sənədləri') }))
+    fireEvent.click(openWindows(menu).getByRole('button', { name: az['nav.window.close'].replace('{name}', 'Satış sənədləri') }))
 
     expect(menuShown()).toBe(false)
     expect(screen.getByRole('alertdialog')).toBeTruthy()

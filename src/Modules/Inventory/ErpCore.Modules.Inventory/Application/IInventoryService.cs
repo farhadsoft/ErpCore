@@ -5,7 +5,7 @@ namespace ErpCore.Modules.Inventory.Application;
 
 /// <summary>
 /// The inventory use cases that are not a plain movement: warehouses, the company settings, stock counts and the movement list.
-/// Posting itself is <see cref="IStockService"/>, the same interface Sales uses.
+/// A receipt, issue or transfer is <see cref="IStockDocumentService"/>; Sales posts through <see cref="IStockService"/>.
 /// </summary>
 internal interface IInventoryService
 {
@@ -27,7 +27,7 @@ internal interface IInventoryService
     Task<Result<StockCountView>> PostCountAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>The company's stock counts, newest first, filtered by status, warehouse and the day they were started (UTC, inclusive).</summary>
-    Task<Result<IReadOnlyList<StockCountSummary>>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken);
+    Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken);
 
     Task<Result<StockCountView>> GetCountAsync(Guid id, CancellationToken cancellationToken);
 
@@ -54,14 +54,28 @@ internal sealed record StockCountView(
     Guid WarehouseId,
     string Status,
     Guid? DocumentId,
+    string? Number,
+    DateOnly? DocumentDate,
     IReadOnlyList<CountLineView> Lines);
 
-/// <summary>The stock count list filter; <c>Status</c> is <c>draft</c> or <c>posted</c>.</summary>
-internal sealed record CountFilter(string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, int Take = CountFilter.ListTake)
+/// <summary>
+/// The stock count list filter; <c>Status</c> is <c>draft</c> or <c>posted</c>, and <c>Cursor</c> is the id of the last count of the
+/// page before.
+/// </summary>
+internal sealed record CountFilter(
+    string? Status,
+    Guid? WarehouseId,
+    DateOnly? From,
+    DateOnly? To,
+    int Take = CountFilter.ListTake,
+    Guid? Cursor = null)
 {
     /// <summary>The most counts one list answer carries (a company counts a warehouse a few times a year); an export asks for up to the export cap.</summary>
     public const int ListTake = 500;
 }
+
+/// <summary>One page of counts; <c>NextCursor</c> is null on the last one.</summary>
+internal sealed record StockCountList(IReadOnlyList<StockCountSummary> Items, Guid? NextCursor);
 
 internal sealed record StockCountSummary(
     Guid Id,
@@ -70,7 +84,9 @@ internal sealed record StockCountSummary(
     Guid? DocumentId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? PostedAt,
-    int LineCount);
+    int LineCount,
+    string? Number,
+    DateOnly? DocumentDate);
 
 internal sealed record CountLineView(Guid Id, Guid ProductId, decimal CountedQuantity, decimal? ExpectedQuantity);
 
@@ -111,6 +127,12 @@ internal static class MovementSources
     /// invoice already accounts for, so the public posting routes refuse it (GH #772); only the in-process call from Sales may use it.
     /// </summary>
     public const string SalesKeyPrefix = "sales:";
+
+    /// <summary>
+    /// How every key this module stamps on its own documents starts (<c>inventory:count:{id}</c>). A source key posts once, so a typed
+    /// key of this form would block the document it names; the public posting routes refuse it as well.
+    /// </summary>
+    public const string InventoryKeyPrefix = "inventory:";
 
     public const string SalesInvoice = "sales.invoice";
 

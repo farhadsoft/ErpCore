@@ -3,7 +3,6 @@ import { message } from '../i18n/locale'
 import type { NavItem } from '../navigation'
 import { useNavigation } from '../useNavigation'
 import { moveFocus } from './arrowKeys'
-import { SoonButton } from './Soon'
 
 type SideNavProps = {
   /** The section's id; the member's menu holds the section, or the sub-menu is empty. */
@@ -14,9 +13,8 @@ type SideNavProps = {
 }
 
 /**
- * The sub-menu of the active section (the mockup's left column): items in groups. A live item opens its screen and carries
- * `aria-current` when open; an item whose screen does not exist yet is `aria-disabled` with the "Tezliklə" hint, in its place and
- * reachable with the keyboard. Group titles are sentence case. Every label comes from the catalogs.
+ * The sub-menu of the active section (the mockup's left column): items in groups. An item opens its screen and carries
+ * `aria-current` when open. Group titles are sentence case. Every label comes from the catalogs.
  */
 export function SideNav({ sectionId, itemId, onNavigate }: SideNavProps) {
   const intl = useIntl()
@@ -37,18 +35,14 @@ export function SideNav({ sectionId, itemId, onNavigate }: SideNavProps) {
             <ul>
               {group.items.map((item) => (
                 <li key={item.id}>
-                  {item.dest === undefined ? (
-                    <SoonButton className="nav-item">{intl.formatMessage(message(item.label))}</SoonButton>
-                  ) : (
-                    <button
-                      type="button"
-                      className="nav-item"
-                      aria-current={item.id === itemId ? 'page' : undefined}
-                      onClick={() => onNavigate(item)}
-                    >
-                      {intl.formatMessage(message(item.label))}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="nav-item"
+                    aria-current={item.id === itemId ? 'page' : undefined}
+                    onClick={() => onNavigate(item)}
+                  >
+                    {intl.formatMessage(message(item.label))}
+                  </button>
                 </li>
               ))}
             </ul>

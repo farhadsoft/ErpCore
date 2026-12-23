@@ -29,6 +29,7 @@ public sealed class CatalogModule : IModule
         services.AddScoped<IVatRateSettingsService, VatRateSettingsService>();
         services.AddScoped<IProductQuery, ProductQuery>();
         services.AddScoped<IProductGroupService, ProductGroupService>();
+        services.AddScoped<IProductCodes, ProductCodes>();
         services.AddScoped<IRecordProvider>(provider => new ProductRecordProvider(
             provider.GetRequiredService<CatalogDbContext>(),
             provider.GetRequiredService<ITenantContext>(),
@@ -36,5 +37,5 @@ public sealed class CatalogModule : IModule
             provider.GetRequiredService<ITenantProfileQuery>()));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").MapCatalog().MapProductGroups().MapCatalogExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").MapCatalog().MapProductGroups().MapProductCodes().MapCatalogExports();
 }

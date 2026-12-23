@@ -254,7 +254,7 @@ public sealed class ExemptInvoiceTests(PostgresFixture postgres) : IAsyncLifetim
         Assert.True(preview.StatusCode == HttpStatusCode.OK, await preview.Content.ReadAsStringAsync(Ct));
         using var document = PdfDocument.Open(await preview.Content.ReadAsByteArrayAsync(Ct));
         var text = string.Join(' ', document.GetPages().SelectMany(page => page.GetWords()).Select(word => word.Text));
-        Assert.Contains("Exempt sales: 20.00", text);
+        Assert.Contains("Sprzedaż zwolniona: 20.00", text);
         Assert.Contains(Basis, text);
     }
 

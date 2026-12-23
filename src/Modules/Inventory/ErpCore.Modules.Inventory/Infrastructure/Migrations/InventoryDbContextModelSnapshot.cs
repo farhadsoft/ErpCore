@@ -18,7 +18,7 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("inventory")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -149,9 +149,18 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateOnly?>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
                     b.Property<Guid?>("DocumentId")
                         .HasColumnType("uuid")
                         .HasColumnName("document_id");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("number");
 
                     b.Property<DateTimeOffset?>("PostedAt")
                         .HasColumnType("timestamp with time zone")
@@ -176,6 +185,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.HasIndex("WarehouseId")
                         .HasDatabaseName("ix_stock_counts_warehouse_id");
+
+                    b.HasIndex("TenantId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_counts_tenant_number")
+                        .HasFilter("number IS NOT NULL");
 
                     b.HasIndex("TenantId", "WarehouseId")
                         .HasDatabaseName("ix_stock_counts_tenant_warehouse");
@@ -220,6 +234,91 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.ToTable("stock_count_lines", "inventory");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("DeletionMarked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deletion_marked");
+
+                    b.Property<DateOnly>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("number");
+
+                    b.Property<DateTimeOffset?>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<Guid?>("PostedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("posted_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetWarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_warehouse_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_documents");
+
+                    b.HasIndex("TenantId", "Kind", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_documents_tenant_kind_number")
+                        .HasFilter("number IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Kind", "DocumentDate", "Id")
+                        .HasDatabaseName("ix_stock_documents_tenant_kind_date");
+
+                    b.ToTable("stock_documents", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
+
+                            t.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'legacy')");
+
+                            t.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
+                        });
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockMovement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -243,6 +342,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.Property<int>("LineNo")
                         .HasColumnType("integer")
                         .HasColumnName("line_no");
+
+                    b.Property<DateOnly?>("MovementDate")
+                        .HasColumnType("date")
+                        .HasColumnName("movement_date");
 
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
@@ -283,11 +386,6 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_stock_movements");
 
-                    b.HasIndex("TenantId", "SourceKey", "LineNo", "WarehouseId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_stock_movements_source_line")
-                        .HasFilter("source_key IS NOT NULL");
-
                     b.HasIndex("TenantId", "OccurredAt")
                         .HasDatabaseName("ix_stock_movements_tenant_occurred_at");
 
@@ -296,6 +394,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.HasIndex("TenantId", "WarehouseId", "Id")
                         .HasDatabaseName("ix_stock_movements_tenant_warehouse_id");
+
+                    b.HasIndex("TenantId", "SourceKey", "LineNo", "WarehouseId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_movements_source_line")
+                        .HasFilter("source_key IS NOT NULL");
 
                     b.ToTable("stock_movements", "inventory");
                 });

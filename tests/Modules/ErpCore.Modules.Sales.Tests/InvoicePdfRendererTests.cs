@@ -1,4 +1,5 @@
 using System.Text;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Sales.Infrastructure.Pdf;
 using UglyToad.PdfPig;
 
@@ -35,11 +36,11 @@ public sealed class InvoicePdfRendererTests
         var pdf = InvoicePdfRenderer.Render(Model(saleDate: new DateOnly(2026, 11, 28)) with { IsDraft = true }, logo: null);
 
         var text = Text(pdf);
-        Assert.Contains("QARALAMA", Letters(pdf));
-        Assert.Contains("yazılışdan sonra", text);
-        Assert.Contains("mühasibat sənədi deyil", text);
+        Assert.Contains("DRAFT", Letters(pdf));
+        Assert.Contains("assigned on posting", text);
+        Assert.Contains("not an accounting document", text);
         Assert.DoesNotContain("FV/2026/0001", text);
-        Assert.DoesNotContain("Number:", text);
+        Assert.Contains("Number: assigned", text);
         using var document = PdfDocument.Open(pdf);
         Assert.DoesNotContain("FV/2026/0001", document.Information.Title ?? string.Empty);
         Assert.Contains("73.80", text);
@@ -51,9 +52,9 @@ public sealed class InvoicePdfRendererTests
         var pdf = InvoicePdfRenderer.Render(Model(saleDate: new DateOnly(2026, 11, 28)), logo: null);
         var text = Text(pdf);
 
-        Assert.DoesNotContain("QARALAMA", Letters(pdf));
-        Assert.DoesNotContain("yazılışdan", text);
-        Assert.DoesNotContain("mühasibat", text);
+        Assert.DoesNotContain("DRAFT", Letters(pdf));
+        Assert.DoesNotContain("assigned on posting", text);
+        Assert.DoesNotContain("accounting document", text);
         Assert.Contains("Number: FV/2026/0001", text);
     }
 
@@ -91,8 +92,8 @@ public sealed class InvoicePdfRendererTests
         {
             VatSummary =
             [
-                new VatSummaryModel("0", 0m, 10.00m, 0m),
-                new VatSummaryModel("zw", 0m, 20.00m, 0m),
+                new VatSummaryModel(0m, VatCategory.Taxable, 10.00m, 0m),
+                new VatSummaryModel(0m, VatCategory.Exempt, 20.00m, 0m),
             ],
             ExemptNet = 20.00m,
             ExemptionBasis = "art. 113 ust. 1",
@@ -100,10 +101,61 @@ public sealed class InvoicePdfRendererTests
 
         var text = Text(InvoicePdfRenderer.Render(model, logo: null));
 
-        Assert.Contains("10.00 PLN", text);
-        Assert.Contains("20.00 PLN", text);
-        Assert.Matches(@"0\s+0", text);
-        Assert.Matches(@"zw\s+0", text);
+        Assert.Contains("10.00", text);
+        Assert.Contains("Exempt sales: 20.00 PLN", text);
+        Assert.Matches(@"0 %\s+10\.00", text);
+        Assert.Matches(@"Exempt\s+20\.00", text);
+    }
+
+    [Theory]
+    [InlineData("AZ", "ədəd|kq|q|l|m|m²|saat|gün|dəst|km")]
+    [InlineData("UA", "шт.|кг|г|л|м|м²|год|дн.|компл.|км")]
+    [InlineData("PL", "szt.|kg|g|l|m|m²|godz.|dzień|kpl.|km")]
+    [InlineData("DE", "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km")]
+    [InlineData("US", "pcs|kg|g|l|m|m²|h|day|set|km")]
+    public void Every_unit_prints_as_a_word_and_an_unknown_code_as_it_is(string country, string words)
+    {
+        string[] codes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
+        var labels = InvoiceLabels.For(country);
+
+        Assert.Equal(words.Split('|'), codes.Select(labels.UnitName));
+        Assert.Equal("XYZ", labels.UnitName("XYZ"));
+
+        var text = Text(InvoicePdfRenderer.Render(Model(new DateOnly(2026, 11, 28)) with { Labels = labels }, logo: null));
+        Assert.DoesNotContain("C62", text);
+        Assert.Contains(words.Split('|')[0], text);
+    }
+
+    [Theory]
+    [InlineData("AZ", VatCategory.Exempt, "azad", "ƏDV-dən azad olunan")]
+    [InlineData("AZ", VatCategory.NotSubject, "cəlb olunmur", "ƏDV-yə cəlb olunmayan")]
+    [InlineData("UA", VatCategory.Exempt, "звільн.", "Звільнено від ПДВ")]
+    [InlineData("UA", VatCategory.NotSubject, "не об’єкт", "Не є об’єктом оподаткування ПДВ")]
+    [InlineData("PL", VatCategory.Exempt, "zw", "zw")]
+    [InlineData("PL", VatCategory.NotSubject, "np", "np")]
+    [InlineData("DE", VatCategory.Exempt, "befreit", "Steuerfrei")]
+    [InlineData("DE", VatCategory.NotSubject, "nicht stb.", "Nicht steuerbar")]
+    [InlineData("US", VatCategory.Exempt, "exempt", "Exempt")]
+    [InlineData("US", VatCategory.NotSubject, "not subject", "Not subject to VAT")]
+    public void A_rate_with_no_tax_prints_as_words_by_its_category(string country, VatCategory category, string line, string summary)
+    {
+        var model = Model(new DateOnly(2026, 11, 28)) with
+        {
+            Labels = InvoiceLabels.For(country),
+            Lines = [new InvoiceLineModel(1, "Widget", 3m, "C62", 20.00m, 0m, 60.00m, 0m, category, 0m, 60.00m)],
+            VatSummary = [new VatSummaryModel(0m, category, 60.00m, 0m)],
+        };
+
+        var text = Text(InvoicePdfRenderer.Render(model, logo: null)).ReplaceLineEndings(" ");
+
+        // The line cell may wrap, so its words are looked for one by one; the summary row is wide enough for one line.
+        foreach (var word in line.Split(' '))
+        {
+            Assert.Contains(word, text);
+        }
+
+        Assert.Contains($"{summary} 60.00 0.00", text);
+        Assert.DoesNotContain("0 %", text);
     }
 
     [Fact]
@@ -127,8 +179,7 @@ public sealed class InvoicePdfRendererTests
     {
         var model = Model(saleDate: new DateOnly(2026, 11, 28)) with
         {
-            Title = "KOREKTA",
-            Subtitle = "Credit note",
+            Title = "Credit note",
             Number = "KOR/2026/0001",
             CorrectsNumber = "FV/2026/0001",
         };
@@ -145,12 +196,11 @@ public sealed class InvoicePdfRendererTests
         // 3 × 20.00 lowered to 17.50 credits 3 × 2.50 = 7.50 net and 1.73 VAT.
         var model = Model(saleDate: new DateOnly(2026, 11, 28)) with
         {
-            Title = "KOREKTA",
-            Subtitle = "Credit note (price reduction)",
+            Title = "Credit note (price reduction)",
             Number = "KOR/2026/0002",
             CorrectsNumber = "FV/2026/0001",
-            Lines = [new InvoiceLineModel(1, "Widget", 3m, "C62", 20.00m, 0m, 7.50m, 23m, 1.73m, 9.23m, 17.50m)],
-            VatSummary = [new VatSummaryModel("23", 23m, 7.50m, 1.73m)],
+            Lines = [new InvoiceLineModel(1, "Widget", 3m, "C62", 20.00m, 0m, 7.50m, 23m, VatCategory.Taxable, 1.73m, 9.23m, 17.50m)],
+            VatSummary = [new VatSummaryModel(23m, VatCategory.Taxable, 7.50m, 1.73m)],
             Net = 7.50m,
             Vat = 1.73m,
             Gross = 9.23m,
@@ -172,7 +222,7 @@ public sealed class InvoicePdfRendererTests
     {
         var model = Model(saleDate: new DateOnly(2026, 11, 28)) with
         {
-            Lines = [new InvoiceLineModel(1, "Widget", 1000m, "C62", 10.004m, 0m, 3.00m, 23m, 0.69m, 3.69m, 10.001m)],
+            Lines = [new InvoiceLineModel(1, "Widget", 1000m, "C62", 10.004m, 0m, 3.00m, 23m, VatCategory.Taxable, 0.69m, 3.69m, 10.001m)],
         };
 
         var text = Text(InvoicePdfRenderer.Render(model, logo: null));
@@ -191,10 +241,28 @@ public sealed class InvoicePdfRendererTests
         Assert.DoesNotContain("Due date", text);
     }
 
+    [Fact]
+    public void The_column_heads_repeat_on_every_page_of_a_long_document()
+    {
+        var one = new InvoiceLineModel(1, "Widget", 1m, "C62", 1.00m, 0m, 1.00m, 23m, VatCategory.Taxable, 0.23m, 1.23m);
+        var model = Model(saleDate: new DateOnly(2026, 11, 28)) with
+        {
+            Lines = [.. Enumerable.Range(1, 80).Select(number => one with { LineNo = number })],
+        };
+
+        using var document = PdfDocument.Open(InvoicePdfRenderer.Render(model, logo: null));
+
+        Assert.True(document.NumberOfPages > 1);
+        foreach (var page in document.GetPages().Where(page => page.Text.Contains("Widget", StringComparison.Ordinal)))
+        {
+            Assert.Contains("Unit price", string.Join(' ', page.GetWords().Select(word => word.Text)));
+        }
+    }
+
     private static InvoiceDocumentModel Model(DateOnly saleDate) => Model(saleDate, new DateOnly(2026, 12, 12));
 
     private static InvoiceDocumentModel Model(DateOnly saleDate, DateOnly? dueDate) => new(
-        "FAKTURA VAT",
+        InvoiceLabels.English,
         "Invoice",
         "FV/2026/0001",
         new DateOnly(2026, 11, 28),
@@ -205,8 +273,8 @@ public sealed class InvoicePdfRendererTests
         new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc),
         new DocumentParty("Sprzedawca Łódź sp. z o.o.", "1111111111", ["ul. Prosta 1", "00-001 Warszawa"]),
         new DocumentParty("Acme sp. z o.o.", "1111111111", ["ul. Kijowska 1", "01001 Kyiv", "UA"]),
-        [new InvoiceLineModel(1, "Widżet żółć їжак", 3m, "C62", 20.00m, 0m, 60.00m, 23m, 13.80m, 73.80m)],
-        [new VatSummaryModel("23", 23m, 60.00m, 13.80m)],
+        [new InvoiceLineModel(1, "Widżet żółć їжак", 3m, "C62", 20.00m, 0m, 60.00m, 23m, VatCategory.Taxable, 13.80m, 73.80m)],
+        [new VatSummaryModel(23m, VatCategory.Taxable, 60.00m, 13.80m)],
         60.00m,
         13.80m,
         73.80m,

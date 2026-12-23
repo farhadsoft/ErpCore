@@ -65,6 +65,23 @@ internal sealed class ProductQuery(CatalogDbContext db) : IProductQuery
             row => row.Kind == ProductKind.Service ? ProductKinds.Service : ProductKinds.Goods);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var wanted = ids.Select(id => new ProductId(id)).ToArray();
+        return await db.Products
+            .AsNoTracking()
+            .Where(product => wanted.Contains(product.Id))
+            .ToDictionaryAsync(product => product.Id.Value, product => product.UnitCode, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);

@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { MoveIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons'
+import { ChevronDown, ChevronRight, MoveIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons'
+import { OffLines, useOffLines } from '../components/OffToolbar'
+import { SoonButton } from '../components/Soon'
 import { SelectionDialog, type Search } from '../components/SelectionDialog'
+import { usePhone } from '../components/usePhone'
 import { message, type MessageKey } from '../i18n/locale'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { createGroup, deleteGroup, moveGroup, renameGroup, type Group } from './api'
@@ -13,6 +16,16 @@ import { useFormValidation } from '../components/formValidation'
 
 /** What the panel is asking for: a name (of a new or an existing group), a new parent, or a yes to a delete. */
 type Asking = { kind: 'create' } | { kind: 'rename' | 'move' | 'delete'; group: Group }
+
+/** Keeps the two words of the fold button apart in its accessible name; the flex row draws no gap for it. */
+const WORD_GAP = ' '
+
+/** The writes on the chosen group. */
+const onGroup = [
+  { kind: 'rename', label: 'groups.rename', Icon: PencilIcon },
+  { kind: 'move', label: 'groups.move', Icon: MoveIcon },
+  { kind: 'delete', label: 'groups.delete', Icon: TrashIcon },
+] as const
 
 /**
  * The tree beside a list, with the writes on it for a user who may make them: a new group goes under the selected one, or on
@@ -42,6 +55,11 @@ export function GroupPanel({
   const [name, setName] = useState('')
   const [refused, setRefused] = useState<{ cause: unknown } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [watchActions, offLines] = useOffLines()
+  // On a phone the tree took half of the first screen of a list, so it starts folded under its title (GH #1005).
+  const phone = usePhone()
+  const [open, setOpen] = useState(false)
+  const folded = phone && !open
 
   const current = groups.find((group) => group.id === selected)
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
@@ -83,21 +101,43 @@ export function GroupPanel({
   return (
     <aside className="group-panel">
       <div className="group-head">
-        <h3>{t('groups.title')}</h3>
-        {mayWrite && (
-          <div className="group-actions">
+        <h3>
+          {phone ? (
+            <button
+              type="button"
+              className="group-fold"
+              aria-expanded={open}
+              onClick={() => {
+                setAsking(null)
+                setOpen(!open)
+              }}
+            >
+              {open ? <ChevronDown /> : <ChevronRight />}
+              <span>{t('groups.title')}</span>
+              {WORD_GAP}
+              <span className="muted">{current?.name ?? t('groups.all')}</span>
+            </button>
+          ) : (
+            t('groups.title')
+          )}
+        </h3>
+        {mayWrite && !folded && (
+          <div className="group-actions" ref={watchActions}>
             <button type="button" className="journal-button" disabled={busy} aria-label={t('groups.create')} title={t('groups.create')} onClick={() => ask({ kind: 'create' })}>
               <PlusIcon />
             </button>
-            <button type="button" className="journal-button" disabled={busy || !current} aria-label={t('groups.rename')} title={t('groups.rename')} onClick={() => current && ask({ kind: 'rename', group: current })}>
-              <PencilIcon />
-            </button>
-            <button type="button" className="journal-button" disabled={busy || !current} aria-label={t('groups.move')} title={t('groups.move')} onClick={() => current && ask({ kind: 'move', group: current })}>
-              <MoveIcon />
-            </button>
-            <button type="button" className="journal-button" disabled={busy || !current} aria-label={t('groups.delete')} title={t('groups.delete')} onClick={() => current && ask({ kind: 'delete', group: current })}>
-              <TrashIcon />
-            </button>
+            {onGroup.map(({ kind, label, Icon }) =>
+              // While busy the buttons are simply disabled: there is nothing for the member to do.
+              !current && !busy ? (
+                <SoonButton key={kind} className="journal-button" label={t(label)} reason={t('groups.chooseFirst')}>
+                  <Icon />
+                </SoonButton>
+              ) : (
+                <button key={kind} type="button" className="journal-button" disabled={busy} aria-label={t(label)} title={t(label)} onClick={() => current && ask({ kind, group: current })}>
+                  <Icon />
+                </button>
+              ),
+            )}
           </div>
         )}
       </div>
@@ -127,16 +167,20 @@ export function GroupPanel({
           {refusal.text((refused ?? loadError)!.cause)}
         </p>
       )}
-      <GroupTree
-        groups={groups}
-        selected={selected}
-        onSelect={(id) => {
-          // What was asked or refused was about the group chosen before.
-          setAsking(null)
-          setRefused(null)
-          onSelect(id)
-        }}
-      />
+      {!folded && (
+        <GroupTree
+          groups={groups}
+          selected={selected}
+          onSelect={(id) => {
+            // What was asked or refused was about the group chosen before.
+            setAsking(null)
+            setRefused(null)
+            onSelect(id)
+          }}
+        />
+      )}
+      {/* Below the tree, so choosing a group does not move the rows under the finger (GH #820). */}
+      {!folded && offLines.length > 0 && <OffLines lines={offLines} />}
       {moving && (
         <MoveDialog
           group={moving}

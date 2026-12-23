@@ -39,7 +39,7 @@ internal sealed record DemoProfile(
             "Main warehouse",
             new("Acme Sp. z o.o.", "1111111111"),
             new("Nordic Supply LLC", "2222222222"),
-            "Widget", "Gadget", "Free sample",
+            "Widget", "Gadget", "Accessory",
             new(
                 [new("Baltic Wholesale Sp. z o.o."), new("Mazury Furniture Sp. z o.o."), new("Green Valley Sp. z o.o."), new("Studio Orion Sp. z o.o.")],
                 ["Cable", "Bracket", "Power adapter", "Premium kit"], "Consulting hour",
@@ -54,7 +54,7 @@ internal sealed record DemoProfile(
             "Əsas anbar",
             new("Xəzər Təchizat MMC", "2345678912"),
             new("Şəfəq Logistika MMC", "3456789123"),
-            "Detal", "Cihaz", "Pulsuz nümunə",
+            "Detal", "Cihaz", "Aksesuar",
             new(
                 [new("Bakı Mətbəə MMC"), new("Qafqaz Tekstil MMC"), new("Abşeron Meyvə MMC"), new("Muğan Ticarət MMC")],
                 ["Kabel", "Mötərizə", "Adapter", "Premium dəst"], "Məsləhət saatı",
@@ -69,7 +69,7 @@ internal sealed record DemoProfile(
             "Основний склад",
             new("Калина Постач ТОВ", "76543217"),
             new("Дніпро Логістик ТОВ", "24680133"),
-            "Деталь", "Пристрій", "Безкоштовний зразок",
+            "Деталь", "Пристрій", "Аксесуар",
             new(
                 [new("Карпати Опт ТОВ"), new("Слобожанщина Меблі ТОВ"), new("Зелена Долина ТОВ"), new("Студія Оріон ТОВ")],
                 ["Кабель", "Кронштейн", "Адаптер живлення", "Преміум-набір"], "Година консультації",
@@ -85,7 +85,7 @@ internal sealed record DemoProfile(
             "Hauptlager",
             new("Nordlicht Handels GmbH", "DE234567891"),
             new("Rheintal Logistik GmbH", "DE345678912"),
-            "Bauteil", "Gerät", "Gratismuster",
+            "Bauteil", "Gerät", "Zubehör",
             new(
                 [new("Elbe Großhandel GmbH"), new("Schwarzwald Möbel GmbH"), new("Grüne Aue GmbH"), new("Studio Orion GmbH")],
                 ["Kabel", "Halterung", "Netzteil", "Premium-Set"], "Beratungsstunde",

@@ -160,7 +160,7 @@ describe('every API file reads the same problem', () => {
 
 function Refusal({ cause }: { cause: ProblemError }) {
   const say = useProblemDetail()
-  return <LoadError text={say(cause)} cause={cause} />
+  return <LoadError text={say(cause).text} cause={cause} />
 }
 
 const show = (node: ReactNode) =>
@@ -273,27 +273,36 @@ describe('the reference after a sentence (plan 189 v2, web)', () => {
   const withId = (status: number, code: string | undefined, errors: Record<string, string[]> = {}) =>
     new ProblemError(status, 'Server title.', code, errors, undefined, {}, undefined, ID)
 
-  it('adds [code · id] after the app\'s own sentence for a code, and after the server\'s title with its code once', () => {
+  it('keeps code · id apart from the app\'s own sentence, and says the code once beside the server\'s title (GH #814)', () => {
     const { result } = renderHook(() => ({ title: useProblemTitle(), detail: useProblemDetail() }), { wrapper })
 
     expect(result.current.title(withId(409, 'sales.invoice_posted'))).toBe(`${en['refusal.sales.invoice_posted' as keyof typeof en]} [sales.invoice_posted · ${ID}]`)
     expect(result.current.title(withId(409, 'x.unknown'))).toBe(`Server title. (x.unknown) [${ID}]`)
-    expect(result.current.detail(withId(409, 'x.unknown'))).toBe(`Server title. (x.unknown) [${ID}]`)
+    expect(result.current.detail(withId(409, 'sales.invoice_posted'))).toEqual({ text: en['refusal.sales.invoice_posted' as keyof typeof en], reference: `sales.invoice_posted · ${ID}` })
+    expect(result.current.detail(withId(409, 'x.unknown'))).toEqual({ text: 'Server title. (x.unknown)', reference: ID })
   })
 
   it('adds no reference beside field messages, and none when the answer had no valid id', () => {
     const { result } = renderHook(() => useProblemDetail(), { wrapper })
 
-    expect(result.current(withId(400, 'x.invalid', { '/name': ['Too long.'] }))).toBe('Server title. Too long. (x.invalid)')
-    expect(result.current(new ProblemError(409, 'Server title.', 'x.unknown', {}))).toBe('Server title. (x.unknown)')
+    expect(result.current(withId(400, 'x.invalid', { '/name': ['Too long.'] }))).toEqual({ text: 'Server title. Too long. (x.invalid)' })
+    expect(result.current(new ProblemError(409, 'Server title.', 'x.unknown', {}))).toEqual({ text: 'Server title. (x.unknown)' })
   })
 
   it('words a stock shortage and a 5xx in the app language, and adds the reference to both', () => {
     const { result } = renderHook(() => useProblemDetail(), { wrapper })
     const shortage = new ProblemError(409, 't', 'inventory.insufficient_stock', {}, { productCode: 'P1', productName: 'Pen', available: '1', requested: '2' }, {}, undefined, ID)
 
-    expect(result.current(shortage)).toMatch(new RegExp(`\\[inventory\\.insufficient_stock · ${ID}\\]$`))
-    expect(result.current(withId(500, undefined))).toBe(`${en['problem.generic']} [${ID}]`)
+    expect(result.current(shortage).reference).toBe(`inventory.insufficient_stock · ${ID}`)
+    expect(result.current(shortage).text).not.toContain('[')
+    expect(result.current(withId(500, undefined))).toEqual({ text: en['problem.generic'], reference: ID })
+  })
+
+  it('leaves the brackets out of a shortage whose product has no code (GH #967)', () => {
+    const { result } = renderHook(() => useProblemDetail(), { wrapper })
+    const shortage = new ProblemError(409, 't', 'inventory.insufficient_stock', {}, { productCode: '', productName: 'Pen', available: '1', requested: '2' })
+
+    expect(result.current(shortage).text).toContain('Not enough stock of Pen: 1 available, 2 requested.')
   })
 
   it('adds it on the record page too, a 403 included', () => {

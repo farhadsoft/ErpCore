@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Create and edit product and service records: code, article, group, name, kind, unit of measure and VAT rate. The screenshots were taken in the company "Az Demo Trading MMC" (AZN) with the session of `owner@az-demo.example.com` (Admin); the data is fictitious.
+Create and edit product and service records: code, article, group, name, kind, unit of measure and VAT rate. The screenshots were taken in the demo company "Nümunə Ticarət MMC" (AZN) with the session of `admin@demo.example.com` (Admin); the data is fictitious.
 
-**Language note:** the form, its field labels and most refusal messages follow the **EN / AZ** switch. This page quotes the English screen. A server message with no translation stays English. The screenshots are older and show Azerbaijani field labels.
+**Language note:** the form, its field labels and most refusal messages follow the **EN / AZ** switch. This page quotes the English screen. A server message with no translation stays English. The screenshots show the Azerbaijani screen.
 
 ## Prerequisites
 
@@ -13,19 +13,17 @@ Create and edit product and service records: code, article, group, name, kind, u
 
 ## Steps
 
-1. **Open Sales > Products** (also under Purchases and Warehouse). The product catalog opens with a row of buttons. The screenshots on this page show the earlier layout (old sidebar and a "New" button):
+1. **Open Sales > Products** (also under Purchases and Warehouse). The product catalog opens with a row of buttons.
 
    ![](../img/products/01-list.png)
 
-2. **Press Create** (Ins). The card is headed "New Product". The fields are **Code**, **Article** (optional: the vendor's number, up to 64 characters, need not be unique; the list search finds it; the screenshot below predates this field), **Name**, **Group** (once the company has groups), **Kind** (Goods / Service), **Unit** (Piece, Kilogram, Gram, Litre, Metre, Square metre, Hour, Day, Set, Kilometre), **VAT rate** and **Active**. The card shows them in columns, without section headings. Example: code `MHS-001`, name `Çay dəsti` (tea set), kind Goods, unit Piece, VAT rate `18`, Active checked:
+2. **Press Create** (Ins). The card is headed "New Product". The fields are **Code**, **Article** (optional: the vendor's number, up to 64 characters, need not be unique; the list search finds it), **Name**, **Group** (once the company has groups), **Kind** (Goods / Service), **Unit** (Piece, Kilogram, Gram, Litre, Metre, Square metre, Hour, Day, Set, Kilometre), **VAT rate** and **Active**. The card shows them in columns, without section headings. Example: code `MHS-001`, name `Çay dəsti` (tea set), kind Goods, unit Piece, VAT rate "ƏDV 18%" (VAT 18%), Active checked:
 
    ![](../img/products/02-form.png)
 
-3. **The wrong-VAT check.** If you enter `19` in an AZ company and press "Save", an error appears next to the field: "The VAT rate is not valid." (19% is Germany's rate; the screenshot is older and shows the server's longer message):
+3. **The VAT rate is a list** of the rates your company offers; you cannot type one. A new product starts on the company's **default** rate. A new company has none yet, so the box opens empty: choose one in **Settings > Company**, on the **Tax** tab.
 
-   ![](../img/products/03-validation-error.png)
-
-4. **Change the rate to `18` and press "Save and close".** The product appears in the list (**Save** alone saves and stays on the card):
+4. **Check the rate and press "Save and close".** The product appears in the list (**Save** alone saves and stays on the card):
 
    ![](../img/products/04-saved.png)
 
@@ -58,11 +56,11 @@ These buttons need the `catalog.write` permission.
 
 To put a product into a group, open it, choose **Group** and press **Save**; **No group** takes it out. A new product starts in the group being browsed.
 
-Where a document asks for a product, the selection window (opened by the button beside the field) shows the same tree: press a group, then search inside it.
+Where a document asks for a product, the selection window (opened by the button beside the field) shows the same tree: press a group, then search inside it. On an invoice or order line, while you type, the short list under the field shows code, name and unit. A typed product is chosen only when it is the whole name or code.
 
 ## The list buttons
 
-Above the list are **Create** (Ins), **Copy** (F9), **Open** (F2) and **Mark for deletion** (Del). The last three need a selected row, whose name is shown beside them ("Selected: …"). Marking asks for confirmation first; removing the mark does not.
+Above the list are **Create** (Ins), **Copy** (F9), **Open** (F2) and **Mark for deletion** (Del). The last three need a selected row, whose name is shown beside them ("Selected: …"). Marking asks for confirmation first; removing the mark does not. Without `catalog.write` the list has no **Create**, **Copy** or **Mark for deletion**, and the card opens read only, with no **Save**, **Copy** or **Add price**.
 
 ## Search the list
 
@@ -90,13 +88,14 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 | `catalog.group_cycle` (422) | "A group cannot be moved under itself or its subgroups." | Choose another place. |
 | `catalog.group_too_deep` (422) | "Groups go at most 5 levels deep." | Put the group higher up. |
 | `catalog.group_stale` (409) | "The group changed since it was loaded; try again." | Someone else changed the group; repeat the action. |
-| (form) | "required" next to the field | A required field is empty. |
+| (form) | "Name: is required" (the field's name, then "is required"), above the fields | A required field is empty. |
+| (form) | "Kind: choose Goods or Service" | Neither **Goods** nor **Service** is chosen. |
 | `metadata.record_stale` (409) | "Your changes were not saved." and, below it, "The record changed since it was loaded; reload and save again." | Someone else changed the record; refresh with "Reload". If you typed anything, "Reload" asks first. |
 | 403 `metadata.forbidden` | "You do not have permission for this; ask an administrator." | The `catalog.write` permission is missing. |
 
 **Refusals in your language (PR #436):** a missing permission reads "You do not have permission for this; ask an administrator." The message beside a wrong field is translated, for example "At most 64 characters."
 
-**Permission example — the Sales role.** The demo company's user `sales@demo.example.com` (Sales role) can read the product list but cannot save: the `catalog.write` permission is missing, the save request returns 403 and the screen shows "You do not have permission for this; ask an administrator." (the screenshot is older and shows "Forbidden"):
+**Permission example — the Sales role.** The demo company's user `sales@demo.example.com` (Sales role) can read the product list but not change it: the `catalog.write` permission is missing. The list offers no **Create**, **Copy** or **Mark for deletion**, the card opens read only, and the server refuses a write with 403. The picture below was taken before these buttons were removed:
 
 ![](../img/permissions/02-sales-records.png)
 
@@ -105,4 +104,4 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 - [partners.md](partners.md) — customers and suppliers
 - [studio.md](studio.md) — custom fields on the product form
 - [reports.md](reports.md) — the sales and stock reports
-- [not-yet-on-screen.md](not-yet-on-screen.md) — price lists, barcodes (API)
+- [not-yet-on-screen.md](not-yet-on-screen.md) — barcodes (API)

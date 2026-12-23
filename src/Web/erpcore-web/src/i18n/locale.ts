@@ -48,6 +48,23 @@ export function storeLocale(locale: Locale, storage: Storage = localStorage): vo
   }
 }
 
+/** The language just picked on the sign-in page, left by the server for the app to read once (`PageText.cs`). */
+const PICKED_COOKIE = 'erpcore.lang.picked'
+
+/**
+ * A language picked on the sign-in page becomes the choice kept on this device (GH #815). It is taken once: a later switch in the
+ * app is the newer choice and nothing from the sign-in page overrides it. Null when nothing offered was picked.
+ */
+export function takePickedLocale(storage?: Storage): Locale | null {
+  const found = document.cookie.split('; ').find((entry) => entry.startsWith(`${PICKED_COOKIE}=`))
+  if (!found) return null
+
+  document.cookie = `${PICKED_COOKIE}=; Max-Age=0; Path=/`
+  const picked = supported(found.slice(PICKED_COOKIE.length + 1))
+  if (picked) storeLocale(picked, storage)
+  return picked
+}
+
 /** Every message the app ships, taken from the English table: a key that is not there does not compile. */
 export type MessageKey = keyof typeof en
 

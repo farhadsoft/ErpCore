@@ -7,10 +7,11 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDateTime } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { PeriodPopover } from '../journal/JournalFilters'
-import { ALL_TIME, periodRange, type PeriodChoice, type PeriodRange } from '../journal/period'
+import { ALL_TIME, type PeriodChoice, type PeriodRange } from '../journal/period'
 import { useGrowingList, useReason } from '../journal/useJournal'
 import { exportAuditEntries, listAuditEntries, listMembers, type AuditEntry, type AuditFilter, type Member } from './api'
 import { fieldName, recordTypeLabels, recordTypeName, storedRecordType } from './names'
+import { usePeriodRange } from '../today'
 
 /**
  * The actions the company's log records; another one still shows in the list, under its own name. Failed sign-ins and lockouts know no
@@ -84,7 +85,7 @@ export function AuditLog() {
   const [current, setCurrent] = useState<string | null>(null)
   const typesId = useId()
 
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
   const backwards = range.from !== null && range.to !== null && range.from > range.to
   const filter = toFilter(applied, range)
   const filtered = Object.values(filter).some(Boolean)

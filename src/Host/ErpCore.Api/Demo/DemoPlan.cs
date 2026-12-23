@@ -12,7 +12,7 @@ internal static class DemoPlan
     /// <summary>The invoice and order codes: the first three are the seed's original products, the rest are new.</summary>
     public const string Widget = "WIDGET";
     public const string Gadget = "GADGET";
-    public const string Sample = "SAMPLE";
+    public const string Sample = "ACCESSORY";
     public const string Cable = "CABLE";
     public const string Bracket = "BRACKET";
     public const string Adapter = "ADAPTER";

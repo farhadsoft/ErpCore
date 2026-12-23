@@ -2,14 +2,19 @@ import type { KeyboardEvent } from 'react'
 
 /**
  * Arrow-key movement inside a row or column of buttons: the arrows, Home and End move focus between the container's buttons
- * (enabled or `aria-disabled`, so a "Tezliklə" item stays reachable); Tab and Enter keep their native meaning.
+ * (enabled or `aria-disabled`, so an off button with its reason stays reachable); Tab and Enter keep their native meaning.
  */
-export function moveFocus(event: KeyboardEvent<HTMLElement>, orientation: 'horizontal' | 'vertical'): void {
+export function moveFocus(
+  event: KeyboardEvent<HTMLElement>,
+  orientation: 'horizontal' | 'vertical',
+  // Which buttons take part; one hidden from screen readers is for the mouse only.
+  selector = 'button:not([aria-hidden="true"])',
+): void {
   const previous = orientation === 'horizontal' ? 'ArrowLeft' : 'ArrowUp'
   const next = orientation === 'horizontal' ? 'ArrowRight' : 'ArrowDown'
   if (event.key !== previous && event.key !== next && event.key !== 'Home' && event.key !== 'End') return
 
-  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'))
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(selector))
   const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
   if (index < 0) return
 

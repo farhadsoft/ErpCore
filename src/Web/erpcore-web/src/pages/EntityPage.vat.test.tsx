@@ -49,6 +49,7 @@ function stub(options: { vatRates?: unknown; heldRate?: string; rates?: unknown 
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       const method = init?.method ?? 'GET'
       if (method !== 'GET') {
@@ -148,5 +149,13 @@ describe('the product form VAT rate', () => {
     const box = (await screen.findByLabelText(/ƏDV dərəcəsi/)) as HTMLInputElement
     expect(box.tagName).toBe('INPUT')
     expect(box.value).toBe('STD')
+  })
+
+  it('names each rate in the product list, a turned-off one too, and never shows the code', async () => {
+    stub({ heldRate: 'OLD' })
+    renderPage()
+
+    expect(await screen.findByText('Old · 12%')).toBeTruthy()
+    expect(screen.queryByText('OLD')).toBeNull()
   })
 })

@@ -1,14 +1,18 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
-import { SoonButton } from '../components/Soon'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { moveFocus } from '../components/arrowKeys'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { usePhone } from '../components/usePhone'
+import { can } from '../auth/session'
 import { saveBlob } from '../download'
 import { message } from '../i18n/locale'
+import { normalizeDecimal } from '../metadata/fields'
 import { MarkConfirm } from '../journal/MarkConfirm'
 import { PostConfirm } from '../journal/PostConfirm'
+import type { PostedLines } from '../journal/PostLines'
 import { useMemberNames } from '../journal/useMemberNames'
 import { useRecordNames } from '../metadata/useRecordNames'
 import {
@@ -29,25 +33,35 @@ import { AvailabilityWarning } from './AvailabilityWarning'
 import { CommentField } from './CommentField'
 import { ConfirmDialog, type ConfirmDetail } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
-import { CreateFromMenu } from './CreateFromMenu'
 import { CreditNoteForm } from './CreditNoteForm'
-import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
+import { DocumentHeading, useDocumentKeys } from './DocumentChrome'
 import { DocumentLines, DocumentTotals, sharedPercent } from './DocumentLines'
 import { DocumentStructureDialog } from './DocumentStructureDialog'
+import { InvoiceToolbar } from './InvoiceToolbar'
 import { MovementsDialog } from './MovementsDialog'
 import { PaymentDialog } from './PaymentDialog'
+import { PaymentStateLine, usePaymentState } from './PaymentState'
 import { ReferenceSelect } from './ReferenceSelect'
+import { postRefusal } from './postRefusal'
+import { refusedAt, refusedLine, type Refused } from './refusedAt'
 import {
   blankDraft,
   draftOf,
   inputOf,
+  isBlankLine,
   missingFields,
   snapshot,
+  unitOfLine,
   type Draft,
   type LineDraft,
 } from './draft'
+import { useCompanyToday } from '../today'
 import { FIELD_LABELS } from './fieldLabels'
+import { PdfScreen } from './PdfScreen'
+import { PendingField } from './PendingField'
 import { useFailureText } from './useFailureText'
+import { ProblemText } from '../components/ProblemText'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { usePreview } from './usePreview'
 import { WarehouseSelect } from './WarehouseSelect'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
@@ -161,22 +175,43 @@ function InvoiceEditor({
   const [draft, setDraft] = useState<Draft>(() => (initial ? draftOf(initial) : copyOf ? draftOf(copyOf, false) : blankDraft()))
   // The values as last saved; a copy starts unsaved, so it counts as changed from the first moment.
   const [saved, setSaved] = useState<string>(() => (initial ? snapshot(draftOf(initial)) : snapshot(blankDraft())))
+  // A new invoice or a copy gets the company's date when the server answers: a typed date stays, and the form is not marked changed.
+  useCompanyToday((today) => {
+    if (initial || !today) return
+    setDraft((current) => ({ ...current, issueDate: current.issueDate || today, saleDate: current.saleDate || today }))
+    setSaved((current) => (current === snapshot(blankDraft()) ? snapshot(blankDraft(today)) : current))
+  })
   const [tab, setTab] = useState<Tab>('products')
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Said | null>(null)
+  const [refused, setRefused] = useState<Refused | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
   const [keys] = useState(() => new ActionKeys())
   const [panel, setPanel] = useState<null | 'payment' | 'movements' | 'creditNote' | 'structure'>(startPanel ?? null)
+  /** The PDF a phone has open over the form (GH #895): the posted document's, or the draft's preview. */
+  const [showing, setShowing] = useState<null | 'posted' | 'draft'>(null)
+  const phone = usePhone()
 
   const readOnly = detail !== null && (detail.status === 'posted' || detail.kind === 'credit_note')
   const changed = snapshot(draft) !== saved
   useUnsavedChanges(changed && !readOnly)
   const posted = detail?.status === 'posted'
+  const { user } = useAuth()
+  // Counts the payments recorded here, so the line under the totals asks again.
+  const [payments, setPayments] = useState(0)
+  // A credit note owes nothing of its own, and payments are a permission of their own.
+  const paymentState = usePaymentState(
+    posted && detail.kind === 'invoice' && can(user, 'payments.read') ? detail.id : null,
+    payments,
+  )
   // A saved credit note cannot be changed, but its draft is still posted from here.
   const creditDraft = detail?.kind === 'credit_note' && !posted
-  const lockedReason = intl.formatMessage(message(creditDraft ? 'form.readonly.creditDraft' : 'form.readonly'))
+  // A member who cannot make a credit note is told who can (GH #1005).
+  const lockedReason = intl.formatMessage(
+    message(creditDraft ? 'form.readonly.creditDraft' : can(user, 'sales.credit') ? 'form.readonly' : 'form.readonly.noCredit'),
+  )
   const marked = detail?.status === 'draft' && detail.markedForDeletion === true
   // A stored, unchanged document shows its own amounts; anything typed since is priced by the server.
   const live = !readOnly && (detail === null || changed)
@@ -199,19 +234,21 @@ function InvoiceEditor({
 
   function edit(patch: Partial<Draft>) {
     setNotice(null)
+    setRefused(null)
     setDraft((current) => ({ ...current, ...patch }))
   }
 
   // A draft carries no buyer name (it is written at posting), so a reopened one is looked up.
   const names = useRecordNames('customer', draft.customerLabel === '' ? [draft.customerId] : [])
 
-  function show(next: InvoiceDetail) {
+  function show(next: InvoiceDetail): Draft {
     setDetail(next)
     const fresh = draftOf(next)
     // The name already on screen stays while the customer is the same.
     if (fresh.customerLabel === '' && fresh.customerId === draft.customerId) fresh.customerLabel = draft.customerLabel
     setDraft(fresh)
     setSaved(snapshot(fresh))
+    return fresh
   }
 
   /** Names what is missing before anything is sent; true when the draft can be saved. */
@@ -223,7 +260,7 @@ function InvoiceEditor({
       return gap.line === undefined ? field : intl.formatMessage(message('form.required.line'), { field, line: gap.line })
     })
     setNotice(null)
-    setError(intl.formatMessage(message('form.required'), { fields: fields.join(', ') }))
+    setError({ text: intl.formatMessage(message('form.required'), { fields: fields.join(', ') }) })
     return false
   }
 
@@ -235,24 +272,31 @@ function InvoiceEditor({
   }
 
   /** Writes the form: a create (POST) for a new draft, an update (PUT with the version) for a stored one. */
-  async function save(): Promise<InvoiceDetail> {
+  async function save(): Promise<{ next: InvoiceDetail; shown: Draft }> {
     const input = inputOf(draft, detail?.version)
     const next = detail
       ? await updateInvoice(detail.id, input)
       : await keys.run(`create:${JSON.stringify(input)}`, (key) => createInvoice(input, key))
-    show(next)
-    return next
+    return { next, shown: show(next) }
+  }
+
+  /** A refused save: the message, and the mark on what it points at. */
+  function saveRefused(cause: unknown) {
+    const at = refusedAt(cause, draft)
+    setRefused(at)
+    setError(inSentence(reason(cause), (said) => saveFailure(intl, said, refusedLine(at))))
   }
 
   async function onSave() {
     setError(null)
+    setRefused(null)
     if (!complete()) return
     setBusy(true)
     try {
       await save()
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
-      setError(saveFailure(intl, reason(cause)))
+      saveRefused(cause)
     } finally {
       setBusy(false)
     }
@@ -261,13 +305,16 @@ function InvoiceEditor({
   async function onPost(close: boolean) {
     setConfirm(null)
     setError(null)
+    setRefused(null)
     if ((!detail || changed) && !complete()) return
     setBusy(true)
     let target: InvoiceDetail | null = detail
+    // The rows on screen, which the answer to a save replaces.
+    let shown = draft
     try {
-      if (!target || changed) target = await save()
+      if (!target || changed) ({ next: target, shown } = await save())
     } catch (cause) {
-      setError(saveFailure(intl, reason(cause)))
+      saveRefused(cause)
       setBusy(false)
       return
     }
@@ -275,7 +322,9 @@ function InvoiceEditor({
     try {
       await keys.run(`post:${id}:${version}`, (key) => postInvoice(id, key))
     } catch (cause) {
-      setError(intl.formatMessage(message('form.postError'), { reason: reason(cause) }))
+      const { said, refused } = postRefusal(intl, reason, cause, shown)
+      setRefused(refused)
+      setError(said)
       setBusy(false)
       return
     }
@@ -288,7 +337,7 @@ function InvoiceEditor({
     try {
       show(await getInvoice(id))
     } catch (cause) {
-      setError(intl.formatMessage(message('form.loadFailed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('form.loadFailed'), { reason: said })))
     } finally {
       setBusy(false)
     }
@@ -303,14 +352,14 @@ function InvoiceEditor({
     try {
       await markInvoice(detail.id, value)
     } catch (cause) {
-      setError(intl.formatMessage(message('journal.mark.failed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('journal.mark.failed'), { reason: said })))
       setBusy(false)
       return
     }
     try {
       show(await getInvoice(detail.id))
     } catch (cause) {
-      setError(intl.formatMessage(message('form.loadFailed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('form.loadFailed'), { reason: said })))
     } finally {
       setBusy(false)
     }
@@ -318,13 +367,18 @@ function InvoiceEditor({
 
   async function onPrint() {
     if (!detail) return
+    if (phone) {
+      setError(null)
+      setShowing('posted')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
       const pdf = await downloadInvoicePdf(detail)
       saveBlob(pdf.blob, pdf.fileName)
     } catch (cause) {
-      setError(intl.formatMessage(message('sales.pdf.failed'), { number: detail.number ?? missing, reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('sales.pdf.failed'), { number: detail.number ?? missing, reason: said })))
     } finally {
       setBusy(false)
     }
@@ -332,13 +386,18 @@ function InvoiceEditor({
 
   async function onPreview() {
     if (!detail) return
+    if (phone) {
+      setError(null)
+      setShowing('draft')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
       const pdf = await downloadDraftPreview(detail)
       saveBlob(pdf.blob, pdf.fileName)
     } catch (cause) {
-      setError(intl.formatMessage(message('form.previewError'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('form.previewError'), { reason: said })))
     } finally {
       setBusy(false)
     }
@@ -360,7 +419,7 @@ function InvoiceEditor({
   const amounts = (line: LineDraft) => (live ? (preview.priced?.lines.get(line.key) ?? null) : line.server)
   const totals = live ? preview.priced : detail
   const currency = (live ? preview.priced?.currency : detail?.currency) ?? null
-  /** What the questions about this document (post, mark) say it is about. */
+  /** What the question about a mark says it is about; the post question takes its first rows too. */
   const facts: ConfirmDetail[] = [
     [intl.formatMessage(message('confirm.detail.document')), title],
     [intl.formatMessage(message('confirm.detail.date')), formatDate(draft.issueDate, format)],
@@ -370,16 +429,39 @@ function InvoiceEditor({
       totals && currency ? <MoneyText amount={totals.gross} currency={currency} /> : null,
     ],
   ]
+  // A price change moves no goods: its question names no warehouse and adds up no quantity (GH #968).
+  const priceChange = detail?.kind === 'credit_note' && detail.creditKind === 'price'
+  /** The question before posting: the warehouse, then every line that will be saved. The amount stands under the lines. */
+  const postFacts: ConfirmDetail[] = [
+    ...facts.slice(0, -1),
+    [
+      intl.formatMessage(message('form.field.warehouse')),
+      priceChange ? null : warehouses.find((warehouse) => warehouse.id === draft.warehouseId)?.name,
+    ],
+  ]
+  const postLines = (): PostedLines => ({
+    lines: draft.lines
+      .filter((line) => !isBlankLine(line))
+      .map((line) => ({
+        key: line.key,
+        name: line.productLabel,
+        code: null,
+        unit: unitOfLine(line),
+        quantity: normalizeDecimal(line.quantity.trim()),
+        newPrice: line.server?.newUnitPrice ?? undefined,
+        amount: amounts(line)?.gross ?? null,
+      })),
+    sale: { currency, total: totals?.gross ?? null, priceChange },
+  })
   const markedReason = intl.formatMessage(message('journal.reason.markedNoPost'))
   const status = posted ? 'posted' : marked ? 'marked' : 'draft'
   const statusText = intl.formatMessage(message(posted ? 'sales.status.posted' : marked ? 'journal.marked' : 'sales.status.draft'))
-  const postOff = posted ? lockedReason : marked ? markedReason : null
+  const onlyDraft = intl.formatMessage(message('journal.reason.onlyDraft'))
+  const postFirst = intl.formatMessage(message('journal.reason.postFirst'))
+  const saveFirst = intl.formatMessage(message('structure.saveFirst'))
+  const postOff = posted ? onlyDraft : marked ? markedReason : null
   // A mark is set on the stored document, so unsaved changes would be lost with the reload after it.
-  const markOff = posted
-    ? intl.formatMessage(message('journal.reason.markDraftOnly'))
-    : !detail || changed
-      ? intl.formatMessage(message('structure.saveFirst'))
-      : null
+  const markOff = posted ? onlyDraft : !detail || changed ? saveFirst : null
   const members = useMemberNames(detail?.createdBy != null)
   const responsible = detail?.createdBy ? members.get(detail.createdBy) : undefined
   const orderId = detail?.orderId ?? null
@@ -404,7 +486,9 @@ function InvoiceEditor({
   )
 
   if (panel === 'creditNote' && detail) {
-    return <CreditNoteForm invoice={detail} keys={keys} onBack={() => setPanel(null)} onCreated={onOpen} />
+    // A return started from the Returns list has no invoice to go back to: closing it closes this form too (GH #819).
+    const back = startPanel === 'creditNote' ? onClose : () => setPanel(null)
+    return <CreditNoteForm invoice={detail} keys={keys} onBack={back} onCreated={onOpen} />
   }
 
   return (
@@ -415,91 +499,78 @@ function InvoiceEditor({
         status={{ state: status, text: statusText }}
         unsaved={changed && !readOnly}
       />
+      {/* The phone shows the line here, under the status; a wide screen shows it under the totals. The stylesheet hides one. */}
+      {paymentState && (
+        <p className="paid-line paid-line-top">
+          <PaymentStateLine state={paymentState} />
+        </p>
+      )}
 
-      <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
-        <span className="document-primary">
-          <FormButton
-            text={intl.formatMessage(message('form.action.postClose'))}
-            shortcut="postClose"
-            primary
-            offReason={postOff}
-            busy={busy}
-            onClick={() => ask('postClose')}
-          />
-          <FormButton
-            text={intl.formatMessage(message('form.action.save'))}
-            shortcut="save"
-            offReason={readOnly ? lockedReason : null}
-            busy={busy}
-            onClick={() => void onSave()}
-          />
-        </span>
-        <FormButton text={intl.formatMessage(message('journal.action.post'))} offReason={postOff} busy={busy} onClick={() => ask('post')} />
-        <span className="journal-separator" aria-hidden="true" />
-        <FormButton
-          text={intl.formatMessage(message('form.action.print'))}
-          offReason={posted ? null : intl.formatMessage(message('form.action.printFirst'))}
-          busy={busy}
-          onClick={() => void onPrint()}
-        />
-        {!posted && (
-          <FormButton
-            text={intl.formatMessage(message('form.action.preview'))}
-            offReason={detail && !changed ? null : intl.formatMessage(message('form.action.previewSave'))}
-            busy={busy}
-            onClick={() => void onPreview()}
-          />
-        )}
-        <FormButton
-          text={intl.formatMessage(message(marked ? 'journal.action.unmark' : 'journal.action.markDeleted'))}
-          offReason={markOff}
-          busy={busy}
-          onClick={() => (marked ? void onMark(false) : setConfirm('mark'))}
-        />
-        <span className="journal-toolbar-end">
-          <CreateFromMenu
-            offReason={
-              !posted
-                ? intl.formatMessage(message('form.action.printFirst'))
-                : detail.kind === 'credit_note'
-                  ? intl.formatMessage(message('form.basedOn.nothing'))
-                  : null
-            }
-            items={[
-              { id: 'payment', label: 'payment.title', onChoose: () => setPanel('payment') },
-              { id: 'creditNote', label: 'form.basedOn.creditNote', onChoose: () => setPanel('creditNote') },
-            ]}
-          />
-          {detail ? (
-            <button type="button" className="journal-button" onClick={() => setPanel('structure')}>
-              {intl.formatMessage(message('structure.title'))}
-            </button>
-          ) : (
-            <SoonButton className="journal-button" reason={intl.formatMessage(message('structure.saveFirst'))}>
-              {intl.formatMessage(message('structure.title'))}
-            </SoonButton>
-          )}
-          {posted ? (
-            <button type="button" className="journal-button" onClick={() => setPanel('movements')}>
-              {intl.formatMessage(message('form.action.more'))}
-            </button>
-          ) : (
-            <SoonButton className="journal-button" reason={intl.formatMessage(message('form.movements.draft'))}>
-              {intl.formatMessage(message('form.action.more'))}
-            </SoonButton>
-          )}
-          <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={leave} />
-        </span>
-      </div>
+      <InvoiceToolbar
+        title={title}
+        busy={busy}
+        posted={posted}
+        marked={marked}
+        off={{
+          post: postOff,
+          save: posted ? onlyDraft : readOnly ? lockedReason : null,
+          print: posted ? null : postFirst,
+          preview: detail && !changed ? null : saveFirst,
+          mark: markOff,
+          create: !posted
+            ? postFirst
+            : detail.kind === 'credit_note'
+              ? intl.formatMessage(message('form.basedOn.nothing'))
+              : null,
+          structure: detail ? null : saveFirst,
+          movements: posted ? null : postFirst,
+        }}
+        // Only what the member's rights allow: the server refuses the rest on saving (GH #919).
+        createItems={[
+          ...(can(user, 'payments.write')
+            ? [{ id: 'payment', label: 'payment.title' as const, onChoose: () => setPanel('payment') }]
+            : []),
+          ...(can(user, 'sales.credit')
+            ? [{ id: 'creditNote', label: 'form.basedOn.creditNote' as const, onChoose: () => setPanel('creditNote') }]
+            : []),
+        ]}
+        onPostClose={() => ask('postClose')}
+        onPost={() => ask('post')}
+        onSave={() => void onSave()}
+        onPrint={() => void onPrint()}
+        onPreview={() => void onPreview()}
+        onMark={() => (marked ? void onMark(false) : setConfirm('mark'))}
+        onStructure={() => setPanel('structure')}
+        onMovements={() => setPanel('movements')}
+        onClose={leave}
+      />
 
       {confirm === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setConfirm(null)} />}
       {confirm === 'openOrder' && orderId && (
         <LeaveDialog onLeave={() => onOpenOrder?.(orderId)} onStay={() => setConfirm(null)} />
       )}
+      {showing && detail && (
+        <PdfScreen
+          title={title}
+          sendable={showing === 'posted'}
+          load={(signal) => (showing === 'posted' ? downloadInvoicePdf(detail, signal) : downloadDraftPreview(detail, signal))}
+          failureText={(cause) => (
+            <ProblemText
+              said={inSentence(reason(cause), (said) =>
+                showing === 'posted'
+                  ? intl.formatMessage(message('sales.pdf.failed'), { number: detail.number ?? missing, reason: said })
+                  : intl.formatMessage(message('form.previewError'), { reason: said }),
+              )}
+            />
+          )}
+          onClose={() => setShowing(null)}
+        />
+      )}
       {confirm === 'mark' && <MarkConfirm details={facts} onConfirm={() => void onMark(true)} onCancel={() => setConfirm(null)} />}
       {(confirm === 'post' || confirm === 'postClose') && (
         <PostConfirm
-          details={facts}
+          details={postFacts}
+          lines={postLines()}
           consequence="journal.post.confirm"
           onConfirm={() => void onPost(confirm === 'postClose')}
           onCancel={() => setConfirm(null)}
@@ -508,7 +579,7 @@ function InvoiceEditor({
       {error && (
         <ConfirmDialog
           title={intl.formatMessage(message('dialog.error'))}
-          message={error}
+          message={<ProblemText said={error} />}
           cancelLabel={intl.formatMessage(message('dialog.ok'))}
           onCancel={() => setError(null)}
         />
@@ -518,18 +589,30 @@ function InvoiceEditor({
           {notice}
         </p>
       )}
-      {readOnly && <LockedNotice>{lockedReason}</LockedNotice>}
+      {/* A posted credit note is corrected by nothing of its own, so it says nothing about a correction. */}
+      {readOnly && !(posted && detail.kind === 'credit_note') && <LockedNotice>{lockedReason}</LockedNotice>}
       {/* The server compares the stored draft, so the warning waits while what is on screen differs from it. */}
       {detail && detail.kind === 'invoice' && detail.status === 'draft' && !changed && (
-        <AvailabilityWarning invoiceId={detail.id} />
+        <AvailabilityWarning
+          invoiceId={detail.id}
+          unitOf={(productId) => {
+            const line = draft.lines.find((row) => row.productId === productId)
+            return line ? unitOfLine(line) : null
+          }}
+        />
       )}
       {panel === 'payment' && detail && (
         <PaymentDialog
           invoiceId={detail.id}
           keys={keys}
-          onClose={() => setPanel(null)}
+          // A lost or refused answer can leave the balance old (the money arrived, or someone else paid): read it again.
+          onClose={() => {
+            setPanel(null)
+            setPayments((previous) => previous + 1)
+          }}
           onPaid={() => {
             setPanel(null)
+            setPayments((previous) => previous + 1)
             setNotice(intl.formatMessage(message('payment.saved')))
           }}
         />
@@ -550,12 +633,16 @@ function InvoiceEditor({
 
       {/* What is on its way replaces the draft when it is answered, so nothing is edited meanwhile. The tabs stay usable. */}
       <fieldset className="form-body" disabled={busy}>
-        <div className="document-fields">
-          <label>
-            {intl.formatMessage(message('form.field.number'))}
-            <input type="text" readOnly value={detail?.number ?? missing} />
-          </label>
-          <label>
+        <div className="document-fields invoice-header">
+          {!detail || detail.status === 'draft' ? (
+            <PendingField className="field-number" label={intl.formatMessage(message('form.field.number'))} />
+          ) : (
+            <label className="field-number">
+              {intl.formatMessage(message('form.field.number'))}
+              <input type="text" readOnly value={detail.number ?? missing} />
+            </label>
+          )}
+          <label className="field-wide">
             {intl.formatMessage(message('form.field.customer'))}
             <ReferenceSelect
               entity="customer"
@@ -568,7 +655,12 @@ function InvoiceEditor({
           </label>
           <label>
             {intl.formatMessage(message('form.field.issueDate'))}
-            <input type="date" value={draft.issueDate} disabled={readOnly} onChange={(event) => edit({ issueDate: event.target.value })} />
+            <input
+              type="date"
+              value={draft.issueDate}
+              disabled={readOnly}
+              aria-invalid={refused?.field === 'date' || undefined}
+              onChange={(event) => edit({ issueDate: event.target.value })} />
           </label>
           <label>
             {intl.formatMessage(message('form.field.warehouse'))}
@@ -609,7 +701,7 @@ function InvoiceEditor({
             </label>
           )}
           {responsible && (
-            <label>
+            <label className="field-wide">
               {intl.formatMessage(message('form.field.responsible'))}
               <input type="text" readOnly value={responsible} />
             </label>
@@ -643,6 +735,7 @@ function InvoiceEditor({
               totals={totals}
               currency={currency}
               readOnly={readOnly}
+              refused={refused}
               onChange={(lines) => edit({ lines })}
             />
           </div>
@@ -674,11 +767,20 @@ function InvoiceEditor({
             <CommentField value={draft.comment} disabled={readOnly} onChange={(comment) => edit({ comment })} />
           </fieldset>
         )}
-        <DocumentTotals totals={totals} currency={currency} vatPercent={sharedPercent(draft.lines, amounts)} />
+        <DocumentTotals totals={totals} currency={currency} vatPercent={sharedPercent(draft.lines, amounts)}>
+          {paymentState && (
+            <>
+              <dt className="paid-term">{intl.formatMessage(message('payment.state.label'))}</dt>
+              <dd className="paid-line">
+                <PaymentStateLine state={paymentState} />
+              </dd>
+            </>
+          )}
+        </DocumentTotals>
       </div>
       {preview.failure && (
         <p role="status" className="muted">
-          {intl.formatMessage(message('form.preview.failed'), { reason: preview.failure })}
+          <ProblemText said={inSentence(preview.failure, (said) => intl.formatMessage(message('form.preview.failed'), { reason: said }))} />
         </p>
       )}
     </section>

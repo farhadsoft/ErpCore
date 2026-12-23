@@ -49,6 +49,7 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         var goods = rows.Single(row => Amount(row, "net") == 40.00m);
         Assert.Equal("Widget", goods.GetProperty("label").GetString());
         Assert.Equal(2m, Amount(goods, "quantity"));
+        Assert.Equal("C62", goods.GetProperty("unit").GetString());
 
         var service = rows.Single(row => Amount(row, "net") == 10.00m);
         Assert.Equal(1m, Amount(service, "quantity"));

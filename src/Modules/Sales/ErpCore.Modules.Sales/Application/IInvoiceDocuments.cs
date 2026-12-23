@@ -10,7 +10,7 @@ internal interface IInvoiceDocuments
 {
     Task<Result<InvoiceFile>> GetPdfAsync(Guid invoiceId, CancellationToken cancellationToken);
 
-    /// <summary>A draft rendered in the posted layout with a QARALAMA watermark and no number; fresh each call, never stored.</summary>
+    /// <summary>A draft rendered in the posted layout with a draft watermark and no number; fresh each call, never stored.</summary>
     Task<Result<InvoiceFile>> GetDraftPreviewAsync(Guid invoiceId, CancellationToken cancellationToken);
 }
 

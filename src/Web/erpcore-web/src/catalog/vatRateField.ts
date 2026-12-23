@@ -25,12 +25,9 @@ export function useVatRates(enabled: boolean): VatRate[] | 'failed' | null {
 }
 
 /** The code a new product starts with: the company's standard rate, when that one is on. */
-export function defaultVatRate(rates: VatRate[], today = todayUtc()): string | undefined {
+export function defaultVatRate(rates: VatRate[], today: string): string | undefined {
   return rates.find((rate) => offeredOn(rate, today) && rate.isDefault)?.code
 }
-
-/** Today's date in UTC, as the server reads it; around midnight local time that can be the day before or after the user's own. */
-const todayUtc = () => new Date().toISOString().slice(0, 10)
 
 /** Turned on and in force on `today`: the server refuses any other rate on a product (`catalog.vat_rate_invalid`, `_disabled`). */
 const offeredOn = (rate: VatRate, today: string) =>
@@ -41,6 +38,15 @@ function rateLabel(rate: VatRate, format: DisplayFormat): string {
   const percent = formatPercent(String(rate.percent), format)
   // A name that already carries its percent ("ƏDV 18%") is not followed by it again.
   return name.includes(percent) || name.includes(`${rate.percent}%`) ? name : `${name} · ${percent}`
+}
+
+/** The definition for the product list: the `vatRate` column reads each rate's name, in force or not, never its code (GH #914). */
+export function withVatRateNames(definition: EntityDefinition, rates: VatRate[], format: DisplayFormat): EntityDefinition {
+  const options = rates.map((rate) => ({ value: rate.code, label: { en: rateLabel(rate, format) } }))
+  const fields = definition.fields.map((field): FieldDefinition =>
+    field.name === VAT_RATE && !field.archived ? { ...field, type: 'enum', maxLength: undefined, options } : field,
+  )
+  return { ...definition, fields }
 }
 
 /**
@@ -55,7 +61,7 @@ export function withVatRateField(
   held: string | undefined,
   format: DisplayFormat,
   notInForceMark: string,
-  today = todayUtc(),
+  today: string,
 ): EntityDefinition {
   const field = definition.fields.find((candidate) => candidate.name === VAT_RATE && !candidate.archived)
   if (!field) return definition

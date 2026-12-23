@@ -558,14 +558,19 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
 
     /// <summary>
     /// The ledger and the reconciliation leave a <c>sales:</c> movement to its invoice, so a typed key must never look like one
-    /// (GH #772). Each posting is valid but for its key: the same body posts under a key of its own.
+    /// (GH #772); an <c>inventory:</c> key would block the count it names. Each posting is valid but for its key: the same body posts
+    /// under a key of its own.
     /// </summary>
     [Theory]
     [InlineData("receipts", "sales:x")]
     [InlineData("issues", "sales:x")]
     [InlineData("transfers", "sales:x")]
     [InlineData("receipts", "sales:invoice:0199c0de-0000-7000-8000-000000000001")]
-    public async Task A_public_route_refuses_a_sales_source_key(string route, string sourceKey)
+    [InlineData("receipts", "inventory:x")]
+    [InlineData("issues", "inventory:x")]
+    [InlineData("transfers", "inventory:x")]
+    [InlineData("receipts", "inventory:count:0199c0de-0000-7000-8000-000000000001")]
+    public async Task A_public_route_refuses_a_reserved_source_key(string route, string sourceKey)
     {
         var warehouse = await CreateWarehouseAsync("MAIN");
         var target = await CreateWarehouseAsync("SECOND");
@@ -1395,7 +1400,7 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     /// what sees the cancelled token.
     /// </summary>
     /// <summary>Cancels the token when the given context starts its first save, so that save fails with what it has tracked.</summary>
-    private sealed class SaveChangesCanceller : IDisposable, IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
+    internal sealed class SaveChangesCanceller : IDisposable, IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
     {
         private readonly object _context;
 

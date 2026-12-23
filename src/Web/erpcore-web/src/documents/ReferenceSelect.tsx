@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { MetadataForm } from '../components/MetadataForm'
 import type { SelectionRow } from '../components/SelectionDialog'
 import { groupPath, listGroups } from '../groups/api'
@@ -8,6 +9,7 @@ import { createRecord, listRecords, ProblemError } from '../metadata/api'
 import { activeFields, displayField, pick } from '../metadata/fields'
 import { getDefinitionCached } from '../metadata/references'
 import type { EntityDefinition, FieldDefinition, FieldErrors, RecordPage, RecordView } from '../metadata/types'
+import { recordWritePermission } from '../metadata/writePermission'
 import { LookupField, type LookupInputProps } from './LookupField'
 
 const MAX_COLUMNS = 4
@@ -16,15 +18,29 @@ const MAX_COLUMNS = 4
 const PARTNER_COLUMNS = ['name', 'taxId']
 const COLUMNS: Record<string, string[]> = { customer: PARTNER_COLUMNS, supplier: PARTNER_COLUMNS }
 
+/** On a document line a product is chosen by its code, article and unit too (GH #821); the list under the field has less room. */
+const LINE_COLUMNS = ['code', 'article', 'name', 'unit']
+const LINE_QUICK_COLUMNS = ['code', 'name', 'unit']
+
+/**
+ * The fields of those names, in the order named: Studio may move or hide any of them, and the list under the field draws
+ * its columns by position, so a hidden one keeps its place as `undefined`.
+ */
+function namedFields(definition: EntityDefinition, names: string[]): (FieldDefinition | undefined)[] {
+  const fields = activeFields(definition)
+  return names.map((name) => fields.find((field) => field.name === name))
+}
+
 /** The key columns of the selection window: text and choices, so no number or money formatting is involved. */
-function columnsOf(definition: EntityDefinition): FieldDefinition[] {
+function columnsOf(definition: EntityDefinition, forLine: boolean): FieldDefinition[] {
+  if (forLine) return namedFields(definition, LINE_COLUMNS).filter((field) => field !== undefined)
   const only = COLUMNS[definition.name]
   return activeFields(definition)
     .filter((field) => (only ? only.includes(field.name) : field.type === 'string' || field.type === 'enum'))
     .slice(0, MAX_COLUMNS)
 }
 
-function rowOf(definition: EntityDefinition, record: RecordView, locale: string): SelectionRow {
+function rowOf(definition: EntityDefinition, record: RecordView, locale: string, forLine: boolean): SelectionRow {
   const cell = (field: FieldDefinition): string => {
     const value = record.data[field.name]
     if (typeof value !== 'string') return ''
@@ -35,7 +51,13 @@ function rowOf(definition: EntityDefinition, record: RecordView, locale: string)
   const name = record.data.name
   const first = displayField(definition)
   const label = typeof name === 'string' && name !== '' ? name : first ? cell(first) : ''
-  return { id: record.id, label: label || '—', cells: columnsOf(definition).map(cell) }
+  const row = { id: record.id, label: label || '—', cells: columnsOf(definition, forLine).map(cell) }
+  if (!forLine) return row
+  const unit = record.data.unit
+  const quick = namedFields(definition, LINE_QUICK_COLUMNS).map((field) => (field ? cell(field) : ''))
+  // A product with no name is labelled by its code: the code is not said a second time beside it (GH #990).
+  const code = quick[0] && quick[0] !== row.label ? quick[0] : undefined
+  return { ...row, quick, unitCode: typeof unit === 'string' ? unit : undefined, code }
 }
 
 /** The one value of one field that a picker's records must have: the list offers no other, and a new record can only be of it. */
@@ -85,9 +107,11 @@ export function ReferenceSelect({
   disabled,
   only,
   creatable = true,
+  forLine = false,
   onChange,
   inputProps,
   onQueryChange,
+  freeText,
 }: {
   entity: string
   ariaLabel: string
@@ -98,10 +122,14 @@ export function ReferenceSelect({
   only?: Only
   /** A filter only picks: its selection window offers no new record. */
   creatable?: boolean
-  onChange: (id: string, label: string) => void
+  /** The product of a document line: the lists also show code, article and unit, and a choice carries the unit. */
+  forLine?: boolean
+  onChange: (id: string, label: string, row?: SelectionRow, left?: boolean) => void
   inputProps?: LookupInputProps
   /** For a field that also keeps the text typed in it: what the box holds while no record is chosen. */
   onQueryChange?: (query: string) => void
+  /** The typed text is itself the value: nothing is chosen for the user. */
+  freeText?: boolean
 }) {
   const { user } = useAuth()
   const { locale } = useIntl()
@@ -128,9 +156,9 @@ export function ReferenceSelect({
       const records = only
         ? await listOnly(definition.name, only, query, limit, within)
         : (await listRecords(definition.name, { q: query, limit, where: within })).items
-      return records.map((record) => rowOf(definition, record, locale))
+      return records.map((record) => rowOf(definition, record, locale, forLine))
     },
-    [entity, tenantId, locale, only],
+    [entity, tenantId, locale, only, forLine],
   )
 
   const loadGroups = useMemo(() => {
@@ -147,16 +175,18 @@ export function ReferenceSelect({
       onChange={onChange}
       inputProps={inputProps}
       onQueryChange={onQueryChange}
-      columns={target ? columnsOf(target).map((field) => pick(field.label, locale)) : []}
+      freeText={freeText}
+      columns={target ? columnsOf(target, forLine).map((field) => pick(field.label, locale)) : []}
+      quickHead={target && forLine ? namedFields(target, LINE_QUICK_COLUMNS).map((field) => (field ? pick(field.label, locale) : '')) : undefined}
       search={search}
       loadGroups={loadGroups}
       createForm={
-        target && creatable
+        target && creatable && can(user, recordWritePermission(entity))
           ? (onCreated) => (
               <CreateRecord
                 definition={only ? narrowed(target, only) : target}
                 preset={only && { [only.field]: only.value }}
-                onCreated={(record) => onCreated(rowOf(target, record, locale))}
+                onCreated={(record) => onCreated(rowOf(target, record, locale, forLine))}
               />
             )
           : undefined

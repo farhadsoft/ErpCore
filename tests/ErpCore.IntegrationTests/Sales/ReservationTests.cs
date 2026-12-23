@@ -15,8 +15,6 @@ namespace ErpCore.IntegrationTests.Sales;
 /// </summary>
 public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
-    private static readonly string Today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
     private SalesHarness _sales = null!;
 
     private Guid _warehouse;
@@ -76,7 +74,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
     {
         var service = await _sales.CreateProductAsync("S-1", "service");
         await OrderAsync(service, 7m, _warehouse);
-        var report = await ReadAsync($"/api/reporting/stock?asOf={Today}");
+        var report = await ReadAsync($"/api/reporting/stock?asOf={_sales.Today}");
         Assert.DoesNotContain(report.GetProperty("rows").EnumerateArray(), row => row.GetProperty("productId").GetGuid() == service);
         Assert.Equal(0m, SalesHarness.Amount(report.GetProperty("totalReserved")));
     }
@@ -85,18 +83,53 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
     public async Task A_past_date_has_no_reserved_or_free()
     {
         await OrderAsync(_product, 5m, _warehouse);
-        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var report = await ReadAsync($"/api/reporting/stock?asOf={yesterday}");
+        var report = await ReadAsync($"/api/reporting/stock?asOf={_sales.TodayPlus(-1)}");
         Assert.Equal(JsonValueKind.Null, report.GetProperty("totalReserved").ValueKind);
         Assert.Equal(JsonValueKind.Null, report.GetProperty("totalFree").ValueKind);
         Assert.All(report.GetProperty("rows").EnumerateArray(), row => Assert.Equal(JsonValueKind.Null, row.GetProperty("reserved").ValueKind));
     }
 
     [Fact]
+    public async Task At_2330_utc_the_reservation_shows_on_the_companys_date_and_not_on_the_utc_date()
+    {
+        // The next 23:30 UTC, when it is already tomorrow in Warsaw. Not a past instant: the cookie jar reads the real clock.
+        var real = DateTimeOffset.UtcNow;
+        var instant = new DateTimeOffset(real.UtcDateTime.Date, TimeSpan.Zero).AddHours(23.5);
+        if (instant < real)
+        {
+            instant = instant.AddDays(1);
+        }
+
+        await using var host = new BffHarness(postgres, now: instant);
+        await host.InitializeAsync();
+        await using var night = SalesHarness.OnHost(host, "sales-reserve-night");
+        await night.InitializeAsync();
+        var utcDate = instant.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Assert.Equal(instant.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), night.Today);
+
+        var customer = await night.CreateCustomerAsync();
+        var product = await night.CreateProductAsync();
+        var order = await night.PostJsonAsync(
+            "/api/sales/orders",
+            new
+            {
+                customerId = customer,
+                orderDate = night.Today,
+                lines = new[] { new { productId = product, quantity = "2", unitPrice = "100.00", discountPercent = "0" } },
+            });
+        Assert.Equal(HttpStatusCode.Created, order.StatusCode);
+
+        var today = await night.Client.GetFromJsonAsync<JsonElement>($"/api/reporting/stock?asOf={night.Today}", Ct);
+        Assert.Equal(2m, SalesHarness.Amount(today.GetProperty("totalReserved")));
+        var past = await night.Client.GetFromJsonAsync<JsonElement>($"/api/reporting/stock?asOf={utcDate}", Ct);
+        Assert.Equal(JsonValueKind.Null, past.GetProperty("totalReserved").ValueKind);
+    }
+
+    [Fact]
     public async Task An_order_without_a_warehouse_reserves_on_the_no_warehouse_line()
     {
         await OrderAsync(_product, 2m, warehouse: null);
-        var report = await ReadAsync($"/api/reporting/stock?asOf={Today}&groupBy=warehouse");
+        var report = await ReadAsync($"/api/reporting/stock?asOf={_sales.Today}&groupBy=warehouse");
         var none = Assert.Single(
             report.GetProperty("groups").EnumerateArray(),
             group => group.GetProperty("id").ValueKind == JsonValueKind.Null);
@@ -133,7 +166,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
         await using var other = new SalesHarness(postgres, "sales-reserve-other");
         await other.InitializeAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await other.Client.GetAsync($"/api/sales/invoices/{invoice}/availability", Ct)).StatusCode);
-        var theirs = await other.Client.GetFromJsonAsync<JsonElement>($"/api/reporting/stock?asOf={Today}", Ct);
+        var theirs = await other.Client.GetFromJsonAsync<JsonElement>($"/api/reporting/stock?asOf={other.Today}", Ct);
         Assert.Empty(theirs.GetProperty("rows").EnumerateArray());
         Assert.Equal(0m, SalesHarness.Amount(theirs.GetProperty("totalReserved")));
 
@@ -161,7 +194,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
     {
         var branch = await _sales.CreateWarehouseAsync("BRANCH");
         var order = await OrderAsync(_product, 1m, _warehouse);
-        var response = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = Today, warehouseId = branch });
+        var response = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = _sales.Today, warehouseId = branch });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var invoice = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         Assert.Equal(branch, (await ReadAsync($"/api/sales/invoices/{invoice}")).GetProperty("warehouseId").GetGuid());
@@ -197,7 +230,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
     private object OrderBody(Guid product, decimal quantity, Guid? warehouse) => new
     {
         customerId = _customer,
-        orderDate = Today,
+        orderDate = _sales.Today,
         warehouseId = warehouse,
         lines = new[]
         {
@@ -220,7 +253,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
 
     private async Task<Guid> InvoiceAsync(Guid order)
     {
-        var response = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = Today });
+        var response = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = _sales.Today });
         Assert.True(response.StatusCode == HttpStatusCode.Created, $"the invoice was refused: {await response.Content.ReadAsStringAsync(Ct)}");
         return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
@@ -231,7 +264,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
 
     private async Task<JsonElement> RowAsync(Guid product)
     {
-        var report = await ReadAsync($"/api/reporting/stock?asOf={Today}");
+        var report = await ReadAsync($"/api/reporting/stock?asOf={_sales.Today}");
         return Assert.Single(report.GetProperty("rows").EnumerateArray(), row => row.GetProperty("productId").GetGuid() == product);
     }
 

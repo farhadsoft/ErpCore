@@ -5,7 +5,8 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { Popover } from './Popover'
-import { ALL_TIME, periodRange, type PeriodChoice, type PeriodPreset } from './period'
+import { ALL_TIME, type PeriodChoice, type PeriodPreset } from './period'
+import { usePeriodRange } from '../today'
 
 const PRESETS: ReadonlyArray<[PeriodPreset, MessageKey]> = [
   ['thisMonth', 'journal.period.thisMonth'],
@@ -18,7 +19,7 @@ const PRESETS: ReadonlyArray<[PeriodPreset, MessageKey]> = [
 export function PeriodPopover({ value, onChange }: { value: PeriodChoice; onChange: (value: PeriodChoice) => void }) {
   const intl = useIntl()
   const format = useDisplayFormat()
-  const range = periodRange(value)
+  const range = usePeriodRange(value)
   const shown =
     value.kind === 'all'
       ? intl.formatMessage(message('journal.period.all'))

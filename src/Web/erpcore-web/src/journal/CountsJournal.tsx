@@ -2,22 +2,23 @@ import { useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDateTime } from '../i18n/format'
+import { formatDate, formatDateTime } from '../i18n/format'
 import { message } from '../i18n/locale'
-import { COUNT_LIMIT, listCounts, type CountSummary } from '../inventory/api'
+import { listCounts, type CountSummary } from '../inventory/api'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { LIST_EXPORTS } from '../reporting/api'
 import { PeriodPopover, STATUS_OPTIONS, StatusSelect, WarehouseSelect } from './JournalFilters'
 import type { JournalActions } from './JournalToolbar'
 import { JournalView } from './JournalView'
-import { ALL_TIME, periodRange, type PeriodChoice } from './period'
-import { seenCount, useJournal } from './useJournal'
+import { ALL_TIME, type PeriodChoice } from './period'
+import { pagerOf, seenCount, useJournal } from './useJournal'
+import { usePeriodRange } from '../today'
 
 /**
  * The stock count journal. A count is posted from its form, where its lines are on screen: posting adjusts stock and
  * cannot be undone.
  */
-export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => void; onCreate: () => void }) {
+export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => void; onCreate?: () => void }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const warehouses = useWarehouses()
@@ -25,22 +26,22 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
   const [status, setStatus] = useState<'draft' | 'posted' | ''>('')
   const [warehouseId, setWarehouseId] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
 
   const journal = useJournal<CountSummary>(
     `counts|${range.from}|${range.to}|${status}|${warehouseId}`,
-    async (_cursor, signal) => {
-      const rows = await listCounts(range, status, warehouseId, signal)
-      // A full answer may not be every count: the filter row then says "500+".
-      return { rows, next: null, capped: rows.length === COUNT_LIMIT }
-    },
+    (cursor, signal) => listCounts(range, status, warehouseId, cursor, signal),
     'journal.forbidden',
   )
 
-  const actions: JournalActions = { create: { kind: 'live', onClick: onCreate } }
+  const actions: JournalActions = onCreate ? { create: { kind: 'live', onClick: onCreate } } : {}
   const warehouseName = (row: CountSummary) =>
     warehouses.find((warehouse) => warehouse.id === row.warehouseId)?.name ?? intl.formatMessage(message('sales.missing'))
   const current = journal.rows.find((row) => row.id === selected)
+  const missing = intl.formatMessage(message('sales.missing'))
+  // A count without a document date (a draft, or one posted before numbering) is told apart by when it was started.
+  const dateOf = (row: CountSummary) =>
+    row.documentDate ? formatDate(row.documentDate, format) : formatDateTime(row.createdAt, format)
 
   return (
     <JournalView
@@ -48,7 +49,7 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
       count="journal.count.documents"
       seen={seenCount(journal)}
       actions={actions}
-      selected={current && `${formatDateTime(current.createdAt, format)} · ${warehouseName(current)}`}
+      selected={current && (current.number ?? `${dateOf(current)} · ${warehouseName(current)}`)}
       filters={
         <>
           <PeriodPopover value={period} onChange={setPeriod} />
@@ -58,9 +59,10 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
       }
       exports={<ListExportLinks list={LIST_EXPORTS.counts} filters={{ from: range.from, to: range.to, status, warehouseId }} />}
       columns={[
-        { label: 'journal.column.date', cell: (row) => formatDateTime(row.createdAt, format) },
+        { label: 'journal.column.number', cell: (row) => row.number ?? missing },
+        { label: 'journal.column.date', cell: dateOf },
         { label: 'journal.column.warehouse', cell: warehouseName },
-        { label: 'journal.column.lines', numeric: true, cell: (row) => row.lineCount },
+        { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
       ]}
       rows={journal.rows}
       rowKey={(row) => row.id}
@@ -70,6 +72,7 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
       error={journal.error}
       cause={journal.cause}
       onRetry={journal.reload}
+      pager={pagerOf(journal)}
       filtered={period.kind !== 'all' || status !== '' || warehouseId !== ''}
       onClear={() => {
         setPeriod(ALL_TIME)

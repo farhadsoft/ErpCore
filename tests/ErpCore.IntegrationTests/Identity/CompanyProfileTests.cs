@@ -109,6 +109,34 @@ public sealed class CompanyProfileTests(PostgresFixture postgres) : IAsyncLifeti
         Assert.Null(printed.Address);
     }
 
+    /// <summary>
+    /// Settings shows the currency the ledger and the reports use (GH #769). Two companies with different ones, so neither a constant
+    /// nor another company's row passes; a profile save that names a currency changes nothing.
+    /// </summary>
+    [Fact]
+    public async Task The_company_answers_its_own_base_currency_and_a_save_cannot_change_it()
+    {
+        var other = $"company-az-{Guid.NewGuid():N}@example.com";
+        await _harness.SignUpAsync(other, "Satici MMC", country: "AZ", currency: "AZN");
+        await _harness.ConfirmAsync(other);
+        using var otherBrowser = _harness.NewBrowser();
+        await BffHarness.LoginAsync(otherBrowser, other);
+
+        Assert.Equal("PLN", await BaseCurrencyAsync(_harness.Client));
+        Assert.Equal("AZN", await BaseCurrencyAsync(otherBrowser));
+
+        var update = await _harness.PutJsonAsync("/api/identity/company", new { name = "Seller Sp. z o.o.", baseCurrency = "EUR" });
+        Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
+        Assert.Equal("PLN", await BaseCurrencyAsync(_harness.Client));
+    }
+
+    private static async Task<string?> BaseCurrencyAsync(HttpClient client)
+    {
+        var profile = await client.GetFromJsonAsync<JsonElement>("/api/identity/company", Ct);
+        Assert.False(profile.TryGetProperty("countryCode", out _));
+        return profile.TryGetProperty("baseCurrency", out var currency) ? currency.GetString() : null;
+    }
+
     [Fact]
     public async Task A_sales_member_reads_the_company_but_cannot_change_it()
     {

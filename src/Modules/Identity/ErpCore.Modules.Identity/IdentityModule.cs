@@ -1,18 +1,21 @@
-using ErpCore.Infrastructure.Email;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Configuration;
+using ErpCore.Infrastructure.Email;
 using ErpCore.Infrastructure.Hosting;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.RateLimiting;
 using ErpCore.Modules.Identity.Application;
-using ErpCore.Modules.Identity.Infrastructure;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Identity.Domain;
 using ErpCore.Modules.Identity.Endpoints;
+using ErpCore.Modules.Identity.Infrastructure;
+using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -25,8 +28,6 @@ using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace ErpCore.Modules.Identity;
@@ -156,6 +157,7 @@ public sealed class IdentityModule : IModule
                 $"{SessionAuditOptions.Section}:UnknownLoginDedupeSeconds must be between {SessionAuditOptions.MinimumRefreshDedupeSeconds} and {SessionAuditOptions.MaximumRefreshDedupeSeconds} seconds.")
             .ValidateOnStart();
         services.AddScoped<ITenantRoleQuery, TenantRoleQuery>();
+        CompanyTime.EnsureAllKnown();
         services.AddScoped<ITenantProfileQuery, TenantProfileQuery>();
         services.AddScoped<ICompanyProfile, CompanyProfileService>();
         services.AddScoped<IDisplayFormat, DisplayFormatService>();
@@ -244,7 +246,11 @@ public sealed class IdentityModule : IModule
             {
                 // The token server and the resource server are the same process: validation needs no backchannel round trip.
                 validation.UseLocalServer();
-                validation.UseAspNetCore();
+                // A token is taken from the Authorization header only (GH #837): one in a query string ends up in access logs and
+                // browser history, and nothing here sends it there or in a form field.
+                validation.UseAspNetCore()
+                    .DisableAccessTokenExtractionFromQueryString()
+                    .DisableAccessTokenExtractionFromBodyForm();
             });
 
         services.AddHostedService<OpenIddictClientSeeder>();

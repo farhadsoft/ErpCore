@@ -18,7 +18,7 @@ cd ErpCore
 scripts/local-up.sh --seed
 ```
 
-Sonra <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Skript imici mənbədən qurur, PostgreSQL ilə işə salır və uydurma verilənlərlə nümayiş şirkəti yaradır. `admin@demo.example.com` ilə `Demo!Passw0rd#1` şifrəsi ilə daxil olun. Yavaş hissə ilk quraşdırmadır: bir sınağın vaxtı və digər hesablar [Sürətli başlanğıc](#sürətli-başlanğıc) bölməsindədir.
+8080 portu boş olmalıdır. Sonra <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Skript imici mənbədən qurur, PostgreSQL ilə işə salır və uydurma verilənlərlə nümayiş şirkəti yaradır. `admin@demo.example.com` ilə `Demo!Passw0rd#1` şifrəsi ilə daxil olun. Yavaş hissə ilk quraşdırmadır: bir sınağın vaxtı və digər hesablar [Sürətli başlanğıc](#sürətli-başlanğıc) bölməsindədir.
 
 [Niyə ErpCore: 1C və Odoo ilə müqayisə](docs/why-erpcore.md)
 
@@ -41,15 +41,16 @@ ErpCore kiçik və orta bizneslər üçün metadata ilə idarə olunan ERP-dir. 
 - **Rola görə menyu:** üzv yalnız icazələrinin verdiyi bölmələri görür. Menyu nə göstərirsə göstərsin, server hər sorğunu yoxlayır.
 - **Axtarış:** müştərilər, təchizatçılar, məhsullar və keçirilmiş satış sənədləri üzrə.
 
-Menyuda hələ hazır olmayan ekranlar da görünür. Onlar söndürülüb və "tezliklə" qeydi ilə işarələnib.
+Hələ hazır olmayan ekranlar menyuda göstərilmir.
 
 **Yalnız API ilə:**
 
 - Satış sifarişinin silinməsi.
 - Keçirilmiş qaimənin e-poçtla göndərilməsi.
-- Qiymət siyahıları (ekranda oxumaq olar) və ştrix kodlar.
+- Ştrix kodlar.
 - Keçirmə xətasının təkrarı, jurnalın ləğvi və mühasibat hesab rollarının təyini.
 - Bütün jurnal yazılarının siyahısı.
+- Məhsul və müştərilərin XLSX və ya CSV faylından yüklənməsi (qiymətlərsiz).
 
 **Hələ istifadəyə yararlı deyil:**
 
@@ -135,7 +136,15 @@ Sertifikat və poçt serveri lazım deyil. Klonun qovluğunda bunu işə salın:
 scripts/local-up.sh --seed
 ```
 
-Skript imici qurur, PostgreSQL ilə işə salır və nümayiş şirkəti yaradır (Polşa, PLN). <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Safari bu lokal quraşdırmada işləmir.
+Skript imici qurur, PostgreSQL ilə işə salır və nümayiş şirkəti yaradır (Polşa, PLN). 8080 portu boş olmalıdır. <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Safari bu lokal quraşdırmada işləmir.
+
+Azərbaycan, Ukrayna və ya Almaniya üzrə nümayiş şirkəti üçün ilk işə salmada `--locale az`, `uk` və ya `de` əlavə edin:
+
+```sh
+scripts/local-up.sh --seed --locale az
+```
+
+Nümayiş şirkəti artıq yaradılıbsa, `--reset` də əlavə edin. O, lokal verilənlər bazasını silir.
 
 | Hesab | Rol |
 |---|---|

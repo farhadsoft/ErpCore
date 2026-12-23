@@ -124,7 +124,7 @@ public sealed class GoldenCompany : IAsyncDisposable
             invoice.Id,
             invoice.GoodsLineId,
             credit,
-            DateOnly.FromDateTime(DateTime.UtcNow));
+            CompanyTime.Today(DateTimeOffset.UtcNow, "Europe/Warsaw"));
     }
 
     private static async Task<Guid> CreateCustomerAsync(SalesHarness sales, string name, string taxId)

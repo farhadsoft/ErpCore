@@ -6,6 +6,8 @@ import { StockPostingForm } from './StockPostingForm'
 
 /* What the three stock forms offer. The pickers are the real ones; only the server is stubbed. */
 
+// An admin is signed in: what each right offers is rights.test.tsx.
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('../metadata/references', () => ({
   getDefinitionCached: async () => ({
     name: 'product',
@@ -79,6 +81,9 @@ async function offered(label: string): Promise<(string | null)[]> {
 
 const product = 'Məhsul (sətir 1)'
 
+/** A line's list shows a product's code before its name (GH #821, on the stock forms since GH #968). */
+const ALMA = 'A-1Alma'
+
 /** The selection window of the first line's product. */
 async function openProducts() {
   fireEvent.keyDown(screen.getByRole('combobox', { name: product }), { key: 'F4' })
@@ -92,12 +97,19 @@ describe.each([
   ['issue', [az['form.field.warehouse']]],
   ['transfer', [az['posting.from'], az['posting.to']]],
 ] as const)('the %s form', (kind, warehouseFields) => {
-  it('offers stocked products only, in the list and in the selection window', async () => {
+  // The list and the window are two tests: one that did both came close to the time limit on a loaded machine (GH #809).
+  it('offers stocked products only in the list', async () => {
     stubServer()
     wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
 
     // "a" is in both names: the stub does not search, so only the kind filter can leave the service out.
-    expect(await offered(product)).toEqual(['Alma'])
+    expect(await offered(product)).toEqual([ALMA])
+  })
+
+  it('offers stocked products only in the selection window', async () => {
+    stubServer()
+    wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
+
     const dialog = await openProducts()
     expect(within(dialog).queryByRole('row', { name: /Çatdırılma/ })).toBeNull()
   })
@@ -106,7 +118,7 @@ describe.each([
     stubServer(products, NOT_FILTERABLE)
     wrap(<StockPostingForm kind={kind} onClose={() => {}} />)
 
-    expect(await offered(product)).toEqual(['Alma'])
+    expect(await offered(product)).toEqual([ALMA])
     const dialog = await openProducts()
     expect(within(dialog).queryByRole('row', { name: /Çatdırılma/ })).toBeNull()
   })
@@ -141,7 +153,7 @@ describe('the product list when kind is not filterable', () => {
     stubServer([...services, products[0]], NOT_FILTERABLE)
     wrap(<StockPostingForm kind="receipt" onClose={() => {}} />)
 
-    expect(await offered(product)).toEqual(['Alma'])
+    expect(await offered(product)).toEqual([ALMA])
   })
 
   it('does not ask without the filter after another failure', async () => {

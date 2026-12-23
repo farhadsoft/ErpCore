@@ -34,7 +34,7 @@ export type ReportTab = 'sales' | 'stock' | 'receivables'
 /** The tabs of the Settings page (`SettingsPage` `initialTab`). */
 export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse' | 'session'
 
-/** Where a live item leads. An item without a destination is a screen still being built (shown, disabled, "Tezliklə"). */
+/** Where a live item leads. An item without a destination is a screen still being built: it is not shown. */
 export type Destination = {
   view: View
   /** The catalog entity of a `records` or `studio` view. */
@@ -96,8 +96,9 @@ function item(id: string, label: MessageKey, dest?: Destination, requires?: stri
 /**
  * The six sections of the approved design (UI redesign v1), in its order, each with its sub-menu groups; "Əsas" (home) is not a
  * section. There is no catalogs section: a catalog sits in the sections that use it.
- * An item is LIVE when an existing screen serves it and SOON (no destination) otherwise: visible in its place, never a dead link
- * that pretends to work. Labels are catalog message ids, so every locale names the same items.
+ * This list alone says what is ready: an item with a destination has a screen. An item without one is nowhere on screen, and a
+ * section or group holding no other disappears with it (GH #883). The next module only gives its item a destination here.
+ * Labels are catalog message ids, so every locale names the same items.
  */
 export const SECTIONS: readonly Section[] = [
   {
@@ -309,22 +310,21 @@ export function visibleTo(user: SessionUser | null, candidate: NavItem): boolean
   if (candidate.requiresAll !== undefined) {
     return candidate.requiresAll.length > 0 && candidate.requiresAll.every((permission) => can(user, permission)) // [] must not pass `every`
   }
-  if (candidate.requires === undefined) return false // a screen still being built has nothing to use yet
+  if (candidate.requires === undefined) return false
   const needed = typeof candidate.requires === 'string' ? [candidate.requires] : candidate.requires
   return needed.some((permission) => can(user, permission))
 }
 
 /**
- * The menu a member may see: every section, group and item the member's permissions allow; a group or section left with no item
- * disappears, and a holder of `*` sees the whole tree. It is presentation only (R1): a hidden item is not a control, and the host
- * checks every call.
+ * The menu a member may see: the items that have a screen (GH #883) and that the member's permissions allow; a group or section
+ * left with no item disappears. It is presentation only (R1): a hidden item is not a control, and the host checks every call.
  */
 export function visibleNavigation(user: SessionUser | null): readonly Section[] {
-  if (!menuFollowsPermissions()) return SECTIONS
+  const shown = (candidate: NavItem) => candidate.dest !== undefined && (!menuFollowsPermissions() || visibleTo(user, candidate))
   return SECTIONS.map((section) => ({
     ...section,
     groups: section.groups
-      .map((group) => ({ ...group, items: group.items.filter((candidate) => visibleTo(user, candidate)) }))
+      .map((group) => ({ ...group, items: group.items.filter(shown) }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0)
 }
@@ -334,16 +334,25 @@ export type Menu = {
   sections: readonly Section[]
   /** Every item of the sections, flat. */
   items: readonly NavItem[]
-  /** Where the member lands after sign-in: the first live item in menu order (sales documents when permitted), or null for Home. */
+  /**
+   * Where the member lands after sign-in: the first document screen in menu order (sales documents when permitted), else the first
+   * live item, or null for Home. A catalog of an earlier section does not come before the member's own documents (GH #1005).
+   */
   landing: { sectionId: string; itemId: string } | null
 }
 
 export function menuOf(sections: readonly Section[]): Menu {
-  const section = sections.find((candidate) => firstLiveItem(candidate) !== undefined)
-  const first = section && firstLiveItem(section)
+  const live = sections.flatMap((section) =>
+    section.groups.flatMap((group) =>
+      group.items
+        .filter((candidate) => candidate.dest !== undefined)
+        .map((candidate) => ({ sectionId: section.id, itemId: candidate.id, document: group.id === `${section.id}.documents` })),
+    ),
+  )
+  const first = live.find((entry) => entry.document) ?? live.at(0)
   return {
     sections,
     items: sections.flatMap((candidate) => candidate.groups.flatMap((group) => group.items)),
-    landing: section && first ? { sectionId: section.id, itemId: first.id } : null,
+    landing: first ? { sectionId: first.sectionId, itemId: first.itemId } : null,
   }
 }

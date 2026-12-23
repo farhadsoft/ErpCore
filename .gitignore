@@ -504,3 +504,11 @@ docs/**/*-screens/
 
 # Local MCP client config: a server entry here can carry a token, so it is never committed.
 .mcp.json
+
+# scripts/restore.sh --set-aside keeps the old files under these names; they hold secrets.
+.env.before-restore-*
+certs.before-restore-*/
+plugins.before-restore-*/
+data/files.before-restore-*/
+# The go-back steps in docs/self-hosting.md move data/files here; it holds company files.
+data/files.after-upgrade/

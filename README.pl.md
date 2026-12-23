@@ -18,7 +18,7 @@ cd ErpCore
 scripts/local-up.sh --seed
 ```
 
-Potem otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Skrypt buduje obraz ze źródeł, uruchamia go z PostgreSQL i tworzy firmę demo z zmyślonymi danymi. Zaloguj się jako `admin@demo.example.com` z hasłem `Demo!Passw0rd#1`. Wolna jest pierwsza budowa: czas jednego testu i pozostałe konta są w sekcji [Szybki start](#szybki-start).
+Port 8080 musi być wolny. Potem otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Skrypt buduje obraz ze źródeł, uruchamia go z PostgreSQL i tworzy firmę demo z zmyślonymi danymi. Zaloguj się jako `admin@demo.example.com` z hasłem `Demo!Passw0rd#1`. Wolna jest pierwsza budowa: czas jednego testu i pozostałe konta są w sekcji [Szybki start](#szybki-start).
 
 [Dlaczego ErpCore, w porównaniu z 1C i Odoo](docs/why-erpcore.md)
 
@@ -41,15 +41,16 @@ ErpCore to sterowany metadanymi system ERP dla małych i średnich firm. To modu
 - **Menu według roli:** członek widzi tylko to, na co pozwalają jego uprawnienia. Serwer sprawdza każde wywołanie niezależnie od menu.
 - **Wyszukiwanie** wśród klientów, dostawców, towarów i zaksięgowanych dokumentów sprzedaży.
 
-W menu są też ekrany, których jeszcze nie ma. Są wyłączone i oznaczone jako „wkrótce”.
+Ekrany, których jeszcze nie ma, nie są pokazywane w menu.
 
 **Tylko przez API:**
 
 - Usuwanie zamówienia sprzedaży.
 - Wysyłanie zaksięgowanej faktury e-mailem.
-- Cenniki (można je czytać na ekranie) i kody kreskowe.
+- Kody kreskowe.
 - Ponowienie nieudanego księgowania, storno dziennika i przypisanie ról kont księgi.
 - Lista wszystkich zapisów dziennika.
+- Wczytywanie towarów i klientów z pliku XLSX lub CSV (bez cen).
 
 **Jeszcze nie do użycia:**
 
@@ -135,7 +136,15 @@ Certyfikaty ani serwer pocztowy nie są potrzebne. Uruchom to w folderze swojego
 scripts/local-up.sh --seed
 ```
 
-Skrypt buduje obraz, uruchamia go z PostgreSQL i tworzy firmę demo (Polska, PLN). Otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Safari nie działa z tą lokalną konfiguracją.
+Skrypt buduje obraz, uruchamia go z PostgreSQL i tworzy firmę demo (Polska, PLN). Port 8080 musi być wolny. Otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Safari nie działa z tą lokalną konfiguracją.
+
+Aby utworzyć firmę demo z Azerbejdżanu, Ukrainy lub Niemiec, dodaj przy pierwszym uruchomieniu `--locale az`, `uk` lub `de`:
+
+```sh
+scripts/local-up.sh --seed --locale az
+```
+
+Jeśli firma demo już istnieje, dodaj też `--reset`. Usuwa on lokalną bazę danych.
 
 | Konto | Rola |
 |---|---|
@@ -249,7 +258,7 @@ Kod jest tu publikowany z prywatnego repozytorium, jedna migawka na wydanie. Pul
 - [Samodzielny hosting](docs/self-hosting.md)
 - [Przewodnik po wtyczkach](docs/plugin-guide.md)
 - [Przewodnik użytkownika](docs/user/README.md) (po azersku i angielsku)
-- [Stan funkcji](docs/status.md)
+- [Stan funkcji](docs/status.md) (po azersku, z podsumowaniem po angielsku)
 - [Plan rozwoju](ROADMAP.md)
 - [Dziennik zmian](CHANGELOG.md)
 - [Zapisy decyzji](docs/adr)

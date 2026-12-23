@@ -71,7 +71,7 @@ Tarix: **ödəniş tarixi**. Təsvir: `Payment {ödənişin daxili identifikator
 
 ## Əl ilə anbar mədaxili və məxarici
 
-Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: **keçirdiyiniz** gün, UTC tarixi ilə. Bakı vaxtı ilə 00:00–04:00 arasında bu, əvvəlki gündür. Tarixi seçmək olmur. Təsvir: `Stock receipt` və ya `Stock issue`, hər sətir üçün ayrıca yazılış.
+Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: **keçirdiyiniz** gün, şirkətinizin saat qurşağı üzrə. Tarixi seçmək olmur. Təsvir: `Stock receipt` və ya `Stock issue`, hər sətir üçün ayrıca yazılış.
 
 | Sənəd | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -97,7 +97,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - **Anbarlar arası yerdəyişmə.** Yazılış yoxdur.
 - **Müştəri sifarişləri** və keçirilməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
-- **Pul vəsaitləri** menyusundakı kassa və bank sənədləri hazırlanmayıb. Müştəri ödənişi qaimədən qeyd edilir.
+- Kassa və bank sənədləri hazırlanmayıb, ona görə menyuda hələ **Pul vəsaitləri** bölməsi yoxdur. Müştəri ödənişi qaimədən qeyd edilir.
 - **Əl ilə jurnal yazılışı** və **ilkin qalıqlar:** daxil etmək üçün ekran və ya API yoxdur.
 - **Dövrün bağlanması:** hazırlanmayıb.
 

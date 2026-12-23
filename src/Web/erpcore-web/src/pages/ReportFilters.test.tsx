@@ -11,7 +11,7 @@ vi.setConfig({ testTimeout: 15_000 })
 
 const api = vi.hoisted(() => ({ listRecords: vi.fn() }))
 
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { tenantId: 't-a' } }) }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('../metadata/references', () => ({
   getDefinitionCached: async (_tenant: string, entity: string) => ({
     name: entity,

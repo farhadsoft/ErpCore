@@ -7,8 +7,11 @@ import type { ActionKeys } from '../sales/actionKeys'
 import { createPayment, getReceivable, type PaymentInput, type Receivable } from '../sales/payments'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
-import { showTyped, todayIso } from './draft'
+import { showTyped } from './draft'
+import { useCompanyToday } from '../today'
 import { useFailureText } from './useFailureText'
+import { ProblemText } from '../components/ProblemText'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
 
 const NOTHING = /^-?0*(\.0*)?$/
 
@@ -26,10 +29,11 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
   const format = useDisplayFormat()
   const reason = useFailureText()
   const [receivable, setReceivable] = useState<Receivable | null>(null)
-  const [date, setDate] = useState(todayIso)
+  const [date, setDate] = useState('')
+  useCompanyToday((today) => setDate((typed) => typed || today))
   const [method, setMethod] = useState<PaymentInput['method']>('bank')
   const [amount, setAmount] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -55,7 +59,7 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
     // The money is on its way: a second Enter must not send it again.
     if (busy) return
     if (!date || !amount.trim()) {
-      setError(intl.formatMessage(message('payment.incomplete')))
+      setError({ text: intl.formatMessage(message('payment.incomplete')) })
       return
     }
     const input: PaymentInput = { invoiceId, paymentDate: date, method, amount: normalizeDecimal(amount.trim()) }
@@ -65,7 +69,7 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
       await keys.run(`pay:${JSON.stringify(input)}`, (key) => createPayment(input, key))
       onPaid()
     } catch (cause) {
-      setError(intl.formatMessage(message('payment.failed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('payment.failed'), { reason: said })))
       setBusy(false)
     }
   }
@@ -126,7 +130,7 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
         </div>
         {error && (
           <p role="alert" className="error">
-            {error}
+            <ProblemText said={error} />
           </p>
         )}
         <div className="modal-actions">

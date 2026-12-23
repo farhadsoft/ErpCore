@@ -1,5 +1,6 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useRef, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
+import { OffToolbar } from '../components/OffToolbar'
 import { SoonButton } from '../components/Soon'
 import { useShellKey } from '../components/shellKeys'
 import { message, type MessageKey } from '../i18n/locale'
@@ -61,6 +62,7 @@ export function JournalToolbar({
   exports?: ReactNode
 }) {
   const intl = useIntl()
+  const bar = useRef<HTMLDivElement>(null)
 
   useShellKey((event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isTyping(event.target)) return false
@@ -68,11 +70,19 @@ export function JournalToolbar({
     const action = name && actions[name]
     if (!action) return false
     if (action.kind === 'live' && !action.busy && !event.repeat) action.onClick()
+    // An off button says why when its key is pressed, as when it is clicked (GH #820).
+    if (action.kind === 'off' && !event.repeat) bar.current?.querySelector<HTMLElement>(`[aria-keyshortcuts="${event.key}"]`)?.click()
     return true
   })
 
   return (
-    <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={intl.formatMessage(message('journal.toolbar'))}>
+    <OffToolbar
+      ref={bar}
+      keepPlace={ORDER.some(([name]) => actions[name])}
+      className="journal-toolbar list-toolbar"
+      role="toolbar"
+      aria-label={intl.formatMessage(message('journal.toolbar'))}
+    >
       {ORDER.map(([name, key], index) => {
         const action = actions[name]
         if (!action) return null
@@ -114,6 +124,6 @@ export function JournalToolbar({
         {columns}
         {exports}
       </span>
-    </div>
+    </OffToolbar>
   )
 }

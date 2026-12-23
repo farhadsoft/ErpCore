@@ -30,15 +30,28 @@ type Control = Invalid['element']
 const isControl = (element: Element): element is Control =>
   element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement
 
-/** The label a user reads next to a control: its `<label>` without the controls inside it, the required star and a trailing colon. */
+const isRadio = (element: Element): element is HTMLInputElement => element instanceof HTMLInputElement && element.type === 'radio'
+
+/** What an element says, without the controls inside it, the required star and a trailing colon. */
+function wordsOf(element: Element | null | undefined): string {
+  if (!element) return ''
+  const copy = element.cloneNode(true) as Element
+  copy.querySelectorAll('input, select, textarea, button, kbd').forEach((inner) => inner.remove())
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').replace(/[\s*:]+$/, '').trim()
+}
+
+/**
+ * The label a user reads next to a control: its `<label>`. A radio button's own label is one of the choices, so a group of them is
+ * named by the group (GH #957).
+ */
 function labelOf(element: Control): string {
-  const own = element.labels?.[0]
-  if (own) {
-    const copy = own.cloneNode(true) as HTMLElement
-    copy.querySelectorAll('input, select, textarea, button, kbd').forEach((inner) => inner.remove())
-    const text = (copy.textContent ?? '').replace(/\s+/g, ' ').replace(/[\s*:]+$/, '').trim()
-    if (text !== '') return text
+  if (isRadio(element)) {
+    const id = element.closest('[role="radiogroup"]')?.getAttribute('aria-labelledby')
+    const name = wordsOf(id ? element.ownerDocument.getElementById(id) : null)
+    if (name !== '') return name
   }
+  const own = wordsOf(element.labels?.[0])
+  if (own !== '') return own
   const named = element.getAttribute('aria-label')
   if (named) return named
   const group = element.closest('fieldset')?.querySelector('legend')?.textContent
@@ -51,11 +64,32 @@ const isPatternOnly = (element: Control) => {
   return validity.patternMismatch && !validity.valueMissing && !validity.typeMismatch && !validity.badInput
 }
 
+/**
+ * What a person can pick where nothing is picked yet and the message can say it: every button of a radio group, or the two options of
+ * a drop-down. A longer list is not spelled out.
+ */
+function choicesOf(element: Control): string[] {
+  if (isRadio(element)) {
+    return Array.from(element.form?.elements ?? [])
+      .filter((other): other is HTMLInputElement => isRadio(other) && other.name === element.name)
+      .map((radio) => wordsOf(radio.labels?.[0]))
+      .filter((choice) => choice !== '')
+  }
+  if (!(element instanceof HTMLSelectElement)) return []
+  const offered = Array.from(element.options).filter((option) => option.value !== '' && !option.disabled)
+  return offered.length === 2 ? offered.map((option) => option.text) : []
+}
+
 /** What is wrong with a control that is not valid, in the app's language. The first thing the browser detected wins. */
 function problemOf(element: Control, intl: IntlShape): string {
   const t = (key: Parameters<typeof message>[0], values?: Record<string, string>) => intl.formatMessage(message(key), values)
   const { validity } = element
-  if (validity.valueMissing) return t('validation.required')
+  if (validity.valueMissing) {
+    const choices = choicesOf(element)
+    if (choices.length < 2) return t('validation.required')
+    const last = choices[choices.length - 1]
+    return t('validation.choose', { choices: t('validation.choose.or', { first: choices.slice(0, -1).join(', '), second: last }) })
+  }
   if (validity.typeMismatch && element.type === 'email') return t('validation.email')
   // A pattern says what it wants in its own `title`, already in the app's language (record.decimal on a number box); one without says so.
   if (validity.patternMismatch) return element.title !== '' ? element.title : t('validation.pattern')
@@ -80,7 +114,7 @@ export function invalidControls(form: HTMLFormElement, intl: IntlShape, options:
     if (!isControl(element) || !element.willValidate || element.validity.valid) continue
     // A form that checks its own patterns (and says them next to the field) leaves a pattern-only failure to that check.
     if (options.ownPatterns && isPatternOnly(element)) continue
-    if (element instanceof HTMLInputElement && element.type === 'radio') {
+    if (isRadio(element)) {
       if (seen.has(element.name)) continue
       seen.add(element.name)
     }
@@ -156,9 +190,12 @@ export function useFormValidation(options: Options = {}) {
         onInput(event: FormEvent<HTMLFormElement>) {
           const target = event.target
           if (!(target instanceof Element) || !isControl(target) || !target.validity.valid) return
-          const now = marked.current.filter((item) => item.element !== target)
+          // A radio group is reported on its first button and fixed by any of them.
+          const fixed = (item: Shown) =>
+            item.element === target || (isRadio(target) && isRadio(item.element) && item.element.name === target.name)
+          const now = marked.current.filter((item) => !fixed(item))
           if (now.length === marked.current.length) return
-          unmark(marked.current.filter((item) => item.element === target))
+          unmark(marked.current.filter(fixed))
           marked.current = now
           setShown(now)
         },
@@ -166,7 +203,7 @@ export function useFormValidation(options: Options = {}) {
     },
     /** The messages of the last failed submit, one line each; nothing when the form is valid. */
     alert: (shown.length > 0 ? (
-      <div role="alert" key={round}>
+      <div role="alert" key={round} className="form-errors">
         {shown.map((item) => (
           <p key={item.id} id={item.id} className="error">
             {item.text}

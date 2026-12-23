@@ -214,7 +214,7 @@ internal sealed class InventoryService(
         return Result.Success(await ViewAsync(count.Id, cancellationToken));
     }
 
-    public async Task<Result<IReadOnlyList<StockCountSummary>>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken)
+    public async Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken)
     {
         StockCountStatus? status = filter.Status switch
         {
@@ -224,7 +224,7 @@ internal sealed class InventoryService(
         };
         if (filter.Status is not null && status is null)
         {
-            return Result.Failure<IReadOnlyList<StockCountSummary>>(new Error(
+            return Result.Failure<StockCountList>(new Error(
                 "inventory.request_invalid",
                 "status is draft or posted.",
                 new Dictionary<string, IReadOnlyList<string>> { ["/status"] = ["status is draft or posted."] }));
@@ -232,7 +232,7 @@ internal sealed class InventoryService(
 
         if (filter.From is { } start && filter.To is { } end && end < start)
         {
-            return Result.Failure<IReadOnlyList<StockCountSummary>>(new Error(
+            return Result.Failure<StockCountList>(new Error(
                 "inventory.request_invalid",
                 "to is before from.",
                 new Dictionary<string, IReadOnlyList<string>> { ["/to"] = ["to is before from."] }));
@@ -250,23 +250,44 @@ internal sealed class InventoryService(
             query = query.Where(count => count.WarehouseId == warehouseId);
         }
 
+        // The period goes by the date the journal shows: the document date, or the company's day the count started when it has none.
+        var zone = (await profiles.GetCurrentAsync(cancellationToken))?.TimeZone ?? CompanyTime.Utc;
         if (filter.From is { } from)
         {
-            var since = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            query = query.Where(count => count.CreatedAt >= since);
+            var since = CompanyTime.StartOfDayUtc(from, zone);
+            query = query.Where(count => count.DocumentDate != null ? count.DocumentDate >= from : count.CreatedAt >= since);
         }
 
         // The last representable day has no next day: it bounds nothing, so it adds no filter.
         if (filter.To is { } to && to < DateOnly.MaxValue)
         {
-            var until = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            query = query.Where(count => count.CreatedAt < until);
+            var until = CompanyTime.StartOfDayUtc(to.AddDays(1), zone);
+            query = query.Where(count => count.DocumentDate != null ? count.DocumentDate <= to : count.CreatedAt < until);
         }
 
+        if (filter.Cursor is { } cursor)
+        {
+            var before = new StockCountId(cursor);
+            var started = await db.Counts.AsNoTracking()
+                .Where(count => count.Id == before)
+                .Select(count => (DateTimeOffset?)count.CreatedAt)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (started is not { } createdAt)
+            {
+                return Result.Failure<StockCountList>(Field(
+                    "inventory.request_invalid",
+                    "cursor is the Next-Cursor of an earlier page.",
+                    "/cursor"));
+            }
+
+            query = query.Where(count => count.CreatedAt < createdAt || (count.CreatedAt == createdAt && count.Id < before));
+        }
+
+        // One row more than asked for tells whether another page follows.
         var counts = await query
             .OrderByDescending(count => count.CreatedAt)
             .ThenByDescending(count => count.Id)
-            .Take(filter.Take)
+            .Take(filter.Take + 1)
             .Select(count => new StockCountSummary(
                 count.Id.Value,
                 count.WarehouseId.Value,
@@ -274,9 +295,13 @@ internal sealed class InventoryService(
                 count.DocumentId,
                 count.CreatedAt,
                 count.PostedAt,
-                db.CountLines.Count(line => line.StockCountId == count.Id)))
+                db.CountLines.Count(line => line.StockCountId == count.Id),
+                count.Number,
+                count.DocumentDate))
             .ToListAsync(cancellationToken);
-        return Result.Success<IReadOnlyList<StockCountSummary>>(counts);
+        return Result.Success(counts.Count > filter.Take
+            ? new StockCountList(counts[..filter.Take], counts[filter.Take - 1].Id)
+            : new StockCountList(counts, null));
     }
 
     public async Task<Result<StockCountView>> GetCountAsync(Guid id, CancellationToken cancellationToken)
@@ -314,7 +339,7 @@ internal sealed class InventoryService(
 
         try
         {
-            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, cancellationToken);
+            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, profile.TimeZone, cancellationToken);
             if (posted.IsFailure)
             {
                 // Disposing the transaction rolls the new adjustment rows and the count's expected quantities back; the scope forgets
@@ -323,7 +348,7 @@ internal sealed class InventoryService(
                 return Result.Failure<StockCountView>(posted.Error!);
             }
 
-            foreach (var stockMoved in posted.Value.Events)
+            foreach (var stockMoved in posted.Value.Posting.Events)
             {
                 await outbox.PublishAsync(stockMoved);
             }
@@ -358,15 +383,18 @@ internal sealed class InventoryService(
 
         if (filter.From is { } from)
         {
+            // A movement without a stored date (before GH #53) belongs to the UTC day of occurred_at.
             var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            query = query.Where(movement => movement.OccurredAt >= start);
+            query = query.Where(movement => movement.MovementDate >= from
+                || (movement.MovementDate == null && movement.OccurredAt >= start));
         }
 
         // The last representable day has no next day: it bounds nothing, so it adds no filter.
         if (filter.To is { } to && to < DateOnly.MaxValue)
         {
             var end = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            query = query.Where(movement => movement.OccurredAt < end);
+            query = query.Where(movement => movement.MovementDate <= to
+                || (movement.MovementDate == null && movement.OccurredAt < end));
         }
 
         // One document's movements: a lookup on the unique (tenant, source key, line, warehouse) index.
@@ -513,6 +541,8 @@ internal sealed class InventoryService(
             count.WarehouseId.Value,
             count.IsDraft ? "draft" : "posted",
             count.DocumentId,
+            count.Number,
+            count.DocumentDate,
             lines);
     }
 

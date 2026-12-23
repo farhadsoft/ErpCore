@@ -301,7 +301,7 @@ internal sealed class RecordService(
     /// The provider that stores a bound entity, or null for an entity kept in <c>metadata.records</c>. A bound entity with zero or two
     /// providers is a build bug, not a tenant error, so it throws.
     /// </summary>
-    private IRecordProvider? Provider(string entity)
+    internal IRecordProvider? Provider(string entity)
     {
         var module = BaseDefinitions.Find(entity)?.Node["source"]?["module"]?.GetValue<string>();
         if (module is null)
@@ -316,7 +316,7 @@ internal sealed class RecordService(
     }
 
     /// <summary>Schema, money and reference checks, in that order: each message names the field the caller has to fix.</summary>
-    private async Task<Error?> ValidateAsync(RecordSchema schema, JsonObject data, CancellationToken cancellationToken)
+    internal async Task<Error?> ValidateAsync(RecordSchema schema, JsonObject data, CancellationToken cancellationToken)
     {
         if (RecordSchemaBuilder.Problems(schema.Schema, schema.Definition, data) is { } problems)
         {

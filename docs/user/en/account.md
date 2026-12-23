@@ -4,7 +4,7 @@
 
 Reset a forgotten password and resend the confirmation email if it never arrived. The screenshots were taken on `owner@az-demo.example.com`, the owner of the company "Az Demo Trading MMC".
 
-**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots of the account pages show the earlier layout.
+**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots show the Azerbaijani pages.
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 
    ![](../img/account/03-resend-confirmation.png)
 
-6. **Press the "Send the link again" button.** The heading becomes "Message sent". The response: "If that address belongs to an account that still needs confirming, a new link is on its way." The old link no longer works — only the newest link is valid.
+6. **Press the "Send the link again" button.** The heading becomes "Message sent". The response: "If that address belongs to an account that still needs confirming, a new link is on its way." An earlier link still works until it expires (24 hours).
 
 ## Expected result
 
@@ -46,7 +46,7 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 
 | Code | Message on screen | Cause and fix |
 |---|---|---|
-| `identity.invalid_password` | "The password must have at most 128 characters." or Identity's message (for example "Passwords must be at least 12 characters.") | The new password is shorter than 12 characters or longer than 128. |
+| `identity.invalid_password` | "The password must have at most 128 characters." or Identity's message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
 | `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | The reset/confirmation link has expired, was already used or is wrong. Request a new link. |
 | (no code) | "The link is incomplete." | The link has no `userId` parameter — it was not copied in full. |
 | (no code) | "Enter your email address." | The email field was submitted empty. |

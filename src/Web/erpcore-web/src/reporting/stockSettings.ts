@@ -28,7 +28,8 @@ export const DEFAULT_STOCK_SETTINGS: StockSettings = {
 
 /** The query of the report and of its downloads. */
 export function stockQuery(settings: StockSettings, asOf: string): URLSearchParams {
-  const query = new URLSearchParams({ asOf, groupBy: settings.groupBy })
+  const query = new URLSearchParams({ groupBy: settings.groupBy })
+  if (asOf) query.set('asOf', asOf)
   if (settings.warehouseId) query.set('warehouseId', settings.warehouseId)
   if (settings.product.trim()) query.set('product', settings.product.trim())
   return query

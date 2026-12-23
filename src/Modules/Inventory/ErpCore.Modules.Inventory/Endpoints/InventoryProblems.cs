@@ -5,7 +5,9 @@ namespace ErpCore.Modules.Inventory.Endpoints;
 
 /// <summary>
 /// Inventory's RFC 7807 mapping: a missing warehouse or count is a 404; an already posted document, a taken warehouse code, a
-/// refused issue, a warehouse changed since it was read and a write that lost a race are 409; a source key reserved for sales documents is a 422; everything else is the caller's input (400). The code travels in the <c>code</c> extension.
+/// refused issue, a warehouse or a code rule changed since it was read, a code series with no free code and a write that lost a race are
+/// 409; a source key reserved for sales documents and a code rule with a bad value or switched off are a 422; everything else is the
+/// caller's input (400). The code travels in the <c>code</c> extension.
 /// </summary>
 internal static class InventoryProblems
 {
@@ -17,8 +19,10 @@ internal static class InventoryProblems
                 StatusCodes.Status404NotFound,
             "inventory.already_posted" or "inventory.count_posted" or "inventory.warehouse_code_taken"
                 or "inventory.insufficient_stock" or "inventory.warehouse_stale" or "inventory.write_contended"
+                or "numbering.format_stale" or "catalog.code_series_exhausted"
                 => StatusCodes.Status409Conflict,
-            "inventory.source_key_reserved" => StatusCodes.Status422UnprocessableEntity,
+            "inventory.source_key_reserved" or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid"
+                or "numbering.code_series_disabled" => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest,
         };
 

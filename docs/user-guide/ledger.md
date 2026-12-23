@@ -28,7 +28,7 @@ Role needed: `ledger.read` (`Admin`, `Accountant`).
 Role needed: `ledger.read` to read, `ledger.manage` to change (`Admin`, `Accountant`).
 
 1. Open **Settings > Chart of accounts**. Result: all accounts by code.
-2. Press **+ Create**, fill in **Code**, **Name**, **Type**, **Parent account**, press **Save**. Result: the account is listed.
+2. Press **Create**, fill in **Code**, **Name**, **Type**, **Parent account**, press **Save**. Result: the account is listed.
 3. Click a code, change **Name** or clear **Active**, press **Save**. Result: the row changes.
 
 ## How to test it in the UI
@@ -41,8 +41,8 @@ Role needed: `ledger.read` to read, `ledger.manage` to change (`Admin`, `Account
 ## How to test the chart of accounts in the UI (PR #308)
 
 1. Sign in as Admin and open **Settings > Chart of accounts**. Expected: a table of accounts.
-2. Press **+ Create**, enter code `9999`, name `Test`, press **Save**. Expected: the row appears with **Active**.
-3. Press **+ Create** again with code `9999`. Expected: "An account with the code '9999' already exists."
+2. Press **Create**, enter code `9999`, name `Test`, press **Save**. Expected: the row appears with **Active**.
+3. Press **Create** again with code `9999`. Expected: "An account with the code '9999' already exists."
 4. Click `9999`, clear **Active**. Expected: a warning about automatic postings. Press **Save**: the status is **Inactive**.
 
 ## Limits and known gaps

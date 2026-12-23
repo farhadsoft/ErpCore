@@ -7,7 +7,8 @@ import { wrap } from './testing'
 
 const api = vi.hoisted(() => ({ listRecords: vi.fn(), createRecord: vi.fn() }))
 
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { tenantId: 't-a' } }) }))
+const session = vi.hoisted(() => ({ permissions: ['*'] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { tenantId: 't-a', permissions: session.permissions } }) }))
 vi.mock('../metadata/references', () => ({
   getDefinitionCached: async () => ({
     name: 'product',
@@ -37,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  session.permissions = ['*']
 })
 
 const chosen = vi.fn()
@@ -205,5 +207,51 @@ describe('ReferenceSelect selection window', () => {
     await waitFor(() => expect(chosen).toHaveBeenLastCalledWith('p-9', 'Nar'))
     expect(api.createRecord.mock.calls[0][0]).toBe('product')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('adding a record from the picker (GH #919)', () => {
+  async function creating(permissions: string[]) {
+    session.permissions = permissions
+    fireEvent.keyDown(open(), { key: 'F4' })
+    const window = await dialog()
+    await within(window).findByText('Armud')
+    return within(window).queryByRole('button', { name: 'Yarat' })
+  }
+
+  it('offers no new product without catalog.write, though other records may be written', async () => {
+    expect(await creating(['catalog.read', 'parties.write', 'metadata.records.write'])).toBeNull()
+  })
+
+  it('offers one with catalog.write', async () => {
+    expect(await creating(['catalog.read', 'catalog.write'])).toBeTruthy()
+  })
+})
+
+describe('a product picked for a document line (GH #990)', () => {
+  const pickFirst = async (name: string) => {
+    api.listRecords.mockResolvedValue({ items: [record('p-3', 'A-3', name)], nextCursor: null })
+    const picked = vi.fn()
+    wrap(<ReferenceSelect entity="product" forLine ariaLabel="Məhsul" value="" label="" onChange={picked} />)
+    const field = screen.getByRole('combobox', { name: 'Məhsul' })
+    fireEvent.change(field, { target: { value: 'a' } })
+    await screen.findByRole('listbox')
+    fireEvent.keyDown(field, { key: 'ArrowDown' })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    return picked.mock.lastCall!
+  }
+
+  it('gives no code when the label already is the code', async () => {
+    const [, label, row] = await pickFirst('')
+
+    expect(label).toBe('A-3')
+    expect(row.code).toBeUndefined()
+  })
+
+  it('gives the code beside a name', async () => {
+    const [, label, row] = await pickFirst('Ayva')
+
+    expect(label).toBe('Ayva')
+    expect(row.code).toBe('A-3')
   })
 })

@@ -7,7 +7,7 @@
 - An SMTP server (see [Email](#email)).
 - HTTPS in front of the app, through a reverse proxy (see [Public URL and the reverse proxy](#public-url-and-the-reverse-proxy)).
 
-To try ErpCore on your own computer with demo data first, run `scripts/local-up.sh --seed`. It needs no certificates and no mail server. It is for local testing only.
+To try ErpCore on your own computer with demo data first, run `scripts/local-up.sh --seed`. It needs no certificates and no mail server. It is for local testing only. Port 8080 must be free.
 
 ## Quick start
 
@@ -18,7 +18,7 @@ git --version; openssl version; docker compose version
 sudo systemctl enable --now docker     # on a systemd host
 ```
 
-Get the code with `git clone <repository address> erpcore && cd erpcore`. Keep this folder: it holds your settings (`.env`), certificates (`certs/`) and uploaded files (`data/files/`). Run every command from its root.
+Get the code with `git clone https://github.com/farhadsoft/ErpCore.git erpcore && cd erpcore`. Keep this folder: it holds your settings (`.env`), certificates (`certs/`) and uploaded files (`data/files/`). Run every command from its root.
 
 1. Create the settings file:
 
@@ -46,10 +46,10 @@ Get the code with `git clone <repository address> erpcore && cd erpcore`. Keep t
 5. Build and start:
 
    ```sh
-   docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
+   APP_BUILD_ID=$(git rev-parse --short HEAD) docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
    ```
 
-6. Check that it is healthy: `curl http://localhost:8080/health` (use your `ERPCORE_PORT` if you changed it).
+6. Check that it is healthy: `curl http://localhost:8080/health` (use your `ERPCORE_PORT` if you changed it). The app needs a few seconds to start. If the connection is reset, try again.
    If it does not answer, look at the containers and the app's log:
 
    ```sh
@@ -73,11 +73,11 @@ The app runs as user id 1654, not as you. It writes to `data/files/`, and it rea
 | [Quick start](#quick-start), step 4 | `sudo chown -R 1654:1654 data/files` |
 | [Backup](#backup) and [Restore](#restore) | none: `scripts/backup.sh` and `scripts/restore.sh` pack and unpack through a helper container. Only the by-hand steps need `sudo tar ...` and `sudo chown` |
 
-Outside file ownership, `sudo` is also used once for `systemctl enable --now docker`, and to edit `/etc/docker/daemon.json` if you set up log rotation. The `docker compose` commands on this page are written without `sudo`: run them as a user who may use Docker, or add `sudo` yourself. Do not run `git` with `sudo`.
+Outside file ownership, `sudo` is also used once for `systemctl enable --now docker`, and to edit `/etc/docker/daemon.json` if you set up log rotation. The `docker compose` commands on this page are written without `sudo`: run them as a user who may use Docker, or add `sudo` yourself. If a command starts with `APP_BUILD_ID=...`, put `sudo` in front of it (`sudo APP_BUILD_ID=... docker compose ...`): between the variable and `docker`, `sudo` drops the variable. Do not run `git` with `sudo`.
 
 ### An error in the logs of a first install
 
-An upgrade test of this release saw this in a new install. It does not stop ErpCore.
+A first install writes these errors to the log. They are harmless and do not stop ErpCore.
 
 - **`relation "public.__ef_history_identity" does not exist`**, and the same for every other module. Each module keeps its own list of applied migrations in `public.__ef_history_<module>`. On an empty database the table is not there yet when it is first read.
 
@@ -271,13 +271,15 @@ server {
 }
 ```
 
+If the proxy listens on a port other than 443, use `proxy_set_header Host $http_host;`. `$host` leaves the port out, and sign-in then redirects to an address that does not answer.
+
 The app runs in a container, so it sees the proxy as the Docker network's gateway, not as `127.0.0.1`. After the first start, read the network's range and put it in `FORWARDED_KNOWN_NETWORK`, then run `up -d` again:
 
 ```sh
 docker network inspect deploy_default -f '{{(index .IPAM.Config 0).Subnet}}'
 ```
 
-The network is called `deploy_default` unless you set your own Compose project name.
+The network is called `deploy_default` unless you set your own Compose project name. A second install on the same server needs its own project name (`COMPOSE_PROJECT_NAME`) and its own `GHCR_OWNER`, or it shares the first one's containers, volumes and image tag.
 
 The compose file publishes the port on every network interface, so other machines can reach the app without the proxy. With the proxy on the same server, set `ERPCORE_PORT=127.0.0.1:8080` in `.env` to publish it on the server only; the health check is then `curl http://127.0.0.1:8080/health`.
 
@@ -535,8 +537,6 @@ Measured once, on a test server with a small demo company (2 companies, 3 invoic
 
 **A database backup is a credential.** It holds every user's password hash, every company's data and the encrypted session keys; `secrets.tar.gz` holds the certificates that decrypt those keys and sign tokens, and the database passwords. Whoever has both can read sessions and forge links. Keep `secrets.tar.gz` where a reader of the dump cannot reach it: in a separate store (a password manager or vault, another machine), or encrypted before it leaves the server (for example `gpg --symmetric "$B/secrets.tar.gz"`, then delete the unencrypted file).
 
-The last command must end without an error, list a dump that is not empty, and show every file as `-rw-------` (yours only): on a shared server a world-readable `secrets.tar.gz` or dump gives the credential to every local user. Copy the folder to another machine: a backup on the same disk is lost with the disk. Back up every day, and before every update.
-
 Back up every day, and before every update. A daily `cron` entry such as `15 2 * * * cd /srv/erpcore && scripts/backup.sh` is an example only: not run. Copy each folder to another machine, encrypted: a backup on the same disk is lost with the disk.
 
 <details>
@@ -565,25 +565,33 @@ dc exec -T postgres pg_restore --list < "$B/erpcore.dump" > /dev/null &&
   tar -tzf "$B/files.tar.gz" > /dev/null && tar -tzf "$B/secrets.tar.gz" > /dev/null && ls -lh "$B"
 ```
 
+The last command must end without an error, list a dump that is not empty, and show every file as `-rw-------` (yours only): on a shared server a world-readable `secrets.tar.gz` or dump gives the credential to every local user.
+
 </details>
 
 ## Restore
 
-Restore onto a new server or an empty database volume, from a clone at the version in the backup's `version.txt` (`git checkout <that commit>`):
+Restore onto a new server or an empty database volume, from a clone at the version in the backup's `version.txt` (`git checkout <that commit>`). The script stops, before it changes anything, if the clone is at another version, and it always builds the app from the clone, so a newer image left on the server cannot start on the restored data:
 
 ```sh
 scripts/restore.sh <backup folder>
 ```
 
-If your clone has no `.env` yet, the script takes it from the backup, as it does `certs/`, `data/files/` and `plugins/`. In order it: unpacks the files and gives `data/files` to the app's user; starts PostgreSQL; creates the roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper` (they belong to the whole server, so the dump does not carry them); runs `pg_restore --clean --if-exists --exit-on-error`; empties `identity.bff_sessions`, so a session signed out after the backup cannot come back; starts the app; waits for `/health`; and compares the five row counts with `counts.txt`. It prints the seconds of every step and exits non-zero on any failure or difference. `ERPCORE_UP_ARGS=--build scripts/restore.sh <folder>` builds the image on the way, as `dc up -d --build` does.
+If your clone has no `.env` yet, the script takes it from the backup, as it does `certs/`, `data/files/` and `plugins/`. In order it: unpacks the files and gives `data/files` to the app's user; builds the app from this clone (before the database is touched); starts PostgreSQL; creates the roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper` (they belong to the whole server, so the dump does not carry them); runs `pg_restore --clean --if-exists --exit-on-error`; empties `identity.bff_sessions`, so a session signed out after the backup cannot come back; starts the app; waits for `/health`; and compares the five row counts with `counts.txt`. It prints the seconds of every step and exits non-zero on any failure or difference. The build takes a few minutes on a small server.
 
-It refuses a folder that already holds `data/files`, `certs` or `.env`, and a database that already holds tables. `--force` replaces them: use it only on a throwaway project, never on a real installation, because it deletes data.
+It refuses a folder that already holds `.env`, `certs`, `data/files` or `plugins`, and a database that already holds tables. To restore into your own folder, stop the app and empty the database (`docker compose -f deploy/docker-compose.yml --env-file .env down -v`, which **deletes the database**, so copy a fresh backup somewhere safe first), then run:
+
+```sh
+scripts/restore.sh <backup folder> --set-aside
+```
+
+`--set-aside` renames what is there to `.env.before-restore-<time>`, `certs.before-restore-<time>` and so on; nothing is overwritten or deleted. These copies hold secrets: delete them when you no longer need them. `--force` does the same with the files and also replaces the database: use it only on a throwaway project, never on a real installation.
 
 Measured once, on a test server, after the volumes, `data/files`, `certs` and `.env` were deleted: 13 seconds for the demo company above (PostgreSQL 3 s, app start 6 s, `/health` 4 s). After the restore the five counts matched, `/health` was green, a sign-in worked (so the certificates came back), an issued invoice opened as a PDF, and `erpcore_app` saw each company's rows only (no company set: no rows). Everyone signs in again, because the sessions are emptied. Skipping the roles step made `pg_restore` stop at the first `OWNER TO erpcore_audit_maintainer`.
 
 `certs/` must stay readable for the app's user (directory mode `755`; each PFX mode `600`, owned by `1654:1654`, see [OpenIddict certificates](#openiddict-certificates)): a `certs/` created with `umask 077` made the migration step stop with `Data Protection certificate ... not found`. The backup keeps the modes and owners it found.
 
-Not run: a restore from a backup made before the Data Protection certificate release (it has no `secrets.tar.gz`, so the script stops at once: use the by-hand steps), a restore onto a different version than the one in `version.txt`, and a restore with `--force` onto a real database.
+Not run: a restore from a backup made before the Data Protection certificate release (it has no `secrets.tar.gz`, so the script stops at once: use the by-hand steps), a restore onto a different version than the one in `version.txt`, a restore with `--force` onto a real database, and `--set-aside` and the build step on a real server (tested with a stand-in for Docker only).
 
 <details>
 <summary>By hand (not run: the script above is the tested path)</summary>
@@ -622,7 +630,7 @@ TODO(verify): these steps were written from the compose file, `deploy/postgres/i
    dc exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error' < <backup folder>/erpcore.dump
    ```
 
-6. Empty the restored sessions, so a session that was signed out after the backup cannot come back, then start the app with `dc up -d --build`, check `/health`, sign in, and open a recent document and its PDF. Everyone signs in again.
+6. Empty the restored sessions, so a session that was signed out after the backup cannot come back, then start the app with `APP_BUILD_ID=$(git rev-parse --short HEAD) dc up -d --build`, check `/health`, sign in, and open a recent document and its PDF. Everyone signs in again.
 
    ```sh
    dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM identity.bff_sessions"'
@@ -840,22 +848,75 @@ WHERE p.proowner = 'erpcore_audit_maintainer'::regrole
 
 ## Upgrading
 
-1. Read the new entries in `CHANGELOG.md` and the notes below.
+1. Read the new entries in `CHANGELOG.md` on GitHub (or after `git pull`, before `build`) and the notes below.
 2. Make a [backup](#backup). It records the version you run now.
-3. Get the new version, build it while the old one still runs, then switch:
+3. Get the new version, build it while the old one still runs, then switch. If you went back to an older version earlier, run `git checkout main` first.
 
    ```sh
    git pull
-   docker compose -f deploy/docker-compose.yml --env-file .env build --pull
+   APP_BUILD_ID=$(git rev-parse --short HEAD) docker compose -f deploy/docker-compose.yml --env-file .env build --pull
    docker compose -f deploy/docker-compose.yml --env-file .env up -d
    ```
 
 4. Compare `.env.example` with your `.env` for new settings.
-5. Check `curl http://localhost:8080/health`, the app's log and a sign-in.
+5. Check `curl http://localhost:8080/health`, the app's log and a sign-in. The app needs a few seconds to start. If the connection is reset, try again.
+
+**If the upgrade fails.** When `erpcore-migrate` fails, `up -d` ends with `service "erpcore-migrate" didn't complete successfully` and **ErpCore is down**: Compose has already removed the old app container and does not start the new one. (Until that command the old version keeps serving, also while the new one is built.) `docker compose -f deploy/docker-compose.yml --env-file .env logs erpcore-migrate` shows the database's error code, not the name of the migration. Migrations that ran before the failing one stay applied, so do not start the older version on this database. There are two ways out:
+
+- Forward: fix the cause, or get a release that fixes it, and run the commands of step 3 again. The migrations continue where they stopped.
+- Back: see **Going back** below. What people entered after your backup, also while the new version was building, is not in it.
 
 `erpcore-migrate` applies the new version's migrations before the new app container starts. If you run your own compose file, give the owner's `ConnectionStrings__erpcore_migrations` to a one-shot `--migrate` service only, and keep it out of the app service. Leave `Database__MigrateOnStartup` unset (`false`) on the app: the shipped compose file never sets it.
 
-**Going back.** The migrations change the database, so do not start an older version on the upgraded database. Check out the commit in the backup's `version.txt`, empty the database volume and [restore](#restore) that backup. Work entered after the backup is lost. `docker compose -f deploy/docker-compose.yml --env-file .env down -v` empties the volume: it **deletes the database**, so copy a fresh backup somewhere safe first.
+**Going back.** The migrations change the database, so do not start an older version on the upgraded database. Restore the backup you made before the upgrade. Work entered after that backup is lost. Invoice numbers issued after the upgrade are handed out again: keep the PDFs of those invoices and tell the buyers.
+
+Run the steps in your ErpCore folder. `<backup folder>` is the folder that `scripts/backup.sh` printed before the upgrade. The restore runs the script of the version you go back to, so first see which one that is. This prints `0` for v0.1.1 and earlier:
+
+```sh
+git show "$(cat <backup folder>/version.txt):scripts/restore.sh" | grep -c set-aside
+```
+
+**It does not print `0`.** The script stops on a wrong version, builds that version itself and moves your `.env`, `certs/` and `data/files/` aside (see [Restore](#restore)):
+
+```sh
+scripts/backup.sh &&                                                   # keeps what was entered after the upgrade
+git checkout "$(cat <backup folder>/version.txt)" &&
+docker compose -f deploy/docker-compose.yml --env-file .env down -v && # deletes the database
+scripts/restore.sh <backup folder> --set-aside
+```
+
+**It prints `0` (v0.1.1 and earlier).** That script has no such check and no `--set-aside`, so move the three items aside by hand:
+
+```sh
+scripts/backup.sh &&                                                   # keeps what was entered after the upgrade
+git checkout "$(cat <backup folder>/version.txt)" &&
+test ! -e ../erpcore-after-upgrade && test ! -e data/files.after-upgrade &&
+docker compose -f deploy/docker-compose.yml --env-file .env down -v && # deletes the database
+mkdir ../erpcore-after-upgrade && mv .env certs ../erpcore-after-upgrade/ &&
+echo 'data/files.after-upgrade/' >> .git/info/exclude &&            # keeps git from listing it after the checkout
+mv data/files data/files.after-upgrade &&
+ERPCORE_UP_ARGS=--build scripts/restore.sh <backup folder>
+```
+
+If it stops before the database is deleted, fix that first. Do not go on by hand. If `../erpcore-after-upgrade` or `data/files.after-upgrade` is left from an earlier go-back, the block stops before the database is deleted, without a message: move it away first.
+
+- Do not leave out `ERPCORE_UP_ARGS=--build`. The steps run the restore script of the older version. Without the setting, that script reports success but starts the newer version again on your old data.
+- Do not use `--force`. The three items moved aside are what the restore would otherwise refuse to overwrite.
+- `../erpcore-after-upgrade` and `data/files.after-upgrade` hold secrets and company files. Do not commit them. Delete them when you no longer need them.
+
+**If your `ERPCORE_PORT` has an address** (for example `127.0.0.1:8080`): the script of v0.1.1 and earlier asks a wrong URL for the health check. After three minutes it stops with `restore: /health on port 127.0.0.1:8080 was not green after 180s`, followed by the application's log lines, even when the application is healthy, and it has not compared the row counts. The data is already restored at that point, so do not run the script again. Check by hand, before anyone starts working. `curl -fsS http://127.0.0.1:8080/health` must succeed (use the address and port from your `ERPCORE_PORT`; `localhost` for `0.0.0.0` or `[::]`). Then compare the row counts; this prints `row counts match`, or the lines that differ:
+
+```sh
+docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL' | diff <backup folder>/counts.txt - && echo "row counts match"
+select 'identity.tenants=' || count(*) from identity.tenants union all
+select 'parties.parties=' || count(*) from parties.parties union all
+select 'catalog.products=' || count(*) from catalog.products union all
+select 'sales.invoices=' || count(*) from sales.invoices union all
+select 'ledger.journal_entries=' || count(*) from ledger.journal_entries
+SQL
+```
+
+Either way, everyone signs in again.
 
 ### Server-side sessions (GH #6)
 
@@ -942,6 +1003,6 @@ packages:
 
 ```sh
 git pull
-docker compose -f deploy/docker-compose.yml --env-file .env build --pull
+APP_BUILD_ID=$(git rev-parse --short HEAD) docker compose -f deploy/docker-compose.yml --env-file .env build --pull
 docker compose -f deploy/docker-compose.yml --env-file .env up -d
 ```

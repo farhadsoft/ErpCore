@@ -1,3 +1,4 @@
+import { addDecimals } from '../journal/decimal'
 import { formatAmount, formatMoney, type DisplayFormat } from '../i18n/format'
 import { apiFetch } from '../auth/apiFetch'
 import { readProblem } from '../metadata/api'
@@ -34,7 +35,9 @@ export interface SalesRow {
   net: string
   vat: string
   gross: string
-  quantity: string
+  /** Null where the row adds products of different units. */
+  quantity: string | null
+  unit: string | null
 }
 
 export interface SalesReport {
@@ -44,7 +47,7 @@ export interface SalesReport {
   currency: string
   rows: SalesRow[]
   nextCursor: string | null
-  totals: { net: string; vat: string; gross: string; quantity: string }
+  totals: { net: string; vat: string; gross: string; quantity: string | null; unit: string | null }
   reconciliation: Reconciliation
 }
 
@@ -64,6 +67,7 @@ export interface StockRow extends StockReservation {
   productId: string
   productName: string
   quantity: string
+  unit: string | null
   value: string
 }
 
@@ -74,8 +78,10 @@ export interface StockReport {
   groupBy: StockGrouping
   rows: StockRow[]
   /** A null id is the group of reservations without a warehouse. */
-  groups: (StockReservation & { id: string | null; name: string; quantity: string; value: string })[]
-  totalQuantity: string
+  groups: (StockReservation & { id: string | null; name: string; quantity: string | null; unit: string | null; value: string })[]
+  /** Null where the rows are in different units, as are the reserved and free totals. */
+  totalQuantity: string | null
+  totalUnit: string | null
   totalValue: string
   totalReserved: string | null
   totalFree: string | null
@@ -156,7 +162,10 @@ export interface PartyProductFilter {
 
 /** The parameters of the sales report and of its downloads: the period, the grouping and the picked customer and product. */
 export function salesQuery(from: string, to: string, groupBy: string, filter: PartyProductFilter = {}): URLSearchParams {
-  const query = new URLSearchParams({ from, to, groupBy })
+  const query = new URLSearchParams({ groupBy })
+  // An empty date is left out: the server then takes its own, and refuses `from=`.
+  if (from) query.set('from', from)
+  if (to) query.set('to', to)
   if (filter.customerId) query.set('customerId', filter.customerId)
   if (filter.productId) query.set('productId', filter.productId)
   return query
@@ -190,7 +199,8 @@ export async function getStockReport(query: URLSearchParams, signal?: AbortSigna
 
 /** The parameters of the receivables report and of its downloads: the date and the picked customer. */
 export function receivablesQuery(asOf: string, customerId = ''): URLSearchParams {
-  const query = new URLSearchParams({ asOf })
+  const query = new URLSearchParams()
+  if (asOf) query.set('asOf', asOf)
   if (customerId) query.set('customerId', customerId)
   return query
 }
@@ -291,6 +301,58 @@ export function reconciliationBanner(reconciliation: Reconciliation, format: Dis
   }
 
   return null
+}
+
+/** A line above a report: how loud it is, what it says and, for a difference, a heading over that. */
+export interface ReconciliationLine {
+  tone: 'match' | 'calm' | 'warn'
+  heading?: Banner
+  text: Banner
+}
+
+/**
+ * The stock tab's line (GH #42): stock value against the journal's inventory account. Refused and pending postings come first, as
+ * everywhere. A count is blamed only when the whole difference is the count amount, because other things can make one too. A
+ * filtered report has no comparison: these figures are the whole company's while the table is not.
+ */
+export function stockReconciliationLine(reconciliation: Reconciliation, format: DisplayFormat, filtered: boolean): ReconciliationLine | null {
+  const { currency, matches, subLedger, ledger, difference, notPostedToLedger } = reconciliation
+  if (reconciliation.unresolvedFailures > 0 || reconciliation.pendingPostings > 0) {
+    return { tone: 'warn', text: reconciliationBanner(reconciliation, format)! }
+  }
+
+  if (filtered) return null
+
+  const money = (value: string) => amount(value, format)
+  if (matches) {
+    return { tone: 'match', text: { key: 'reports.stock.ledger.matches', values: { stock: money(subLedger), currency } } }
+  }
+
+  // Exact decimal strings: what is left once the count amount is taken out of the difference.
+  const rest = addDecimals([difference, notPostedToLedger.startsWith('-') ? notPostedToLedger.slice(1) : `-${notPostedToLedger}`])
+  const values = {
+    stock: money(subLedger),
+    ledger: money(ledger),
+    diff: money(difference),
+    counts: money(notPostedToLedger),
+    rest: money(rest ?? difference),
+    currency,
+  }
+  const counted = Number(notPostedToLedger) !== 0
+
+  if (counted && Number(rest) === 0) {
+    return {
+      tone: 'calm',
+      heading: { key: 'reports.stock.ledger.countsTitle', values },
+      text: { key: 'reports.stock.ledger.counts', values },
+    }
+  }
+
+  return {
+    tone: 'warn',
+    heading: { key: 'reports.stock.ledger.differsTitle', values },
+    text: { key: counted ? 'reports.stock.ledger.partly' : 'reports.stock.ledger.unexplained', values },
+  }
 }
 
 /**

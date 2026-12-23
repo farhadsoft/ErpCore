@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { useShellKey } from '../components/shellKeys'
 import { useWindowState } from '../components/windowContext'
 import { DocumentDialog } from '../documents/DocumentDialog'
@@ -11,13 +13,7 @@ import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { amount } from '../reporting/api'
 import { readProductPrices, setPrice, type ProductPrices as Prices } from './prices'
 import { useFormValidation } from '../components/formValidation'
-
-/** The date on this computer's calendar. */
-function today(): string {
-  const now = new Date()
-  const two = (part: number) => String(part).padStart(2, '0')
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
-}
+import { useCompanyDate } from '../today'
 
 const PRICE = { name: 'unitPrice', type: 'number', label: { en: 'Price' }, precision: 4 } as const
 
@@ -29,6 +25,7 @@ export function ProductPrices({ productId }: { productId: string }) {
   const format = useDisplayFormat()
   const refusal = useRecordRefusal()
   const { visit } = useWindowState()
+  const mayWrite = can(useAuth().user, 'catalog.write')
   const [data, setData] = useState<Prices | null>(null)
   const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
   const [adding, setAdding] = useState(false)
@@ -36,9 +33,14 @@ export function ProductPrices({ productId }: { productId: string }) {
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
+  const { today, error: calendarError, retry: readDateAgain } = useCompanyDate()
+  // Prices are read for the company's date, so a date that could not be read is a failed load too.
+  const failure = calendarError ? { cause: calendarError } : loadError
+
   useEffect(() => {
+    if (!today) return
     const controller = new AbortController()
-    readProductPrices(productId, today(), controller.signal).then(
+    readProductPrices(productId, today, controller.signal).then(
       (next) => {
         if (controller.signal.aborted) return
         setLoadError(null)
@@ -48,9 +50,9 @@ export function ProductPrices({ productId }: { productId: string }) {
     )
     return () => controller.abort()
     // `visit`: a price list or a price added in another window shows when this one is shown again.
-  }, [productId, attempt, visit])
+  }, [productId, today, attempt, visit])
 
-  const canAdd = Boolean(data?.lists.length)
+  const canAdd = mayWrite && Boolean(data?.lists.length)
   function add() {
     setSaveError(null)
     setAdding(true)
@@ -108,10 +110,16 @@ export function ProductPrices({ productId }: { productId: string }) {
         )}
         <span className="muted">{t('product.price.note')}</span>
       </div>
-      {loadError && (
+      {failure && (
         <p role="alert" className="error">
-          {t('product.price.failed', { reason: refusal.text(loadError.cause) })}{' '}
-          <button type="button" onClick={() => setAttempt((previous) => previous + 1)}>
+          {t('product.price.failed', { reason: refusal.text(failure.cause) })}{' '}
+          <button
+            type="button"
+            onClick={() => {
+              readDateAgain()
+              setAttempt((previous) => previous + 1)
+            }}
+          >
             {t('record.reload')}
           </button>
         </p>
@@ -163,7 +171,7 @@ export function ProductPrices({ productId }: { productId: string }) {
             </label>
             <label>
               {t('product.price.from')}
-              <input name="validFrom" type="date" required defaultValue={today()} />
+              <input name="validFrom" type="date" required defaultValue={today} />
             </label>
             {saveError && (
               <p role="alert" className="error">

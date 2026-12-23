@@ -62,7 +62,47 @@ public interface IRecordProvider
     /// </summary>
     Task<IReadOnlyDictionary<string, string>?> DisplayNamesAsync(string field, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, string>?>(null);
+
+    /// <summary>
+    /// Checks a new row as <see cref="CreateAsync"/> would, without saving it: fills in what the row left out with the company's
+    /// defaults, then answers the completed values and every problem the module finds. <paramref name="country"/> is the company's
+    /// country. Only an entity that can be imported from a file implements this.
+    /// </summary>
+    Task<RecordCheck> CheckAsync(JsonObject data, string country, CancellationToken ct) =>
+        throw new NotSupportedException($"'{Entity}' cannot be imported from a file.");
+
+    /// <summary>
+    /// For each of <paramref name="rows"/>, in their order, whether the company already has the record it describes, and which other
+    /// rows describe the same one. Only an entity that can be imported from a file implements this.
+    /// </summary>
+    Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct) =>
+        throw new NotSupportedException($"'{Entity}' cannot be imported from a file.");
+
+    /// <summary>
+    /// The values a new row may carry in a field whose choices depend on the company, such as its VAT rates; empty, the default, means
+    /// the definition says all there is to say.
+    /// </summary>
+    Task<IReadOnlyList<RecordFieldChoice>> ChoicesAsync(string field, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RecordFieldChoice>>([]);
 }
+
+/// <summary>A row that was checked and not saved: its values with the defaults filled in, and what is wrong with it.</summary>
+public sealed record RecordCheck(JsonObject Data, IReadOnlyList<Error> Problems);
+
+/// <summary>
+/// What a row of a file meets: the record the company already has, or the reason it cannot be told apart from one, and the indexes of
+/// the other rows of the file that describe the same record.
+/// </summary>
+public sealed record RecordMatch(ExistingRecord? Existing, Error? Problem, IReadOnlyList<int> SameRows)
+{
+    public static RecordMatch None { get; } = new(null, null, []);
+}
+
+/// <summary>A record the company already has.</summary>
+public sealed record ExistingRecord(Guid Id, bool IsActive, bool MarkedForDeletion);
+
+/// <summary>One value a field may carry, the words that explain it, and whether a row that leaves the field out gets it.</summary>
+public sealed record RecordFieldChoice(string Value, string? Label, bool IsDefault);
 
 /// <summary>One row of a bound entity as the generic API presents it: the active values, plus the version for the next write.</summary>
 public sealed record RecordSnapshot(

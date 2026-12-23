@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
 import { SectionIcon } from '../components/icons'
-import { SoonButton } from '../components/Soon'
 import { MOST_USED_LIMIT, mostUsed, pinnedWith, readUsage, saveUsage } from '../home/mostUsed'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
@@ -9,16 +8,10 @@ import { message, type MessageKey } from '../i18n/locale'
 import { firstLiveItem } from '../navigation'
 import { useNavigation } from '../useNavigation'
 import { EmptyState } from '../components/states'
+import { useCompanyToday } from '../today'
 
 /** The screens "Most used" suggests while it is empty: sales documents, customers and the key figures. */
 const START_HERE = ['sales.documents', 'sales.customers', 'reports.dashboard']
-
-/** The date on this computer's calendar. */
-function today(): string {
-  const now = new Date()
-  const two = (part: number) => String(part).padStart(2, '0')
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
-}
 
 /**
  * "Əsas" (UI redesign v1, Home.dc.html): every section with its functions, and the user's most used screens. No figures: those
@@ -36,6 +29,7 @@ export function HomePage({
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
+  const today = useCompanyToday()
   // Everything on Home comes from the menu the member may see: the section cards, the most-used list and the shortcut list.
   const { sections, items } = useNavigation()
   const sectionOf = new Map<string, MessageKey>(
@@ -83,26 +77,21 @@ export function HomePage({
       <div className="home-heading">
         <h2>{t('nav.window.home')}</h2>
         <span className="muted">{t('home.subtitle')}</span>
-        <span className="home-date">{formatDate(today(), format)}</span>
+        <span className="home-date">{formatDate(today, format)}</span>
       </div>
       <div className="home-columns">
         <div className="home-sections">
-          {sections.map((section, index) => {
-            const first = firstLiveItem(section)
-            return (
+          {sections.map((section, index) => (
             <article key={section.id} className="home-card" aria-labelledby={`home-${section.id}`}>
               <header className="home-card-heading">
                 <span className="home-card-icon">
                   <SectionIcon id={section.id} />
                 </span>
                 <h3 id={`home-${section.id}`}>
-                  {first ? (
-                    <button type="button" className="home-link" onClick={() => onOpen(section.id, first.id)}>
-                      {t(section.label)}
-                    </button>
-                  ) : (
-                    t(section.label)
-                  )}
+                  {/* A section in the menu always holds a screen (GH #883). */}
+                  <button type="button" className="home-link" onClick={() => onOpen(section.id, firstLiveItem(section)!.id)}>
+                    {t(section.label)}
+                  </button>
                 </h3>
                 <kbd>{`Alt+${index + 1}`}</kbd>
               </header>
@@ -112,21 +101,16 @@ export function HomePage({
                   <ul>
                     {group.items.map((item) => (
                       <li key={item.id}>
-                        {item.dest === undefined ? (
-                          <SoonButton className="home-link">{t(item.label)}</SoonButton>
-                        ) : (
-                          <button type="button" className="home-link" onClick={() => onOpen(section.id, item.id)}>
-                            {t(item.label)}
-                          </button>
-                        )}
+                        <button type="button" className="home-link" onClick={() => onOpen(section.id, item.id)}>
+                          {t(item.label)}
+                        </button>
                       </li>
                     ))}
                   </ul>
                 </div>
               ))}
             </article>
-            )
-          })}
+          ))}
         </div>
 
         <aside className="home-used" aria-labelledby="home-used-title">

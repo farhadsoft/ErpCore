@@ -18,7 +18,7 @@ cd ErpCore
 scripts/local-up.sh --seed
 ```
 
-Then open <http://localhost:8080> in Chrome, Edge or Firefox. The script builds the image from the source, starts it with PostgreSQL and creates a demo company with made-up data. Sign in as `admin@demo.example.com` with the password `Demo!Passw0rd#1`. The first build is the slow part: [Quick start](#quick-start) gives the time of one test and the other accounts.
+Port 8080 must be free. Then open <http://localhost:8080> in Chrome, Edge or Firefox. The script builds the image from the source, starts it with PostgreSQL and creates a demo company with made-up data. Sign in as `admin@demo.example.com` with the password `Demo!Passw0rd#1`. The first build is the slow part: [Quick start](#quick-start) gives the time of one test and the other accounts.
 
 [Why ErpCore, compared with 1C and Odoo](docs/why-erpcore.md)
 
@@ -41,15 +41,16 @@ ErpCore is a metadata-driven ERP for small and medium businesses. It is a .NET 1
 - **Menu by role:** a member sees only what their permissions allow. The server checks every call whatever the menu shows.
 - **Search** across customers, suppliers, products and posted sales documents.
 
-The menu also shows screens that are not built yet. They are disabled and marked as coming soon.
+Screens that are not built yet are not shown in the menu.
 
 **Through the API only:**
 
 - Deleting a sales order.
 - Sending a posted invoice by email.
-- Price lists (readable on screen) and barcodes.
+- Barcodes.
 - Retrying a posting failure, journal reversal and mapping ledger account roles.
 - A list of all journal entries.
+- Loading products and customers from an XLSX or CSV file (no prices).
 
 **Not usable yet:**
 
@@ -135,7 +136,15 @@ No certificates and no mail server are needed. Run this in the folder of your cl
 scripts/local-up.sh --seed
 ```
 
-The script builds the image, starts it with PostgreSQL and creates a demo company (Poland, PLN). Open <http://localhost:8080> in Chrome, Edge or Firefox. Safari does not work with this local setup.
+The script builds the image, starts it with PostgreSQL and creates a demo company (Poland, PLN). Port 8080 must be free. Open <http://localhost:8080> in Chrome, Edge or Firefox. Safari does not work with this local setup.
+
+For a demo company in Azerbaijan, Ukraine or Germany, add `--locale az`, `uk` or `de` to the first run:
+
+```sh
+scripts/local-up.sh --seed --locale az
+```
+
+If the demo company already exists, add `--reset` too. It deletes the local database.
 
 | Account | Role |
 |---|---|
@@ -249,7 +258,7 @@ The code is published here from a private repository, one snapshot per release. 
 - [Self-hosting](docs/self-hosting.md)
 - [Plugin guide](docs/plugin-guide.md)
 - [User guide](docs/user/README.md) (Azerbaijani and English)
-- [Feature status](docs/status.md)
+- [Feature status](docs/status.md) (Azerbaijani, with an English summary)
 - [Roadmap](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
 - [Decision records](docs/adr)

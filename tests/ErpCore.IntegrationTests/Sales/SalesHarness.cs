@@ -67,6 +67,17 @@ internal sealed class SalesHarness : IAsyncDisposable
 
     public TenantId Tenant { get; private set; }
 
+    /// <summary>
+    /// The company's date on the host's clock, in its country's zone, as the API writes it. The UTC date is a day behind it between
+    /// midnight and one or two o'clock in Warsaw. Not for a test that gives the company another time zone.
+    /// </summary>
+    public string Today => TodayPlus(0);
+
+    public string TodayPlus(int days) =>
+        CompanyTime.Today(_handler.Clock.UtcNow, CompanyTime.DefaultZone(_country))
+            .AddDays(days)
+            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     public HttpClient Client => _client ?? throw new InvalidOperationException("The harness has not been initialized.");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

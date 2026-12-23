@@ -6,6 +6,8 @@ import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { json, line, posted, stored, stubApi, wrap } from './testing'
 
+// An admin is signed in: what each right offers is rights.test.tsx.
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('../download', async (original) => ({ ...(await original<typeof import('../download')>()), saveBlob: vi.fn() }))
 
 const goods = { ...line, productKind: 'goods' }
@@ -39,6 +41,8 @@ async function openCreditNote(answers: Parameters<typeof stubApi>[0] = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Əsasında yarat ▾' }))
   fireEvent.click(screen.getByRole('menuitem', { name: az['form.basedOn.creditNote'] }))
   await screen.findByRole('heading', { name: 'INV/2026/000001 üzrə yeni kredit qaiməsi' })
+  // The note's date is the company's today, which arrives after the form; saved before it, the form only asks for the date.
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(az['form.field.issueDate']).value).not.toBe(''))
   return api
 }
 
@@ -47,6 +51,27 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: az['form.a
 const CREATE = '/api/sales/invoices/i-1/credit-notes'
 
 describe('CreditNoteForm', () => {
+  it('names every figure of a line, so that a phone can stand it in a card (GH #930)', async () => {
+    await openCreditNote()
+    const check = (box: string) => {
+      const row = screen.getByRole('textbox', { name: box }).closest('tr')!
+      const table = row.closest('table')!
+      const heads = [...table.tHead!.rows[0].cells].map((cell) => cell.textContent)
+      const [number, ...cells] = [...row.cells]
+      expect(table.hasAttribute('data-cards')).toBe(true)
+      // A card does not show the line's number; every other cell is named as its column is.
+      expect(number.dataset.card).toBe('index')
+      expect(cells.map((cell) => cell.dataset.label)).toEqual(heads.slice(1))
+      expect(cells[0].dataset.card).toBe('title')
+      // What is typed has the card's whole width.
+      expect(cells.at(-1)!.dataset.card).toBe('entry')
+    }
+
+    check('Qaytarılan miqdar 1')
+    fireEvent.click(screen.getByRole('radio', { name: az['credit.kind.price'] }))
+    check('Yeni qiymət 1')
+  })
+
   it('offers only goods for a return and sends nothing until a quantity is typed', async () => {
     const api = await openCreditNote()
     expect(screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' })).toBeTruthy()

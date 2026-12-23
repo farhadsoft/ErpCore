@@ -7,6 +7,16 @@ import { AccountCard } from './AccountCard'
 
 const CARD = '/api/ledger/accounts/211/entries'
 
+// The truncation test shrinks the limit: drawing 500 rows to read one warning took seconds (GH #809). The request still
+// asks for the real one, which the first test checks.
+const limit = vi.hoisted(() => ({ rows: 500 }))
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  get CARD_LIMIT() {
+    return limit.rows
+  },
+}))
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -45,6 +55,7 @@ function stubApi(answer: (url: URL) => Response | undefined) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       asked.push({ url, method: init?.method ?? 'GET' })
       const given = answer(url)
@@ -82,6 +93,7 @@ describe('account card (ERPCO-253)', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    limit.rows = 500
   })
 
   it('asks for no card until an account is chosen, then shows its lines as the server gives them', async () => {
@@ -132,13 +144,14 @@ describe('account card (ERPCO-253)', () => {
   })
 
   it('says so when the server cut the card at its limit', async () => {
+    limit.rows = 3
     stubApi((url) =>
-      url.pathname === CARD ? json(card(Array.from({ length: 500 }, (_, i) => row({ entryId: `e-${i}` })))) : undefined,
+      url.pathname === CARD ? json(card(Array.from({ length: 3 }, (_, i) => row({ entryId: `e-${i}` })))) : undefined,
     )
     show()
     await chooseAccount()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('500')
+    expect((await screen.findByRole('alert')).textContent).toBe(az['accountCard.truncated'].replace('{n}', '3'))
   })
 
   it('says the permission is missing', async () => {

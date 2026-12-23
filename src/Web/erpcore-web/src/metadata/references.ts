@@ -27,9 +27,51 @@ export function getDefinitionCached(
   return loading
 }
 
+/** What a record is called on screen, and what a product also says about itself: its code and its unit. */
+export type RecordSummary = { name: string; code: string | null; unit: string | null }
+
 /**
- * The display names of some records of one entity, by id. An id the company cannot read (or that no longer exists) is absent.
+ * Some records of one entity, by id. An id the company cannot read (or that no longer exists) is absent. A product is named
+ * the way its picker names it, by its name and then its code (GH #967); any other record by its first text field.
  */
+export async function loadRecords(
+  tenantId: string,
+  entity: string,
+  ids: readonly string[],
+  fetchDefinition: (entity: string) => Promise<EntityDefinition> = getDefinition,
+  list: typeof listRecords = listRecords,
+): Promise<Record<string, RecordSummary>> {
+  const definition = await getDefinitionCached(tenantId, entity, fetchDefinition)
+  const display = displayField(definition)
+  const found: Record<string, RecordSummary> = {}
+  if (!display) return found
+
+  const product = entity === 'product'
+  // A field Studio hides is not shown: no grey text for a hidden code, the first text field for a hidden name.
+  const shown = new Set(product ? activeFields(definition).map((field) => field.name) : [])
+
+  for (let start = 0; start < ids.length; start += MAX_IDS) {
+    const chunk = ids.slice(start, start + MAX_IDS)
+    const page = await list(entity, { where: [{ field: 'id', op: 'in', value: chunk }], limit: chunk.length })
+
+    for (const record of page.items) {
+      const text = (field: string) => {
+        const value = record.data[field]
+        return typeof value === 'string' && value !== '' ? value : null
+      }
+      const name = shown.has('name') ? text('name') : null
+      found[record.id] = {
+        name: name ?? text(display.name) ?? '—',
+        code: name && shown.has('code') ? text('code') : null,
+        unit: product ? text('unit') : null,
+      }
+    }
+  }
+
+  return found
+}
+
+/** The display names alone, for a list cell or a picker's value. */
 export async function loadRecordNames(
   tenantId: string,
   entity: string,
@@ -37,22 +79,8 @@ export async function loadRecordNames(
   fetchDefinition: (entity: string) => Promise<EntityDefinition> = getDefinition,
   list: typeof listRecords = listRecords,
 ): Promise<Record<string, string>> {
-  const definition = await getDefinitionCached(tenantId, entity, fetchDefinition)
-  const display = displayField(definition)
-  const found: Record<string, string> = {}
-  if (!display) return found
-
-  for (let start = 0; start < ids.length; start += MAX_IDS) {
-    const chunk = ids.slice(start, start + MAX_IDS)
-    const page = await list(entity, { where: [{ field: 'id', op: 'in', value: chunk }], limit: chunk.length })
-
-    for (const record of page.items) {
-      const label = record.data[display.name]
-      found[record.id] = typeof label === 'string' && label !== '' ? label : '—'
-    }
-  }
-
-  return found
+  const records = await loadRecords(tenantId, entity, ids, fetchDefinition, list)
+  return Object.fromEntries(Object.entries(records).map(([id, record]) => [id, record.name]))
 }
 
 /**

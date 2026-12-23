@@ -35,4 +35,36 @@ public sealed class OwnerConnectionTests
 
         Assert.True(readers.Count == 0, $"Only the migrator may read the owner connection string; also read in: {string.Join(", ", readers)}");
     }
+
+    // The same rule for the shipped deployment: the source rule above is worth nothing if compose hands the app the string anyway.
+    // env_file is here because `env_file: .env` would give the app POSTGRES_PASSWORD without naming it.
+    [Fact]
+    public void The_shipped_compose_gives_the_app_no_owner_credentials_and_starts_it_after_the_migrate_step()
+    {
+        var compose = File.ReadAllText(Path.Combine(Repo.Root, "deploy", "docker-compose.yml")).ReplaceLineEndings("\n");
+        var shared = Under(compose, "x-erpcore-environment: &erpcore-environment");
+        var app = Under(compose, "  erpcore-app:");
+
+        foreach (var forbidden in new[] { "erpcore_migrations", "POSTGRES_PASSWORD", "MigrateOnStartup", "env_file" })
+        {
+            Assert.DoesNotContain(forbidden, shared, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(forbidden, app, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Contains("\n    environment: *erpcore-environment\n", app, StringComparison.Ordinal);
+        Assert.Contains("\n      erpcore-migrate:\n        condition: service_completed_successfully\n", app, StringComparison.Ordinal);
+    }
+
+    /// <summary>The lines indented deeper than a key, without comments. The test project carries no YAML parser.</summary>
+    private static string Under(string compose, string key)
+    {
+        var lines = compose.Split('\n');
+        var start = Array.IndexOf(lines, key);
+        Assert.True(start >= 0, $"The compose file has no '{key.Trim()}'.");
+        var indent = key.Length - key.TrimStart().Length;
+        var body = lines.Skip(start + 1)
+            .Where(line => line.Trim().Length > 0 && !line.TrimStart().StartsWith('#'))
+            .TakeWhile(line => line.Length - line.TrimStart().Length > indent);
+        return "\n" + string.Join('\n', body) + "\n";
+    }
 }

@@ -1,7 +1,9 @@
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Metadata.Application;
+using ErpCore.Modules.Metadata.Application.Import;
 using ErpCore.Modules.Metadata.Contracts;
 using ErpCore.Modules.Metadata.Endpoints;
 using ErpCore.Modules.Metadata.Infrastructure;
@@ -9,6 +11,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ErpCore.Modules.Metadata;
 
@@ -32,8 +35,13 @@ public sealed class MetadataModule : IModule
         services.AddScoped<RecordSchemas>();
         services.AddScoped<IRecordStore, RecordStore>();
         services.AddScoped<RecordService>();
+        // Shared with every module that loads files: one slot for the whole process.
+        services.TryAddSingleton<ImportLock>();
+        services.TryAddSingleton<ImportSlot>();
+        services.AddScoped<RecordImportService>();
+        services.AddScoped<ImportTemplateService>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app) =>
-        app.MapGroup("/api/metadata").MapEntityDefinitions().MapRecords().MapRecordExports();
+        app.MapGroup("/api/metadata").MapEntityDefinitions().MapRecords().MapRecordExports().MapRecordImports();
 }

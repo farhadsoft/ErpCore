@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Catalog.Domain;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -18,9 +19,13 @@ internal static class CatalogEndpoints
 {
     public static RouteGroupBuilder MapCatalog(this RouteGroupBuilder group)
     {
-        group.MapGet("/vat-rates", async (IVatPolicyQuery vat, IClock clock, CancellationToken cancellationToken) =>
+        group.MapGet("/vat-rates", async (
+                IVatPolicyQuery vat,
+                ITenantProfileQuery profiles,
+                IClock clock,
+                CancellationToken cancellationToken) =>
             {
-                var policy = await vat.GetAsync(DateOnly.FromDateTime(clock.UtcNow.UtcDateTime), cancellationToken);
+                var policy = await vat.GetAsync(await profiles.TodayAsync(clock, cancellationToken), cancellationToken);
                 return Results.Ok(policy?.Rates.Select(VatRateView) ?? []);
             })
             .RequirePermission(CatalogPermissions.Read)
@@ -122,13 +127,14 @@ internal static class CatalogEndpoints
                 Guid productId,
                 DateOnly? on,
                 ICatalogService catalog,
+                ITenantProfileQuery profiles,
                 IClock clock,
                 CancellationToken cancellationToken) =>
             {
                 var result = await catalog.PriceAsync(
                     id,
                     productId,
-                    on ?? DateOnly.FromDateTime(clock.UtcNow.UtcDateTime),
+                    on ?? await profiles.TodayAsync(clock, cancellationToken),
                     cancellationToken);
                 return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
             })

@@ -5,9 +5,11 @@ import type { Warehouse } from '../journal/api'
 import { message } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import type { FieldErrors } from '../metadata/types'
+import { useAsked } from '../documents/useAsked'
 import { useUnsavedChanges } from '../unsaved'
 import { saveWarehouse, type WarehouseInput } from './api'
 import { useInventoryFailure } from './useInventoryFailure'
+import { inlineRefusal } from '../i18n/useProblemTitle'
 
 const inputOf = (warehouse: Warehouse | null): WarehouseInput => ({
   code: warehouse?.code ?? '',
@@ -31,6 +33,10 @@ export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null;
   const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(warehouse))
   useUnsavedChanges(changed)
 
+  const missing = useAsked((['code', 'name'] as const).filter((name) => !draft[name].trim()).map((id) => ({ id })))
+  const lacking = missing.left.map(({ id }) => intl.formatMessage(message(`journal.column.${id}`))).join(', ')
+  const alert = error ?? (lacking ? intl.formatMessage(message('form.required'), { fields: lacking }) : null)
+
   function edit(patch: Partial<WarehouseInput>) {
     setNotice(null)
     setDraft((current) => ({ ...current, ...patch }))
@@ -41,14 +47,7 @@ export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null;
     setNotice(null)
     setError(null)
     setFieldErrors({})
-    const gaps = [
-      !draft.code.trim() && intl.formatMessage(message('journal.column.code')),
-      !draft.name.trim() && intl.formatMessage(message('journal.column.name')),
-    ].filter(Boolean)
-    if (gaps.length > 0) {
-      setError(intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }))
-      return
-    }
+    if (!missing.ask()) return
     setBusy(true)
     try {
       const next = await saveWarehouse(warehouse?.id ?? null, draft)
@@ -63,7 +62,7 @@ export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null;
       setError(
         placed
           ? intl.formatMessage(message('warehouse.error.fields'))
-          : intl.formatMessage(message('warehouse.error'), { reason: reason(cause) }),
+          : intl.formatMessage(message('warehouse.error'), { reason: inlineRefusal(reason(cause)) }),
       )
     } finally {
       setBusy(false)
@@ -114,9 +113,9 @@ export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null;
       </div>
 
       {confirmLeave && <LeaveDialog onLeave={onClose} onStay={() => setConfirmLeave(false)} />}
-      {error && (
+      {alert && (
         <p role="alert" className="error">
-          {error}
+          {alert}
         </p>
       )}
       {notice && (

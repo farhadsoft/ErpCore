@@ -58,6 +58,44 @@ const pdf = (fileName: string) =>
 
 type Calls = { url: URL; init?: RequestInit }[]
 
+const line = (lineNo: number, productName: string, quantity: string, unitCode: string, gross: string) => ({
+  id: `l-${lineNo}`,
+  lineNo,
+  productId: `p-${lineNo}`,
+  productName,
+  unitCode,
+  quantity,
+  unitPrice: '1.00',
+  discountPercent: '0',
+  vatRateCode: 'STD',
+  vatPercent: '18',
+  net: gross,
+  vat: '0.00',
+  gross,
+})
+
+/** The draft as its own read answers it. */
+const detail = (patch: object = {}) => ({
+  ...draft,
+  customerId: 'cu-1',
+  saleDate: draft.issueDate,
+  dueDate: null,
+  warehouseId: 'w-0001',
+  net: '50.00',
+  vat: '0.00',
+  exemptionBasis: null,
+  lines: [line(1, 'Antifriz G12', '4.000', 'C62', '20.00'), line(2, 'Yağ 5W-30', '1.500', 'LTR', '30.00')],
+  version: 1,
+  ...patch,
+})
+
+/** Answers the post question's "Bəli" once the lines are there. */
+async function confirmPost(catalog: Record<string, string> = az) {
+  const yes = within(screen.getByRole('alertdialog')).getByRole('button', { name: catalog['journal.confirm.yes'] })
+  await waitFor(() => expect((yes as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(yes)
+}
+
 /** Answers the list from `pages` in order, the warehouses from `warehouses`, a pdf with `pdfAnswer` and a post with `postAnswer`. */
 function stubApi(
   pages: Array<InvoiceSummary[] | Response>,
@@ -67,11 +105,14 @@ function stubApi(
     warehouses?: Response
     markAnswer?: () => Promise<Response>
     members?: Response
+    /** One invoice by id, which the post question reads for its lines. */
+    detailAnswer?: () => Promise<Response>
   } = {},
 ) {
   const queue = [...pages]
   const calls: Calls = []
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
     const url = new URL(String(input), 'http://localhost')
     calls.push({ url, init })
     if (url.pathname === '/api/inventory/warehouses') {
@@ -85,6 +126,7 @@ function stubApi(
     if (url.pathname.endsWith('/pdf')) return (options.pdfAnswer ?? (async () => pdf('x.pdf')))()
     if (url.pathname.endsWith('-for-deletion')) return (options.markAnswer ?? (async () => json(200, {})))()
     if (url.pathname.endsWith('/post')) return (options.postAnswer ?? (async () => json(200, {})))()
+    if (/^\/api\/sales\/invoices\/[^/]+$/.test(url.pathname)) return (options.detailAnswer ?? (async () => json(200, detail())))()
     const next = queue.shift() ?? []
     return next instanceof Response || next instanceof Promise ? next : json(200, next)
   })
@@ -148,6 +190,23 @@ describe('DocumentJournal', () => {
     localStorage.clear()
     delete (URL as unknown as Record<string, unknown>).createObjectURL
     delete (URL as unknown as Record<string, unknown>).revokeObjectURL
+  })
+
+  it('says under the toolbar what to select, and a key pressed then is answered (GH #820)', async () => {
+    stubApi([[postedInvoice, draft]])
+    renderPage('az')
+    await screen.findByText('INV/2026/000001')
+    const line = () => document.querySelector('.off-reasons')!.textContent
+    expect(line()).toContain(`${az['journal.reason.select'].replace(/\.$/, '')}: `)
+    expect(line()).toContain(az['journal.action.post'])
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'INV/2026/000001' }), { key: 'Delete' })
+    expect(document.querySelector('.off-bubble')?.textContent).toBe(az['journal.reason.select'])
+
+    select('INV/2026/000001')
+    await waitFor(() => expect(line()).not.toContain(az['journal.reason.select'].replace(/\.$/, '')))
+    // What a posted invoice still cannot do is said instead.
+    expect(line()).toContain(az['journal.reason.onlyDraft'].replace(/\.$/, ''))
   })
 
   it('lists documents with status, number, date, customer, warehouse, amount and status word', async () => {
@@ -397,6 +456,25 @@ describe('DocumentJournal', () => {
     await waitFor(() => expect(enabled(action('journal.action.print'))).toBe(true))
   })
 
+  it('shows the pdf over the app on a phone instead of downloading it (GH #895)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    const downloaded = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    stubApi([[postedInvoice]], { pdfAnswer: async () => pdf('INV-2026-000001.pdf') })
+    renderPage('az')
+    await screen.findByText('INV/2026/000001')
+    select('INV/2026/000001')
+
+    fireEvent.click(action('journal.action.print'))
+
+    expect(await screen.findByRole('dialog', { name: 'Qaimə INV/2026/000001' })).toBeTruthy()
+    expect(downloaded).not.toHaveBeenCalled()
+    downloaded.mockRestore()
+  })
+
   it('disables the button while its download runs', async () => {
     let answer: (response: Response) => void = () => {}
     stubApi([[postedInvoice]], { pdfAnswer: () => new Promise<Response>((resolve) => (answer = resolve)) })
@@ -428,7 +506,7 @@ describe('DocumentJournal', () => {
     expect(within(dialog).getByText(az['journal.post.confirm'])).toBeTruthy()
     expect(api.calls.some(({ url }) => url.pathname.endsWith('/post'))).toBe(false)
 
-    fireEvent.click(within(dialog).getByRole('button', { name: az['journal.confirm.yes'] }))
+    await confirmPost()
 
     await screen.findByText('INV/2026/000009')
     const posts = api.calls.filter(({ url }) => url.pathname.endsWith('/post'))
@@ -457,9 +535,9 @@ describe('DocumentJournal', () => {
     await waitFor(() => expect(rows()).toHaveLength(2))
     fireEvent.click(rows()[1])
     fireEvent.click(action('journal.action.post'))
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
+    await confirmPost()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('The stock is short.')
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('The stock is short.')
   })
 
   const shortage = {
@@ -486,14 +564,14 @@ describe('DocumentJournal', () => {
     await waitFor(() => expect(rows()).toHaveLength(2))
     fireEvent.click(rows()[1])
     fireEvent.click(action('journal.action.post', catalog))
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: catalog['journal.confirm.yes'] }))
-    return (await screen.findByRole('alert')).textContent!.replaceAll('\u00a0', ' ')
+    await confirmPost(catalog)
+    return (await screen.findByRole('alertdialog')).textContent!.replaceAll('\u00a0', ' ')
   }
 
   it.each([
-    ['az', 'P-1 Süd: anbarda kifayət qədər yoxdur. Mövcud: 1 234,5, tələb olunan: 2 000.'],
-    ['en', 'Not enough stock of P-1 Süd: 1,234.5 available, 2,000 requested.'],
-    ['uk', 'Недостатньо товару P-1 Süd: є 1 234,5, потрібно 2 000.'],
+    ['az', 'Süd (P-1): anbarda kifayət qədər yoxdur. Mövcud: 1 234,5 Ədəd, tələb olunan: 2 000 Ədəd.'],
+    ['en', 'Not enough stock of Süd (P-1): 1,234.5 Piece available, 2,000 Piece requested.'],
+    ['uk', 'Недостатньо товару Süd (P-1): є 1 234,5 Штука, потрібно 2 000 Штука.'],
   ] as const)('says a stock shortage in %s, with the quantities in that format', async (locale, sentence) => {
     const said = await refusedPost(shortage, locale)
 
@@ -506,7 +584,7 @@ describe('DocumentJournal', () => {
 
     const said = await refusedPost(shortage, 'en', companyFormat)
 
-    expect(said).toContain("1'234,5 available, 2'000 requested")
+    expect(said).toContain("1'234,5 Piece available, 2'000 Piece requested")
   })
 
   it.each(['productCode', 'productName', 'available', 'requested'])(
@@ -518,6 +596,50 @@ describe('DocumentJournal', () => {
       expect(said).not.toContain(shortage.title)
     },
   )
+
+  /** What a problem body carries: a W3C traceparent, of which the page keeps the trace id. */
+  const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736'
+  const traceId = `00-${TRACE}-00f067aa0ba902b7-01`
+  const part = (selector: string) => document.querySelector(selector)?.textContent?.replaceAll('\u00a0', ' ')
+  const sentenceOf = () =>
+    screen.getByRole('alertdialog').querySelector('.confirm-text p')!.firstChild!.textContent!.replaceAll('\u00a0', ' ')
+
+  it.each([
+    [
+      'az',
+      'Sənəd keçirilmədi: Yağ 5W-30 (P-2): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.',
+      'Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.',
+      `Dəstək üçün: inventory.insufficient_stock · ${TRACE}`,
+    ],
+    [
+      'en',
+      'The document was not posted: Not enough stock of Yağ 5W-30 (P-2): 2 Litre available, 5 Litre requested.',
+      'Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.',
+      `For support: inventory.insufficient_stock · ${TRACE}`,
+    ],
+  ] as const)('says a refused post in %s as the document does: the unit, the next step, the reference apart', async (locale, sentence, next, reference) => {
+    await refusedPost(
+      { ...shortage, productId: 'p-2', productCode: 'P-2', productName: 'Yağ 5W-30', available: '2.0000', requested: '5.0000', traceId },
+      locale,
+    )
+
+    expect(sentenceOf()).toBe(sentence)
+    expect(part('.problem-next')).toBe(next)
+    expect(part('.problem-reference')).toBe(reference)
+    expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('names the line a refusal points at, gives no next step for another refusal, and closes on OK', async () => {
+    await refusedPost({ title: 'Server title.', code: 'sales.product_invalid', errors: { '/lines/1/productId': ['Server field.'] }, traceId })
+
+    expect(sentenceOf()).toBe(
+      'Sənəd keçirilmədi (sətir 2): Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.',
+    )
+    expect(part('.problem-next')).toBeUndefined()
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['dialog.ok'] }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
 
   it('offers no Yarat or Kopyala where no form takes them', async () => {
     stubApi([[postedInvoice]])
@@ -580,6 +702,7 @@ describe('DocumentJournal', () => {
     const api = stubApi([[draft]])
     const list = api.fetch.getMockImplementation()!
     api.fetch.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === '/api/metadata/entities/customer') {
         return json(200, { name: 'customer', label: { en: 'Customer' }, fields: [{ name: 'name', type: 'string', label: { en: 'Name' } }] })
@@ -868,6 +991,76 @@ describe('the journal pattern (ERPCO-301)', () => {
       fireEvent.keyDown(second, { key: 'ArrowUp' })
     })
     expect(document.activeElement).toBe(first)
+  })
+})
+
+describe('the post question (GH #968)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  async function ask(options: Parameters<typeof stubApi>[1] = {}) {
+    const api = stubApi([[{ ...draft, warehouseId: 'w-0001' }]], options)
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+    const dialog = screen.getByRole('alertdialog')
+    const button = (key: keyof typeof az) => within(dialog).getByRole('button', { name: new RegExp(`^${az[key]}`) }) as HTMLButtonElement
+    const said = () => dialog.textContent!.replaceAll('\u00a0', ' ')
+    return { api, dialog, button, said }
+  }
+
+  it('reads the invoice when it opens: Yes waits for the lines, and Xeyr keeps the focus when they arrive', async () => {
+    let answer!: (response: Response) => void
+    const { api, button, said } = await ask({ detailAnswer: () => new Promise((resolve) => (answer = resolve)) })
+    await screen.findByText('Sətirlər yüklənir…')
+    expect(button('journal.confirm.yes').disabled).toBe(true)
+    await waitFor(() => expect(document.activeElement).toBe(button('journal.confirm.no')))
+    // What the list row already knows is there from the start.
+    await waitFor(() => expect(said()).toContain('AnbarƏsas anbar'))
+    expect(said()).toContain('Yekun məbləğ50,00 ₼')
+
+    await act(async () => answer(json(200, detail())))
+
+    expect(button('journal.confirm.yes').disabled).toBe(false)
+    expect(document.activeElement).toBe(button('journal.confirm.no'))
+    expect(screen.queryByText('Sətirlər yüklənir…')).toBeNull()
+    expect(api.calls.filter(({ url }) => url.pathname === '/api/sales/invoices/d-0001')).toHaveLength(1)
+    const list = screen.getByRole('group', { name: 'Sənədin sətirləri' })
+    expect(within(list).getByText('Antifriz G12')).toBeTruthy()
+    expect(list.textContent!.replaceAll('\u00a0', ' ')).toContain('30,00 ₼')
+    expect(said()).toContain('Sətir sayı2')
+    expect(said()).toContain('Cəmi miqdar4 Ədəd · 1,5 Litr')
+    expect(said()).toContain('Yekun məbləğ50,00 ₼')
+  })
+
+  it('says when the lines could not be read, keeps Yes off, and reads them again', async () => {
+    let attempts = 0
+    const { api, button, said } = await ask({
+      detailAnswer: async () => (++attempts === 1 ? json(500, { title: 'boom' }) : json(200, detail())),
+    })
+    await screen.findByText('Sətirlər yüklənmədi.')
+    expect(button('journal.confirm.yes').disabled).toBe(true)
+    expect(said()).toContain('Yekun məbləğ50,00 ₼')
+
+    fireEvent.click(button('journal.retry'))
+
+    expect(document.activeElement).toBe(button('journal.confirm.no'))
+    await screen.findByRole('group', { name: 'Sənədin sətirləri' })
+    expect(button('journal.confirm.yes').disabled).toBe(false)
+    expect(api.calls.some(({ url }) => url.pathname.endsWith('/post'))).toBe(false)
+  })
+
+  it('reads again when the question is opened again', async () => {
+    const { api, button } = await ask()
+    await screen.findByRole('group', { name: 'Sənədin sətirləri' })
+    fireEvent.click(button('journal.confirm.no'))
+    fireEvent.click(action('journal.action.post'))
+    expect(screen.getByText('Sətirlər yüklənir…')).toBeTruthy()
+    await screen.findByRole('group', { name: 'Sənədin sətirləri' })
+    expect(api.calls.filter(({ url }) => url.pathname === '/api/sales/invoices/d-0001')).toHaveLength(2)
   })
 })
 

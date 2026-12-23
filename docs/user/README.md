@@ -1,8 +1,8 @@
 # ErpCore istifadəçi bələdçisi / User guide
 
-İstifadəçi bələdçisi iki dildədir: Azərbaycan dili (əsas) və ingilis dili. Hər iki bölmə eyni şəkillərdən istifadə edir (`img/`, az lokallı, 1440×900). Şəkillərdəki bütün şirkət və şəxs məlumatları uydurmadır; yeganə şifrə README-dəki ictimai demo şifrəsidir.
+İstifadəçi bələdçisi iki dildədir: Azərbaycan dili (əsas) və ingilis dili. Hər iki bölmə eyni şəkillərdən istifadə edir (`img/`, az lokallı, 1440×900; [ilk gün](az/first-day.md) şəkilləri 1280×720). Şəkillərdəki bütün şirkət və şəxs məlumatları uydurmadır; yeganə şifrə README-dəki ictimai demo şifrəsidir.
 
-The user guide is bilingual: Azerbaijani (primary) and English. Both sections share one set of az-locale screenshots (`img/`, 1440×900). All company and person data in the images is fictitious; the only password shown is the public demo one from the README.
+The user guide is bilingual: Azerbaijani (primary) and English. Both sections share one set of az-locale screenshots (`img/`, 1440×900; the [first day](en/first-day.md) ones are 1280×720). All company and person data in the images is fictitious; the only password shown is the public demo one from the README.
 
 ## Azərbaycan dili (əsas)
 
@@ -22,8 +22,13 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 14. [Tənzimləmələr: şirkət, formatlar, vergi, anbar](az/settings.md)
 15. [Audit jurnalı](az/audit-log.md)
 16. [Hesablar planı](az/chart-of-accounts.md)
-17. [İlk gün: ayarlardan dövriyyə-qalıq cədvəlinə](az/first-day.md)
+17. [ErpCore ilə ilk gün: qeydiyyatdan borca qədər](az/first-day.md)
 18. [Müxabirləşmələr arayışı (mühasib üçün)](az/posting-reference.md)
+19. [Anbar sənədləri: mədaxil, məxaric, yerdəyişmə, inventarizasiya](az/stock-documents.md)
+20. [Qiymətlərin təyin edilməsi: qiymət harada daxil edilir və satış hansını götürür](az/set-prices.md)
+21. [Bir neçə mağaza və anbar](az/several-shops.md)
+22. [Ayın sonu: mühasib üçün](az/month-end.md)
+23. [0.1.2 versiyasında yeniliklər](az/whats-new-0.1.2.md)
 
 ## English
 
@@ -43,15 +48,18 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 14. [Settings: company, formats, tax, warehouse](en/settings.md)
 15. [Audit log](en/audit-log.md)
 16. [Chart of accounts](en/chart-of-accounts.md)
-17. [First day: from settings to the trial balance](en/first-day.md)
+17. [First day with ErpCore: from sign-up to the debt](en/first-day.md)
 18. [Posting reference (for the accountant)](en/posting-reference.md)
+19. [Stock documents: receipt, issue, transfer, count](en/stock-documents.md)
+20. [Set prices: where prices are entered and which price a sale takes](en/set-prices.md)
+21. [Several shops and warehouses](en/several-shops.md)
+22. [End of the month for the accountant](en/month-end.md)
+23. [What is new in 0.1.2](en/whats-new-0.1.2.md)
 
 ## Qeydlər / Notes
 
-- Şəkillər köhnədir: az lokallı çəkiləndə tətbiqin çox hissəsi hələ tərcümə olunmamışdı, ona görə onlarda naviqasiya və sahə adları az, başlıq/düymə/xəta mətnləri ingiliscədir. Bu gün ekranların çoxu **EN / AZ** seçiminə uyğundur: az səhifələr Azərbaycan dilindəki, en səhifələr ingilis dilindəki yazıları sitat gətirir. Hesab və dəvət səhifələrinin öz **Azərbaycanca / English** seçimi var (seçilənə qədər brauzerin dili); tətbiqin **EN / AZ** seçimi onları dəyişmir. Serverin bir çox mesajları hələ ingiliscədir; hər səhifənin dil qeydinə baxın.
-- The screenshots are older: they were captured in the az locale before most of the app was translated, so they show Azerbaijani navigation and field labels and English headings, buttons and messages. Today most screens follow the **EN / AZ** switch: the az pages quote the Azerbaijani screen, the en pages the English one. The account and invitation pages have their own **Azərbaycanca / English** switch (the browser's language until you choose); the app's **EN / AZ** switch does not change them. Many server messages are still English; see each page's language note.
-- Dashboard və hesabat şəkilləri PL demo şirkəti "Demo Sp. z o.o." (PLN, 23% ƏDV) üzərindədir; qeydiyyat/partnyor/məhsul/Studio şəkilləri uydurma AZ şirkəti "Az Demo Trading MMC" (AZN) üzərindədir.
-- Dashboard and report screenshots use the PL demo company "Demo Sp. z o.o." (PLN, 23% VAT); sign-up/partner/product/Studio screenshots use the fictitious AZ company "Az Demo Trading MMC" (AZN).
-- Bütün tam-ekran şəkilləri PR #229-dan əvvəl çəkilib: onlarda köhnə yan panel görünür. Bu gün yuxarıda bölmələr zolağı, solda bölmənin alt menyusu var ([naviqasiya](az/navigation.md)); yeni ekranların şəkli hələ yoxdur.
-- Every full-screen screenshot predates PR #229 and shows the old sidebar. Today there is a section bar at the top and a sub-menu on the left ([navigation](en/navigation.md)); there are no screenshots of the new screens yet.
+- Şəkillər Azərbaycan dilindəki ekranı göstərir. Az səhifələr Azərbaycan dilindəki, en səhifələr ingilis dilindəki yazıları sitat gətirir. Hesab və dəvət səhifələrinin öz **Azərbaycanca / English** seçimi var (seçilənə qədər brauzerin dili); tətbiqin **EN / AZ** seçimi onları dəyişmir. Serverin bir çox mesajları hələ ingiliscədir; hər səhifənin dil qeydinə baxın.
+- The screenshots show the Azerbaijani screen. The az pages quote the Azerbaijani screen, the en pages the English one. The account and invitation pages have their own **Azərbaycanca / English** switch (the browser's language until you choose); the app's **EN / AZ** switch does not change them. Many server messages are still English; see each page's language note.
+- Tətbiq ekranlarının şəkilləri demo şirkəti "Nümunə Ticarət MMC" (AZN) üzərindədir; qeydiyyat, hesab və dəvət səhifələrinin şəkillərində uydurma "Az Demo Trading MMC" şirkəti də var.
+- App screenshots use the demo company "Nümunə Ticarət MMC" (AZN); the sign-up, account and invitation pages also show the fictitious "Az Demo Trading MMC".
 - Funksiyaların hazırkı vəziyyəti: [status.md](../status.md). / Current feature status: [status.md](../status.md).

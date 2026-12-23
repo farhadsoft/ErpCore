@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ProductActions } from '../catalog/ProductActions'
 import { ProductPrices } from '../catalog/ProductPrices'
-import { defaultVatRate, useVatRates, withVatRateField } from '../catalog/vatRateField'
+import { defaultVatRate, useVatRates, withVatRateField, withVatRateNames } from '../catalog/vatRateField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { WarningIcon } from '../components/icons'
 import { LeaveDialog } from '../components/LeaveDialog'
@@ -21,10 +23,12 @@ import { ProblemError, createRecord, getDefinition, getRecord, setProductDeletio
 import { pick } from '../metadata/fields'
 import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
+import { recordWritePermission } from '../metadata/writePermission'
 import { notifyNavigation } from '../pwa'
 import { recordExport } from '../reporting/api'
 import { PartnerCard } from './PartnerCard'
 import { useWindowUnsaved } from '../unsaved'
+import { useCompanyToday } from '../today'
 
 /** The product card's first two columns (UI redesign v1) for a definition without a form layout: names and codes, what it is. */
 const CARD_COLUMNS = [
@@ -52,6 +56,8 @@ type Refused = { cause: unknown; during?: MessageKey }
 export function EntityPage({ entity, initialRecordId }: { entity: string; initialRecordId?: string }) {
   const intl = useIntl()
   const unsavedHere = useWindowUnsaved()
+  // Without the right the server asks for, nothing that writes is offered; the host still checks every call (GH #943, GH #894).
+  const canWrite = can(useAuth().user, recordWritePermission(entity))
   const refusal = useRecordRefusal()
   const [definition, setDefinition] = useState<EntityDefinition | null>(null)
   const [loadError, setLoadError] = useState<Refused | null>(null)
@@ -78,6 +84,10 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
   const displayFormat = useDisplayFormat()
   // The product's VAT rate is a choice over the company's rates (GH #771), not a free text box.
   const vatRates = useVatRates(entity === 'product')
+  // Which rates are in force depends on the company's date; `null` until the server has answered or failed to.
+  const [calendar, setCalendar] = useState<string | null>(null)
+  useCompanyToday(setCalendar, entity === 'product')
+  const today = calendar ?? ''
   // A group deleted here or elsewhere leaves the list on All.
   const group = tree.groups.some((candidate) => candidate.id === browsed) ? browsed : null
 
@@ -257,12 +267,12 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
   if (view.kind === 'list') {
     const selectFirst = intl.formatMessage(message('journal.reason.select'))
     const actions: JournalActions = {
-      create: { kind: 'live', onClick: () => startNew(group ? { group } : undefined) },
-      copy: selectedId ? { kind: 'live', onClick: () => void copy(selectedId) } : { kind: 'off', reason: selectFirst },
+      create: canWrite ? { kind: 'live', onClick: () => startNew(group ? { group } : undefined) } : undefined,
+      copy: !canWrite ? undefined : selectedId ? { kind: 'live', onClick: () => void copy(selectedId) } : { kind: 'off', reason: selectFirst },
       open: selectedId ? { kind: 'live', onClick: () => void open(selectedId) } : { kind: 'off', reason: selectFirst },
       // Only a product carries the deletion mark.
       markDeleted:
-        entity !== 'product'
+        entity !== 'product' || !canWrite
           ? undefined
           : selection
             ? {
@@ -300,7 +310,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
           </p>
         )}
         <RecordList
-          definition={definition}
+          definition={entity === 'product' && Array.isArray(vatRates) ? withVatRateNames(definition, vatRates, displayFormat) : definition}
           locale={locale}
           toolbar={toolbar}
           selectedId={selectedId}
@@ -309,7 +319,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
           showMarked={showMarked}
           group={group}
           onOpen={open}
-          onCreate={() => startNew(group ? { group } : undefined)}
+          onCreate={canWrite ? () => startNew(group ? { group } : undefined) : undefined}
           aside={
             treePath && (
               <GroupPanel
@@ -384,7 +394,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
     </>
   )
   const withGroup = groupOffered ? withGroupField(definition, tree.groups, intl.formatMessage(message('groups.none'))) : definition
-  const ratesOffered = entity === 'product' && Array.isArray(vatRates)
+  const ratesOffered = entity === 'product' && Array.isArray(vatRates) && today !== ''
   const storedRate = view.kind === 'edit' ? view.record.data.vatRate : view.kind === 'new' ? view.initial?.vatRate : undefined
   const shownDefinition = ratesOffered
     ? withVatRateField(
@@ -393,10 +403,11 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
         typeof storedRate === 'string' && storedRate !== '' ? storedRate : undefined,
         displayFormat,
         intl.formatMessage(message('product.vatRate.notInForce')),
+        today,
       )
     : withGroup
   // A new product starts on the company's standard rate; a copy keeps the rate it was copied with.
-  const newInitial = view.kind === 'new' ? { ...(ratesOffered ? { vatRate: defaultVatRate(vatRates) } : {}), ...view.initial } : undefined
+  const newInitial = view.kind === 'new' ? { ...(ratesOffered ? { vatRate: defaultVatRate(vatRates, today) } : {}), ...view.initial } : undefined
   const form = {
     initial: view.kind === 'edit' ? view.record.data : newInitial,
     fieldErrors,
@@ -406,7 +417,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
   }
 
   // The product card draws its VAT choice from the rates, so it waits for them: the form reads its start values once.
-  if (entity === 'product' && vatRates === null) return null
+  if (entity === 'product' && (vatRates === null || calendar === null)) return null
 
   if (entity === 'product') {
     const record = view.kind === 'edit' ? view.record : null
@@ -426,11 +437,13 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
           {...form}
           className="card-form"
           radios={['kind']}
+          readOnly={!canWrite}
           onChanged={() => setTyped(true)}
           actions={
             <ProductActions
               busy={busy}
-              onCopy={record ? () => (unsavedHere() ? setAsking('copy') : void copy(record.id)) : undefined}
+              readOnly={!canWrite}
+              onCopy={record && canWrite ? () => (unsavedHere() ? setAsking('copy') : void copy(record.id)) : undefined}
               onClose={leave}
             />
           }
@@ -456,7 +469,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
         notices={notices}
         typed={typed}
         onTyped={() => setTyped(true)}
-        onCopy={record ? () => (unsavedHere() ? setAsking('copy') : void copy(record.id)) : undefined}
+        onCopy={record && canWrite ? () => (unsavedHere() ? setAsking('copy') : void copy(record.id)) : undefined}
         onClose={leave}
         onRoleAdded={() => void reload()}
       />

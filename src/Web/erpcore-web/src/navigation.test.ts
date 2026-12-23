@@ -68,8 +68,12 @@ describe('the menu follows permissions', () => {
     expect(unnamed).toEqual([])
   })
 
-  it('shows a holder of every permission the whole tree', () => {
-    expect(visibleNavigation(member('*'))).toEqual(SECTIONS)
+  it('shows a holder of every permission every item that has a screen, and no other (GH #883)', () => {
+    const menu = visibleNavigation(member('*'))
+
+    expect(idsOf(menu)).toEqual(ALL_ITEMS.filter((item) => item.dest !== undefined).map((item) => item.id))
+    expect(menu.map((section) => section.id)).toEqual(['sales', 'purchases', 'warehouse', 'reports', 'settings'])
+    expect(menu[1].groups.map((group) => group.id)).toEqual(['purchases.catalogs'])
   })
 
   it('cuts the menu to the member\'s permissions: an item with no sales.read is gone, one with a listed permission stays', () => {
@@ -116,12 +120,9 @@ describe('the menu follows permissions', () => {
     expect(cut.map((section) => section.id)).not.toContain('cash')
   })
 
-  it('shows a member with no permission no section at all, and a screen still being built only to a holder of every permission', () => {
+  it('shows a member with no permission no section at all', () => {
     expect(visibleNavigation(member())).toEqual([])
     expect(visibleNavigation(null)).toEqual([])
-    const soon = ALL_ITEMS.filter((item) => item.dest === undefined).map((item) => item.id)
-    expect(soon.length).toBeGreaterThan(0)
-    expect(idsOf(visibleNavigation(member('sales.read', 'catalog.read', 'inventory.read')))).not.toContain(soon[0])
   })
 
   it('lands on the first visible live item: sales documents when permitted, else the first the member may use, else Home', () => {
@@ -130,5 +131,12 @@ describe('the menu follows permissions', () => {
     expect(menuOf(visibleNavigation(member('inventory.read'))).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.stocktaking' })
     expect(menuOf(visibleNavigation(member())).landing).toBeNull()
     expect(firstLiveItem(SECTIONS[0])?.id).toBe('sales.documents')
+  })
+
+  it('lands a stock worker on a stock screen, though they may read customers, and keeps a catalog for one with no document screen', () => {
+    const stock = member('parties.read', 'catalog.read', 'catalog.write', 'inventory.read', 'inventory.write')
+    expect(menuOf(visibleNavigation(stock)).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.receipt' })
+    expect(menuOf(visibleNavigation(member('parties.read'))).landing).toEqual({ sectionId: 'sales', itemId: 'sales.customers' })
+    expect(menuOf(visibleNavigation(member('payments.read', 'parties.read'))).landing).toEqual({ sectionId: 'sales', itemId: 'sales.receipts' })
   })
 })

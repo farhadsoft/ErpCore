@@ -32,6 +32,11 @@ internal sealed class NumberSeriesService : INumberSeriesService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(seriesCode);
         ArgumentNullException.ThrowIfNull(transaction);
+        if (ValidateYear(year) is { } error)
+        {
+            return Result.Failure<string>(error);
+        }
+
         var connection = transaction.Connection
             ?? throw new ArgumentException("The transaction is not attached to a connection.", nameof(transaction));
 
@@ -90,10 +95,14 @@ internal sealed class NumberSeriesService : INumberSeriesService
             return new Error("numbering.prefix_invalid", "A prefix is 1 to 16 characters and must not contain '/'.");
         }
 
-        return year is < 2000 or > 9999
+        return ValidateYear(year);
+    }
+
+    // Year 0 is the counter of a catalog code format without a year part (CodeSeriesService); a document number never comes from it.
+    private static Error? ValidateYear(int year) =>
+        year is < 2000 or > 9999
             ? new Error("numbering.year_invalid", "A series year is between 2000 and 9999.")
             : null;
-    }
 
     private static void AddParameter(DbCommand command, string name, object value)
     {

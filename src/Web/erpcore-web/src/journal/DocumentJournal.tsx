@@ -1,12 +1,19 @@
-import type { ConfirmDetail } from '../components/ConfirmDialog'
+import { ConfirmDialog, type ConfirmDetail } from '../components/ConfirmDialog'
+import { ProblemText } from '../components/ProblemText'
 import { documentName } from '../documents/documentName'
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ListExportLinks } from '../components/ListExportLinks'
+import { usePhone } from '../components/usePhone'
+import { draftOf } from '../documents/draft'
+import { PdfScreen } from '../documents/PdfScreen'
+import { postRefusal } from '../documents/postRefusal'
+import { useFailureText } from '../documents/useFailureText'
 import { saveBlob } from '../download'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
+import type { Said } from '../i18n/useProblemTitle'
 import { LIST_EXPORTS } from '../reporting/api'
 import {
   INVOICE_PAGE_SIZE,
@@ -15,6 +22,7 @@ import {
   listWarehouses,
   markInvoice,
   postInvoice,
+  type InvoiceDetail,
   type InvoiceSummary,
 } from '../sales/api'
 import { ActionKeys } from '../sales/actionKeys'
@@ -32,12 +40,13 @@ import {
 import type { JournalActions } from './JournalToolbar'
 import { JournalView, type JournalColumn } from './JournalView'
 import { MarkConfirm } from './MarkConfirm'
-import { PostConfirm } from './PostConfirm'
+import { InvoicePostConfirm } from './InvoicePostConfirm'
 import { PageTotals } from './PageTotals'
-import { ALL_TIME, periodRange, type PeriodChoice } from './period'
+import { ALL_TIME, type PeriodChoice } from './period'
 import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
 import { useMemberNames } from './useMemberNames'
 import { useWindowState } from '../components/windowContext'
+import { usePeriodRange } from '../today'
 
 type Props = {
   /** `invoice` is Satış sənədləri; `credit_note` is Qaytarmalar (a credit note is made from a posted invoice). */
@@ -65,6 +74,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   const missing = intl.formatMessage(message('sales.missing'))
 
   const [actionError, setActionError] = useState<string | null>(null)
+  /** Why the last post was refused: its dialog says it as the document's own does (GH #814). */
+  const [refusal, setRefusal] = useState<Said | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
   const [text, setText] = useState('')
@@ -76,6 +87,9 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   const [warehouses, setWarehouses] = useState<ReadonlyMap<string, string>>(() => new Map())
   // The row the post confirmation asks about; the confirmation shows only while that row is still the selected, visible one.
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  /** The document whose PDF a phone has open over the list (GH #895). */
+  const [showing, setShowing] = useState<InvoiceSummary | null>(null)
+  const phone = usePhone()
   const [postKeys] = useState(() => new ActionKeys())
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set())
   const readOnly = kind === 'credit_note'
@@ -83,7 +97,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   const columns = COLUMNS.filter(([id]) => !readOnly || (id !== 'order' && id !== 'comment'))
   const [hidden, toggleColumn] = useHiddenColumns(kind, userId)
   const reason = useReason('sales.forbidden')
-  const range = periodRange(period)
+  const failure = useFailureText()
+  const range = usePeriodRange(period)
   const needle = useDebounced(text).trim()
   const filter = {
     kind,
@@ -155,6 +170,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
 
   async function print(row: InvoiceSummary) {
     setActionError(null)
+    if (phone) {
+      setShowing(row)
+      return
+    }
     markBusy(row.id, true)
     try {
       const pdf = await downloadInvoicePdf(row)
@@ -182,15 +201,16 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
     }
   }
 
-  async function post(row: InvoiceSummary) {
+  async function post(row: InvoiceSummary, read: InvoiceDetail) {
     setConfirmId(null)
     setActionError(null)
+    setRefusal(null)
     markBusy(row.id, true)
     try {
       await postKeys.run(row.id, (key) => postInvoice(row.id, key))
       reload()
     } catch (cause) {
-      setActionError(intl.formatMessage(message('journal.post.failed'), { reason: reason(cause) }))
+      setRefusal(postRefusal(intl, failure, cause, draftOf(read)).said)
     } finally {
       markBusy(row.id, false)
     }
@@ -211,7 +231,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
       : !selected
         ? { kind: 'off', reason: select }
         : selected.status !== 'draft'
-          ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.draftOnly')) }
+          ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.onlyDraft')) }
           : selected.markedForDeletion
             ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.markedNoPost')) }
             : { kind: 'live', onClick: () => setConfirmId(selected.id), busy: busy.has(selected.id) },
@@ -219,7 +239,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
     markDeleted: !selected
       ? { kind: 'off', reason: select }
       : selected.status !== 'draft'
-        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.markDraftOnly')) }
+        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.onlyDraft')) }
         : {
             kind: 'live',
             label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
@@ -229,7 +249,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
     print: !selected
       ? { kind: 'off', reason: select }
       : selected.status !== 'posted'
-        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.printPosted')) }
+        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.postFirst')) }
         : { kind: 'live', onClick: () => void print(selected), busy: busy.has(selected.id) },
   }
 
@@ -277,8 +297,6 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
           <button
             type="button"
             className="journal-number plain"
-            aria-disabled={onOpen ? undefined : 'true'}
-            title={onOpen ? undefined : intl.formatMessage(message('nav.soon'))}
             onClick={(event) => {
               event.stopPropagation()
               choose(row.id)
@@ -356,12 +374,37 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         }}
         hint="journal.hint.open"
       />
+      {showing && (
+        <PdfScreen
+          title={intl.formatMessage(message(showing.kind === 'credit_note' ? 'form.title.credit_note' : 'form.title.invoice'), {
+            number: showing.number ?? missing,
+          })}
+          sendable
+          load={(signal) => downloadInvoicePdf(showing, signal)}
+          failureText={(cause) =>
+            intl.formatMessage(message('sales.pdf.failed'), { number: showing.number ?? missing, reason: reason(cause) })
+          }
+          onClose={() => setShowing(null)}
+        />
+      )}
       {confirmRow && (
-        <PostConfirm
-          details={factsOf(confirmRow)}
-          consequence="journal.post.confirm"
+        <InvoicePostConfirm
+          key={confirmRow.id}
+          row={confirmRow}
+          details={[
+            ...factsOf(confirmRow).slice(0, -1),
+            [intl.formatMessage(message('form.field.warehouse')), confirmRow.warehouseId && warehouses.get(confirmRow.warehouseId)],
+          ]}
           onCancel={() => setConfirmId(null)}
-          onConfirm={() => void post(confirmRow)}
+          onConfirm={(read) => void post(confirmRow, read)}
+        />
+      )}
+      {refusal && (
+        <ConfirmDialog
+          title={intl.formatMessage(message('dialog.error'))}
+          message={<ProblemText said={refusal} />}
+          cancelLabel={intl.formatMessage(message('dialog.ok'))}
+          onCancel={() => setRefusal(null)}
         />
       )}
       {asking && (

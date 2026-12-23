@@ -86,6 +86,6 @@ On screen: the **CSV** and **XLSX** buttons of **Payment receipts** (period) (`c
 
 ## Limits and known gaps
 
-- **Payment on screen is per invoice:** record it with **Create based on > Payment receipt** on a posted invoice (PR #260); **Sales > Payment receipts** cannot create one. The **Cash and bank** section is "Coming soon" (`navigation.ts`).
+- **Payment on screen is per invoice:** record it with **Create based on > Payment receipt** on a posted invoice (PR #260); **Sales > Payment receipts** cannot create one. There is no **Cash and bank** section until it has a screen (`navigation.ts`).
 - **Unallocated payments / advances, and no per-company account choice:** payments currently apply to a single posted `invoiceId` (advances are GH #72). The account a payment lands in is not chosen on the payment: it comes from the company's chart roles, which for an Azerbaijani company created from `templates/charts-of-accounts/az.json` have been `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** since PR #178 (GH #175, closed). Letting a company pick its own bank or cash account is still GH #95, and that template is still marked `draft – needs accountant review` (GH #41).
 - **Idempotency follow-ups:** payload fingerprinting on reused keys, transient refusal replay, and path case normalisation are tracked in GH #147; PostgreSQL TCP keepalives in deploy are tracked in GH #148. Legacy rows in `payments.idempotency_keys` with `body IS NULL` remain `409 idempotency.in_progress` until cleared by an operator (`IdempotencyStore.cs`).

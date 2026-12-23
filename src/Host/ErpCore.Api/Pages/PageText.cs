@@ -19,6 +19,12 @@ internal static class PageText
     /// <summary>The cookie that keeps the choice on the pages reached afterwards.</summary>
     private const string ChoiceCookie = "erpcore.lang";
 
+    /// <summary>
+    /// Tells the app which language was just picked here (GH #815). A script reads it once and removes it, so it is not HttpOnly;
+    /// it holds only a language code, and the app takes no other value.
+    /// </summary>
+    private const string PickedCookie = "erpcore.lang.picked";
+
     public static IReadOnlyDictionary<string, string> Azerbaijani { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Join your company on ErpCore"] = "ErpCore-da şirkətinizə qoşulun",
@@ -150,6 +156,14 @@ internal static class PageText
                 HttpOnly = true,
                 IsEssential = true,
                 MaxAge = TimeSpan.FromDays(365),
+                SameSite = SameSiteMode.Lax,
+                Secure = context.Request.IsHttps,
+            });
+            context.Response.Cookies.Append(PickedCookie, chosen, new CookieOptions
+            {
+                HttpOnly = false,
+                IsEssential = true,
+                MaxAge = TimeSpan.FromDays(1),
                 SameSite = SameSiteMode.Lax,
                 Secure = context.Request.IsHttps,
             });

@@ -4,6 +4,8 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import en from '../locales/en.json'
+import pl from '../locales/pl.json'
+import uk from '../locales/uk.json'
 import type { EntityDefinition, FieldDefinition, RecordView } from '../metadata/types'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { MetadataForm } from './MetadataForm'
@@ -294,5 +296,57 @@ describe('MetadataForm', () => {
     expect(screen.getByLabelText('Valyuta')).toBeTruthy()
     expect(screen.getByRole('combobox', { name: 'Təchizatçı' }).getAttribute('placeholder')).toBe('Təchizatçı')
     expect(strings()).not.toMatch(/Save|Clear|Currency|required|digits|General|[Ss]upplier/)
+  })
+})
+
+/** GH #957: a new product without a kind said "Goods: is required", the first button's label and no word about a choice. */
+describe('MetadataForm, a choice of two left unmade', () => {
+  afterEach(cleanup)
+
+  const kind: FieldDefinition = {
+    name: 'kind',
+    type: 'enum',
+    required: true,
+    label: { en: 'Kind', az: 'Növ', uk: 'Тип', pl: 'Rodzaj' },
+    options: [
+      { value: 'goods', label: { en: 'Goods', az: 'Mal', uk: 'Товар', pl: 'Towar' } },
+      { value: 'service', label: { en: 'Service', az: 'Xidmət', uk: 'Послуга', pl: 'Usługa' } },
+    ],
+  }
+
+  const catalogs = { en, az, uk, pl }
+
+  it.each([
+    ['en', 'Kind: choose Goods or Service'],
+    ['az', 'Növ: Mal və ya Xidmət seçin'],
+    ['uk', 'Тип: виберіть: Товар або Послуга'],
+    ['pl', 'Rodzaj: wybierz: Towar lub Usługa'],
+  ] as const)('names the field and both choices in %s, as buttons and as a drop-down', (locale, expected) => {
+    for (const radios of [['kind'], []]) {
+      const { container } = renderPlain(
+        <IntlProvider locale={locale} messages={catalogs[locale]}>
+          <MetadataForm definition={definition([kind])} radios={radios} locale={locale} onSubmit={() => {}} />
+        </IntlProvider>,
+      )
+      submit(container)
+      expect(screen.getByRole('alert').textContent).toBe(expected)
+      cleanup()
+    }
+  })
+
+  it.each(['Goods', 'Service'])('drops the message once %s is chosen', (choice) => {
+    const submitted: Record<string, unknown>[] = []
+    const { container } = render(
+      <MetadataForm definition={definition([kind])} radios={['kind']} onSubmit={(data) => submitted.push(data)} />,
+    )
+    submit(container)
+    expect(screen.queryByRole('alert')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: choice }))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getAllByRole('radio').map((radio) => radio.getAttribute('aria-invalid'))).toEqual([null, null])
+    submit(container)
+    expect(submitted).toEqual([{ kind: choice.toLowerCase() }])
   })
 })

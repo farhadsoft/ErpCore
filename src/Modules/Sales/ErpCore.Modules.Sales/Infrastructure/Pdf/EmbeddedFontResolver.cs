@@ -19,14 +19,21 @@ internal sealed class EmbeddedFontResolver : IFontResolver
 
     private static readonly Assembly Assembly = typeof(EmbeddedFontResolver).Assembly;
 
-    private static int _registered;
+    private static readonly Lock Registering = new();
+
+    private static bool _registered;
 
     /// <summary>Installs the resolver once per process; setting <see cref="GlobalFontSettings.FontResolver"/> twice throws.</summary>
     public static void Register()
     {
-        if (Interlocked.Exchange(ref _registered, 1) == 0)
+        // A second caller waits here until the resolver is installed, not merely claimed (GH #903).
+        lock (Registering)
         {
-            GlobalFontSettings.FontResolver = new EmbeddedFontResolver();
+            if (!_registered)
+            {
+                GlobalFontSettings.FontResolver = new EmbeddedFontResolver();
+                _registered = true;
+            }
         }
     }
 

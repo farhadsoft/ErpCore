@@ -5,6 +5,7 @@ using ErpCore.Modules.Identity.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -22,11 +23,19 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string BeforePaymentsGrant = "20261128105003_GrantLedgerPermissions";
 
+    private const string BeforeCostGrant = "20261217230053_AddSessionLifetime";
+
+    private const string CostGrant = "20261222120000_GrantInventoryCostRead";
+
+    private const string ProbeGrantId = "29990101000000_ProbeGrant";
+
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
 
     private const string ProbePassword = "probe";
 
     private static readonly string[] StarterRoles = ["Accountant", "Sales", "Warehouse"];
+
+    private static readonly string[] CostRoles = ["Accountant", "Warehouse"];
 
     private static readonly string[] Countries = ["PL", "DE"];
 
@@ -79,6 +88,52 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
                 Assert.Equal(["payments.read"], Permissions(granted, tenant, "Sales", "payments."));
                 Assert.Empty(Permissions(granted, tenant, "Warehouse", "payments."));
             }
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_cost_permission_reaches_the_accountant_and_warehouse_of_every_existing_company_and_leaves_a_trail()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            // An installation that upgrades: every module is there, companies exist, then the grant runs.
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, BeforeCostGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            foreach (var tenant in tenants)
+            {
+                await ExecuteAsync(DatabaseConnection(database), $"""
+                    INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES ('{Guid.CreateVersion7()}', '{tenant}', 'Own role');
+                    INSERT INTO identity.tenant_role_permissions (tenant_id, role_id, permission)
+                    SELECT tenant_id, id, 'inventory.write' FROM identity.tenant_roles WHERE tenant_id = '{tenant}' AND name = 'Own role'
+                    """);
+            }
+
+            await MigrateAsync(database, target: null);
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["inventory.cost.read"], Permissions(granted, tenant, "Accountant", "inventory.cost."));
+                Assert.Equal(["inventory.cost.read"], Permissions(granted, tenant, "Warehouse", "inventory.cost."));
+                Assert.Empty(Permissions(granted, tenant, "Sales", "inventory.cost."));
+                Assert.Equal(["inventory.write"], Permissions(granted, tenant, "Own role", "inventory."));
+            }
+
+            Assert.Equal(
+                Sorted([.. tenants.SelectMany(tenant => CostRoles
+                    .Select(role => Entry(tenant, role, "Created", null, "inventory.cost.read")))]),
+                await ReadTrailAsync(database, CostGrant));
+
+            await MigrateAsync(database, BeforeCostGrant);
+
+            Assert.DoesNotContain(await ReadPermissionsAsync(database), row => row.Permission == "inventory.cost.read");
+            Assert.Equal(8, (await ReadTrailAsync(database, CostGrant)).Length);
         }
         finally
         {
@@ -147,6 +202,145 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
             await DropDatabaseAsync(database);
             await DropRoleAsync(role);
         }
+    }
+
+    [Fact]
+    public async Task The_helper_records_one_audit_entry_for_every_role_it_changes_and_none_for_the_others()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            var tenants = await SeedCompaniesAsync(database);
+            var (first, second) = (tenants[0], tenants[1]);
+
+            // In the second company the accountant already has both permissions and the warehouse one of them.
+            await ExecuteAsync(DatabaseConnection(database), $"""
+                INSERT INTO identity.tenant_role_permissions (tenant_id, role_id, permission)
+                SELECT r.tenant_id, r.id, p.permission
+                  FROM identity.tenant_roles r
+                 CROSS JOIN (VALUES ('probe.read'), ('probe.export')) AS p(permission)
+                 WHERE r.tenant_id = '{second}' AND (r.name = 'Accountant' OR (r.name = 'Warehouse' AND p.permission = 'probe.read'))
+                """);
+
+            await ApplyAsync(database, builder => builder.GrantPermissions(new ProbeGrant(), ["Accountant", "Warehouse"], ["probe.read", "probe.export"]));
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["probe.export", "probe.read"], Permissions(granted, tenant, "Accountant", "probe."));
+                Assert.Equal(["probe.export", "probe.read"], Permissions(granted, tenant, "Warehouse", "probe."));
+                Assert.Empty(Permissions(granted, tenant, "Sales", "probe."));
+            }
+
+            Assert.Equal(
+                Sorted(
+                    Entry(first, "Accountant", "Created", null, "probe.export, probe.read"),
+                    Entry(first, "Warehouse", "Created", null, "probe.export, probe.read"),
+                    Entry(second, "Warehouse", "Created", null, "probe.export")),
+                await ReadTrailAsync(database, ProbeGrantId));
+
+            // Running it again changes nothing, so it records nothing.
+            await ApplyAsync(database, builder => builder.GrantPermissions(new ProbeGrant(), ["Accountant", "Warehouse"], ["probe.read", "probe.export"]));
+            Assert.Equal(3, (await ReadTrailAsync(database, ProbeGrantId)).Length);
+
+            await ApplyAsync(database, builder => builder.RevokePermissions(new ProbeGrant(), ["Accountant", "Sales"], ["probe.export"]));
+
+            var left = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["probe.read"], Permissions(left, tenant, "Accountant", "probe."));
+                Assert.Equal(["probe.export", "probe.read"], Permissions(left, tenant, "Warehouse", "probe."));
+            }
+
+            Assert.Equal(
+                Sorted(
+                    Entry(first, "Accountant", "Deleted", "probe.export", null),
+                    Entry(second, "Accountant", "Deleted", "probe.export", null)),
+                (await ReadTrailAsync(database, ProbeGrantId)).Where(entry => entry.Contains("Deleted", StringComparison.Ordinal)).ToArray());
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_helper_still_grants_before_the_audit_table_exists()
+    {
+        // Audit migrates after Identity, so this is what a grant meets on an empty database.
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateAsync(database, target: null);
+            var tenants = await SeedCompaniesAsync(database);
+
+            await ApplyAsync(database, builder => builder.GrantPermissions(new ProbeGrant(), ["Sales"], ["probe.read"]));
+
+            var granted = await ReadPermissionsAsync(database);
+            Assert.All(tenants, tenant => Assert.Equal(["probe.read"], Permissions(granted, tenant, "Sales", "probe.")));
+            Assert.True(await ScalarBooleanAsync(DatabaseConnection(database), "SELECT to_regclass('audit.entries') IS NULL"));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    private async Task MigrateEveryModuleAsync(string database)
+    {
+        var configuration = Configuration(DatabaseConnection(database));
+        var services = new ServiceCollection();
+        foreach (var module in PostgresFixture.CreateModules())
+        {
+            module.Register(services, configuration);
+        }
+
+        await using var provider = services.BuildServiceProvider();
+        await DatabaseMigrator.MigrateAllAsync(provider, configuration, Ct);
+    }
+
+    private async Task ApplyAsync(string database, Action<MigrationBuilder> change)
+    {
+        var builder = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+        change(builder);
+        foreach (var operation in builder.Operations.Cast<SqlOperation>())
+        {
+            await ExecuteAsync(DatabaseConnection(database), operation.Sql);
+        }
+    }
+
+    private static string Entry(Guid tenant, string role, string action, string? old, string? @new) =>
+        $"{tenant}|{role}|{action}|Role:{(action == "Deleted" ? role : null)}>{(action == "Created" ? role : null)}|Permission:{old}>{@new}";
+
+    private static string[] Sorted(params string[] entries) => [.. entries.Order(StringComparer.Ordinal)];
+
+    /// <summary>One migration's rows as text; a row with a user, another entity or another correlation id is left out, so it is missed.</summary>
+    private async Task<string[]> ReadTrailAsync(string database, string migration)
+    {
+        const string Sql = """
+            SELECT e.tenant_id::text || '|' || r.name || '|' || e.action || '|'
+                   || string_agg((c.value ->> 'field') || ':' || coalesce(c.value ->> 'old', '') || '>' || coalesce(c.value ->> 'new', ''),
+                                 '|' ORDER BY c.ordinality)
+              FROM audit.entries e
+              JOIN identity.tenant_roles r ON r.id::text = e.entity_id AND r.tenant_id = e.tenant_id
+             CROSS JOIN LATERAL jsonb_array_elements(e.changes) WITH ORDINALITY AS c(value, ordinality)
+             WHERE e.entity_type = 'RolePermission' AND e.user_id IS NULL AND e.correlation_id = @migration
+             GROUP BY e.id, e.tenant_id, r.name, e.action
+            """;
+
+        var rows = new List<string>();
+        await using var connection = new NpgsqlConnection(DatabaseConnection(database));
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(Sql, connection);
+        command.Parameters.AddWithValue("migration", migration);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return Sorted([.. rows]);
     }
 
     /// <summary>
@@ -286,4 +480,12 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
     }
 
     private sealed record GrantedPermission(Guid TenantId, string Role, string Permission);
+
+    [Migration(ProbeGrantId)]
+    private sealed class ProbeGrant : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+        }
+    }
 }

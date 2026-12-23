@@ -3,7 +3,7 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import type { InvoiceDetail } from '../sales/api'
-import { resetUnsavedChanges } from '../unsaved'
+import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
 
@@ -83,6 +83,8 @@ const wrote = (calls: Call[]) => calls.some((c) => c.method !== 'GET' && !c.path
 function stubApi(answers: Record<string, () => Response | Promise<Response>>) {
   const calls: Call[] = []
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/company/calendar'))
+      return answers['GET /api/identity/company/calendar']?.() ?? json(200, { timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) })
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
     calls.push({ method, path: url.pathname, init })
@@ -116,6 +118,36 @@ async function chooseWarehouse() {
   fireEvent.doubleClick(await within(dialog).findByRole('row', { name: /Əsas anbar/ }))
 }
 
+/** A new document's date is the company's today, which arrives after the form; saved before it, the form only asks for the date. */
+const dated = () =>
+  waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(az['form.field.issueDate']).value).not.toBe(''))
+
+describe('the date of a new invoice', () => {
+  const dates = () => [...document.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((input) => input.value)
+  const calendar = () => json(200, { timeZone: 'Asia/Baku', today: '2031-03-05' })
+
+  it('is the date the company calendar answers, and the form is not marked changed', async () => {
+    stubApi({ 'GET /api/identity/company/calendar': calendar })
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+
+    await waitFor(() => expect(dates().slice(0, 2)).toEqual(['2031-03-05', '2031-03-05']))
+    expect(hasUnsavedChanges()).toBe(false)
+  })
+
+  it('keeps a date typed before a late answer', async () => {
+    let answer: (response: Response) => void = () => undefined
+    stubApi({ 'GET /api/identity/company/calendar': () => new Promise<Response>((resolve) => (answer = resolve)) })
+    wrap(<InvoiceForm id={null} onClose={() => undefined} />)
+    expect(dates().slice(0, 2)).toEqual(['', ''])
+
+    fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: '2030-01-15' } })
+    answer(calendar())
+
+    await waitFor(() => expect(dates().slice(0, 2)).toEqual(['2030-01-15', '2031-03-05']))
+    expect(hasUnsavedChanges()).toBe(true)
+  })
+})
+
 describe('InvoiceForm', () => {
   it('keeps the customer on screen when a draft comes back with no buyer name, and looks it up on reopening', async () => {
     const unposted = stored({ buyerName: null })
@@ -144,6 +176,7 @@ describe('InvoiceForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Məhsul 1' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '2,5' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Qiymət 1' }), { target: { value: '10,40' } })
+    await dated()
     fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
 
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
@@ -165,6 +198,7 @@ describe('InvoiceForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Müştəri' }))
     fireEvent.click(screen.getByRole('button', { name: 'Məhsul 1' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Qiymət 1' }), { target: { value: '10' } })
+    await dated()
     fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
     await screen.findByText('Yadda saxlandı.')
     expect(totals()).toContain('24')
@@ -265,7 +299,7 @@ describe('InvoiceForm', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
 
     expect((await screen.findByRole('alertdialog', { name: 'Xəta' })).textContent).toContain(
-      'P-1 Süd: anbarda kifayət qədər yoxdur. Mövcud: 1,5, tələb olunan: 2.',
+      'Süd (P-1): anbarda kifayət qədər yoxdur. Mövcud: 1,5, tələb olunan: 2.',
     )
   })
 
@@ -356,6 +390,7 @@ describe('InvoiceForm safeguards', () => {
     wrap(<InvoiceForm id={null} onClose={() => undefined} />)
     await chooseWarehouse()
     fillNew()
+    await dated()
     fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
 
     const box = screen.getByRole('alertdialog', { name: 'Sənəd keçirilsin?' })
@@ -377,6 +412,7 @@ describe('InvoiceForm safeguards', () => {
     wrap(<InvoiceForm id={null} onClose={() => undefined} />)
     await chooseWarehouse()
     fillNew()
+    await dated()
     fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
     const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
     fireEvent.click(within(box).getByRole('button', { name: 'Tamam' }))
@@ -431,6 +467,7 @@ describe('SalesDocuments', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Kopyala' }))
     await screen.findByRole('heading', { name: 'Yeni qaimə' })
     expect((screen.getByRole('textbox', { name: 'Miqdar 1' }) as HTMLInputElement).value).toBe('2,000')
+    await dated()
     fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
@@ -458,9 +495,9 @@ describe('InvoiceForm availability warning (ERPCO-289)', () => {
 
     await waitFor(() => expect(warning()).not.toBeNull())
     expect(warning()!.getAttribute('role')).toBe('status')
-    expect(warning()!.textContent).toContain(az['form.availability.title'])
+    expect(warning()!.textContent).toContain('Anbarda mal çatmır')
     expect([...warning()!.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
-      'Süd 1 L: tələb olunan 5, sərbəst 2,5 (qalıq 4, başqa sənədlərdə rezerv 1,5)',
+      'Süd 1 L: anbarda 4 L var, bu sənəddə 5 L tələb olunur.',
     ])
   })
 

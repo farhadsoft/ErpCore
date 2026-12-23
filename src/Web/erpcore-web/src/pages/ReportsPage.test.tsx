@@ -2,12 +2,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import en from '../locales/en.json'
 import type { Reconciliation } from '../reporting/api'
 import { ReportsPage } from './ReportsPage'
 
 // This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
 vi.setConfig({ testTimeout: 15_000 })
+
+const session = vi.hoisted(() => ({ permissions: ['*'] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { permissions: session.permissions } }) }))
 
 /* The Reports page was English in every language. The data below carries no English word, so any hit is the page's own. */
 
@@ -97,6 +101,28 @@ describe('the Reports page in Azerbaijani', () => {
     vi.unstubAllGlobals()
   })
 
+  it('writes a sales quantity with its unit, and a dash where units differ', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const figures = { net: '1.00', vat: '0.18', gross: '1.18' }
+        return new Response(
+          JSON.stringify({
+            groupBy: 'customer',
+            rows: [{ key: '1', label: 'Bakı MMC', ...figures, quantity: '3', unit: 'KGM' }],
+            totals: { ...figures, quantity: null, unit: null },
+            reconciliation: matching,
+          }),
+          { status: 200 },
+        )
+      }),
+    )
+    open()
+
+    expect(await screen.findByRole('cell', { name: `3 ${az['unit.KGM']}` })).toBeTruthy()
+    expect(screen.getByRole('cell', { name: '—' })).toBeTruthy()
+  })
+
   it('has no English label on any tab or grouping', async () => {
     stubReports()
     open()
@@ -170,5 +196,164 @@ describe('the Reports page in Azerbaijani', () => {
 
     expect(await screen.findByRole('columnheader', { name: az['reports.column.customer'] })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('the stock tab against the journal (GH #42)', () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  const counted = { matches: false, subLedger: '705.00', ledger: '710.00', difference: '-5.00', notPostedToLedger: '-5.00' }
+
+  async function openStock(overrides: Partial<Reconciliation>) {
+    stubReports({ ...matching, ...overrides })
+    open()
+    tab('reports.tab.stock')
+    await screen.findByRole('cell', { name: 'Çay' })
+  }
+
+  const spoken = () => screen.queryAllByRole('status').map((element) => element.textContent?.replaceAll('\u00a0', ' '))
+
+  it('shows the quiet line with the posted mark when both agree', async () => {
+    await openStock({ subLedger: '705.00', ledger: '705.00' })
+
+    const line = screen.getByRole('status')
+    expect(line.textContent?.replaceAll('\u00a0', ' ')).toBe('Anbarın dəyəri jurnalla üst-üstə düşür: 705,00 AZN')
+    expect(line.querySelector('[data-state="posted"] svg')).not.toBeNull()
+    expect(line.classList.contains('state-banner')).toBe(false)
+  })
+
+  it('puts a difference a count explains in a calm box, not a warning', async () => {
+    await openStock(counted)
+
+    const box = screen.getByRole('status')
+    expect(box.classList.contains('ledger-note')).toBe(true)
+    expect(box.classList.contains('state-banner')).toBe(false)
+    expect(box.querySelector('strong')?.textContent?.replaceAll('\u00a0', ' ')).toBe('\u22125,00 AZN fərq inventarizasiyadan yaranıb')
+    expect(shown()).not.toMatch(ENGLISH)
+  })
+
+  it('warns, with a heading, when the cause is not shown', async () => {
+    await openStock({ ...counted, ledger: '717.00', difference: '-12.00', notPostedToLedger: '0.00' })
+
+    const box = await findBanner()
+    expect(box.querySelector('strong')?.textContent?.replaceAll('\u00a0', ' ')).toBe('Anbar ilə jurnal arasında fərq: \u221212,00 AZN')
+    expect(shown()).not.toMatch(ENGLISH)
+  })
+
+  it('drops the comparison on a filtered report and keeps the note', async () => {
+    localStorage.setItem('erpcore.reports.stock..', JSON.stringify({ product: 'Ça' }))
+    await openStock(counted)
+
+    expect(screen.getByText(az['reports.note.unfilteredOnly'])).toBeTruthy()
+    expect(spoken().join(' ')).not.toContain('5,00')
+  })
+})
+
+describe('the Reports page when the company calendar cannot be read', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('leaves the dates out of every report and download, so the server takes its own', async () => {
+    const asked: URL[] = []
+    stubReports()
+    const reports = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === '/api/identity/company/calendar') return new Response('{}', { status: 500 })
+      asked.push(url)
+      return reports(input, init)
+    })
+    open()
+    expect(await screen.findByRole('columnheader', { name: az['reports.column.customer'] })).toBeTruthy()
+    tab('reports.tab.stock')
+    await waitFor(() => expect(asked.some((url) => url.pathname === '/api/reporting/stock')).toBe(true))
+    tab('reports.tab.receivables')
+    await waitFor(() => expect(asked.some((url) => url.pathname === '/api/reporting/receivables')).toBe(true))
+    for (const url of asked) for (const date of ['from', 'to', 'asOf']) expect(url.searchParams.has(date)).toBe(false)
+    for (const link of screen.getAllByRole('link')) expect(link.getAttribute('href')).not.toMatch(/(from|to|asOf)=/)
+  })
+})
+
+describe('the Reports page offers only what the member may use (GH #1004)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    session.permissions = ['*']
+  })
+
+  const show = (permissions: string[], locale: 'az' | 'en' = 'az', initialTab?: 'stock') => {
+    session.permissions = permissions
+    stubReports()
+    render(
+      <IntlProvider locale={locale} messages={locale === 'az' ? az : en} defaultLocale="en">
+        <ReportsPage initialTab={initialTab} />
+      </IntlProvider>,
+    )
+  }
+  const tabs = (name = 'Hesabat') =>
+    within(screen.getByRole('navigation', { name }))
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+  const asked = () => vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname)
+  const links = () => screen.queryAllByRole('link').map((link) => link.textContent)
+
+  it('shows Sales one tab, with Print and no downloads', async () => {
+    show(['reporting.sales'])
+    expect(await screen.findByRole('cell', { name: 'Bakı MMC' })).toBeTruthy()
+    expect(tabs()).toEqual(['Satış'])
+    expect(links()).toEqual([])
+    expect(screen.getByRole('button', { name: 'Çap' })).toBeTruthy()
+  })
+
+  it('says the same in English', async () => {
+    show(['reporting.sales'], 'en')
+    expect(await screen.findByRole('cell', { name: 'Bakı MMC' })).toBeTruthy()
+    expect(tabs('Report')).toEqual(['Sales'])
+    expect(links()).toEqual([])
+    expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
+  })
+
+  it('shows a stock reader the stock tab alone', async () => {
+    show(['reporting.stock'], 'az', 'stock')
+    expect(await screen.findByRole('cell', { name: 'Çay' })).toBeTruthy()
+    expect(tabs()).toEqual(['Anbar'])
+    expect(links()).toEqual([])
+  })
+
+  it('opens on the first report the member may read, and never asks for another', async () => {
+    show(['reporting.stock'])
+    expect(await screen.findByRole('cell', { name: 'Çay' })).toBeTruthy()
+    expect(asked()).not.toContain('/api/reporting/sales')
+    expect(asked()).not.toContain('/api/reporting/receivables')
+  })
+
+  it('offers all three and both downloads to a member with every right', async () => {
+    show(['*'])
+    expect(await screen.findByRole('cell', { name: 'Bakı MMC' })).toBeTruthy()
+    expect(tabs()).toEqual(['Satış', 'Anbar', 'Debitor borcları'])
+    expect(links()).toEqual(['CSV', 'XLSX'])
+  })
+
+  it('offers the downloads of a report the member may read and export', async () => {
+    show(['reporting.sales', 'reporting.export'])
+    expect(await screen.findByRole('cell', { name: 'Bakı MMC' })).toBeTruthy()
+    expect(links()).toEqual(['CSV', 'XLSX'])
+    expect(screen.getAllByRole('link')[0].getAttribute('href')).toMatch(/^\/api\/reporting\/sales\/export\?/)
+  })
+
+  it('draws no tab, Print or download for a member who may read none, and says why', async () => {
+    session.permissions = ['reporting.export']
+    stubReports(matching, 403)
+    open()
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Bu hesabata baxmaq icazəniz yoxdur.'))
+    expect(screen.queryByRole('navigation', { name: 'Hesabat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Çap' })).toBeNull()
+    expect(links()).toEqual([])
   })
 })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { periodRange } from './period'
 
-const today = new Date(2026, 11, 12) // 12 December 2026
+const today = '2026-12-12'
 
 describe('periodRange', () => {
   it('has no bounds for "all"', () => {
@@ -18,14 +18,18 @@ describe('periodRange', () => {
   })
 
   it('counts last month across a year boundary and in a leap February', () => {
-    expect(periodRange({ kind: 'preset', preset: 'lastMonth' }, new Date(2027, 0, 5))).toEqual({
+    expect(periodRange({ kind: 'preset', preset: 'lastMonth' }, '2027-01-05')).toEqual({
       from: '2026-12-01',
       to: '2026-12-31',
     })
-    expect(periodRange({ kind: 'preset', preset: 'lastMonth' }, new Date(2028, 2, 1))).toEqual({
+    expect(periodRange({ kind: 'preset', preset: 'lastMonth' }, '2028-03-01')).toEqual({
       from: '2028-02-01',
       to: '2028-02-29',
     })
+  })
+
+  it('leaves a preset open while the company date is not known', () => {
+    expect(periodRange({ kind: 'preset', preset: 'thisMonth' }, '')).toEqual({ from: null, to: null })
   })
 
   it('takes a typed interval as it is and leaves an empty side open', () => {

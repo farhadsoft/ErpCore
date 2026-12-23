@@ -15,6 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 // Built from parts, so styles/external.test.ts, which scans this file too, does not read them as URLs.
 const at = (scheme: string, host: string) => [scheme, host].join(':' + '/'.repeat(2))
 
+const pdfJs = /^assets\/(pdfEngine|pdf\.worker\.min)-[\w-]+\.js$/
+
 const allowed: { origin: string; files: RegExp; why: string }[] = [
   { origin: at('http', 'www.w3.org'), files: /^(assets\/index-[\w-]+\.js|favicon\.svg)$/, why: 'SVG, MathML, XLink and XML namespace names (React DOM, the icon); never loaded' },
   { origin: at('http', 'c2pa.org'), files: /^favicon\.svg$/, why: 'metadata namespace name inside the icon file; never loaded' },
@@ -23,6 +25,16 @@ const allowed: { origin: string; files: RegExp; why: string }[] = [
   { origin: at('https', 'bit.ly'), files: /^workbox-[\w-]+\.js$/, why: 'documentation link inside a workbox error message; text only' },
   { origin: at('http', 'scripts.sil.org'), files: /^fonts\/OFL\.txt$/, why: 'the SIL Open Font License text shipped next to Inter' },
   { origin: at('https', 'github.com'), files: /^fonts\/OFL\.txt$/, why: "Inter's project page in its licence text" },
+  // pdf.js (GH #895), in the two files the invoice screen loads. It opens only the bytes this server sent: no cMapUrl,
+  // standardFontDataUrl or wasmUrl is set, so it has no address of its own to fetch from.
+  { origin: at('http', 'www.w3.org'), files: pdfJs, why: 'XML namespace names' },
+  { origin: at('http', 'www.xfa.org'), files: pdfJs, why: 'XFA form namespace names, compared as text' },
+  { origin: at('http', 'ns.adobe.com'), files: pdfJs, why: 'XDP, XFDF and XMP namespace names, compared as text' },
+  { origin: at('https', 'github.com'), files: pdfJs, why: "core-js's licence and source links in its own notice; text only" },
+  ...['a', 'b', 'x', 'xn--e1aybc'].map((host) => ({ origin: at('https', host), files: pdfJs, why: "made-up hosts in core-js's test of the browser's URL parser; parsed, never requested" })),
+  { origin: at('https', 'foo.bar'), files: pdfJs, why: 'made-up base address for reading a relative link; parsed, never requested' },
+  { origin: at('http', 'example.com'), files: pdfJs, why: 'made-up base address for reading a relative link; parsed, never requested' },
+  { origin: at('http', '$'), files: pdfJs, why: 'the start of a template string that completes a "www." link typed inside a document' },
 ]
 
 const absolute = /https?:\/\/[^\s"'`<>(){}[\]\\,;]+/g

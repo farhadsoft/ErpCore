@@ -7,8 +7,8 @@ using System.Text.Json;
 namespace ErpCore.IntegrationTests.Auth;
 
 /// <summary>
-/// A caller with a token is checked against its company however the token is sent: the scheme name in any letter case, and on
-/// <c>/mcp</c> also the <c>access_token</c> form field and query parameter.
+/// A token is accepted from the <c>Authorization</c> header only, with the scheme name in any letter case, and its caller is checked
+/// against its company. The <c>access_token</c> form field and query parameter are not read.
 /// </summary>
 public sealed class BearerSchemeTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
@@ -64,22 +64,44 @@ public sealed class BearerSchemeTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_removed_member_is_refused_when_the_token_is_not_in_the_header()
+    public async Task A_token_outside_the_header_is_not_accepted()
     {
+        await SignUpOwnerAsync();
+        var (_, member) = await AddMemberAsync("Admin");
+        var token = await AccessTokenAsync(member);
+        var query = "?access_token=" + Uri.EscapeDataString(token);
+
+        using var mcp = await PostMcpAsync(_harness.NewBrowser(), "/mcp" + query, Initialize);
+        Assert.Equal(HttpStatusCode.Unauthorized, mcp.StatusCode);
+
+        using var api = await _harness.NewBrowser().GetAsync("/api/identity/roles" + query, Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, api.StatusCode);
+
+        // The same token in the header is served, so the refusals above are about where it was.
+        using var inHeader = await PostMcpAsync(_harness.NewBrowser(), "/mcp", Initialize, "Bearer", token);
+        Assert.Equal(HttpStatusCode.OK, inHeader.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_token_outside_the_header_is_not_even_read()
+    {
+        // A removed member: had the token been read, the company check would refuse it with tenancy.membership_inactive.
         await SignUpOwnerAsync();
         var (email, member) = await AddMemberAsync("Admin");
         var token = await AccessTokenAsync(member);
         await RemoveAsync(email);
 
         using var inQuery = await PostMcpAsync(_harness.NewBrowser(), "/mcp?access_token=" + Uri.EscapeDataString(token), Initialize);
-        await AssertMembershipRefusedAsync(inQuery, "query parameter");
+        Assert.Equal(HttpStatusCode.Unauthorized, inQuery.StatusCode);
 
         using var form = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
             Content = new FormUrlEncodedContent([new("access_token", token)]),
         };
         using var inForm = await _harness.NewBrowser().SendAsync(form, Ct);
-        await AssertMembershipRefusedAsync(inForm, "form field");
+
+        // The MCP endpoint takes JSON only, so a form is turned away for its content type.
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, inForm.StatusCode);
     }
 
     [Fact]

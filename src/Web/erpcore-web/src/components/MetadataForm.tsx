@@ -38,6 +38,7 @@ export function MetadataForm({
   radios = [],
   className,
   onChanged,
+  readOnly = false,
 }: {
   definition: EntityDefinition
   initial?: Record<string, unknown>
@@ -53,6 +54,8 @@ export function MetadataForm({
   className?: string
   /** Told of everything typed, chosen or toggled. */
   onChanged?: () => void
+  /** Every field is shown but none can be changed. */
+  readOnly?: boolean
 }) {
   const intl = useIntl()
   // Two windows can hold forms with the same field names (GH #477): an id carries its window's key.
@@ -342,7 +345,7 @@ export function MetadataForm({
         </div>
       )}
       {sections.map((section) => (
-        <fieldset key={section.key}>
+        <fieldset key={section.key} disabled={readOnly}>
           {section.title && <legend>{section.title}</legend>}
           {section.fields.map(renderField)}
         </fieldset>

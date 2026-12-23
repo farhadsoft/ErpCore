@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import en from '../locales/en.json'
 import { ReportsPage } from './ReportsPage'
 
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { permissions: ['*'] } }) }))
+
 /* The stock report grouped by warehouse and product, with its settings dialog. */
 
 const reconciliation = {
@@ -47,6 +49,7 @@ function stubApi(pageSize = 100) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
       if (url.pathname === '/api/inventory/warehouses') {
@@ -126,6 +129,46 @@ describe('the stock report', () => {
     ])
     expect(queries[0].get('groupBy')).toBe('warehouse')
     expect(queries[0].get('asOf')).toBe(today)
+  })
+
+  it('shows each row’s unit, and no total where the units differ', async () => {
+    const tea = { ...row('Main', 'Tea', '5', '50.00'), unit: 'KGM' }
+    const cup = { ...row('Main', 'Cup', '2', '10.00'), unit: 'C62' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        const body =
+          url.pathname === '/api/reporting/stock'
+            ? {
+                asOf: url.searchParams.get('asOf'),
+                currency: 'AZN',
+                groupBy: 'warehouse',
+                rows: [
+                  { ...tea, reserved: '1', free: '4' },
+                  { ...cup, reserved: '0', free: '2' },
+                ],
+                groups: [{ id: 'id-Main', name: 'Main', quantity: null, unit: null, value: '60.00', reserved: null, free: null }],
+                totalQuantity: null,
+                totalUnit: null,
+                totalValue: '60.00',
+                totalReserved: null,
+                totalFree: null,
+                nextCursor: null,
+                reconciliation,
+              }
+            : []
+        return new Response(JSON.stringify(body), { status: 200 })
+      }),
+    )
+    open()
+
+    expect(await lines()).toEqual([
+      ['Main', '—', '—', '—', '60.00'],
+      ['Tea', `5 ${en['unit.KGM']}`, `1 ${en['unit.KGM']}`, `4 ${en['unit.KGM']}`, '50.00'],
+      ['Cup', `2 ${en['unit.C62']}`, `0 ${en['unit.C62']}`, `2 ${en['unit.C62']}`, '10.00'],
+      [en['reports.total'], '—', '—', '—', '60.00'],
+    ])
   })
 
   it('reads every page before it shows the rows', async () => {
@@ -250,8 +293,10 @@ describe('the stock report', () => {
     })
     first.unmount()
 
+    const before = queries.length
     const second = open()
-    await waitFor(() => expect(queries.at(-1)!.get('groupBy')).toBe('product'))
+    await waitFor(() => expect(queries.length).toBeGreaterThan(before))
+    expect(queries.at(-1)!.get('groupBy')).toBe('product')
     expect(queries.at(-1)!.get('asOf')).toBe(today)
     expect((await lines()).map((line) => line[0])).not.toContain(en['reports.total'])
     second.unmount()
@@ -324,6 +369,7 @@ describe('the stock report with reservations', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
         const url = new URL(String(input), 'http://localhost')
         const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
         if (url.pathname === '/api/inventory/warehouses') return json([{ id: 'id-Main', code: 'M', name: 'Main' }])

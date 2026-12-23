@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { SalesOrders } from './SalesOrders'
+import { watchScrolling } from '../testingScroll'
 import { json, preview, stored, stubApi, wrap } from './testing'
 
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
@@ -52,6 +54,8 @@ async function createFrom() {
   const dialog = await screen.findByRole('dialog', { name: 'Satış qaiməsi' })
   fireEvent.change(within(dialog).getByRole('combobox', { name: 'Anbar' }), { target: { value: 'Əsas' } })
   fireEvent.click(await within(dialog).findByRole('option', { name: 'Əsas anbar' }))
+  // The invoice's date is the company's today, which arrives after the window; created before it, nothing is sent.
+  await waitFor(() => expect(dialog.querySelector<HTMLInputElement>('input[type="date"]')!.value).not.toBe(''))
   return dialog
 }
 
@@ -64,9 +68,14 @@ describe('the order form', () => {
     expect(screen.getByRole('alert').textContent).toContain('Müştəri')
     expect(server.sent('POST', ORDERS)).toHaveLength(0)
 
+    // What is filled leaves the sentence at once (GH #881).
     fireEvent.click(button('Müştəri'))
+    expect(screen.getByRole('alert').textContent).not.toContain('Müştəri')
     fireEvent.click(button('Məhsul 1'))
     type('Qiymət 1', '10,5')
+    // The date is the server's answer.
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('input[type="date"]')!.value).not.toBe(''))
+    expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(button('Yadda saxla'))
     await screen.findByText('Yadda saxlandı.')
     const [sent] = server.sent('POST', ORDERS)
@@ -84,6 +93,16 @@ describe('the order form', () => {
     await openOrder()
     expect(button('Məhsul 1').textContent).toBe('Süd, serverdən')
     expect([...document.querySelectorAll('td')].map((cell) => cell.textContent)).toContain('Litr')
+  })
+
+  it('prints quantities and discounts without their idle zeros, and prices as sent (GH #813)', async () => {
+    const line = { ...order().lines[0], quantity: '10.0000', unitPrice: '10.0000', discountPercent: '0.0000' }
+    api({ [`GET ${ORDERS}/o-1`]: () => json(200, order({ lines: [line] })) })
+    await openOrder()
+    const value = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name }).value
+    expect(value('Miqdar 1')).toBe('10')
+    expect(value('Endirim (%) 1')).toBe('0')
+    expect(value('Qiymət 1')).toBe('10,0000')
   })
 
   it('opens a stored order with the server\'s prices and totals, and saves a change with its version', async () => {
@@ -140,6 +159,32 @@ describe('the order form', () => {
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
   })
 
+  it('brings the list of what is missing into view at Save, and stays put while typing (GH #946)', async () => {
+    const view = watchScrolling()
+    api()
+    await openOrder()
+    type('Miqdar 1', '')
+    fireEvent.click(button(/^Yadda saxla/))
+
+    const alert = await screen.findByRole('alert')
+    expect(view.scrolled).toHaveBeenLastCalledWith(alert)
+    view.scrolled.mockClear()
+    type('Miqdar 1', '3')
+    expect(view.scrolled).not.toHaveBeenCalled()
+    view.restore()
+  })
+
+  it('brings a refused save into view (GH #946)', async () => {
+    const view = watchScrolling()
+    api({ [`PUT ${ORDERS}/o-1`]: () => json(409, { title: 'Changed by someone else.', code: 'concurrency.conflict' }) })
+    await openOrder()
+    fireEvent.click(button(/^Yadda saxla/))
+
+    const alert = await screen.findByRole('alert')
+    expect(view.scrolled).toHaveBeenLastCalledWith(alert)
+    view.restore()
+  })
+
   it('shows an invoiced order read-only, with its invoice one click away', async () => {
     api({
       [`GET ${ORDERS}/o-1`]: () => json(200, order({ status: 'invoiced', invoiceId: 'i-1' })),
@@ -148,6 +193,8 @@ describe('the order form', () => {
     await openOrder()
     expect(off(button('Yadda saxla'))).toBe(true)
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Miqdar 1' }).disabled).toBe(true)
+    // Said in words under the toolbar, not only on the greyed button (GH #820).
+    expect(document.querySelector('.off-reasons')!.textContent).toContain(`${az['order.invoiced'].replace(/\.$/, '')}: Yadda saxla`)
     fireEvent.click(button('Qaiməni aç'))
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
   })
@@ -217,6 +264,8 @@ describe('the order’s warehouse', () => {
     await waitFor(() =>
       expect(within(dialog).getByRole<HTMLInputElement>('combobox', { name: 'Anbar' }).value).toBe('Əsas anbar'),
     )
+    // The invoice's date is the company's today, which arrives after the window; created before it, nothing is sent.
+    await waitFor(() => expect(dialog.querySelector<HTMLInputElement>('input[type="date"]')!.value).not.toBe(''))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yarat' }))
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     expect(server.sent('POST', `${ORDERS}/o-1/invoice`)[0].body).toMatchObject({ warehouseId: 'w-1' })

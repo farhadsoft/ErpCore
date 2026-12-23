@@ -2,9 +2,9 @@
 
 ## Məqsəd
 
-Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup, ad, növ, ölçü vahidi və ƏDV dərəcəsi. Şəkillər "Az Demo Trading MMC" (AZN) şirkətində, `owner@az-demo.example.com` (Admin) sessiyası ilə çəkilib; məlumatlar uydurmadır.
+Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup, ad, növ, ölçü vahidi və ƏDV dərəcəsi. Şəkillər demo şirkəti "Nümunə Ticarət MMC" (AZN) üzərində, `admin@demo.example.com` (Admin) sessiyası ilə çəkilib; məlumatlar uydurmadır.
 
-**Dil qeydi:** forma, sahə adları və saxlamadan imtina mesajlarının çoxu **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Tərcüməsi olmayan serverin mesajları ingiliscədir. Şəkillər köhnədir.
+**Dil qeydi:** forma, sahə adları və saxlamadan imtina mesajlarının çoxu **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Tərcüməsi olmayan serverin mesajları ingiliscədir.
 
 ## İlkin şərtlər
 
@@ -13,19 +13,17 @@ Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup
 
 ## Addımlar
 
-1. **Satış > Məhsullar** bəndini açın (Alış və Anbar bölmələrində də var). Məhsul kataloqu düymələr sırası ilə açılır. Bu səhifədəki şəkillər əvvəlki quruluşu göstərir (köhnə sol panel və "New" düyməsi):
+1. **Satış > Məhsullar** bəndini açın (Alış və Anbar bölmələrində də var). Məhsul kataloqu düymələr sırası ilə açılır.
 
    ![](../img/products/01-list.png)
 
-2. **Yarat** (Ins) düyməsini basın. Kartın başlığı "Yeni Məhsul"-dur. Sahələr: **Kod**, **Artikul** (məcburi deyil: təchizatçının nömrəsi, ən çox 64 simvol, təkrarlana bilər; siyahıda axtarışla tapılır; aşağıdakı şəkil bu sahədən əvvəlkidir), **Ad**, **Qrup** (şirkətdə qrup yaradıldıqdan sonra), **Növ** (Mal / Xidmət), **Vahid** (Ədəd, Kiloqram, Qram, Litr, Metr, Kvadrat metr, Saat, Gün, Dəst, Kilometr), **ƏDV dərəcəsi**, **Aktiv**. Kart onları bölmə başlığı olmadan, sütunlarla göstərir. Nümunə: kod `MHS-001`, ad `Çay dəsti`, növ Mal, vahid Ədəd, ƏDV dərəcəsi `18`, Aktiv işarələnmiş:
+2. **Yarat** (Ins) düyməsini basın. Kartın başlığı "Yeni Məhsul"-dur. Sahələr: **Kod**, **Artikul** (məcburi deyil: təchizatçının nömrəsi, ən çox 64 simvol, təkrarlana bilər; siyahıda axtarışla tapılır), **Ad**, **Qrup** (şirkətdə qrup yaradıldıqdan sonra), **Növ** (Mal / Xidmət), **Vahid** (Ədəd, Kiloqram, Qram, Litr, Metr, Kvadrat metr, Saat, Gün, Dəst, Kilometr), **ƏDV dərəcəsi**, **Aktiv**. Kart onları bölmə başlığı olmadan, sütunlarla göstərir. Nümunə: kod `MHS-001`, ad `Çay dəsti`, növ Mal, vahid Ədəd, ƏDV dərəcəsi "ƏDV 18%", Aktiv işarələnmiş:
 
    ![](../img/products/02-form.png)
 
-3. **Səhv ƏDV yoxlaması.** AZ şirkətində `19` yazıb "Yadda saxla" bassanız, sahənin yanında xəta görünür: "ƏDV dərəcəsi yararsızdır." (19% Almaniyanın dərəcəsidir; şəkil köhnədir və serverin ingiliscə mesajını göstərir):
+3. **ƏDV dərəcəsi siyahıdır:** şirkətinizin tətbiq etdiyi dərəcələr. Əl ilə yazmaq olmur. Yeni məhsulda şirkətin **Əsas** dərəcəsi seçilmiş olur. Yeni şirkətdə əsas dərəcə hələ seçilməyib, ona görə xana boş açılır: onu **Tənzimləmələr > Şirkət** ekranının **Vergi** tabında seçin.
 
-   ![](../img/products/03-validation-error.png)
-
-4. **Dərəcəni `18` edib "Yadda saxla və bağla" basın.** Məhsul siyahıya düşür (təkcə **Yadda saxla** saxlayır və kartda qalır):
+4. **Dərəcəni yoxlayıb "Yadda saxla və bağla" basın.** Məhsul siyahıya düşür (təkcə **Yadda saxla** saxlayır və kartda qalır):
 
    ![](../img/products/04-saved.png)
 
@@ -58,11 +56,11 @@ Bu düymələr üçün `catalog.write` icazəsi lazımdır.
 
 Məhsulu qrupa daxil etmək üçün onu açın, **Qrup** seçin və **Yadda saxla** basın; **Qrupsuz** seçimi onu qrupdan çıxarır. Yeni məhsul baxdığınız qrupda yaradılır.
 
-Sənəddə məhsul seçiləndə sahənin yanındakı düymə ilə açılan seçim pəncərəsində də eyni ağac görünür: qrupu basın, sonra onun daxilində axtarın.
+Sənəddə məhsul seçiləndə sahənin yanındakı düymə ilə açılan seçim pəncərəsində də eyni ağac görünür: qrupu basın, sonra onun daxilində axtarın. Qaimə və ya sifariş sətrində yazarkən xananın altındakı qısa siyahıda kod, ad və vahid görünür. Yazılan məhsul yalnız adı və ya kodu tam olanda seçilir.
 
 ## Siyahının düymələri
 
-Siyahının üstündə **Yarat** (Ins), **Kopyala** (F9), **Aç** (F2) və **Silinməyə işarələ** (Del) var. Son üçü üçün sətir seçilməlidir; seçilmiş sətrin adı yanında yazılır ("Seçilib: …"). İşarələməzdən əvvəl təsdiq soruşulur, işarəni götürəndə soruşulmur.
+Siyahının üstündə **Yarat** (Ins), **Kopyala** (F9), **Aç** (F2) və **Silinməyə işarələ** (Del) var. Son üçü üçün sətir seçilməlidir; seçilmiş sətrin adı yanında yazılır ("Seçilib: …"). İşarələməzdən əvvəl təsdiq soruşulur, işarəni götürəndə soruşulmur. `catalog.write` icazəsi olmadıqda siyahıda **Yarat**, **Kopyala** və **Silinməyə işarələ** yoxdur, kart isə yalnız oxumaq üçün açılır: **Yadda saxla**, **Kopyala** və **Qiymət əlavə et** yoxdur.
 
 ## Siyahıda axtarış
 
@@ -90,13 +88,14 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 | `catalog.group_cycle` (422) | "Qrupu özünün və ya alt qrupunun içinə köçürmək olmaz." | Başqa yer seçin. |
 | `catalog.group_too_deep` (422) | "Qruplar ən çox 5 səviyyə ola bilər." | Qrupu daha yuxarı səviyyəyə qoyun. |
 | `catalog.group_stale` (409) | "Qrup yükləndikdən sonra dəyişib; yenidən cəhd edin." | Qrupu başqası dəyişib; əməliyyatı təkrarlayın. |
-| (forma) | sahənin yanında "Bu sahə mütləqdir" | Məcburi sahə boşdur. |
+| (forma) | sahələrin üstündə "Ad: doldurulmalıdır" (sahənin adı və "doldurulmalıdır") | Məcburi sahə boşdur. |
+| (forma) | "Növ: Mal və ya Xidmət seçin" | **Mal** və **Xidmət** düymələrindən heç biri seçilməyib. |
 | `metadata.record_stale` (409) | "Dəyişiklikləriniz saxlanılmadı.", altında "Qeyd yükləndikdən sonra dəyişib; yenidən yükləyib yenə saxlayın." | Qeydi başqası dəyişib; "Yenidən yüklə" ilə təzələyin. Nəsə yazmısınızsa, "Yenidən yüklə" əvvəlcə soruşur. |
 | 403 `metadata.forbidden` | "Bunun üçün icazəniz yoxdur; administratora müraciət edin." | `catalog.write` icazəsi yoxdur. |
 
 **İmtinalar seçdiyiniz dildə (PR #436):** icazə olmayanda "Bunun üçün icazəniz yoxdur; administratora müraciət edin." yazılır. Səhv sahənin yanındakı mesaj da tərcümə olunur, məsələn "Ən çox 64 simvol."
 
-**İcazə nümunəsi — Sales rolu.** Demo şirkətinin `sales@demo.example.com` istifadəçisi (Sales rolu) məhsul siyahısını oxuya bilir, amma saxlaya bilmir: `catalog.write` icazəsi yoxdur, save sorğusu 403 qaytarır və ekranda "Bunun üçün icazəniz yoxdur; administratora müraciət edin." görünür (şəkil köhnədir və "Forbidden" göstərir):
+**İcazə nümunəsi — Sales rolu.** Demo şirkətinin `sales@demo.example.com` istifadəçisi (Sales rolu) məhsul siyahısını oxuya bilir, amma dəyişə bilmir: `catalog.write` icazəsi yoxdur. Siyahıda **Yarat**, **Kopyala** və **Silinməyə işarələ** yoxdur, kart yalnız oxumaq üçün açılır, server isə yazma sorğusunu 403 ilə rədd edir. Aşağıdakı şəkil bu düymələr götürülməzdən əvvəl çəkilib:
 
 ![](../img/permissions/02-sales-records.png)
 
@@ -105,4 +104,4 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 - [partners.md](partners.md) — müştəri və təchizatçılar
 - [studio.md](studio.md) — məhsul formasına xüsusi sahələr
 - [reports.md](reports.md) — satış və anbar hesabatları
-- [not-yet-on-screen.md](not-yet-on-screen.md) — qiymət siyahıları, ştrixkodlar (API)
+- [not-yet-on-screen.md](not-yet-on-screen.md) — ştrixkodlar (API)

@@ -1,5 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import type { SelectionRow } from '../components/SelectionDialog'
 import { message } from '../i18n/locale'
 import { createWarehouse, listWarehouses, type WarehouseName } from '../sales/api'
@@ -33,6 +35,8 @@ export function WarehouseSelect({
   inputProps?: LookupInputProps
 }) {
   const intl = useIntl()
+  // Without the right the server refuses the new warehouse, so the window does not offer one (GH #919).
+  const mayCreate = can(useAuth().user, 'inventory.write')
   const search = useCallback(async (query: string) => {
     const wanted = foldSearch(query.trim())
     const list = await listWarehouses()
@@ -52,7 +56,9 @@ export function WarehouseSelect({
       inputProps={inputProps}
       columns={[intl.formatMessage(message('select.code')), intl.formatMessage(message('select.name'))]}
       search={search}
-      createForm={(onCreated) => <CreateWarehouse onCreated={(warehouse) => onCreated(rowOf(warehouse))} />}
+      createForm={
+        mayCreate ? (onCreated) => <CreateWarehouse onCreated={(warehouse) => onCreated(rowOf(warehouse))} /> : undefined
+      }
     />
   )
 }

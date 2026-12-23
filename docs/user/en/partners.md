@@ -4,7 +4,7 @@
 
 Create and edit customer and supplier records and browse the list. The screenshots were taken in the AZ demo company "Nümunə Ticarət MMC" (AZN, VÖEN 1234567891) with the session of `admin@demo.example.com` (Admin); all partner data is fictitious and comes from the demo seed.
 
-**Language note:** the form, its field labels, the buttons above the list and most refusal messages follow the **EN / AZ** switch. This page quotes the English screen. A server message with no translation stays English. The screenshots show the English screen.
+**Language note:** the form, its field labels, the buttons above the list and most refusal messages follow the **EN / AZ** switch. This page quotes the English screen. A server message with no translation stays English. The screenshots show the Azerbaijani screen.
 
 ## Prerequisites
 
@@ -14,11 +14,11 @@ Create and edit customer and supplier records and browse the list. The screensho
 
 ## Steps
 
-1. **Open Sales > Customers**. The customer catalog opens with a row of buttons and "n records"; in an empty company it reads "No records yet.".
+1. **Open Sales > Customers**. The customer catalog opens with a row of buttons and "Records: n"; in an empty company it reads "No records yet.".
 
    ![](../img/partners/01-customer-list.png)
 
-2. **Press "+ Create".** The form is headed "New Customer". The fields are **Name**, **Kind** (Individual / Legal entity), **Tax ID** (VÖEN), **Country** (Azerbaijan, Poland, Ukraine, Germany), **Email**, **Phone** and **Credit limit** (amount + currency). The card shows the fields in columns, with fields your company added under "Additional fields". Example: `Xəzər Təchizat MMC`, Legal entity, Tax ID `2345678912`, Azerbaijan (email, phone and credit limit are optional):
+2. **Press "Create".** The form is headed "New Customer". The fields are **Name**, **Kind** (Individual / Legal entity), **Tax ID** (VÖEN), **Country** (Azerbaijan, Poland, Ukraine, Germany), **Email**, **Phone** and **Credit limit** (amount + currency). The card shows the fields in columns, with fields your company added under "Additional fields". Example: `Nərgiz Bağ MMC`, Legal entity, Tax ID `4567891234`, Azerbaijan (email, phone and credit limit are optional):
 
    ![](../img/partners/02-customer-new.png)
 
@@ -34,12 +34,12 @@ Create and edit customer and supplier records and browse the list. The screensho
 
    ![](../img/partners/05-customer-edit.png)
 
-6. **Suppliers.** Open **Purchases > Suppliers**. A supplier has no credit-limit field. The screenshot shows `Şəfəq Logistika MMC`, VÖEN `3456789123`, a customer that was also made a supplier with **Add as supplier**:
+6. **Suppliers.** Open **Purchases > Suppliers**. A supplier has no credit-limit field. **Add as supplier** on a customer card makes the same partner a supplier too. The screenshot shows the demo suppliers:
 
    ![](../img/partners/06-supplier-list.png)
 
-7. **The buttons above the list.** **Create** (Ins) opens an empty form. **Copy** (F9) opens a new form filled from the selected record (enter a tax ID of its own). **Open** (F2) opens the selected record. Partners have no other actions.
-8. **Archive a partner.** Open it, clear **Active** and press "Save". The row stays in the list, struck through and tagged "Marked for deletion". Tick **Active** to restore it. A new partner always starts active. A company that is both customer and supplier has one shared flag.
+7. **The buttons above the list.** **Create** (Ins) opens an empty form. **Copy** (F9) opens a new form filled from the selected record (enter a tax ID of its own). **Open** (F2) opens the selected record. Partners have no other actions. Without `parties.write` the list has no **Create** or **Copy**, and the card no **Copy**.
+8. **Archive a partner.** Open it, clear **Active** and press "Save". The row stays in the list with the **Active** column blank; it is not struck through or tagged. Tick **Active** to restore it. A new partner always starts active. A company that is both customer and supplier has one shared flag.
 
 The list shows 25 records per page with "Previous" / "Next" buttons; clicking a column header changes the sort order.
 
@@ -59,7 +59,7 @@ Open a saved customer or supplier: under the form are the **Addresses** and **Co
 
 - **Add** (Ins) above **Addresses**: choose **Type** (Registered, Delivery or Billing), fill in **Street and building**, **City**, **Postal code** and **Country code** (2 letters, filled from the partner's country), then press **Save**. **Address line 2** is optional. **Primary address of this type** replaces an earlier primary address of the same type.
 - **Add** (Ins) above **Contact persons**: **Name** is required; **Position**, **Email** and **Phone** are optional.
-- **Edit** (F2 or Enter) and **Delete** (Del) stand above each table and act on the row you selected. **Delete** asks first. Closing a window with typed values asks too.
+- **Edit** (F2 or Enter) and **Delete** (Del) stand above each table and act on the row you selected. **Delete** asks first. Closing a window with typed values asks too. While they are greyed, a line under the table says why: "Select a row first", or "Add an address first" / "Add a contact person first" for an empty table.
 
 Changes need `parties.write`. Without it (for example the Warehouse role) the lists are shown, and saving or deleting is refused with "You do not have permission for this; ask an administrator."
 
@@ -69,9 +69,9 @@ One company stays one partner. On a saved customer press **Add as supplier** in 
 
 ## Counterparty groups
 
-The **Groups** panel beside the list holds one group tree for customers and suppliers, up to 5 levels deep. Creating and changing groups needs `parties.write`; without it the server refuses the change. Press **All** to see the whole list, including partners without a group, or press a group to see its partners together with those of its subgroups. The search works inside the chosen group, and **CSV** and **XLSX** download what is filtered. In these files the **Group** column holds the group's name, and is empty for a partner without a group. The Up and Down arrow keys move along the tree.
+The **Groups** panel beside the list holds one group tree for customers and suppliers, up to 5 levels deep. Creating and changing groups needs `parties.write`; without it the group buttons are not shown. Press **All** to see the whole list, including partners without a group, or press a group to see its partners together with those of its subgroups. The search works inside the chosen group, and **CSV** and **XLSX** download what is filtered. In these files the **Group** column holds the group's name, and is empty for a partner without a group. The Up and Down arrow keys move along the tree.
 
-The buttons at the top of the panel are icons; point at one to see its name.
+The buttons at the top of the panel are icons; point at one to see its name. With **All** chosen, **Rename**, **Move** and **Delete** are greyed: "Choose a group first".
 
 - **+ Group** creates a group under the chosen one, or at the top level when **All** is chosen. Type the name and press **Save**.
 - **Rename** changes the name of the chosen group.
@@ -107,8 +107,8 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 | `parties.group_cycle` (422) | "A group cannot be moved under itself or its subgroups." | Choose another place. |
 | `parties.group_too_deep` (422) | "Groups go at most 5 levels deep." | Put the group higher up. |
 | `parties.group_stale` (409) | "The group changed since it was loaded; try again." | Someone else changed the group; repeat the action. |
-| (form) | "required" next to the field | A required field is empty. |
-| `metadata.record_invalid` (400) | "Some values are not valid; check the fields and save again."; the text next to the field comes from the server | A value does not match the schema. |
+| (form) | "Name: is required" (the field's name, then "is required"), above the fields | A required field is empty. |
+| `metadata.record_invalid` (400) | "Some values are not valid; check the fields and save again."; the text next to the field says which rule failed, in your language | A value does not match the schema. |
 | `metadata.record_stale` (409) | "Your changes were not saved." and, below it, "The record changed since it was loaded; reload and save again." | Someone else changed the record: refresh with the "Reload" button and save again. If you typed anything, "Reload" asks first. |
 | 403 `metadata.forbidden` | "You do not have permission for this; ask an administrator." | The `parties.write` permission is missing (for example the Warehouse role). |
 | (form, decimal) | "Use digits with one decimal separator (\".\" or \",\"); thousands separators are not supported." | Do not use thousands separators in the credit-limit amount. |
@@ -121,4 +121,4 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 - [studio.md](studio.md) — adding custom fields to these forms
 - [navigation.md](navigation.md) — sections and permissions
 - [sales-documents.md](sales-documents.md) — invoices for these customers
-- [not-yet-on-screen.md](not-yet-on-screen.md), [api-appendix.md](api-appendix.md) — price lists (`/api/catalog/*`, API-only)
+- [not-yet-on-screen.md](not-yet-on-screen.md), [api-appendix.md](api-appendix.md) — barcodes (`/api/catalog/*`, API-only)

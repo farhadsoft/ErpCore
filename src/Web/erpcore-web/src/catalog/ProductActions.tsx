@@ -12,12 +12,15 @@ export function ProductActions({
   onCopy,
   onClose,
   extra,
+  readOnly = false,
 }: {
   busy: boolean
   onCopy?: () => void
   onClose: () => void
   /** A card's own action, before Copy. */
   extra?: ReactNode
+  /** The member may not save this card: no Save buttons, and so no keys for them. */
+  readOnly?: boolean
 }) {
   const intl = useIntl()
   const t = (key: MessageKey) => intl.formatMessage(message(key))
@@ -46,15 +49,19 @@ export function ProductActions({
 
   return (
     <div className="journal-toolbar list-toolbar">
-      <button ref={saveAndClose} type="submit" value="close" className="journal-button primary" disabled={busy} aria-keyshortcuts="Control+Enter">
-        {t('product.saveClose')}
-        <kbd aria-hidden="true">Ctrl+Enter</kbd>
-      </button>
-      <button ref={save} type="submit" value="stay" className="journal-button" disabled={busy} aria-keyshortcuts="Control+S">
-        {t('record.save')}
-        <kbd aria-hidden="true">Ctrl+S</kbd>
-      </button>
-      <span className="journal-separator" aria-hidden="true" />
+      {!readOnly && (
+        <>
+          <button ref={saveAndClose} type="submit" value="close" className="journal-button primary" disabled={busy} aria-keyshortcuts="Control+Enter">
+            {t('product.saveClose')}
+            <kbd aria-hidden="true">Ctrl+Enter</kbd>
+          </button>
+          <button ref={save} type="submit" value="stay" className="journal-button" disabled={busy} aria-keyshortcuts="Control+S">
+            {t('record.save')}
+            <kbd aria-hidden="true">Ctrl+S</kbd>
+          </button>
+          <span className="journal-separator" aria-hidden="true" />
+        </>
+      )}
       {extra}
       {onCopy && (
         <button type="button" className="journal-button" aria-keyshortcuts="F9" onClick={onCopy}>

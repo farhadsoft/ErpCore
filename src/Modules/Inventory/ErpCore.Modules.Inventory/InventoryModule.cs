@@ -26,10 +26,13 @@ public sealed class InventoryModule : IModule
         // One posting service, published as the contract Sales uses and as the concrete type the count path needs.
         services.AddScoped<StockPostingService>();
         services.AddScoped<IStockService>(provider => provider.GetRequiredService<StockPostingService>());
+        services.AddScoped<IStockDocumentService, StockDocumentService>();
         services.AddScoped<IStockQuery, StockQuery>();
         services.AddScoped<IWarehouseQuery, WarehouseQuery>();
         services.AddScoped<IInventoryService, InventoryService>();
+        services.AddScoped<ICostAccess, CostAccess>();
+        services.AddScoped<IWarehouseCodes, WarehouseCodes>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/inventory").MapInventory().MapInventoryExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/inventory").MapInventory().MapWarehouseCodes().MapInventoryExports();
 }

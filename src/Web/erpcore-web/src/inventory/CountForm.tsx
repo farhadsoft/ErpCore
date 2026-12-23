@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
-import { traceIdOfCause } from '../auth/problem'
+import { withTrace } from './withTrace'
+import { ProductName } from '../catalog/ProductName'
 import { LeaveDialog } from '../components/LeaveDialog'
+import { useShownRefusal } from '../components/useShownRefusal'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
 import { newLineKey } from '../documents/draft'
@@ -10,16 +12,22 @@ import { LineToolbar, useLineTable } from '../documents/LineTable'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
 import { WarehouseSelect } from '../documents/WarehouseSelect'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatQuantity } from '../i18n/format'
+import { formatDate, formatTrimmedQuantity, trimZeros } from '../i18n/format'
 import { message } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
+import { PendingField } from '../documents/PendingField'
+import { useAsked } from '../documents/useAsked'
 import { PostConfirm } from '../journal/PostConfirm'
 import { normalizeDecimal } from '../metadata/fields'
-import { useRecordNames } from '../metadata/useRecordNames'
+import { useRecordSummaries } from '../metadata/useRecordNames'
+import { quantityText } from '../reporting/quantityText'
 import { ActionKeys } from '../sales/actionKeys'
 import { useUnsavedChanges } from '../unsaved'
 import { createCount, getCount, postCount, reloadCount, setCountLines, type Count, type CountLineInput } from './api'
 import { useInventoryFailure } from './useInventoryFailure'
+import { ProblemText } from '../components/ProblemText'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { LineCode, QuantityEntry } from './LineProduct'
 import { useWarehouses } from './useWarehouses'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
 
@@ -29,7 +37,15 @@ type Props = {
   onClose: () => void
 }
 
-type LineDraft = { key: string; productId: string; productLabel: string; countedQuantity: string }
+type LineDraft = {
+  key: string
+  productId: string
+  productLabel: string
+  countedQuantity: string
+  /** Said by the product's picker; a stored line's are read from the product. */
+  unit?: string
+  code?: string
+}
 type Draft = { warehouseId: string; lines: LineDraft[] }
 type Confirm = 'leave' | 'post' | 'postClose' | null
 
@@ -44,7 +60,7 @@ function draftOf(count: Count | null): Draft {
       key: newLineKey(),
       productId: line.productId,
       productLabel: '',
-      countedQuantity: line.countedQuantity,
+      countedQuantity: trimZeros(line.countedQuantity),
     })),
   }
 }
@@ -70,7 +86,7 @@ export function CountForm({ id, onClose }: Props) {
     const abort = new AbortController()
     getCount(id, abort.signal).then(
       (count) => !abort.signal.aborted && setLoaded(count),
-      (cause: unknown) => !abort.signal.aborted && setFailed({ reason: reason(cause), cause }),
+      (cause: unknown) => !abort.signal.aborted && setFailed({ reason: reason(cause).text, cause }),
     )
     return () => abort.abort()
     // The failure text reads the locale; a language change must not reload the count.
@@ -102,6 +118,8 @@ export function CountForm({ id, onClose }: Props) {
   return <CountEditor initial={loaded} onClose={onClose} />
 }
 
+type Fault = { id: string; name: string } | { id: string; line: number }
+
 function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () => void }) {
   const intl = useIntl()
   const format = useDisplayFormat()
@@ -118,9 +136,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const [keys] = useState(() => new ActionKeys())
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // The trace id of a failed answer: the reference to quote to support.
-  const [reference, setReference] = useState<string | null>(null)
+  const [error, setError] = useState<Said | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   const readOnly = count?.status === 'posted'
@@ -131,14 +147,24 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const changed = snapshot(draft) !== saved
   useUnsavedChanges(changed && !readOnly)
 
-  // A count carries no product names, so they are looked up.
-  const names = useRecordNames(
+  // A count carries no product names, so they are looked up; a posted one shows each code and unit too.
+  const [attempt, setAttempt] = useState(0)
+  const [failedAttempt, setFailedAttempt] = useState<number | null>(null)
+  const products = useRecordSummaries(
     'product',
-    draft.lines.filter((line) => line.productId && !line.productLabel).map((line) => line.productId),
+    draft.lines.filter((line) => line.productId && (readOnly || !line.productLabel)).map((line) => line.productId),
+    attempt,
+    setFailedAttempt,
   )
-  const nameOf = (line: LineDraft) => line.productLabel || names[line.productId] || ''
+  // A line of a reopened count has no name or unit until its product is read: the question before posting waits (GH #990).
+  const unread = draft.lines.some((line) => line.productId && !line.productLabel && !products[line.productId])
+  const nameOf = (line: LineDraft) => line.productLabel || products[line.productId]?.name || ''
+  const codeOf = (line: LineDraft) => line.code ?? products[line.productId]?.code ?? null
+  const unitOf = (line: LineDraft) => line.unit ?? products[line.productId]?.unit ?? null
   const stored = (productId: string) => count?.lines.find((line) => line.productId === productId)
-  const shown = (quantity: string) => formatQuantity(quantity, format)
+  const shown = (quantity: string) => formatTrimmedQuantity(quantity, format)
+  const counted = (quantity: string, productId: string) =>
+    quantityText(intl, format, quantity, products[productId]?.unit ?? null)
   const missing = intl.formatMessage(message('sales.missing'))
 
   function edit(patch: Partial<Draft>) {
@@ -154,26 +180,48 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const atLine = (key: 'form.line.product' | 'count.counted', line: number) =>
     intl.formatMessage(message('form.required.line'), { field: intl.formatMessage(message(key)), line })
 
-  /** Names what is wrong before anything is sent; true when the draft can be saved. */
-  function complete(): boolean {
-    const gaps: string[] = []
-    const invalid: number[] = []
-    if (!draft.warehouseId) gaps.push(intl.formatMessage(message('form.field.warehouse')))
-    if (draft.lines.length === 0) gaps.push(intl.formatMessage(message('form.required.lines')))
+  /** The lines as the question before posting shows them: how many, and what was counted of each. */
+  const postedLines = () => ({
+    counted: true,
+    lines: inputOf(draft.lines).map((line, index) => {
+      const typed = draft.lines[index]
+      return { key: typed.key, name: nameOf(typed), code: codeOf(typed), unit: unitOf(typed), quantity: line.countedQuantity }
+    }),
+  })
+
+  /** What stops the save as the draft stands now: a field left empty, or a counted quantity that will not do. */
+  function faults(): Fault[] {
+    const found: Fault[] = []
+    const gap = (id: string, name: string) => found.push({ id, name })
+    if (!draft.warehouseId) gap('warehouse', intl.formatMessage(message('form.field.warehouse')))
+    if (draft.lines.length === 0) gap('lines', intl.formatMessage(message('form.required.lines')))
     draft.lines.forEach((line, index) => {
       const quantity = normalizeDecimal(line.countedQuantity.trim())
-      if (!line.productId) gaps.push(atLine('form.line.product', index + 1))
-      if (!quantity) gaps.push(atLine('count.counted', index + 1))
+      if (!line.productId) gap(`product:${line.key}`, atLine('form.line.product', index + 1))
+      if (!quantity) gap(`counted:${line.key}`, atLine('count.counted', index + 1))
       // The column keeps four decimals; a fifth would be rounded away without a word.
-      else if (!/^\d+(\.\d{1,4})?$/.test(quantity)) invalid.push(index + 1)
+      else if (!/^\d+(\.\d{1,4})?$/.test(quantity)) found.push({ id: `badCounted:${line.key}`, line: index + 1 })
     })
-    if (gaps.length === 0 && invalid.length === 0) return true
-    const parts = [
-      gaps.length > 0 && intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }),
-      invalid.length > 0 && intl.formatMessage(message('count.quantity.invalid'), { lines: invalid.join(', ') }),
-    ]
+    return found
+  }
+
+  const wrong = useAsked(faults())
+  const gaps = wrong.left.flatMap((fault) => ('name' in fault ? [fault.name] : []))
+  const invalid = wrong.left.flatMap((fault) => ('line' in fault ? [fault.line] : []))
+  const lacking = [
+    gaps.length > 0 && intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }),
+    invalid.length > 0 && intl.formatMessage(message('count.quantity.invalid'), { lines: invalid.join(', ') }),
+  ]
+    .filter(Boolean)
+    .join('. ')
+  const alert = error ?? (lacking ? { text: lacking } : null)
+  const [holdRefusal, showRefusal] = useShownRefusal(error)
+
+  /** Names what is wrong before anything is sent; true when the draft can be saved. */
+  function complete(): boolean {
+    if (wrong.ask()) return true
+    showRefusal()
     setNotice(null)
-    setError(parts.filter(Boolean).join('. '))
     return false
   }
 
@@ -188,10 +236,10 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
     const fresh = draftOf(next)
     const position = (productId: string) => draft.lines.findIndex((line) => line.productId === productId)
     fresh.lines.sort((a, b) => position(a.productId) - position(b.productId))
-    fresh.lines = fresh.lines.map((line) => ({
-      ...line,
-      productLabel: draft.lines.find((typed) => typed.productId === line.productId)?.productLabel ?? '',
-    }))
+    fresh.lines = fresh.lines.map((line) => {
+      const typed = draft.lines.find((candidate) => candidate.productId === line.productId)
+      return { ...line, productLabel: typed?.productLabel ?? '', unit: typed?.unit, code: typed?.code }
+    })
     setCount(next)
     setDraft(fresh)
     setSaved(snapshot(fresh))
@@ -207,7 +255,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       await save()
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
-      setError(saveFailure(intl, reason(cause)))
+      setError(inSentence(reason(cause), (said) => saveFailure(intl, said)))
     } finally {
       setBusy(false)
     }
@@ -223,7 +271,6 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   async function onPost(close: boolean) {
     setConfirm(null)
     setError(null)
-    setReference(null)
     setNotice(null)
     setBusy(true)
     let target: Count
@@ -232,8 +279,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       // undone. Saving first posts what is on screen.
       target = await save()
     } catch (cause) {
-      setError(saveFailure(intl, reason(cause)))
-      setReference(traceIdOfCause(cause) ?? null)
+      setError(withTrace(inSentence(reason(cause), (said) => saveFailure(intl, said)), cause))
       setBusy(false)
       return
     }
@@ -260,13 +306,21 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
           return
         }
       }
-      setError(intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: reason(cause) }))
-      setReference(traceIdOfCause(cause) ?? null)
+      const journal = intl.formatMessage(message('nav.item.stocktaking'))
+      // A shortage counts in the unit of the line that is short.
+      const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
+      const short = draft.lines.find((line) => line.productId === lacked)
+      const failed = inSentence(reason(cause, short && unitOf(short)), (said) =>
+        intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: said, journal }),
+      )
+      setError(withTrace(failed, cause))
     }
     setBusy(false)
   }
 
-  const title = intl.formatMessage(message(count ? 'nav.item.stocktaking' : 'count.title.new'))
+  const name = intl.formatMessage(message(count ? 'nav.item.stocktaking' : 'count.title.new'))
+  const title = count?.number ? `${name} ${count.number}` : name
+  const documentDate = count?.documentDate ? formatDate(count.documentDate, format) : null
   const warehouseFixed = intl.formatMessage(message('count.warehouseFixed'))
   // A new count can only be started in an active warehouse; a stored one shows its own, whatever its state.
 
@@ -293,6 +347,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
     <section className="records document" aria-busy={busy} ref={form}>
       <DocumentHeading
         title={title}
+        date={documentDate}
         status={{ state: status, text: intl.formatMessage(message(readOnly ? 'sales.status.posted' : 'sales.status.draft')) }}
         unsaved={changed && !readOnly}
       />
@@ -333,17 +388,18 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
               warehouseName,
             ],
           ]}
+          lines={postedLines()}
+          pending={unread ? { failed: failedAttempt === attempt, onRetry: () => setAttempt(attempt + 1) } : undefined}
           consequence="count.post.confirm"
           onCancel={() => setConfirm(null)}
           onConfirm={() => void onPost(confirm === 'postClose')}
         />
       )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
+      {alert && (
+        <p role="alert" className="error" ref={holdRefusal}>
+          <ProblemText said={alert} />
         </p>
       )}
-      {error && reference && <p className="muted">{intl.formatMessage(message('state.details.reference'), { id: reference })}</p>}
       {notice && (
         <p role="status" className="muted">
           {notice}
@@ -358,6 +414,22 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       {/* Locked while a request is out: its answer replaces the draft, so anything typed meanwhile would be lost. */}
       <fieldset className="form-body" disabled={busy}>
         <div className="document-fields">
+          {count?.number ? (
+            <label>
+              {intl.formatMessage(message('journal.column.number'))}
+              <input type="text" readOnly value={count.number} />
+            </label>
+          ) : (
+            !readOnly && <PendingField label={intl.formatMessage(message('journal.column.number'))} />
+          )}
+          {documentDate ? (
+            <label>
+              {intl.formatMessage(message('journal.column.date'))}
+              <input type="text" readOnly value={documentDate} />
+            </label>
+          ) : (
+            !readOnly && <PendingField label={intl.formatMessage(message('journal.column.date'))} />
+          )}
           <label>
             {intl.formatMessage(message('form.field.warehouse'))}
             <WarehouseSelect
@@ -404,35 +476,46 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
                   <td data-card="index">{n}</td>
                   <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
                     {readOnly ? (
-                      nameOf(line) || missing
+                      <ProductName product={products[line.productId] ?? { name: line.productLabel, code: null, unit: null }} />
                     ) : (
-                      <ReferenceSelect
-                        entity="product"
-                        ariaLabel={atLine('form.line.product', n)}
-                        value={line.productId}
-                        label={nameOf(line)}
-                        onChange={(productId, productLabel) => editLine(line.key, { productId, productLabel })}
-                      />
+                      <>
+                        <ReferenceSelect
+                          entity="product"
+                          forLine
+                          ariaLabel={atLine('form.line.product', n)}
+                          value={line.productId}
+                          label={nameOf(line)}
+                          onChange={(productId, productLabel, row) =>
+                            editLine(line.key, { productId, productLabel, unit: row?.unitCode, code: row?.code })
+                          }
+                        />
+                        <LineCode code={codeOf(line)} />
+                      </>
                     )}
                   </td>
                   {readOnly && (
-                    <td className="amount" data-label={intl.formatMessage(message('count.expected'))}>{posted?.expectedQuantity != null ? shown(posted.expectedQuantity) : missing}</td>
+                    <td className="amount" data-label={intl.formatMessage(message('count.expected'))}>{posted?.expectedQuantity != null ? counted(posted.expectedQuantity, line.productId) : missing}</td>
                   )}
                   <td className="amount" data-label={intl.formatMessage(message('count.counted'))}>
                     {readOnly ? (
-                      shown(line.countedQuantity)
+                      counted(line.countedQuantity, line.productId)
                     ) : (
-                      <DecimalInput
-                        label={atLine('count.counted', n)}
-                        value={line.countedQuantity}
-                        show={shown}
-                        onChange={(countedQuantity) => editLine(line.key, { countedQuantity })}
-                      />
+                      <QuantityEntry unit={unitOf(line)}>
+                        {(unitId) => (
+                          <DecimalInput
+                            label={atLine('count.counted', n)}
+                            describedBy={unitId}
+                            value={line.countedQuantity}
+                            show={shown}
+                            onChange={(countedQuantity) => editLine(line.key, { countedQuantity })}
+                          />
+                        )}
+                      </QuantityEntry>
                     )}
                   </td>
                   {readOnly && (
                     <td className="amount" data-label={intl.formatMessage(message('count.difference'))}>
-                      {posted?.difference != null ? shown(posted.difference) : missing}
+                      {posted?.difference != null ? counted(posted.difference, line.productId) : missing}
                     </td>
                   )}
                 </tr>

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -12,8 +11,6 @@ namespace ErpCore.IntegrationTests.Sales;
 /// </summary>
 public sealed class DocumentCommentTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
-    private static readonly string Today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
     private SalesHarness _sales = null!;
 
     private Guid _warehouse;
@@ -52,7 +49,7 @@ public sealed class DocumentCommentTests(PostgresFixture postgres) : IAsyncLifet
             row => row.GetProperty("id").GetGuid() == order);
         Assert.Equal("Deliver before noon, ring the gate.", listed.GetProperty("comment").GetString());
 
-        var response = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = Today, warehouseId = _warehouse });
+        var response = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = _sales.Today, warehouseId = _warehouse });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal("Deliver before noon, ring the gate.", created.GetProperty("comment").GetString());
@@ -84,7 +81,7 @@ public sealed class DocumentCommentTests(PostgresFixture postgres) : IAsyncLifet
         var body = new Dictionary<string, object?>
         {
             ["customerId"] = _customer,
-            ["issueDate"] = Today,
+            ["issueDate"] = _sales.Today,
             ["warehouseId"] = _warehouse,
             ["createdBy"] = stranger,
             ["lines"] = new[] { ProductLine() },
@@ -164,7 +161,7 @@ public sealed class DocumentCommentTests(PostgresFixture postgres) : IAsyncLifet
     private object OrderBody(string? comment) => new
     {
         customerId = _customer,
-        orderDate = Today,
+        orderDate = _sales.Today,
         warehouseId = _warehouse,
         comment,
         lines = new[] { ProductLine() },
@@ -173,7 +170,7 @@ public sealed class DocumentCommentTests(PostgresFixture postgres) : IAsyncLifet
     private object InvoiceBody(string? comment, int? version = null) => new
     {
         customerId = _customer,
-        issueDate = Today,
+        issueDate = _sales.Today,
         warehouseId = _warehouse,
         comment,
         version,

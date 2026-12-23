@@ -34,7 +34,7 @@ The entries match the filters. More than one row can be open at a time. Under th
 ## Limits
 
 - Failed sign-ins and account lockouts are not shown on this screen: they are kept outside the company log, so the **Action** list does not offer them.
-- **Record type** and **Record ID** are free text. You need the technical name, for example `identity.session`.
+- **Record type** suggests names as you type (for example "Sign-in session"); the technical name also works. **Record ID** is free text.
 
 ## Common errors
 

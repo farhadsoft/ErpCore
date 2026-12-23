@@ -39,6 +39,7 @@ internal sealed class TenantProfileQuery(IdentityDbContext db, ITenantContext te
                 entity.SecondTaxId,
                 entity.LegalForm,
                 entity.IssueEQaime,
+                entity.TimeZone,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -66,6 +67,7 @@ internal sealed class TenantProfileQuery(IdentityDbContext db, ITenantContext te
             profile.Iban,
             profile.SecondTaxId,
             profile.LegalForm,
-            profile.IssueEQaime);
+            profile.IssueEQaime,
+            CompanyTime.Effective(profile.CountryCode, profile.TimeZone));
     }
 }

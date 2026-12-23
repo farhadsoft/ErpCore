@@ -27,6 +27,7 @@ export function ReportFrame({
   parameters,
   onGenerate,
   exports,
+  printable = true,
   busy,
   summary,
   answer,
@@ -40,6 +41,8 @@ export function ReportFrame({
   parameters?: ReactNode
   onGenerate: () => void
   exports?: ReactNode
+  /** False where the member may not read the report: there is nothing to print. */
+  printable?: boolean
   busy?: boolean
   /** What the figures are of: the period, the grouping, the filters. */
   summary?: ReactNode[]
@@ -89,9 +92,11 @@ export function ReportFrame({
             {intl.formatMessage(message('reports.generate'))}
             <kbd aria-hidden="true">Ctrl+Enter</kbd>
           </button>
-          <button type="button" className="journal-button" onClick={() => window.print()}>
-            {intl.formatMessage(message('reports.print'))}
-          </button>
+          {printable && (
+            <button type="button" className="journal-button" onClick={() => window.print()}>
+              {intl.formatMessage(message('reports.print'))}
+            </button>
+          )}
           {exports}
         </span>
       </form>

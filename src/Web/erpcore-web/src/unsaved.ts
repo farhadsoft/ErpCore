@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useWindowState } from './components/windowContext'
 
 /**
@@ -24,6 +24,13 @@ export function hasUnsavedChanges(window?: string | null): boolean {
 export function subscribeUnsavedChanges(listener: () => void): () => void {
   listeners.add(listener)
   return () => void listeners.delete(listener)
+}
+
+/** The windows that hold unsaved work, for what marks them; the same set until that changes. */
+export function useDirtyWindows(): ReadonlySet<string> {
+  // A store's snapshot must be equal from one read to the next, so it is read as text. A window key has no line break.
+  const keys = useSyncExternalStore(subscribeUnsavedChanges, () => [...new Set(dirty.values())].sort().join('\n'))
+  return useMemo(() => new Set(keys.split('\n')), [keys])
 }
 
 /**

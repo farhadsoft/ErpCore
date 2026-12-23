@@ -6,8 +6,10 @@ import type { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { getOrder, invoiceOrder } from '../sales/orders'
 import { DocumentDialog } from './DocumentDialog'
-import { todayIso } from './draft'
+import { useCompanyToday } from '../today'
 import { useFailureText } from './useFailureText'
+import { ProblemText } from '../components/ProblemText'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { WarehouseSelect } from './WarehouseSelect'
 
 type Props = {
@@ -25,8 +27,9 @@ export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvo
   const reason = useFailureText()
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
   const [warehouseId, setWarehouseId] = useState(orderWarehouseId)
-  const [issueDate, setIssueDate] = useState(todayIso)
-  const [error, setError] = useState<string | null>(null)
+  const [issueDate, setIssueDate] = useState('')
+  useCompanyToday((today) => setIssueDate((typed) => typed || today))
+  const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -44,7 +47,7 @@ export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvo
     event.preventDefault()
     if (busy) return
     if (!warehouseId || !issueDate) {
-      setError(intl.formatMessage(message('order.invoice.incomplete')))
+      setError({ text: intl.formatMessage(message('order.invoice.incomplete')) })
       return
     }
     const body = { issueDate, warehouseId }
@@ -65,7 +68,7 @@ export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvo
           return
         }
       }
-      setError(intl.formatMessage(message('order.invoice.failed'), { reason: reason(cause) }))
+      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('order.invoice.failed'), { reason: said })))
       setBusy(false)
     }
   }
@@ -98,7 +101,7 @@ export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvo
         </div>
         {error && (
           <p role="alert" className="error">
-            {error}
+            <ProblemText said={error} />
           </p>
         )}
         <div className="modal-actions">

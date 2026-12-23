@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Accept an invitation from another company: either by setting your first password (a new user) or by signing in with your existing account and accepting. The screenshots show the fictitious `colleague@az-demo.example.com` (Sales role) invited to "Az Demo Trading MMC", and `owner@az-demo.example.com` invited to "Demo Sp. z o.o.".
+Accept an invitation from another company: either by setting your first password (a new user) or by signing in with your existing account and accepting. The screenshots show the fictitious `colleague@az-demo.example.com` (Sales role) invited to "Az Demo Trading MMC", and `admin@demo.example.com` invited to "Az Demo Trading MMC".
 
-**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots of the account pages show the earlier layout.
+**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots show the Azerbaijani pages.
 
 **Sending an invitation:** an Admin does this on **Settings > Users and roles**: type the email address, tick the roles and press **Invite** (or Ctrl+Enter). Above the list you can narrow it by status or search by e-mail. The list shows each pending invitation with its expiry time (in your browser's time zone) and whether it has expired. **Resend** sends a new link with a new expiry and the earlier link stops working; **Revoke** withdraws the invitation after a confirmation. Inviting an address that already has a pending invitation is refused, with a **Resend** button for it. Sending is limited: by default a company can email 50 addresses in 24 hours, and the same address once in 60 minutes (**Resend** included). Over a limit the request is refused (`429`, `identity.invitation_rate_limited`) and nothing is sent. The operator of the server can change both numbers. The invitation email itself is written in Azerbaijani, with the expiry on the Baku clock.
 
@@ -56,7 +56,7 @@ The rest of this page covers **accepting** an invitation.
 | `identity.invitation_link_invalid` | "This link is no longer valid. Ask for a new invitation." | The link has expired, the invitation was revoked or already used. The page deliberately gives no detail — ask the company for a new invitation. |
 | `identity.invitation_expired` | "This invitation has expired. Ask the company to send it again." | The invitation's validity has run out (14 days by default). On the invitations page such an invitation appears without an "Accept" button. |
 | `identity.invitation_not_found` | "This invitation is not valid any more." | The invitation does not belong to your account or was deleted. |
-| `identity.invalid_password` | "The password must have at most 128 characters." or Identity's message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 characters or longer than 128. |
+| `identity.invalid_password` | "The password must have at most 128 characters." or Identity's message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
 | (rate limit, 429) | "Too many attempts. Try again later." | The account pages' limit: 10 requests per 60 seconds per address, 5 requests per 300 seconds per email. |
 
 Note: a user who already has a password cannot use an invitation link — the link is only for users without a password (new users); an existing user follows path B.

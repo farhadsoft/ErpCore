@@ -57,6 +57,23 @@ public sealed class ProductQueryTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(ProductKinds.Service, (await ReadAsync(_tenant, id))?.Kind);
     }
 
+    [Fact]
+    public async Task Unit_codes_are_read_for_the_current_company_only()
+    {
+        var id = await CreateProductAsync("Widget", "goods");
+
+        var found = await UnitsAsync(_tenant, [id, Guid.NewGuid()]);
+        Assert.Equal("C62", Assert.Single(found).Value);
+        Assert.Empty(await UnitsAsync(TenantId.New(), [id]));
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, string>> UnitsAsync(TenantId tenant, Guid[] ids)
+    {
+        await using var scope = _harness.Factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Current = tenant;
+        return await scope.ServiceProvider.GetRequiredService<IProductQuery>().GetUnitCodesAsync(ids, Ct);
+    }
+
     private async Task<ProductInfo?> ReadAsync(TenantId tenant, Guid id)
     {
         // The host's own scope with the company published, exactly as a request resolves it: the same context, naming convention

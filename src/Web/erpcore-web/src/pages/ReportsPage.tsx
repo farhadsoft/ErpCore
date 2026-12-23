@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ExportLinks } from '../components/ExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate, formatQuantity } from '../i18n/format'
+import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { useWarehouses } from '../inventory/useWarehouses'
 import type { ReportTab } from '../navigation'
+import { quantityText } from '../reporting/quantityText'
 import {
   activeReconciliation,
   amount,
@@ -18,22 +21,23 @@ import {
   receivablesQuery,
   reconciliationBanner,
   salesQuery,
+  stockReconciliationLine,
   type ReceivablesReport,
+  type ReconciliationLine,
   type SalesReport,
   type StockReport,
 } from '../reporting/api'
+import { ReconciliationNotice } from '../reporting/ReconciliationNotice'
 import { ReportFrame } from '../reporting/ReportFrame'
 import { NOTHING_PICKED, ReportReference, type Picked } from '../reporting/ReportPickers'
 import { StockReportTable } from '../reporting/StockReportTable'
 import { StockSettingsDialog } from '../reporting/StockSettingsDialog'
 import { stockQuery, useStockSettings } from '../reporting/stockSettings'
-import { Banner, EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
+import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
 import { useWindowState } from '../components/windowContext'
+import { useCompanyToday } from '../today'
 
 type Tab = ReportTab
-
-const today = new Date().toISOString().slice(0, 10)
-const firstOfMonth = `${today.slice(0, 8)}01`
 
 const GROUP_COLUMN: Record<string, MessageKey> = {
   customer: 'reports.column.customer',
@@ -47,16 +51,36 @@ const TITLES: Record<Tab, MessageKey> = {
   receivables: 'nav.item.receivables',
 }
 
+// The right that reads each report, as the menu and the server ask it.
+const REPORTS = [
+  ['sales', 'reporting.sales'],
+  ['stock', 'reporting.stock'],
+  ['receivables', 'reporting.receivables'],
+] as const
+
 /** The three reports as tabs, each in the report pattern: its parameters, its table and its CSV/XLSX buttons. */
 export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initialTab?: Tab; userId?: string; tenantId?: string }) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
-  const [tab, setTab] = useState<Tab>(initialTab)
-  const [from, setFrom] = useState(firstOfMonth)
-  const [to, setTo] = useState(today)
+  const { user } = useAuth()
+  const allowed: Tab[] = REPORTS.filter(([, right]) => can(user, right)).map(([name]) => name)
+  const [chosen, setTab] = useState<Tab>(initialTab)
+  // The tab asked for, or the first one the member may read; with none, the server's refusal says why.
+  const tab = allowed.includes(chosen) ? chosen : (allowed[0] ?? chosen)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [groupBy, setGroupBy] = useState('customer')
-  const [asOf, setAsOf] = useState(today)
+  const [asOf, setAsOf] = useState('')
+  // The reports wait for the company's date; a date typed meanwhile stays. Without an answer the server's own defaults apply.
+  const [calendarRead, setCalendarRead] = useState(false)
+  const today = useCompanyToday((date) => {
+    setCalendarRead(true)
+    if (!date) return
+    setFrom((typed) => typed || `${date.slice(0, 8)}01`)
+    setTo((typed) => typed || date)
+    setAsOf((typed) => typed || date)
+  })
   // The records the sales and receivables reports are narrowed to; the receivables customer is its own choice.
   const [salesCustomer, setSalesCustomer] = useState<Picked>(NOTHING_PICKED)
   const [salesProduct, setSalesProduct] = useState<Picked>(NOTHING_PICKED)
@@ -83,6 +107,8 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       if (signal.aborted) return
       setError({ forbidden: cause instanceof ForbiddenError, reason: cause instanceof Error ? cause.message : String(cause), cause })
     }
+
+    if (!calendarRead) return
 
     // Each read resolves into its own state: the tab that was open when the request left is the one that renders it.
     if (tab === 'sales') {
@@ -112,20 +138,28 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
     }
 
     return () => controller.abort()
-  }, [tab, from, to, groupBy, asOf, salesCustomer.id, salesProduct.id, receivablesCustomer.id, salesSearch, stockSearch, receivablesSearch, generation, visit])
+  }, [tab, from, to, groupBy, asOf, salesCustomer.id, salesProduct.id, receivablesCustomer.id, salesSearch, stockSearch, receivablesSearch, generation, visit, calendarRead])
 
   const query = new URLSearchParams(tab === 'sales' ? salesSearch : tab === 'stock' ? stockSearch : receivablesSearch)
   const salesReport = sales?.query === salesSearch ? sales.report : null
   const stockReport = stock?.query === stockSearch ? stock.report : null
   const receivablesReport = receivables?.query === receivablesSearch ? receivables.report : null
   const reconciliation = activeReconciliation(tab, { sales: salesReport, stock: stockReport, receivables: receivablesReport })
-  const banner = reconciliation ? reconciliationBanner(reconciliation, format) : null
   const stockFiltered = stockSettings.warehouseId !== '' || stockSettings.product.trim() !== ''
+  let line: ReconciliationLine | null = null
+  if (reconciliation && tab === 'stock') {
+    line = stockReconciliationLine(reconciliation, format, stockFiltered)
+  } else if (reconciliation) {
+    const banner = reconciliationBanner(reconciliation, format)
+    line = banner && { tone: 'warn', text: banner }
+  }
   // The stock route sends no note of its own, but its filters narrow the rows and never the reconciliation.
   const unfilteredOnly = tab === 'stock' && stockFiltered && reconciliation ? 'reconciliation.unfiltered_only' : null
   const note = noteText(reconciliation?.note ?? unfilteredOnly, t)
+  // Without the company's date nothing was asked for, so the summary names the date the server answered for.
+  const summaryAsOf = asOf || (tab === 'stock' ? stockReport?.asOf : receivablesReport?.asOf) || ''
   const stockSummary = [
-    t('reports.stock.summary.asOf', { date: formatDate(asOf, format) }),
+    t('reports.stock.summary.asOf', { date: formatDate(summaryAsOf, format) }),
     t(stockSettings.groupBy === 'warehouse' ? 'reports.stock.byWarehouse' : 'reports.stock.byProduct'),
     stockSettings.warehouseId &&
       t('reports.stock.summary.warehouse', {
@@ -145,7 +179,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   const summary =
     tab === 'sales'
       ? [
-          t('reports.summary.period', { from: formatDate(from, format), to: formatDate(to, format) }),
+          t('reports.summary.period', { from: formatDate(from || salesReport?.from || '', format), to: formatDate(to || salesReport?.to || '', format) }),
           `${t('reports.groupBy')}: ${t(groupBy === 'customer' ? 'reports.group.customer' : groupBy === 'product' ? 'reports.group.product' : 'reports.group.month')}`,
           salesCustomer.id && t('reports.summary.customer', { name: salesCustomer.label }),
           salesProduct.id && t('reports.summary.product', { name: salesProduct.label }),
@@ -153,9 +187,63 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       : tab === 'stock'
         ? [stockSummary]
         : [
-            t('reports.stock.summary.asOf', { date: formatDate(asOf, format) }),
+            t('reports.stock.summary.asOf', { date: formatDate(summaryAsOf, format) }),
             receivablesCustomer.id && t('reports.summary.customer', { name: receivablesCustomer.label }),
           ]
+
+  // A line is a row of the table, and on a phone a card: the name and the main figure, then the others under their labels.
+  const salesLine = (
+    key: string,
+    name: string,
+    line: { net: string; vat: string; gross: string; quantity: string | null; unit?: string | null },
+    className?: string,
+  ) => (
+    <tr key={key} role="row" className={className}>
+      <td role="cell" data-card="title">
+        {name}
+      </td>
+      <td role="cell" data-label={t('reports.column.net')}>
+        {amount(line.net, format)}
+      </td>
+      <td role="cell" data-label={t('reports.column.vat')}>
+        {amount(line.vat, format)}
+      </td>
+      <td role="cell" data-card="aside">
+        {amount(line.gross, format)}
+      </td>
+      <td role="cell" data-label={t('reports.column.quantity')}>
+        {quantityText(intl, format, line.quantity, line.unit ?? null)}
+      </td>
+    </tr>
+  )
+
+  const age = (range: string) => t('reports.column.ageDays', { range })
+
+  const receivablesLine = (key: string, name: string, line: ReceivablesReport['totals'], className?: string) => (
+    <tr key={key} role="row" className={className}>
+      <td role="cell" data-card="title">
+        {name}
+      </td>
+      {(
+        [
+          [t('reports.column.current'), line.current],
+          [age('1–30'), line.days1To30],
+          [age('31–60'), line.days31To60],
+          [age('61–90'), line.days61To90],
+          [age('90+'), line.over90],
+          [t('reports.column.creditBalance'), line.creditBalance],
+        ] as const
+      ).map(([label, value]) => (
+        // A customer's empty buckets are left off the phone; the total line names all six.
+        <td key={label} role="cell" data-label={label} data-empty={(!className && Number(value) === 0) || undefined}>
+          {amount(value, format)}
+        </td>
+      ))}
+      <td role="cell" data-card="aside">
+        {amount(line.total, format)}
+      </td>
+    </tr>
+  )
 
   return (
     <ReportFrame
@@ -165,19 +253,25 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       rows={answer?.rows.length}
       summary={summary}
       onGenerate={generate}
+      printable={allowed.includes(tab)}
       exports={
-        <span className="exports">
-          <ExportLinks href={(format) => exportLink(tab, format, query)} />
-        </span>
+        allowed.includes(tab) &&
+        can(user, 'reporting.export') && (
+          <span className="exports">
+            <ExportLinks href={(format) => exportLink(tab, format, query)} />
+          </span>
+        )
       }
       tabs={
-        <nav className="tabs report-tabs" aria-label={t('reports.tabs')}>
-          {(['sales', 'stock', 'receivables'] as const).map((name) => (
-            <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
-              {t(`reports.tab.${name}`)}
-            </button>
-          ))}
-        </nav>
+        allowed.length > 0 && (
+          <nav className="tabs report-tabs" aria-label={t('reports.tabs')}>
+            {allowed.map((name) => (
+              <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
+                {t(`reports.tab.${name}`)}
+              </button>
+            ))}
+          </nav>
+        )
       }
       parameters={
         tab === 'sales' ? (
@@ -243,39 +337,30 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
         ) : (
           <LoadError text={t('reports.failed', { reason: error.reason })} cause={error.cause} onRetry={generate} />
         ))}
-      {banner && <Banner>{t(banner.key, banner.values)}</Banner>}
+      {line && <ReconciliationNotice line={line} />}
       {note && <p className="note">{note}</p>}
       {!answer && !error && <Skeleton />}
       {answer && answer.rows.length === 0 && <EmptyState title={t('journal.empty.rowsFiltered')} />}
 
       {tab === 'sales' && salesReport && (
-        <table>
-          <thead>
-            <tr>
-              <th>{t(GROUP_COLUMN[salesReport.groupBy] ?? 'reports.column.product')}</th>
-              <th>{t('reports.column.net')}</th>
-              <th>{t('reports.column.vat')}</th>
-              <th>{t('reports.column.gross')}</th>
-              <th>{t('reports.column.quantity')}</th>
+        // The roles keep the table a table where the phone rules lay its lines out as cards.
+        <table role="table" data-cards>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" data-card="title">
+                {t(GROUP_COLUMN[salesReport.groupBy] ?? 'reports.column.product')}
+              </th>
+              <th role="columnheader">{t('reports.column.net')}</th>
+              <th role="columnheader">{t('reports.column.vat')}</th>
+              <th role="columnheader" data-card="aside">
+                {t('reports.column.gross')}
+              </th>
+              <th role="columnheader">{t('reports.column.quantity')}</th>
             </tr>
           </thead>
-          <tbody>
-            {salesReport.rows.map((row) => (
-              <tr key={row.key}>
-                <td>{row.label}</td>
-                <td>{amount(row.net, format)}</td>
-                <td>{amount(row.vat, format)}</td>
-                <td>{amount(row.gross, format)}</td>
-                <td>{formatQuantity(row.quantity, format)}</td>
-              </tr>
-            ))}
-            <tr className="total">
-              <td>{t('reports.total')}</td>
-              <td>{amount(salesReport.totals.net, format)}</td>
-              <td>{amount(salesReport.totals.vat, format)}</td>
-              <td>{amount(salesReport.totals.gross, format)}</td>
-              <td>{formatQuantity(salesReport.totals.quantity, format)}</td>
-            </tr>
+          <tbody role="rowgroup">
+            {salesReport.rows.map((row) => salesLine(row.key, row.label, row))}
+            {salesLine('total', t('reports.total'), salesReport.totals, 'total')}
           </tbody>
         </table>
       )}
@@ -283,42 +368,26 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       {tab === 'stock' && stockReport && <StockReportTable report={stockReport} settings={stockSettings} />}
 
       {tab === 'receivables' && receivablesReport && (
-        <table>
-          <thead>
-            <tr>
-              <th>{t('reports.column.customer')}</th>
-              <th>{t('reports.column.current')}</th>
-              <th>1-30</th>
-              <th>31-60</th>
-              <th>61-90</th>
-              <th>90+</th>
-              <th>{t('reports.column.creditBalance')}</th>
-              <th>{t('reports.total')}</th>
+        <table role="table" data-cards>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" data-card="title">
+                {t('reports.column.customer')}
+              </th>
+              <th role="columnheader">{t('reports.column.current')}</th>
+              <th role="columnheader">1-30</th>
+              <th role="columnheader">31-60</th>
+              <th role="columnheader">61-90</th>
+              <th role="columnheader">90+</th>
+              <th role="columnheader">{t('reports.column.creditBalance')}</th>
+              <th role="columnheader" data-card="aside">
+                {t('reports.total')}
+              </th>
             </tr>
           </thead>
-          <tbody>
-            {receivablesReport.rows.map((row) => (
-              <tr key={row.customerId}>
-                <td>{row.customerName}</td>
-                <td>{amount(row.current, format)}</td>
-                <td>{amount(row.days1To30, format)}</td>
-                <td>{amount(row.days31To60, format)}</td>
-                <td>{amount(row.days61To90, format)}</td>
-                <td>{amount(row.over90, format)}</td>
-                <td>{amount(row.creditBalance, format)}</td>
-                <td>{amount(row.total, format)}</td>
-              </tr>
-            ))}
-            <tr className="total">
-              <td>{t('reports.total')}</td>
-              <td>{amount(receivablesReport.totals.current, format)}</td>
-              <td>{amount(receivablesReport.totals.days1To30, format)}</td>
-              <td>{amount(receivablesReport.totals.days31To60, format)}</td>
-              <td>{amount(receivablesReport.totals.days61To90, format)}</td>
-              <td>{amount(receivablesReport.totals.over90, format)}</td>
-              <td>{amount(receivablesReport.totals.creditBalance, format)}</td>
-              <td>{amount(receivablesReport.totals.total, format)}</td>
-            </tr>
+          <tbody role="rowgroup">
+            {receivablesReport.rows.map((row) => receivablesLine(row.customerId, row.customerName, row))}
+            {receivablesLine('total', t('reports.total'), receivablesReport.totals, 'total')}
           </tbody>
         </table>
       )}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ vi.setConfig({ testTimeout: 15_000 })
 
 vi.mock('../metadata/useRecordNames', () => ({
   useRecordNames: () => ({ 'p-1': 'Kağız A4' }),
+  useRecordSummaries: () => ({ 'p-1': { name: 'Kağız A4', code: 'A4-80', unit: 'C62' } }),
 }))
 
 const json = (body: unknown, status = 200) =>
@@ -69,6 +70,7 @@ const order = (n: number, extra: object = {}) => ({
 describe('journals on existing APIs (ERPCO-247)', () => {
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -95,16 +97,19 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     expect(screen.getByText('50+ sənəd')).toBeTruthy()
 
     choosePeriod('2026-12-01', '2026-12-31')
+    // The search waits 300 ms before it asks. On a loaded machine that wait used up most of
+    // waitFor's 1 s, so the test moves the clock itself (GH #809).
+    vi.useFakeTimers()
     fireEvent.change(screen.getByLabelText(az['journal.filter.text']), { target: { value: 'Alıcı' } })
-    await waitFor(() => {
-      const last = api.asked('/api/sales/orders').at(-1)!.searchParams
-      expect([last.get('from'), last.get('to'), last.get('q'), last.get('cursor')]).toEqual([
-        '2026-12-01',
-        '2026-12-31',
-        'Alıcı',
-        null,
-      ])
-    })
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    const last = api.asked('/api/sales/orders').at(-1)!.searchParams
+    vi.useRealTimers()
+    expect([last.get('from'), last.get('to'), last.get('q'), last.get('cursor')]).toEqual([
+      '2026-12-01',
+      '2026-12-31',
+      'Alıcı',
+      null,
+    ])
   })
 
   it('shows an order’s comment and creator, and remembers hidden columns for the user', async () => {
@@ -121,6 +126,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: az['journal.column.comment'] }))
     fireEvent.click(screen.getByRole('checkbox', { name: az['journal.column.lines'] }))
     cleanup()
+    vi.useRealTimers()
     show(<OrdersJournal userId="u-1" />)
     await screen.findByText('seller@example.com')
 
@@ -237,8 +243,8 @@ describe('journals on existing APIs (ERPCO-247)', () => {
       warehouseId: 'w-1',
       warehouseName: 'Əsas anbar',
       productId: 'p-1',
-      quantity: '-2',
-      unitCost: '3.25',
+      quantity: '-2.0000',
+      unitCost: '3.2500',
       totalCost: { amount: '-6.50', currency: 'AZN' },
       occurredAt: '2026-12-06T09:30:00Z',
     }
@@ -251,14 +257,36 @@ describe('journals on existing APIs (ERPCO-247)', () => {
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
     const row = cells(bodyRows()[0])
-    expect(row.slice(1, 4)).toEqual([az['journal.movement.countAdjustment'], 'Kağız A4', 'Əsas anbar'])
-    expect(row.slice(4)).toEqual(['−2', '3,25', '−6,50 ₼'])
+    expect(row.slice(1, 4)).toEqual([az['journal.movement.countAdjustment'], 'Kağız A4 A4-80', 'Əsas anbar'])
+    // The quantity loses its empty zeros and takes its unit; the unit cost keeps its four decimals (GH #967).
+    expect(row.slice(4).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['−2 Ədəd', '3,2500', '−6,50 ₼'])
     expect(screen.queryByRole('button', { name: az['journal.action.create'] })).toBeNull()
 
     fireEvent.change(screen.getByLabelText(az['journal.column.warehouse']), { target: { value: 'w-1' } })
     await waitFor(() =>
       expect(api.asked('/api/inventory/movements').at(-1)!.searchParams.get('warehouseId')).toBe('w-1'),
     )
+  })
+
+  it('has no cost columns for stock movements that come without costs', async () => {
+    const movement = {
+      id: 'm-1',
+      kind: 'receipt',
+      warehouseId: 'w-1',
+      warehouseName: 'Əsas anbar',
+      productId: 'p-1',
+      quantity: '2',
+      occurredAt: '2026-12-06T09:30:00Z',
+    }
+    stubApi((url) =>
+      url.pathname === '/api/inventory/warehouses' ? json([]) : json({ items: [movement], nextCursor: null }),
+    )
+    show(<MovementsJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(cells(bodyRows()[0]).slice(4).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['2 Ədəd'])
+    expect(screen.queryByText(az['journal.column.unitCost'])).toBeNull()
+    expect(screen.queryByText(az['journal.column.totalCost'])).toBeNull()
   })
 
   it('greys an inactive warehouse without calling it marked, and has no period', async () => {
@@ -278,15 +306,14 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     expect(screen.queryByRole('button', { name: /^Dövr:/ })).toBeNull()
   })
 
-  it('names the units it knows and keeps the list read-only', async () => {
-    const api = stubApi(() => json([{ code: 'KGM' }, { code: 'XYZ' }]))
+  it('lists units by name, with no UN code beside a unit that has one, and keeps the list read-only', async () => {
+    const api = stubApi(() => json([{ code: 'C62' }, { code: 'MTK' }, { code: 'XYZ' }]))
     show(<UnitsJournal />)
 
-    await waitFor(() => expect(bodyRows()).toHaveLength(2))
-    expect(bodyRows().map(cells)).toEqual([
-      ['KGM', az['unit.KGM']],
-      ['XYZ', '—'],
-    ])
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    // A code with no name here is all there is to show of it.
+    expect(bodyRows().map(cells)).toEqual([['Ədəd'], ['Kvadrat metr'], ['XYZ']])
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Ad'])
     expect(screen.queryByRole('button', { name: az['journal.action.create'] })).toBeNull()
     expect(api.asked('/api/catalog/units')).toHaveLength(1)
   })

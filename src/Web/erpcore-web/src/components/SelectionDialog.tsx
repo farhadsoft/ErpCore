@@ -14,6 +14,12 @@ export interface SelectionRow {
   id: string
   label: string
   cells: string[]
+  /** The columns of the list under the field, for a record told apart by more than its label. */
+  quick?: string[]
+  /** A product's unit code: a document line shows it the moment the product is picked. */
+  unitCode?: string
+  /** A product's code; none when the catalog hides that field. */
+  code?: string
 }
 
 export type Search = (query: string, limit: number, group?: string) => Promise<SelectionRow[]>

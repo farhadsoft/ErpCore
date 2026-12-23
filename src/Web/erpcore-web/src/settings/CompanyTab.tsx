@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 import { getCompany, saveCompany, uploadLogo, type Company } from './api'
 import { SettingsForm } from './SettingsForm'
+import { TimeZoneSetting } from './TimeZoneSetting'
 import { useSettingsForm } from './useSettingsForm'
 
 /** The server's limits (`CompanyProfileService`). */
@@ -34,10 +35,13 @@ export function CompanyTab() {
   const intl = useIntl()
   const t = (id: MessageKey) => intl.formatMessage(message(id))
   const [hasLogo, setHasLogo] = useState(false)
+  const [baseCurrency, setBaseCurrency] = useState('')
+  const currencyHint = useId()
   const form = useSettingsForm<Company>({
     load: async (signal) => {
       const loaded = await getCompany(signal)
       setHasLogo(loaded.hasLogo)
+      setBaseCurrency(loaded.baseCurrency)
       return loaded.company
     },
     persist: async (draft) => {
@@ -76,6 +80,13 @@ export function CompanyTab() {
               <section>
                 <h3>{t('settings.company.section')}</h3>
                 {(['name', 'taxId'] as const).map(input)}
+                <label>
+                  {t('settings.company.baseCurrency')}
+                  <input type="text" readOnly aria-describedby={currencyHint} value={baseCurrency} />
+                </label>
+                <p id={currencyHint} className="muted settings-hint">
+                  {t('settings.company.baseCurrency.hint')}
+                </p>
               </section>
               <section>
                 <h3>{t('settings.company.contact')}</h3>
@@ -87,6 +98,7 @@ export function CompanyTab() {
         }}
       </SettingsForm>
       {form.draft !== undefined && <Logo hasLogo={hasLogo} onSaved={() => setHasLogo(true)} />}
+      {form.draft !== undefined && <TimeZoneSetting />}
     </>
   )
 }
@@ -127,9 +139,11 @@ function Logo({ hasLogo, onSaved }: { hasLogo: boolean; onSaved: () => void }) {
           {error}
         </p>
       )}
-      <label className="settings-file">
+      {/* The browser words its own file button in its own language, so the label is the button and the input is only hidden. */}
+      <label className="journal-button settings-file">
         {t('settings.company.logo.choose')}
         <input
+          className="visually-hidden"
           type="file"
           accept="image/png,image/jpeg"
           disabled={busy}

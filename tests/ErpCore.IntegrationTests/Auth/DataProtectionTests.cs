@@ -132,7 +132,7 @@ public sealed class DataProtectionTests(PostgresFixture postgres) : IAsyncLifeti
     }
 
     /// <summary>Walks the login and returns the session cookie the callback set.</summary>
-    private static async Task<string> SignInAsync(BffHarness harness, string email)
+    internal static async Task<string> SignInAsync(BffHarness harness, string email)
     {
         var client = harness.Client;
         var login = await client.GetAsync("/bff/login", Ct);

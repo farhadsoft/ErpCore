@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { useIntl } from 'react-intl'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { CheckIcon } from '../components/icons'
+import { OffLines, useOffLines } from '../components/OffToolbar'
+import { SoonButton } from '../components/Soon'
 import { message, type MessageKey } from '../i18n/locale'
 import { onRowKey } from '../journal/rowKeys'
 import { useWindowUnsaved } from '../unsaved'
@@ -49,6 +51,8 @@ export function PartyDetails({
   const [granted, setGranted] = useState<PartyRole | null>(null)
   const [chosenAddress, setChosenAddress] = useState<string | null>(null)
   const [chosenContact, setChosenContact] = useState<string | null>(null)
+  const [watchAddressBar, addressLines] = useOffLines()
+  const [watchContactBar, contactLines] = useOffLines()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -145,17 +149,27 @@ export function PartyDetails({
   const contact = editing?.child === 'contacts' ? editing.row : undefined
 
   /** The buttons of one table, which also answer its keys: Ins adds, F2 edits and Del removes the chosen row. */
-  function panel(add: () => void, addName: string, chosen: { name: string; edit: () => void; removal: Removing } | null) {
+  function panel(add: () => void, addName: string, why: string, chosen: { name: string; edit: () => void; removal: Removing } | null) {
     const edit = chosen && !busy ? chosen.edit : null
     const remove = chosen && !busy ? () => setRemoving(chosen.removal) : null
     const run: Record<string, (() => void) | null> = { Insert: busy ? null : add, F2: edit, Delete: remove }
+    // While busy the buttons are simply disabled: there is nothing for the member to do.
+    const off = !chosen && !busy
 
     return {
       onKeyDown: (event: KeyboardEvent) => {
-        const action = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ? null : run[event.key]
-        if (!action) return
+        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+        const action = run[event.key]
+        if (action) {
+          event.preventDefault()
+          action()
+          return
+        }
+        // An off button says why when its key is pressed (GH #820).
+        const off = event.currentTarget.querySelector<HTMLElement>(`[data-off-reason][aria-keyshortcuts="${event.key}"]`)
+        if (!off || event.repeat) return
         event.preventDefault()
-        action()
+        off.click()
       },
       buttons: (
         <>
@@ -163,28 +177,43 @@ export function PartyDetails({
             {t('parties.add')}
             <kbd aria-hidden="true">Ins</kbd>
           </button>
-          <button
-            type="button"
-            className="journal-button"
-            disabled={!edit}
-            aria-label={chosen ? t('parties.editNamed', { name: chosen.name }) : undefined}
-            aria-keyshortcuts="F2"
-            onClick={() => edit?.()}
-          >
-            {t('parties.edit')}
-            <kbd aria-hidden="true">F2</kbd>
-          </button>
-          <button
-            type="button"
-            className="journal-button"
-            disabled={!remove}
-            aria-label={chosen ? t('parties.deleteNamed', { name: chosen.name }) : undefined}
-            aria-keyshortcuts="Delete"
-            onClick={() => remove?.()}
-          >
-            {t('parties.delete')}
-            <kbd aria-hidden="true">Del</kbd>
-          </button>
+          {off ? (
+            <>
+              <SoonButton className="journal-button" reason={why} shortcut="F2">
+                {t('parties.edit')}
+                <kbd aria-hidden="true">F2</kbd>
+              </SoonButton>
+              <SoonButton className="journal-button" reason={why} shortcut="Delete">
+                {t('parties.delete')}
+                <kbd aria-hidden="true">Del</kbd>
+              </SoonButton>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="journal-button"
+                disabled={!edit}
+                aria-label={chosen ? t('parties.editNamed', { name: chosen.name }) : undefined}
+                aria-keyshortcuts="F2"
+                onClick={() => edit?.()}
+              >
+                {t('parties.edit')}
+                <kbd aria-hidden="true">F2</kbd>
+              </button>
+              <button
+                type="button"
+                className="journal-button"
+                disabled={!remove}
+                aria-label={chosen ? t('parties.deleteNamed', { name: chosen.name }) : undefined}
+                aria-keyshortcuts="Delete"
+                onClick={() => remove?.()}
+              >
+                {t('parties.delete')}
+                <kbd aria-hidden="true">Del</kbd>
+              </button>
+            </>
+          )}
         </>
       ),
     }
@@ -204,6 +233,7 @@ export function PartyDetails({
   const addresses = panel(
     () => open({ child: 'addresses' }),
     t('parties.address.add'),
+    t(party.addresses.length ? 'journal.reason.select' : 'parties.address.addFirst'),
     selectedAddress
       ? {
           name: oneLine(selectedAddress),
@@ -215,6 +245,7 @@ export function PartyDetails({
   const contacts = panel(
     () => open({ child: 'contacts' }),
     t('parties.contact.add'),
+    t(party.contacts.length ? 'journal.reason.select' : 'parties.contact.addFirst'),
     selectedContact
       ? {
           name: selectedContact.name,
@@ -243,7 +274,7 @@ export function PartyDetails({
 
       <div className="party-tables">
         <section className="party-panel" aria-labelledby={addressTitle} onKeyDown={addresses.onKeyDown}>
-          <div className="party-panel-bar">
+          <div className="party-panel-bar" ref={watchAddressBar}>
             <h3 id={addressTitle}>{t('parties.addresses')}</h3>
             <span className="muted">({party.addresses.length})</span>
             {addresses.buttons}
@@ -286,10 +317,11 @@ export function PartyDetails({
               </table>
             </div>
           )}
+          {addressLines.length > 0 && <OffLines lines={addressLines} />}
         </section>
 
         <section className="party-panel" aria-labelledby={contactTitle} onKeyDown={contacts.onKeyDown}>
-          <div className="party-panel-bar">
+          <div className="party-panel-bar" ref={watchContactBar}>
             <h3 id={contactTitle}>{t('parties.contacts')}</h3>
             <span className="muted">({party.contacts.length})</span>
             {contacts.buttons}
@@ -323,6 +355,7 @@ export function PartyDetails({
               </table>
             </div>
           )}
+          {contactLines.length > 0 && <OffLines lines={contactLines} />}
         </section>
       </div>
 

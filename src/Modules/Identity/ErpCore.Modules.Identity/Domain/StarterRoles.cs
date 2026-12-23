@@ -36,6 +36,7 @@ internal static class StarterRoles
                 CatalogPermissions.Write,
                 InventoryPermissions.Read,
                 InventoryPermissions.SettingsManage,
+                InventoryPermissions.CostRead,
                 SalesPermissions.Read,
                 SalesPermissions.Write,
                 SalesPermissions.Post,
@@ -78,6 +79,7 @@ internal static class StarterRoles
                 CatalogPermissions.Write,
                 InventoryPermissions.Read,
                 InventoryPermissions.Write,
+                InventoryPermissions.CostRead,
             ]),
     ];
 }

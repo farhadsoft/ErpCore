@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Routing;
 namespace ErpCore.Modules.Inventory.Endpoints;
 
 /// <summary>
-/// The inventory routes: warehouses, the three posting kinds, the balance of one product, the movement list, the company settings and
+/// The inventory routes: warehouses, the three posting kinds, the documents they made, the balance of one product, the movement list, the company settings and
 /// stock counts. A posting is one document; a transfer records its two movements and one event each.
 /// </summary>
 internal static class InventoryEndpoints
@@ -56,18 +56,64 @@ internal static class InventoryEndpoints
         MapPosting(group, "/issues", StockMovementKinds.Issue, "Issues stock at the moving average cost");
         MapPosting(group, "/transfers", StockMovementKinds.Transfer, "Moves stock between two warehouses at the issue's cost");
 
+        group.MapGet("/documents", async (
+                string? kind,
+                DateOnly? from,
+                DateOnly? to,
+                Guid? warehouseId,
+                Guid? cursor,
+                int? limit,
+                IStockDocumentService documents,
+                ICostAccess costs,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.ListAsync(new StockDocumentFilter(kind, warehouseId, from, to, cursor, limit), cancellationToken);
+                if (result.IsFailure)
+                {
+                    return InventoryProblems.Failure(result.Error!);
+                }
+
+                var seesCost = await costs.CanReadAsync(cancellationToken);
+                return Results.Ok(new
+                {
+                    items = result.Value.Items.Select(row => InventoryWire.DocumentRow(row, seesCost)),
+                    nextCursor = result.Value.NextCursor,
+                });
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .WithSummary("Lists receipts, issues and transfers, latest document date first, in keyset pages")
+            .WithDescription("Filters: `kind` (receipt, issue, transfer or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). "
+                + "Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default). `number` is null on a document older than the numbering. "
+                + "`hasZeroCost` marks a received line at cost 0, or an issued or moved line that cost 0; it is left out without inventory.cost.read. Stock counts have their own list, `/counts`.");
+
+        group.MapGet("/documents/{id:guid}", async (
+                Guid id,
+                IStockDocumentService documents,
+                ICostAccess costs,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.GetAsync(id, cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(InventoryWire.Document(result.Value, await costs.CanReadAsync(cancellationToken)))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .WithSummary("One receipt, issue or transfer with its lines")
+            .WithDescription("A line shows the quantity and cost as entered: positive on an issue, and once per moved product on a transfer. Amounts are decimal strings, never JSON numbers. unitCost and totalCost are left out without inventory.cost.read.");
+
         group.MapGet("/balances", async (
                 Guid warehouseId,
                 Guid productId,
                 IStockQuery stock,
+                ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
                 var balance = await stock.GetBalanceAsync(warehouseId, productId, cancellationToken);
-                return Results.Ok(InventoryWire.Balance(balance));
+                return Results.Ok(InventoryWire.Balance(balance, await costs.CanReadAsync(cancellationToken)));
             })
             .RequirePermission(InventoryPermissions.Read)
             .WithSummary("The quantity and average cost of one product in one warehouse")
-            .WithDescription("Amounts are decimal strings in the response body, never JSON numbers.");
+            .WithDescription("Amounts are decimal strings in the response body, never JSON numbers. totalCost and averageCost are left out without inventory.cost.read.");
 
         group.MapGet("/movements", async (
                 Guid? productId,
@@ -79,6 +125,7 @@ internal static class InventoryEndpoints
                 string? sourceType,
                 Guid? sourceId,
                 IInventoryService inventory,
+                ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
                 var sourceKey = SourceKey(sourceType, sourceId);
@@ -90,21 +137,26 @@ internal static class InventoryEndpoints
                 var result = await inventory.ListMovementsAsync(
                     new MovementFilter(productId, warehouseId, limit, cursor, from, to, sourceKey.Value),
                     cancellationToken);
-                return result.IsSuccess
-                    ? Results.Ok(new
-                    {
-                        items = result.Value.Items.Select(movement => InventoryWire.Movement(
-                            movement,
-                            result.Value.WarehouseNames?.GetValueOrDefault(movement.WarehouseId))),
-                        nextCursor = result.Value.NextCursor,
-                    })
-                    : InventoryProblems.Failure(result.Error!);
+                if (result.IsFailure)
+                {
+                    return InventoryProblems.Failure(result.Error!);
+                }
+
+                var seesCost = await costs.CanReadAsync(cancellationToken);
+                return Results.Ok(new
+                {
+                    items = result.Value.Items.Select(movement => InventoryWire.Movement(
+                        movement,
+                        seesCost,
+                        result.Value.WarehouseNames?.GetValueOrDefault(movement.WarehouseId))),
+                    nextCursor = result.Value.NextCursor,
+                });
             })
             .RequirePermission(InventoryPermissions.Read)
             .WithSummary("Lists stock movements, newest first, in keyset pages")
             .WithDescription("Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default); `from` and `to` (yyyy-MM-dd, inclusive, UTC days) bound when the movement happened. "
                 + "`sourceType` (`sales.invoice` or `sales.credit_note`) with `sourceId` lists only the movements that document posted; a draft or a document "
-                + "without goods has none.");
+                + "without goods has none. `unitCost` and `totalCost` are left out without inventory.cost.read.");
 
         group.MapGet("/settings", async (IInventoryService inventory, CancellationToken cancellationToken) =>
             {
@@ -130,17 +182,36 @@ internal static class InventoryEndpoints
                 Guid? warehouseId,
                 DateOnly? from,
                 DateOnly? to,
+                int? limit,
+                Guid? cursor,
+                HttpContext http,
                 IInventoryService inventory,
                 CancellationToken cancellationToken) =>
             {
-                var result = await inventory.ListCountsAsync(new CountFilter(status, warehouseId, from, to), cancellationToken);
-                return result.IsSuccess
-                    ? Results.Ok(result.Value.Select(InventoryWire.CountSummary))
-                    : InventoryProblems.Failure(result.Error!);
+                // Without a limit this answers as it did before paging: up to 500 counts and no cursor.
+                var filter = new CountFilter(status, warehouseId, from, to);
+                if (limit is { } size)
+                {
+                    filter = filter with { Take = Math.Clamp(size, 1, CountFilter.ListTake), Cursor = cursor };
+                }
+
+                var result = await inventory.ListCountsAsync(filter, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return InventoryProblems.Failure(result.Error!);
+                }
+
+                if (limit is not null && result.Value.NextCursor is { } next)
+                {
+                    http.Response.Headers["Next-Cursor"] = next.ToString();
+                }
+
+                return Results.Ok(result.Value.Items.Select(InventoryWire.CountSummary));
             })
             .RequirePermission(InventoryPermissions.Read)
             .WithSummary("The company's stock counts, newest first (at most 500)")
-            .WithDescription("Filters: status (draft or posted), warehouseId, and from/to, the UTC day the count was started, inclusive.");
+            .WithDescription("Filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date. "
+                + "With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none.");
 
         group.MapGet("/counts/{id:guid}", async (Guid id, IInventoryService inventory, CancellationToken cancellationToken) =>
             {
@@ -199,7 +270,7 @@ internal static class InventoryEndpoints
             })
             .RequirePermission(InventoryPermissions.Write)
             .WithSummary("Posts the count: one count_adjustment per non-zero difference")
-            .WithDescription("The expected quantity is filled from the locked balance at posting.");
+            .WithDescription("The expected quantity is filled from the locked balance at posting. The count takes the next IV number, even when nothing differs.");
 
         return group;
     }
@@ -232,7 +303,7 @@ internal static class InventoryEndpoints
     private static void MapPosting(RouteGroupBuilder group, string path, string kind, string summary) =>
         group.MapPost(path, async (
                 StockPostingBody body,
-                IStockService stock,
+                IStockDocumentService documents,
                 CancellationToken cancellationToken) =>
             {
                 var posting = InventoryWire.ToPosting(body, kind);
@@ -241,19 +312,21 @@ internal static class InventoryEndpoints
                     return InventoryProblems.Failure(posting.Error!);
                 }
 
-                var result = await stock.PostAsync(posting.Value, transaction: null, cancellationToken);
+                var result = await documents.PostAsync(posting.Value, cancellationToken);
                 return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
-            .Idempotent<StockPostingResult>("inventory", Posted)
+            .Idempotent<StockDocumentView>("inventory", Posted)
             .WithSummary(summary)
-            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: is reserved and answers 422 inventory.source_key_reserved.");
+            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date (the UTC date of posting) and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty.");
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>
         Results.Created($"/api/inventory/counts/{count.Id}", InventoryWire.Count(count));
 
     /// <summary>The answer to a posting; the posting records exactly this into its key row, inside its own transaction.</summary>
-    private static IResult Posted(StockPostingResult posted) =>
-        Results.Created("/api/inventory/movements", InventoryWire.Posting(posted));
+    private static IResult Posted(StockDocumentView posted) =>
+        new CostAwareResult(
+            StatusCodes.Status201Created,
+            seesCost => Results.Created("/api/inventory/movements", InventoryWire.Posting(posted, seesCost)));
 }

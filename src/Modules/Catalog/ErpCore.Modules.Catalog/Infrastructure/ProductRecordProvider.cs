@@ -30,6 +30,9 @@ internal sealed class ProductRecordProvider(
 
     private const string UniqueCodeIndex = "ux_products_tenant_code";
 
+    /// <summary>The company's rates in force on the day of the first check: a file of rows is checked against one reading of them.</summary>
+    private (DateOnly On, IReadOnlyList<VatRateDto> Rates)? _checkedRates;
+
     public string Entity => "product";
 
     public string ReadPermission => CatalogPermissions.Read;
@@ -193,10 +196,9 @@ internal sealed class ProductRecordProvider(
     /// </summary>
     private async Task<Error?> ValidateAsync(JsonObject data, string? storedVatRate, CancellationToken ct)
     {
-        var unit = Text(data, "unit");
-        if (unit is null || !UnitsOfMeasure.Contains(unit))
+        if (UnitProblem(data) is { } unitProblem)
         {
-            return Field("catalog.unit_invalid", $"'{unit}' is not a unit of measure the catalog knows.", "/unit");
+            return unitProblem;
         }
 
         var vatRate = Text(data, "vatRate");
@@ -206,13 +208,10 @@ internal sealed class ProductRecordProvider(
             return new Error("catalog.tenant_required", "A product is created inside a company.");
         }
 
-        var on = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+        var on = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
         if (vatRate is null || VatRates.Find(profile.CountryCode, vatRate, on) is null)
         {
-            return Field(
-                "catalog.vat_rate_invalid",
-                $"'{vatRate}' is not a VAT rate of {profile.CountryCode} on {on:yyyy-MM-dd}.",
-                "/vatRate");
+            return VatRateInvalid(vatRate, profile.CountryCode, on);
         }
 
         if (string.Equals(vatRate, storedVatRate, StringComparison.Ordinal))
@@ -223,13 +222,26 @@ internal sealed class ProductRecordProvider(
         var switchedOff = await db.VatRateSettings.AnyAsync(
             setting => setting.TenantId == profile.TenantId && setting.RateCode == vatRate && !setting.IsEnabled,
             ct);
-        return switchedOff
-            ? Field(
-                "catalog.vat_rate_disabled",
-                $"The company does not offer VAT rate {vatRate}; choose a rate it offers or switch this one on.",
-                "/vatRate")
+        return switchedOff ? VatRateDisabled(vatRate) : null;
+    }
+
+    private static Error? UnitProblem(JsonObject data)
+    {
+        var unit = Text(data, "unit");
+        return unit is null || !UnitsOfMeasure.Contains(unit)
+            ? Field("catalog.unit_invalid", $"'{unit}' is not a unit of measure the catalog knows.", "/unit")
             : null;
     }
+
+    private static Error VatRateInvalid(string? vatRate, string country, DateOnly on) => Field(
+        "catalog.vat_rate_invalid",
+        $"'{vatRate}' is not a VAT rate of {country} on {on:yyyy-MM-dd}.",
+        "/vatRate");
+
+    private static Error VatRateDisabled(string vatRate) => Field(
+        "catalog.vat_rate_disabled",
+        $"The company does not offer VAT rate {vatRate}; choose a rate it offers or switch this one on.",
+        "/vatRate");
 
     /// <summary>
     /// The group the saved product sits in. A form that does not send <c>group</c> (the field is hidden until the tree panel lands)
@@ -425,4 +437,109 @@ internal sealed class ProductRecordProvider(
         field == GroupField
             ? await db.ProductGroups.AsNoTracking().ToDictionaryAsync(group => group.Id.Value.ToString(), group => group.Name, StringComparer.Ordinal, ct)
             : null;
+
+    /// <summary>
+    /// A row without a unit is counted in pieces, one without a kind is goods, and one without a VAT rate gets the rate the product
+    /// form starts with. The rules are the ones a save applies, the domain's own included; a field the row lacks is left to the
+    /// definition's <c>required</c>.
+    /// </summary>
+    public async Task<RecordCheck> CheckAsync(JsonObject data, string country, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var row = (JsonObject)data.DeepClone();
+        row.TryAdd("unit", UnitsOfMeasure.Pieces);
+        row.TryAdd("kind", ProductKinds.Goods);
+
+        var problems = new List<Error>();
+        if (UnitProblem(row) is { } unitProblem)
+        {
+            problems.Add(unitProblem);
+        }
+
+        if (_checkedRates is not { } reading)
+        {
+            var today = await profiles.TodayAsync(clock, ct);
+            _checkedRates = reading = (today, await RatesAsync(country, today, ct));
+        }
+
+        var (on, rates) = reading;
+        if (row.ContainsKey("vatRate"))
+        {
+            var vatRate = Text(row, "vatRate");
+            var rate = rates.FirstOrDefault(candidate => candidate.Code == vatRate);
+            if (rate is not { IsEnabled: true })
+            {
+                problems.Add(rate is null ? VatRateInvalid(vatRate, country, on) : VatRateDisabled(rate.Code));
+            }
+        }
+        else if (rates.FirstOrDefault(rate => rate is { IsEnabled: true, IsDefault: true }) is { } standard)
+        {
+            row["vatRate"] = standard.Code;
+        }
+        else
+        {
+            problems.Add(Field("catalog.vat_rate_no_default", "The company has no default VAT rate; write the rate in the row.", "/vatRate"));
+        }
+
+        var draft = Product.Create(
+            tenant.Current ?? throw new InvalidOperationException("A product row is checked inside a company."),
+            Text(row, "code") ?? string.Empty,
+            Text(row, "name") ?? string.Empty,
+            Kind(row),
+            Text(row, "unit") ?? string.Empty,
+            Text(row, "vatRate") ?? string.Empty,
+            clock.UtcNow,
+            tenant.UserId,
+            Text(row, "article"),
+            groupId: null);
+        if (draft.Error is { Fields: { } fields } refused
+            && fields.Keys.All(field => row.ContainsKey(field[1..]) && !problems.Any(problem => problem.Fields?.ContainsKey(field) == true)))
+        {
+            problems.Add(refused);
+        }
+
+        return new RecordCheck(row, problems);
+    }
+
+    /// <summary>A product is its code, compared as the unique index does: trimmed, and with letter case kept.</summary>
+    public async Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var codes = rows.Select(row => Text(row, "code")?.Trim() is { Length: > 0 } code ? code : null).ToList();
+        string[] wanted = [.. codes.OfType<string>().Distinct(StringComparer.Ordinal)];
+        var stored = await db.Products.AsNoTracking()
+            .Where(product => wanted.Contains(product.Code))
+            .Select(product => new { product.Code, product.Id, product.IsActive, product.DeletionMarked })
+            .ToDictionaryAsync(product => product.Code, StringComparer.Ordinal, ct);
+        var byCode = codes.Select((code, index) => (code, index))
+            .Where(row => row.code is not null)
+            .ToLookup(row => row.code!, row => row.index, StringComparer.Ordinal);
+
+        return
+        [
+            .. codes.Select((code, index) => code is null
+                ? RecordMatch.None
+                : new RecordMatch(
+                    stored.TryGetValue(code, out var product)
+                        ? new ExistingRecord(product.Id.Value, product.IsActive, product.DeletionMarked)
+                        : null,
+                    null,
+                    [.. byCode[code].Where(other => other != index)])),
+        ];
+    }
+
+    /// <summary>The VAT rates the company offers today; the definition knows the field only as text.</summary>
+    public async Task<IReadOnlyList<RecordFieldChoice>> ChoicesAsync(string field, CancellationToken ct)
+    {
+        if (field != "vatRate" || await profiles.GetCurrentAsync(ct) is not { } profile)
+        {
+            return [];
+        }
+
+        var rates = await RatesAsync(profile.CountryCode, CompanyTime.Today(clock.UtcNow, profile.TimeZone), ct);
+        return [.. rates.Where(rate => rate.IsEnabled).Select(rate => new RecordFieldChoice(rate.Code, rate.Label, rate.IsDefault))];
+    }
+
+    private async Task<IReadOnlyList<VatRateDto>> RatesAsync(string country, DateOnly on, CancellationToken ct) =>
+        VatRateSettings.Merge(VatRates.For(country, on), await db.VatRateSettings.AsNoTracking().ToListAsync(ct));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ListQuery } from './api'
-import { loadReferenceLabels } from './references'
+import { loadRecordNames, loadRecords, loadReferenceLabels } from './references'
 import type { EntityDefinition, RecordPage, RecordView } from './types'
 
 function target(name: string): EntityDefinition {
@@ -74,5 +74,56 @@ describe('reference labels', () => {
 
     await loadReferenceLabels('t2', definition, items, fetchDefinition, fakeList())
     expect(fetchDefinition).toHaveBeenCalledTimes(4)
+  })
+})
+
+/** The product as shipped: its code is the first text field, its name comes later (GH #967). */
+function product(hidden: string[] = []): EntityDefinition {
+  const field = (name: string, type: 'string' | 'enum') => ({ name, type, label: { en: name }, hidden: hidden.includes(name) })
+  return {
+    name: 'product',
+    label: { en: 'Product' },
+    fields: [field('code', 'string'), field('article', 'string'), field('name', 'string'), field('unit', 'enum')],
+  }
+}
+
+function catalog(data: Record<string, unknown>) {
+  return vi.fn(async (_entity: string, query: ListQuery = {}): Promise<RecordPage> => ({
+    items: idsOf(query).map((id) => row(id, data)),
+    nextCursor: null,
+  }))
+}
+
+const tea = { code: 'NM-01', article: 'A-7', name: 'Sample tea', unit: 'C62' }
+
+describe('product lookup (GH #967)', () => {
+  const lookUp = (tenant: string, definition: EntityDefinition, data: Record<string, unknown>, list = catalog(data)) =>
+    loadRecords(tenant, 'product', ['p1'], async () => definition, list)
+
+  it('gives the name, the code and the unit from one request', async () => {
+    const list = catalog(tea)
+    expect(await lookUp('g1', product(), tea, list)).toEqual({ p1: { name: 'Sample tea', code: 'NM-01', unit: 'C62' } })
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the code out where Studio hides it', async () => {
+    expect(await lookUp('g2', product(['code']), tea)).toEqual({ p1: { name: 'Sample tea', code: null, unit: 'C62' } })
+  })
+
+  it('names by the first text field, once, where the name is hidden or empty', async () => {
+    const byCode = { p1: { name: 'NM-01', code: null, unit: 'C62' } }
+    expect(await lookUp('g3', product(['name']), tea)).toEqual(byCode)
+    expect(await lookUp('g4', product(), { ...tea, name: '' })).toEqual(byCode)
+  })
+
+  it('names a picker value and a reference cell by the name too', async () => {
+    const names = await loadRecordNames('g5', 'product', ['p1'], async () => product(), catalog(tea))
+    expect(names).toEqual({ p1: 'Sample tea' })
+  })
+
+  it('leaves every other entity named by its first text field, with no code or unit', async () => {
+    const other: EntityDefinition = { ...product(), name: 'machine' }
+    const found = await loadRecords('g6', 'machine', ['m1'], async () => other, catalog(tea))
+    expect(found).toEqual({ m1: { name: 'NM-01', code: null, unit: null } })
   })
 })

@@ -57,8 +57,8 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 const answer = (name: string) => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }))
 
 const strip = () => within(screen.getByRole('navigation', { name: az['nav.windows'] }))
-const pick = (name: string) =>
-  fireEvent.click(strip().getByRole('button', { name: az['nav.window.open'].replace('{name}', name) }))
+// The start of the name only: a tab with unsaved work says so after it (GH #817).
+const pick = (name: string) => fireEvent.click(strip().getByRole('button', { name: new RegExp(`^${name} \\(açıq pəncərə`) }))
 const close = (name: string) =>
   fireEvent.click(strip().getByRole('button', { name: az['nav.window.close'].replace('{name}', name) }))
 

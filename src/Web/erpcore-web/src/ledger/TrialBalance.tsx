@@ -3,12 +3,13 @@ import { useIntl } from 'react-intl'
 import { MoneyText } from '../i18n/displayFormat'
 import { message } from '../i18n/locale'
 import { PeriodPopover } from '../journal/JournalFilters'
-import { ALL_TIME, periodRange, type PeriodChoice } from '../journal/period'
+import { ALL_TIME, type PeriodChoice } from '../journal/period'
 import { ReportFrame } from '../reporting/ReportFrame'
 import { getTrialBalance, type TrialBalance as Report } from './api'
 import { Banner, EmptyState, Skeleton } from '../components/states'
 import { ReadFailure } from './ReadFailure'
 import { useWindowState } from '../components/windowContext'
+import { usePeriodRange } from '../today'
 
 type Loaded = { key: string; report: Report | null; failure: unknown }
 
@@ -23,7 +24,7 @@ export function TrialBalance() {
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
 
-  const range = periodRange(period)
+  const range = usePeriodRange(period)
   const backwards = range.from !== null && range.to !== null && range.from > range.to
   const filtered = range.from !== null || range.to !== null
   // An answer counts only for the request on screen: until it arrives the screen is loading.

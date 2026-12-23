@@ -3,11 +3,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.SharedKernel;
 
 namespace ErpCore.IntegrationTests.Inventory;
 
 /// <summary>
-/// The stock count list filters by status, warehouse and the UTC day a count was started; one count reads back with its lines,
+/// The stock count list filters by status, warehouse and period; one count reads back with its lines,
 /// counted, expected and their difference; both stay inside the company that owns the count (GAP-02).
 /// </summary>
 public sealed class CountReadTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>
@@ -17,7 +18,7 @@ public sealed class CountReadTests(PostgresFixture postgres, SharedHost host) : 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static string Today(int days) =>
-        DateOnly.FromDateTime(DateTime.UtcNow).AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        CompanyTime.Today(DateTimeOffset.UtcNow, "Europe/Warsaw").AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     public async ValueTask InitializeAsync()
     {
@@ -76,7 +77,7 @@ public sealed class CountReadTests(PostgresFixture postgres, SharedHost host) : 
 
         var startedOn = (await _client.GetFromJsonAsync<JsonElement>($"/api/inventory/counts?warehouseId={warehouse}", Ct))
             .EnumerateArray()
-            .Select(item => DateOnly.FromDateTime(item.GetProperty("createdAt").GetDateTimeOffset().UtcDateTime))
+            .Select(item => CompanyTime.Today(item.GetProperty("createdAt").GetDateTimeOffset(), "Europe/Warsaw"))
             .Distinct()
             .ToArray();
         if (startedOn is [var day])
@@ -125,7 +126,7 @@ public sealed class CountReadTests(PostgresFixture postgres, SharedHost host) : 
         var response = await _client.GetAsync(path, Ct);
         Assert.True(
             response.StatusCode == HttpStatusCode.OK,
-            $"{path} answered {(int) response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+            $"{path} answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         return [.. body.EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
     }
@@ -172,7 +173,7 @@ public sealed class CountReadTests(PostgresFixture postgres, SharedHost host) : 
         var response = await BffHarness.PostJsonAsync(client, path, body);
         Assert.True(
             response.StatusCode == HttpStatusCode.Created,
-            $"{path} answered {(int) response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+            $"{path} answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
         return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
 }

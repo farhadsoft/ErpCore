@@ -110,6 +110,39 @@ internal sealed class CompanyProfileService(
             ? Result.Success(company.SessionLifetimeHours)
             : Result.Failure<int>(NoCompany());
 
+    public async Task<Result> SetTimeZoneAsync(string? zone, CancellationToken cancellationToken)
+    {
+        if (!CompanyTime.IsSupported(zone))
+        {
+            return Result.Failure(new Error(
+                "identity.time_zone_invalid",
+                $"The time zone (timeZone) is one of: {string.Join(", ", CompanyTime.Zones)}."));
+        }
+
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure(NoCompany());
+        }
+
+        // The row is locked before it is read, so the audit row's old value is the one this change replaced.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        _ = await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.tenants WHERE id = {tenantId.Value} FOR UPDATE", cancellationToken);
+        var company = await CurrentAsync(cancellationToken);
+        if (company is null)
+        {
+            return Result.Failure(NoCompany());
+        }
+
+        var old = CompanyTime.Effective(company.CountryCode, company.TimeZone);
+        company.SetTimeZone(zone!);
+        await db.SaveChangesAsync(cancellationToken);
+        var record = IdentityAuditEvents.Company("timezone_updated", company, tenant.UserId, http.HttpContext, clock.UtcNow);
+        record = record with { Changes = [.. record.Changes, new AuditFieldChange("timeZone", old, zone)] };
+        await audit.WriteAsync([record], db, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
     public async Task<Result> SetSessionLifetimeAsync(int hours, CancellationToken cancellationToken)
     {
         if (hours is < Domain.Tenant.MinSessionLifetimeHours or > Domain.Tenant.MaxSessionLifetimeHours)

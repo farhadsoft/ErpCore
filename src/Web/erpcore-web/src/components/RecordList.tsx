@@ -298,7 +298,7 @@ export function RecordList({
                         hint={onCreate ? intl.formatMessage(message('records.empty.hint')) : undefined}
                       >
                         {onCreate && (
-                          <button type="button" className="journal-button primary" onClick={onCreate}>
+                          <button type="button" className="journal-button primary state-create" onClick={onCreate}>
                             {intl.formatMessage(message('state.empty.create'))}
                           </button>
                         )}

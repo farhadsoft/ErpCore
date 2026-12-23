@@ -55,20 +55,11 @@ describe('SideNav (sub-menu of the active section)', () => {
     ])
   })
 
-  it('shows a screen still being built as aria-disabled with the "Tezliklə" hint, reachable and doing nothing', () => {
-    const { onNavigate } = renderNav(purchases)
+  it('lists no item without a screen, and no group left empty (GH #883)', () => {
+    renderNav(purchases)
 
-    const soon = screen.getByRole('button', { name: 'Alış sənədləri' })
-    expect(soon.getAttribute('aria-disabled')).toBe('true')
-    expect(soon.hasAttribute('disabled')).toBe(false)
-    expect(soon.getAttribute('title')).toBe('Tezliklə')
-    const hint = document.getElementById(soon.getAttribute('aria-describedby') ?? '')
-    expect(hint?.textContent).toBe('Tezliklə')
-
-    soon.focus()
-    expect(document.activeElement).toBe(soon)
-    fireEvent.click(soon)
-    expect(onNavigate).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Kataloqlar'])
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Təchizatçılar', 'Məhsullar'])
   })
 
   it('opens a live item and marks the open one for assistive technology', () => {
@@ -81,7 +72,7 @@ describe('SideNav (sub-menu of the active section)', () => {
     expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({ id: 'sales.customers' }))
   })
 
-  it('moves focus with the arrow keys, soon items included', () => {
+  it('moves focus with the arrow keys', () => {
     renderNav(sales)
 
     const items = screen.getAllByRole('button')
@@ -102,7 +93,7 @@ describe('SideNav (sub-menu of the active section)', () => {
     cleanup()
 
     renderNav(purchases, null, 'en')
-    expect(screen.getByRole('button', { name: 'Purchase documents' }).getAttribute('title')).toBe('Coming soon')
+    expect(screen.getByRole('button', { name: 'Suppliers' })).toBeTruthy()
   })
 
   it('has every label of every item and section in all three catalogs, and unique item ids', () => {

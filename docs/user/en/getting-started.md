@@ -4,12 +4,12 @@
 
 Register your company in ErpCore, confirm your email address and sign in for the first time. All screenshots on this page were taken on the fictitious AZ company **"Az Demo Trading MMC"** (AZN, VÖEN 1234567890, owner@az-demo.example.com).
 
-**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots of the account pages show the earlier layout.
+**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots show the Azerbaijani pages.
 
 ## Prerequisites
 
 - No role or permission is required — sign-up is open.
-- You need a company name, a country code (ISO 3166, for example `AZ`), a base currency (ISO 4217, for example `AZN`), an email address and a password of at least **12 characters**.
+- You need a company name, a country code (ISO 3166, for example `AZ`), a base currency (ISO 4217, for example `AZN`), an email address and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
 - The tax ID is optional; for AZ you can enter a 10-digit VÖEN.
 - In the demo setup the only password used anywhere is the public demo password from the README: `Demo!Passw0rd#1`.
 
@@ -39,17 +39,17 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
    ![](../img/getting-started/04-email-confirmed.png)
 
-   The demo setup has no real SMTP: messages are written to the application log and the link is taken from there. In production the email is actually sent. The token in the link is single-use and must never be shared with anyone.
+   The demo setup has no real SMTP: messages are written to the application log and the link is taken from there. In production the email is actually sent. The link must never be shared with anyone. Opening it again after confirmation only shows that the address is confirmed.
 
 5. **Sign in on the login page:** `/Account/Login` (heading "Sign in"). Fill in the "Email" and "Password" fields and press "Sign in". Before you reach the SPA you pass through the `/bff/login` redirect.
 
    ![](../img/getting-started/05-login.png)
 
-6. **The first screen.** After sign-in the app opens **Sales > Sales documents**, the [document journal](sales-documents.md), with the top bar and the section bar above it ([navigation](navigation.md)). The screenshot below shows the earlier layout, which opened the customer list.
+6. **The first screen.** After sign-in the app opens **Sales > Sales documents**, the [document journal](sales-documents.md), with the top bar and the section bar above it ([navigation](navigation.md)).
 
    ![](../img/getting-started/06-first-screen.png)
 
-7. **Log out.** Click your user button at the top right (your e-mail with its first letter in a circle) and choose **"Log out"** in the menu that opens — you return to the login page. Before PR #201 "Log out" was its own button in the session bar.
+7. **Log out.** Click your user button at the top right (a circle with the first letter of your e-mail) and choose **"Log out"** in the menu that opens — you return to the login page. Before PR #201 "Log out" was its own button in the session bar.
 
    ![](../img/getting-started/07-logged-out.png)
 
@@ -61,16 +61,16 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 ## Common errors
 
-All messages appear on screen in English; the codes are the server's exact error codes.
+The table gives the English texts (in Azerbaijani the account pages show translations); the codes are the server's exact error codes.
 
 | Code | Message on screen | Cause and fix |
 |---|---|---|
-| `identity.invalid_company_name` | "The company name must have 1 to 200 characters and no control characters." | The company name is empty or longer than 200 characters. |
+| `identity.invalid_company_name` | "The company name must have 1 to 200 characters and no control characters." | The company name is longer than 200 characters. An empty field shows "Fill in the company and your account." |
 | `identity.invalid_country` | "The country must be a two-letter ISO 3166 code such as PL." | The country code is not two letters (for example `AZ`). |
 | `identity.invalid_currency` | "The currency must be a three-letter ISO 4217 code such as PLN." | The currency code is not three letters (for example `AZN`). |
 | `identity.invalid_tax_id` | "The tax ID must have at most 50 characters." | The VÖEN field is longer than 50 characters. |
-| `identity.invalid_email` | "The email address must have 1 to 254 characters." | The email is empty or too long. |
-| `identity.invalid_password` | "The password must have at most 128 characters." or Identity's own message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 characters or longer than 128. |
+| `identity.invalid_email` | "The email address must have 1 to 254 characters." | The email is too long. An empty field shows "Fill in the company and your account." |
+| `identity.invalid_password` | "The password must have at most 128 characters." or Identity's own message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
 | `identity.email_taken` | (not shown on the page) | The address already exists: the page returns the same "Check your email…" response as for a new account, and a separate email goes to the owner of the existing account. |
 | `identity.email_not_confirmed` | "Confirm your email address first: the link is in the message you received." (on the login page additionally: "You can ask for a new link below.") | The email is not confirmed; request a new link from the [account](account.md) page. |
 | `identity.invalid_credentials` | "The email address or the password is not correct, or there were too many attempts. Try again later or reset your password." | The email or the password is wrong, or there were too many failed attempts. The page gives the same answer in every case. After 5 failed attempts from one device the account cannot be used from that device for 15 minutes; after 20 failed attempts from any devices the account is locked for 15 minutes. Wait, or reset the password. |

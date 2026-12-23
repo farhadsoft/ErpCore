@@ -5,10 +5,13 @@ import en from '../locales/en.json'
 import pl from '../locales/pl.json'
 import uk from '../locales/uk.json'
 import { resetUnsavedChanges } from '../unsaved'
+import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
 import { json, line, posted, stored, stubApi, wrap } from './testing'
 
 // The product and customer searches have their own tests; here a line shows the product's name only.
+// An admin is signed in: what each right offers is rights.test.tsx.
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
 
@@ -93,11 +96,63 @@ describe('Qaytarmalar: Yarat', () => {
     await screen.findByRole('heading', { name: 'INV/2026/000001 üzrə yeni kredit qaiməsi' })
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' }), { target: { value: '1' } })
+    // The note's date is the company's today, which arrives after the form; saved before it, the form only asks for the date.
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(az['form.field.issueDate']).value).not.toBe(''))
     fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/credit-notes')).toHaveLength(1))
     expect(api.sent('POST', '/api/sales/invoices/i-1/credit-notes')[0].body).toMatchObject({ kind: 'return', lines: [{ invoiceLineId: 'l-1', quantity: '1' }] })
     await waitFor(() => expect(api.sent('GET', '/api/sales/invoices/c-9')).toHaveLength(1))
+  })
+
+  /** Qaytarmalar > Yarat > the invoice: the new credit note, started from the list. */
+  async function startedFromTheList() {
+    server()
+    wrap(<SalesDocuments kind="credit_note" />)
+    await screen.findByText('CN/2026/000001')
+    fireEvent.click(create())
+    fireEvent.doubleClick(await within(await screen.findByRole('dialog')).findByText('INV/2026/000001'))
+    await screen.findByRole('heading', { name: 'INV/2026/000001 üzrə yeni kredit qaiməsi' })
+  }
+
+  const CLOSE = /^Bağla/
+  const esc = () => fireEvent.keyDown(screen.getByRole('toolbar'), { key: 'Escape' })
+  const onTheList = async () => {
+    await screen.findByText('CN/2026/000001')
+    expect(screen.queryByRole('heading', { name: /INV\/2026\/000001/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: CLOSE })).toBeNull()
+  }
+
+  it.each([
+    ['Bağla', () => fireEvent.click(screen.getByRole('button', { name: CLOSE }))],
+    ['Esc', esc],
+  ])('goes back to the list on %s, not to the invoice it was made from (GH #819)', async (_, leave) => {
+    await startedFromTheList()
+    leave()
+    await onTheList()
+  })
+
+  it('goes back to the list from the leave question too (GH #819)', async () => {
+    await startedFromTheList()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' }), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: CLOSE }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: new RegExp(`^${az['form.leave.yes']}`) }))
+    await onTheList()
+  })
+
+  it('goes back to the invoice when the credit note was started on the invoice (GH #819)', async () => {
+    server()
+    const onClose = vi.fn()
+    wrap(<InvoiceForm id="i-1" onClose={onClose} />)
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${az['form.action.basedOn']}`) }))
+    fireEvent.click(screen.getByRole('menuitem', { name: az['form.basedOn.creditNote'] }))
+    await screen.findByRole('heading', { name: 'INV/2026/000001 üzrə yeni kredit qaiməsi' })
+
+    fireEvent.click(screen.getByRole('button', { name: CLOSE }))
+
+    await screen.findByRole('heading', { name: /INV\/2026\/000001/ })
+    expect(screen.queryByRole('heading', { name: /yeni kredit qaiməsi/ })).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('says a return is created from a posted invoice when the list is empty, and its button opens the picker', async () => {

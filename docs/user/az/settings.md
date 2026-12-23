@@ -8,22 +8,22 @@
 
 | Tab | Baxmaq üçün | Yadda saxlamaq üçün | Saxlaya bilən başlanğıc rollar |
 |---|---|---|---|
-| **Şirkət** | daxil olmuş istənilən üzv | `identity.company.manage` | Admin |
-| **Hüquqi rekvizitlər** | daxil olmuş istənilən üzv | `identity.company.manage` | Admin |
-| **Formatlar** | daxil olmuş istənilən üzv | `identity.formats.manage` | Admin |
+| **Şirkət** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Admin |
+| **Hüquqi rekvizitlər** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Admin |
+| **Formatlar** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.formats.manage` | Admin |
 | **Vergi** | `catalog.read` | `catalog.vat.manage` | Admin |
-| **Anbar ayarları** | `inventory.settings.manage` | `inventory.settings.manage` | Admin, Accountant |
+| **Anbar ayarları** | `inventory.settings.manage` | `inventory.settings.manage` | Admin (Accountant rolunda icazə var, amma bu səhifəni açan menyu bəndi yoxdur) |
 | **Sessiyalar** | `identity.company.manage` | `identity.company.manage` | Admin |
 
 ## Addımlar
 
-1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin. Səhifədə altıya qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar ayarları** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar ayarları və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
+1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin (hər bənd yalnız müvafiq idarəetmə icazəsi olanda görünür). Səhifədə altıya qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar ayarları** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar ayarları və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
 2. Bir tabın sahələrini dəyişin. "Yadda saxlanmamış dəyişikliklər var." görünür.
 3. Tabın yuxarısında **Yadda saxla** (və ya Ctrl+S) basın. **Dəyişiklikləri ləğv et** saxlanmış dəyərləri qaytarır. Hər tab ayrıca yadda saxlanır. Saxlanmamış dəyişikliklə parametrlər tabını dəyişsəniz və ya pəncərəni bağlasanız, əvvəlcə soruşulur; başqa ekrana keçəndə pəncərə qoyduğunuz kimi qalır.
 
 ### Şirkət
 
-Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, və **VÖEN**) və **Əlaqə və ünvan** (**Telefon**, **E-poçt**, **Ünvan**, **Ünvan, ikinci sətir**, **Şəhər**, **Poçt indeksi**). Bunlar sənədlərdə çap olunan satıcı məlumatlarıdır. Ünvan sahələrindən biri doldurulubsa, ünvan və şəhər məcburidir. Loqo (PNG və ya JPEG, ən çox 512 KB) fayl seçilən kimi saxlanır, **Yadda saxla** lazım deyil. Ölkə və valyuta sahəsi yoxdur.
+Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, **VÖEN** və **Əsas valyuta**) və **Əlaqə və ünvan** (**Telefon**, **E-poçt**, **Ünvan**, **Ünvan, ikinci sətir**, **Şəhər**, **Poçt indeksi**). Bunlar sənədlərdə çap olunan satıcı məlumatlarıdır. Ünvan sahələrindən biri doldurulubsa, ünvan və şəhər məcburidir. Loqo (PNG və ya JPEG, ən çox 512 KB) fayl seçilən kimi saxlanır, **Yadda saxla** lazım deyil. **Saat qurşağı** da seçilən kimi saxlanır; yeni sənədlər, nömrələr və hesabatlar üçün bugünkü tarixi o təyin edir. Siyahıda Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin və UTC var. **Əsas valyuta** yalnız oxunur: şirkət yaradılanda təyin edilir, hesabatlar və mühasibat uçotu bu valyutada aparılır. Ölkə sahəsi yoxdur.
 
 ### Hüquqi rekvizitlər
 

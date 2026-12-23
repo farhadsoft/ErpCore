@@ -18,6 +18,7 @@ public sealed class NumberingModule : IModule
     {
         services.AddModuleDbContext<NumberingDbContext>(config);
         services.AddScoped<INumberSeriesService, NumberSeriesService>();
+        services.AddScoped<ICodeSeriesService, CodeSeriesService>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/numbering");

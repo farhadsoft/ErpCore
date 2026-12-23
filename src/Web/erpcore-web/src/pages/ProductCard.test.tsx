@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +8,7 @@ import { resetUnsavedChanges, useUnsavedChanges } from '../unsaved'
 import { EntityPage } from './EntityPage'
 
 vi.mock('../auth/AuthProvider', () => ({
-  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a' } }),
+  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['*'] } }),
 }))
 
 const definition = {
@@ -52,6 +53,7 @@ function stub(form?: { layout: { title?: Record<string, string>; fields: string[
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       const method = init?.method ?? 'GET'
       if (url.pathname === '/api/catalog/product-groups/assign') return json({ code: 'catalog.group_assignment_invalid' }, 400)
@@ -67,6 +69,7 @@ function stub(form?: { layout: { title?: Record<string, string>; fields: string[
         return json(record)
       }
       if (url.pathname === '/api/metadata/entities/product') return json({ ...definition, form })
+      if (url.pathname === '/api/metadata/entities/customer') return json({ ...definition, name: 'customer' })
       if (url.pathname === '/api/metadata/records/product/p-1') return json(record)
       if (url.pathname === '/api/catalog/price-lists') return json(catalog)
       const price = /price-lists\/(l-\d)\/price$/.exec(url.pathname)
@@ -98,10 +101,10 @@ const columnLabels = () =>
  */
 const effectsRun = (view: RenderResult, tree: React.ReactElement) => act(async () => view.rerender(tree))
 
-async function renderCard(id?: string) {
+async function renderCard(id?: string, entity = 'product') {
   const tree = (
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <EntityPage entity="product" initialRecordId={id} />
+      <EntityPage entity={entity} initialRecordId={id} />
     </IntlProvider>
   )
   const view = render(tree)
@@ -205,6 +208,26 @@ describe('product card (UI redesign v1)', () => {
     expect(screen.getByText(say('product.price.saveFirst'))).toBeTruthy()
   })
 
+  // jsdom does no layout: what can be tested is that a rule spanning every column of the card's grid applies to the error list.
+  it.each(['product', 'customer'])('puts the errors of a failed save on a row of their own above the fields, %s card (GH #818)', async (entity) => {
+    stub()
+    await renderCard(undefined, entity)
+    fireEvent.click(await listed())
+    // The product card is drawn only once the company's date has arrived.
+    await waitFor(() => expect(document.querySelector('form.card-form')).not.toBeNull())
+
+    fireEvent.submit(document.querySelector('form.card-form')!)
+
+    const errors = screen.getByRole('alert')
+    const css = readFileSync(`${process.cwd()}/src/styles/components.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const fullRow = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /grid-column:\s*1\s*\/\s*-1/.test(body))
+      .map(([, selector]) => selector.trim())
+    expect(fullRow.filter((selector) => errors.matches(selector))).not.toEqual([])
+    expect(errors.parentElement!.matches('form.card-form')).toBe(true)
+    expect(errors.compareDocumentPosition(document.querySelector('.card-form fieldset')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('lays the fields out in columns, the company’s own field in the last', async () => {
     stub()
     await renderCard('p-1')
@@ -255,6 +278,25 @@ describe('product card (UI redesign v1)', () => {
     view.rerender(at(1))
 
     await waitFor(() => expect(within(screen.getByRole('table')).getByRole('rowheader', { name: 'Pərakəndə' })).toBeTruthy())
+  })
+
+  it('shows a failed calendar read with a Reload that reads the date again', async () => {
+    stub()
+    const answers = vi.mocked(fetch).getMockImplementation()!
+    let failing = true
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      failing && String(url).includes('/company/calendar') ? new Response('{}', { status: 500 }) : answers(url, init),
+    )
+    await renderCard('p-1')
+
+    const alert = await screen.findByRole('alert')
+    expect(screen.queryByRole('table')).toBeNull()
+
+    failing = false
+    fireEvent.click(within(alert).getByRole('button', { name: say('record.reload') }))
+
+    expect(await screen.findByRole('table')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('adds a price with Ins, sending it as a decimal string', async () => {

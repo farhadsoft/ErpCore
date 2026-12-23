@@ -38,6 +38,12 @@ internal sealed class StockMovement : ITenantOwned
 
     public DateTimeOffset OccurredAt { get; private set; }
 
+    /// <summary>
+    /// The company's calendar date of the movement (GH #53): the date of its document and of its journal entry. Empty on a movement
+    /// recorded before the column existed, whose date is the UTC date of <see cref="OccurredAt"/>.
+    /// </summary>
+    public DateOnly? MovementDate { get; private set; }
+
     /// <summary>The idempotency key of the posting that created the movement, if the caller gave one.</summary>
     public string? SourceKey { get; private set; }
 
@@ -54,6 +60,7 @@ internal sealed class StockMovement : ITenantOwned
         decimal unitCost,
         decimal totalCost,
         DateTimeOffset occurredAt,
+        DateOnly movementDate,
         string? sourceKey,
         Guid? userId) =>
         new()
@@ -69,6 +76,7 @@ internal sealed class StockMovement : ITenantOwned
             UnitCost = unitCost,
             TotalCost = totalCost,
             OccurredAt = occurredAt,
+            MovementDate = movementDate,
             SourceKey = sourceKey,
             CreatedBy = userId,
         };

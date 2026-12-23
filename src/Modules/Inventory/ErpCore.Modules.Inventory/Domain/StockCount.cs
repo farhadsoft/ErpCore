@@ -30,6 +30,12 @@ internal sealed class StockCount : ITenantOwned
 
     public Guid? DocumentId { get; private set; }
 
+    /// <summary>The number of the count (series IV), taken when it is posted; a count posted before numbers existed has none.</summary>
+    public string? Number { get; private set; }
+
+    /// <summary>The UTC date the count was posted; it never changes once the number is set.</summary>
+    public DateOnly? DocumentDate { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? PostedAt { get; private set; }
@@ -46,8 +52,8 @@ internal sealed class StockCount : ITenantOwned
             CreatedAt = now,
         };
 
-    /// <summary>Marks the count posted and links the stock document that recorded its adjustments.</summary>
-    public Result Post(Guid? documentId, DateTimeOffset now)
+    /// <summary>Marks the count posted, numbers it and links the movements that recorded its adjustments, if there were any.</summary>
+    public Result Post(Guid? documentId, string number, DateOnly documentDate, DateTimeOffset now)
     {
         if (!IsDraft)
         {
@@ -56,6 +62,8 @@ internal sealed class StockCount : ITenantOwned
 
         Status = StockCountStatus.Posted;
         DocumentId = documentId;
+        Number = number;
+        DocumentDate = documentDate;
         PostedAt = now;
         return Result.Success();
     }

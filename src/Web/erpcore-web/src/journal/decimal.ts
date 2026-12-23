@@ -1,6 +1,6 @@
 /*
- * Exact sums of the wire's decimal strings, for a journal's page totals. Every digit goes through BigInt: no amount
- * ever passes through a float.
+ * Exact sums and products of the wire's decimal strings, for a journal's page totals and the question before posting. Every
+ * digit goes through BigInt: no amount ever passes through a float.
  */
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/
@@ -20,22 +20,61 @@ export function addDecimals(values: readonly string[]): string | null {
     return sign ? total - scaled : total + scaled
   }, 0n)
 
-  const digits = (sum < 0n ? -sum : sum).toString().padStart(scale + 1, '0')
+  return decimalString(sum, scale)
+}
+
+/** A number of `10^-scale` units as a decimal string. */
+function decimalString(units: bigint, scale: number): string {
+  const digits = (units < 0n ? -units : units).toString().padStart(scale + 1, '0')
   const whole = digits.slice(0, digits.length - scale)
   const fraction = scale ? `.${digits.slice(digits.length - scale)}` : ''
-  return `${sum < 0n ? '-' : ''}${whole}${fraction}`
+  return `${units < 0n ? '-' : ''}${whole}${fraction}`
+}
+
+/**
+ * `a x b` with `places` decimals, half away from zero: how the server rounds the cost of one receipt line
+ * (`StockCosting.Round`), so lines are rounded first and then added. `null` when either is not a decimal string.
+ */
+export function multiplyAndRound(a: string, b: string, places: number): string | null {
+  const left = DECIMAL.exec(a.trim())
+  const right = DECIMAL.exec(b.trim())
+  if (!left || !right) return null
+
+  const [, leftSign, leftInteger, leftFraction = ''] = left
+  const [, rightSign, rightInteger, rightFraction = ''] = right
+  let units = BigInt(leftInteger + leftFraction) * BigInt(rightInteger + rightFraction)
+  const scale = leftFraction.length + rightFraction.length
+  if (scale > places) {
+    const divisor = 10n ** BigInt(scale - places)
+    units = units / divisor + ((units % divisor) * 2n >= divisor ? 1n : 0n)
+  } else {
+    units *= 10n ** BigInt(places - scale)
+  }
+
+  return decimalString(leftSign === rightSign ? units : -units, places)
 }
 
 /** One total per currency, in the order the currencies first appear: two currencies are never added together. */
 export function totalsByCurrency(
   items: ReadonlyArray<{ amount: string; currency: string }>,
 ): { currency: string; total: string | null }[] {
-  const byCurrency = new Map<string, string[]>()
-  for (const { amount, currency } of items) {
-    const terms = byCurrency.get(currency)
-    if (terms) terms.push(amount)
-    else byCurrency.set(currency, [amount])
+  return totalsBy(items.map(({ currency, amount }) => [currency, amount])).map(([currency, total]) => ({ currency, total }))
+}
+
+/** One total per unit, in the order the units first appear: two units are never added together (GH #885). */
+export function totalsByUnit(
+  items: ReadonlyArray<{ quantity: string; unit: string }>,
+): { unit: string; total: string | null }[] {
+  return totalsBy(items.map(({ unit, quantity }) => [unit, quantity])).map(([unit, total]) => ({ unit, total }))
+}
+
+function totalsBy(items: ReadonlyArray<readonly [key: string, value: string]>): [string, string | null][] {
+  const byKey = new Map<string, string[]>()
+  for (const [key, value] of items) {
+    const terms = byKey.get(key)
+    if (terms) terms.push(value)
+    else byKey.set(key, [value])
   }
 
-  return [...byCurrency].map(([currency, amounts]) => ({ currency, total: addDecimals(amounts) }))
+  return [...byKey].map(([key, values]) => [key, addDecimals(values)])
 }

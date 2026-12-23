@@ -100,9 +100,9 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal("inline", preview.Content.Headers.ContentDisposition?.DispositionType);
         var bytes = await preview.Content.ReadAsByteArrayAsync(Ct);
         var text = Text(bytes);
-        Assert.Contains("QARALAMA", Letters(bytes));
-        Assert.Contains("yazılışdan sonra", text);
-        Assert.Contains("mühasibat sənədi deyil", text);
+        Assert.Contains("WERSJAROBOCZA", Squash(bytes));
+        Assert.Contains("po zaksięgowaniu", text);
+        Assert.Contains("nie jest dokument", text);
         Assert.DoesNotContain("FV/", text);
         Assert.Contains("Acme", text);
 
@@ -118,7 +118,7 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
         var postedBytes = await posted.Content.ReadAsByteArrayAsync(Ct);
         Assert.Contains("FV/2026/0001", Text(postedBytes));
-        Assert.DoesNotContain("QARALAMA", Letters(postedBytes));
+        Assert.DoesNotContain("WERSJAROBOCZA", Squash(postedBytes));
     }
 
     [Fact]
@@ -138,9 +138,9 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.True(preview.StatusCode == HttpStatusCode.OK, await preview.Content.ReadAsStringAsync(Ct));
         var bytes = await preview.Content.ReadAsByteArrayAsync(Ct);
         var text = Text(bytes);
-        Assert.Contains("QARALAMA", Letters(bytes));
-        Assert.Contains("yazılışdan sonra", text);
-        Assert.Contains("price reduction", text);
+        Assert.Contains("WERSJAROBOCZA", Squash(bytes));
+        Assert.Contains("po zaksięgowaniu", text);
+        Assert.Contains("obniżka ceny", text);
         Assert.Contains("20.00", text);
         Assert.Contains("17.50", text);
         Assert.Contains("2.50", text);
@@ -176,6 +176,143 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("AZ", "AZN", "1400057421", "18", "az", "Hesab-faktura", "Satıcı", "Alıcı", "Yekun məbləğ")]
+    [InlineData("UA", "UAH", "14360570", "20", "uk", "Рахунок-фактура", "Постачальник", "Покупець", "Всього")]
+    [InlineData("PL", "PLN", "1111111111", "23", "pl", "Faktura", "Sprzedawca", "Nabywca", "Razem do zapłaty")]
+    [InlineData("DE", "EUR", "DE123456789", "19", "de", "Rechnung", "Verkäufer", "Käufer", "Gesamtbetrag")]
+    public async Task A_posted_invoice_is_written_in_the_language_of_the_companys_country(
+        string country, string currency, string taxId, string vatRate, string language, string title, string seller, string buyer, string total)
+    {
+        await using var company = await CompanyAsync(country, currency, taxId);
+        var invoice = await PostedInvoiceAsync(company, vatRate);
+
+        var bytes = await DownloadAsync(company, $"/api/sales/invoices/{invoice}/pdf");
+
+        var text = Squash(bytes);
+        foreach (var word in new[] { title, seller, buyer, total })
+        {
+            Assert.Contains(Squash(word), text);
+        }
+
+        Assert.DoesNotContain("Duedate", text);
+        Assert.Equal($"3-{language}", await RendererVersionAsync(company, invoice));
+    }
+
+    [Theory]
+    [InlineData("AZ", "AZN", "1400057421", "18", "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.")]
+    [InlineData("UA", "UAH", "14360570", "20", "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.")]
+    [InlineData("PL", "PLN", "1111111111", "23", "WERSJA ROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.")]
+    [InlineData("DE", "EUR", "DE123456789", "19", "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.")]
+    public async Task A_draft_preview_is_written_in_the_language_of_the_companys_country(
+        string country, string currency, string taxId, string vatRate, string watermark, string pending, string footer)
+    {
+        await using var company = await CompanyAsync(country, currency, taxId);
+        var draft = await DraftInvoiceAsync(company, vatRate);
+
+        var preview = await company.Client.GetAsync($"/api/sales/invoices/{draft}/pdf-preview", Ct);
+        Assert.True(preview.StatusCode == HttpStatusCode.OK, await preview.Content.ReadAsStringAsync(Ct));
+        // Kestrel refuses a non-ASCII header with a 500, which the in-memory test server does not.
+        var header = preview.Content.Headers.NonValidated["Content-Disposition"].ToString();
+        Assert.All(header, character => Assert.InRange(character, ' ', '~'));
+        var disposition = preview.Content.Headers.ContentDisposition;
+        Assert.Equal($"{watermark}.pdf", disposition?.FileNameStar ?? disposition?.FileName?.Trim('"'));
+        var bytes = await preview.Content.ReadAsByteArrayAsync(Ct);
+
+        var text = Squash(bytes);
+        Assert.Contains(Squash(watermark), text);
+        Assert.Contains(Squash(pending), text);
+        Assert.Contains(Squash(footer), text);
+    }
+
+    [Fact]
+    public async Task A_company_in_any_other_country_gets_an_English_document()
+    {
+        // No other country has VAT rates to post with, so the company posts in Poland and moves before the first download.
+        var invoice = await PostedInvoiceAsync();
+        await MoveCompanyAsync(_sales, "GB");
+
+        var bytes = await DownloadAsync(_sales, $"/api/sales/invoices/{invoice}/pdf");
+
+        var text = Squash(bytes);
+        Assert.Contains("Invoice", text);
+        Assert.Contains("Seller", text);
+        Assert.DoesNotContain("Sprzedawca", text);
+        Assert.Equal("3-en", await RendererVersionAsync(_sales, invoice));
+    }
+
+    [Fact]
+    public async Task The_readers_browser_language_does_not_change_the_document()
+    {
+        await using var company = await CompanyAsync("AZ", "AZN", "1400057421");
+        var invoice = await PostedInvoiceAsync(company, "18");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/sales/invoices/{invoice}/pdf");
+        request.Headers.AcceptLanguage.ParseAdd("de-DE, de;q=0.9");
+
+        var response = await company.Client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = Squash(await response.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Contains("Hesab-faktura", text);
+        Assert.DoesNotContain("Rechnung", text);
+    }
+
+    [Fact]
+    public async Task A_stored_document_keeps_its_language_when_the_company_changes_country()
+    {
+        await using var company = await CompanyAsync("AZ", "AZN", "1400057421");
+        var invoice = await PostedInvoiceAsync(company, "18");
+        var issued = await DownloadAsync(company, $"/api/sales/invoices/{invoice}/pdf");
+        var stored = (await StoredAsync(invoice, company)).Single();
+
+        await MoveCompanyAsync(company, "DE");
+        var again = await DownloadAsync(company, $"/api/sales/invoices/{invoice}/pdf");
+
+        Assert.Equal(issued, again);
+        Assert.Equal(stored, (await StoredAsync(invoice, company)).Single());
+        Assert.Equal(stored.Sha256, Convert.ToHexStringLower(SHA256.HashData(again)));
+        Assert.Equal("3-az", await RendererVersionAsync(company, invoice));
+    }
+
+    /// <summary>The text without any white space, so that a phrase matches however the extractor splits or wraps it.</summary>
+    private static string Squash(byte[] pdf) => Squash(Letters(pdf));
+
+    private static string Squash(string text) => string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
+
+    private async Task<SalesHarness> CompanyAsync(string country, string currency, string taxId)
+    {
+        var company = SalesHarness.OnHost(_sales.Handler, $"pdf-{country}", country: country, currency: currency, taxId: taxId);
+        await company.InitializeAsync();
+        return company;
+    }
+
+    private static async Task<byte[]> DownloadAsync(SalesHarness company, string path)
+    {
+        var response = await company.Client.GetAsync(path, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return await response.Content.ReadAsByteArrayAsync(Ct);
+    }
+
+    private async Task MoveCompanyAsync(SalesHarness company, string country)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(_sales.Handler.OwnerConnectionString, Ct);
+        await using var command = new NpgsqlCommand("UPDATE identity.tenants SET country_code = @country WHERE id = @tenant", owner);
+        command.Parameters.AddWithValue("country", country);
+        command.Parameters.AddWithValue("tenant", company.Tenant.Value);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+    }
+
+    private async Task<string> RendererVersionAsync(SalesHarness company, Guid invoice)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(_sales.Handler.OwnerConnectionString, Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT renderer_version FROM sales.invoice_documents WHERE tenant_id = @tenant AND invoice_id = @invoice",
+            owner);
+        command.Parameters.AddWithValue("tenant", company.Tenant.Value);
+        command.Parameters.AddWithValue("invoice", invoice);
+        return (string)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
     private static string Letters(byte[] pdf)
     {
         using var document = UglyToad.PdfPig.PdfDocument.Open(pdf);
@@ -188,26 +325,32 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         return string.Join('\n', document.GetPages().Select(page => string.Join(' ', page.GetWords().Select(word => word.Text))));
     }
 
-    private async Task<Guid> PostedInvoiceAsync()
-    {
-        var warehouse = await _sales.CreateWarehouseAsync();
-        var customer = await _sales.CreateCustomerAsync();
-        var product = await _sales.CreateProductAsync();
-        await _sales.ReceiveAsync(warehouse, product, 3m, 10.00m);
+    private Task<Guid> PostedInvoiceAsync() => PostedInvoiceAsync(_sales, "23");
 
-        var invoice = await _sales.DraftAsync(customer, warehouse, product, 3m, 20.00m);
-        var posted = await _sales.PostAsync(invoice);
-        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+    private static async Task<Guid> PostedInvoiceAsync(SalesHarness company, string vatRate)
+    {
+        var invoice = await DraftInvoiceAsync(company, vatRate);
+        var posted = await company.PostAsync(invoice);
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
         return invoice;
     }
 
-    private async Task<List<(string Path, string Sha256)>> StoredAsync(Guid invoice)
+    private static async Task<Guid> DraftInvoiceAsync(SalesHarness company, string vatRate)
+    {
+        var warehouse = await company.CreateWarehouseAsync();
+        var customer = await company.CreateCustomerAsync();
+        var product = await company.CreateProductAsync(vatRate: vatRate);
+        await company.ReceiveAsync(warehouse, product, 3m, 10.00m);
+        return await company.DraftAsync(customer, warehouse, product, 3m, 20.00m);
+    }
+
+    private async Task<List<(string Path, string Sha256)>> StoredAsync(Guid invoice, SalesHarness? company = null)
     {
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(_sales.Handler.OwnerConnectionString, Ct);
         await using var command = new NpgsqlCommand(
             "SELECT path, sha256 FROM sales.invoice_documents WHERE tenant_id = @tenant AND invoice_id = @invoice",
             owner);
-        command.Parameters.AddWithValue("tenant", _sales.Tenant.Value);
+        command.Parameters.AddWithValue("tenant", (company ?? _sales).Tenant.Value);
         command.Parameters.AddWithValue("invoice", invoice);
 
         var rows = new List<(string, string)>();

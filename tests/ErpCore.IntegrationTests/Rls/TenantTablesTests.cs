@@ -23,6 +23,19 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
             + "so tenant_id is the session's current company, not an owner; reached only by the hash of a random 256-bit id",
     };
 
+    /// <summary>
+    /// Columns whose CHECK allows only certain values, with one allowed value each; every other column gets a random value of its type.
+    /// A draft stock document needs no number, so its row passes the draft-number check too.
+    /// </summary>
+    private static readonly Dictionary<string, object> CheckedValues = new Dictionary<string, object>(StringComparer.Ordinal)
+    {
+        ["inventory.stock_documents.kind"] = "receipt",
+        ["inventory.stock_documents.status"] = "draft",
+        ["numbering.number_series.year"] = 2026,
+        ["numbering.series_formats.digits"] = (short)5,
+        ["numbering.series_formats.year_part"] = (short)0,
+    };
+
     [Fact]
     public async Task Every_tenant_owned_table_isolates_tenants_and_refuses_rows_for_another_tenant()
     {
@@ -233,7 +246,9 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
     }
 
     private static NpgsqlParameter ValueFor(TenantTable table, Column column, TenantId tenant, string name) =>
-        column.Name == "tenant_id" ? new NpgsqlParameter(name, tenant.Value) : column.Type switch
+        column.Name == "tenant_id" ? new NpgsqlParameter(name, tenant.Value)
+        : CheckedValues.TryGetValue($"{table}.{column.Name}", out var allowed) ? new NpgsqlParameter(name, allowed)
+        : column.Type switch
         {
             "uuid" => new NpgsqlParameter(name, Guid.NewGuid()),
             "varchar" or "text" or "bpchar" => new NpgsqlParameter(name, Guid.NewGuid().ToString("N")[..Math.Min(column.MaxLength ?? 32, 32)]),

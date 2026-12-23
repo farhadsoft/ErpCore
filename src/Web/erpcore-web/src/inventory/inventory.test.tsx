@@ -8,8 +8,16 @@ import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { StockCounts } from './StockCounts'
 import { Warehouses } from './Warehouses'
 
+// The journals offer Create only with `inventory.write` (GH #943); these tests are a member who has every right.
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['*'] } }),
+}))
+
 vi.mock('../metadata/useRecordNames', () => ({
-  useRecordNames: () => ({ 'p-1': 'Süd 1 L', 'p-2': 'Kağız A4' }),
+  useRecordSummaries: () => ({
+    'p-1': { name: 'Süd 1 L', code: 'SD-1', unit: 'C62' },
+    'p-2': { name: 'Kağız A4', code: null, unit: 'C62' },
+  }),
 }))
 
 // The reference search has its own tests; here a choice is one click.
@@ -48,14 +56,14 @@ const draftCount = {
   warehouseId: 'w-1',
   status: 'draft',
   documentId: null,
-  lines: [{ id: 'l-1', productId: 'p-1', countedQuantity: '7', expectedQuantity: null, difference: null }],
+  lines: [{ id: 'l-1', productId: 'p-1', countedQuantity: '7.0000', expectedQuantity: null, difference: null }],
 }
 
 const postedCount = {
   ...draftCount,
   status: 'posted',
   documentId: 'd-1',
-  lines: [{ id: 'l-1', productId: 'p-1', countedQuantity: '7', expectedQuantity: '10', difference: '-3' }],
+  lines: [{ id: 'l-1', productId: 'p-1', countedQuantity: '7.0000', expectedQuantity: '10.0000', difference: '-3.0000' }],
 }
 
 type Call = { method: string; path: string; query: URLSearchParams; body: unknown; key: string | null }
@@ -147,9 +155,10 @@ describe('stock count journal (ERPCO-249)', () => {
     show(<StockCounts />)
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
-    await waitFor(() => expect(cells(bodyRows()[0])[2]).toBe('Əsas anbar'))
+    await waitFor(() => expect(cells(bodyRows()[0])[3]).toBe('Əsas anbar'))
     expect(cells(bodyRows()[0])[0]).toBe(az['sales.status.draft'])
-    expect(cells(bodyRows()[0])[3]).toBe('1')
+    expect(cells(bodyRows()[0])[1]).toBe('—')
+    expect(cells(bodyRows()[0])[4]).toBe('1')
     expect(screen.getByText('1 sənəd')).toBeTruthy()
 
     type(az['journal.filter.status'], 'posted')
@@ -159,6 +168,25 @@ describe('stock count journal (ERPCO-249)', () => {
       const query = api.sent('GET', COUNTS).at(-1)!.query
       expect([query.get('status'), query.get('warehouseId')]).toEqual(['posted', 'w-1'])
     })
+  })
+
+  it('lists the number and date of a count, and turns the page with the cursor of the answer (GH #772)', async () => {
+    const numbered = { ...summary, number: 'SY-000003', documentDate: '2026-12-22' }
+    const api = stubApi({
+      [`GET ${COUNTS}`]: () =>
+        new Response(JSON.stringify([numbered]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Next-Cursor': 'k-2' },
+        }),
+    })
+    show(<StockCounts />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(cells(bodyRows()[0]).slice(1, 3)).toEqual(['SY-000003', '22.12.2026'])
+    fireEvent.click(button(az['records.pager.next']))
+
+    await waitFor(() => expect(api.sent('GET', COUNTS).at(-1)!.query.get('cursor')).toBe('k-2'))
+    expect(api.sent('GET', COUNTS).at(-1)!.query.get('limit')).toBeTruthy()
   })
 
   it('says so when the user may not read counts', async () => {
@@ -188,6 +216,24 @@ describe('stock count form (ERPCO-249)', () => {
     const alert = screen.getByRole('alert').textContent
     for (const part of ['Anbar', 'Məhsul (sətir 1)', `${az['count.counted']} (sətir 1)`]) expect(alert).toContain(part)
     expect(api.sent('POST', COUNTS)).toHaveLength(0)
+  })
+
+  it('drops each field from the sentence as it is filled, and says number and date as text (GH #881)', async () => {
+    stubApi({ [`GET ${COUNTS}`]: () => json(200, []) })
+    await openNewCount()
+    for (const label of [az['journal.column.number'], az['journal.column.date']]) {
+      expect(screen.getByText(label, { selector: '.document-fields span' }).parentElement!.textContent).toBe(label + az['form.assignedOnPost'])
+    }
+    fireEvent.click(button(az['form.action.save']))
+    expect(screen.getByRole('alert').textContent).toContain('Anbar')
+
+    fireEvent.change(warehouse(), { target: { value: 'Əsas' } })
+    fireEvent.click(await screen.findByRole('option', { name: 'Əsas anbar' }))
+    expect(screen.getByRole('alert').textContent).not.toContain('Anbar')
+
+    fireEvent.click(button('Məhsul (sətir 1)'))
+    type(quantity, '1')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('refuses a negative counted quantity, which the server would accept', async () => {
@@ -265,6 +311,18 @@ describe('stock count form (ERPCO-249)', () => {
     expect(fields().map(locked)).toEqual([false, false, false, false])
   })
 
+  it("shows a saved line's quantity without empty zeros, in the box being edited too (GH #967)", async () => {
+    stubApi({
+      [`GET ${COUNTS}`]: () => json(200, [summary]),
+      [`GET ${COUNTS}/c-1`]: () => json(200, draftCount),
+    })
+    await openStoredCount()
+
+    const box = screen.getByLabelText(quantity) as HTMLInputElement
+    fireEvent.focus(box)
+    expect(box.value).toBe('7')
+  })
+
   it('posts only after the question, then shows the expected quantity and the difference read-only', async () => {
     const api = stubApi({
       [`GET ${COUNTS}`]: () => json(200, [summary]),
@@ -279,7 +337,8 @@ describe('stock count form (ERPCO-249)', () => {
     fireEvent.click(button(az['journal.confirm.yes']))
 
     await screen.findByRole('columnheader', { name: az['count.difference'] })
-    expect(cells(bodyRows()[0])).toEqual(['1', 'Süd 1 L', '10', '7', '−3'])
+    // A posted count: the product with its code, each quantity with its unit and no empty zeros (GH #967).
+    expect(cells(bodyRows()[0])).toEqual(['1', 'Süd 1 L SD-1', '10 Ədəd', '7 Ədəd', '−3 Ədəd'])
     expect(screen.queryByRole('button', { name: az['form.action.save'] })).toBeNull()
     expect(screen.queryByRole('button', { name: az['form.line.add'] })).toBeNull()
   })
@@ -400,7 +459,7 @@ describe('stock count form (ERPCO-249)', () => {
     fireEvent.click(button(az['journal.confirm.yes']))
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'P-1 Süd: anbarda kifayət qədər yoxdur. Mövcud: 1,5, tələb olunan: 2.',
+      'Süd (P-1): anbarda kifayət qədər yoxdur. Mövcud: 1,5, tələb olunan: 2.',
     )
   })
 
@@ -530,6 +589,7 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     expect(api.sent('POST', PATH)).toHaveLength(0)
 
     type(az['journal.column.code'], 'B')
+    expect(screen.getByRole('alert').textContent).toBe('Doldurun: Ad')
     expect(await violations()).toEqual([])
     fireEvent.click(button(az['form.back']))
     expect(screen.getByRole('alertdialog', { name: az['form.leave.confirm'] })).toBeTruthy()

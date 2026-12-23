@@ -19,6 +19,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<InventorySettings> Settings => Set<InventorySettings>();
 
+    public DbSet<StockDocument> Documents => Set<StockDocument>();
+
     public DbSet<StockCount> Counts => Set<StockCount>();
 
     public DbSet<StockCountLine> CountLines => Set<StockCountLine>();
@@ -83,6 +85,29 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 .HasDatabaseName("ux_settings_tenant");
         });
 
+        modelBuilder.Entity<StockDocument>(document =>
+        {
+            document.ToTable("stock_documents", table =>
+            {
+                table.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'legacy')");
+                table.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
+                table.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
+            });
+            document.HasKey(entity => entity.Id);
+            document.Property(entity => entity.Kind).HasMaxLength(16).IsRequired();
+            document.Property(entity => entity.Status).HasConversion(
+                status => status == StockDocumentStatus.Posted ? "posted" : "draft",
+                text => text == "posted" ? StockDocumentStatus.Posted : StockDocumentStatus.Draft).HasMaxLength(16);
+            document.Property(entity => entity.Number).HasMaxLength(40);
+            document.Property(entity => entity.Comment).HasMaxLength(500);
+            document.HasIndex(entity => new { entity.TenantId, entity.Kind, entity.Number })
+                .IsUnique()
+                .HasFilter("number IS NOT NULL")
+                .HasDatabaseName("ux_stock_documents_tenant_kind_number");
+            document.HasIndex(entity => new { entity.TenantId, entity.Kind, entity.DocumentDate, entity.Id })
+                .HasDatabaseName("ix_stock_documents_tenant_kind_date");
+        });
+
         modelBuilder.Entity<StockCount>(count =>
         {
             count.ToTable("stock_counts");
@@ -90,6 +115,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             count.Property(entity => entity.Status).HasConversion(
                 status => status == StockCountStatus.Posted ? "posted" : "draft",
                 text => text == "posted" ? StockCountStatus.Posted : StockCountStatus.Draft).HasMaxLength(16);
+            count.Property(entity => entity.Number).HasMaxLength(40);
+            count.HasIndex(entity => new { entity.TenantId, entity.Number })
+                .IsUnique()
+                .HasFilter("number IS NOT NULL")
+                .HasDatabaseName("ux_stock_counts_tenant_number");
             count.HasOne<Warehouse>().WithMany().HasForeignKey(entity => entity.WarehouseId);
             count.HasIndex(entity => new { entity.TenantId, entity.WarehouseId })
                 .HasDatabaseName("ix_stock_counts_tenant_warehouse");
