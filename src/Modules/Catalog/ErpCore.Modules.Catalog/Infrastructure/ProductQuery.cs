@@ -14,17 +14,37 @@ internal sealed class ProductQuery(CatalogDbContext db) : IProductQuery
     public async Task<ProductInfo?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         var product = await db.Products.FirstOrDefaultAsync(product => product.Id == new ProductId(id), cancellationToken);
-        return product is null
-            ? null
-            : new ProductInfo(
-                product.Id.Value,
-                product.Name,
-                product.Kind == ProductKind.Service ? ProductKinds.Service : ProductKinds.Goods,
-                product.UnitCode,
-                product.VatRateCode,
-                // A product marked for deletion is not offered to a new document, as an inactive one is not.
-                product.IsActive && !product.DeletionMarked,
-                product.Code);
+        return product is null ? null : Info(product);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, ProductInfo>> GetManyAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, ProductInfo>();
+        }
+
+        var wanted = ids.Select(id => new ProductId(id)).ToArray();
+        var found = await db.Products.AsNoTracking().Where(product => wanted.Contains(product.Id)).ToListAsync(cancellationToken);
+        return found.ToDictionary(product => product.Id.Value, Info);
+    }
+
+    public async Task<IReadOnlyDictionary<string, ProductInfo>> GetByCodesAsync(
+        IReadOnlyCollection<string> codes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Count == 0)
+        {
+            return new Dictionary<string, ProductInfo>(StringComparer.Ordinal);
+        }
+
+        var wanted = codes.Distinct(StringComparer.Ordinal).ToArray();
+        var found = await db.Products.AsNoTracking().Where(product => wanted.Contains(product.Code)).ToListAsync(cancellationToken);
+        return found.ToDictionary(product => product.Code, Info, StringComparer.Ordinal);
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(
@@ -97,4 +117,15 @@ internal sealed class ProductQuery(CatalogDbContext db) : IProductQuery
             .Select(product => new ProductSearchHit(product.Id.Value, product.Code, product.Name, product.IsActive, product.DeletionMarked))
             .ToListAsync(cancellationToken);
     }
+
+    private static ProductInfo Info(Product product) =>
+        new(
+            product.Id.Value,
+            product.Name,
+            product.Kind == ProductKind.Service ? ProductKinds.Service : ProductKinds.Goods,
+            product.UnitCode,
+            product.VatRateCode,
+            // A product marked for deletion is not offered to a new document, as an inactive one is not.
+            product.IsActive && !product.DeletionMarked,
+            product.Code);
 }

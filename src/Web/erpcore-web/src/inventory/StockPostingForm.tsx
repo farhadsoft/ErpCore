@@ -33,6 +33,9 @@ import { useInventoryFailure } from './useInventoryFailure'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { Banner } from '../components/states'
+import { usePhone } from '../components/usePhone'
+import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 
 type LineDraft = {
   key: string
@@ -153,6 +156,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   // "Close" was pressed on a filled document: ask before it is dropped.
   const [leaving, setLeaving] = useState(false)
   const form = useRef<HTMLElement>(null)
+  // Nothing is chosen on a document that can no longer be posted (ERPCO-548).
+  const employee = useEmployeeChoice(end === null)
+  const phone = usePhone()
 
   const receipt = kind === 'receipt'
   const transfer = kind === 'transfer'
@@ -212,6 +218,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     sourceKey,
     // Only a date the user chose is sent: an untouched one is the server's today, also when midnight passed with the form open.
     ...(receipt && typedDate ? { documentDate: typedDate } : {}),
+    ...(employee.employeeId ? { employeeId: employee.employeeId } : {}),
   })
 
   /** The lines as the question before posting shows them. */
@@ -352,7 +359,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     } catch (cause) {
       if (cause instanceof ProblemError && cause.code === 'inventory.already_posted') {
         setEnd('recorded')
-      } else {
+      } else if (!employee.refused(cause)) {
         if (cause instanceof ProblemError && cause.code === 'inventory.opening_stock_moved') {
           // The server names every such line by its place in what was sent.
           setMoved(
@@ -436,6 +443,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
           <>
             {/* No "Save": the server keeps no draft of these documents yet (GH #772). */}
             <span className="document-primary">
+              {phone && <EmployeeBar choice={employee} warehouseId={warehouse.id} />}
               <FormButton text={text('form.action.postClose')} shortcut="postClose" primary busy={locked} onClick={() => ask('postClose')} />
             </span>
             <FormButton text={text('journal.action.post')} busy={locked} onClick={() => ask('post')} />
@@ -471,6 +479,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
         </p>
       )}
 
+      {!recorded && (
+        <EmployeeDialogs choice={employee} warehouseId={warehouse.id} place={warehouse.label || undefined} />
+      )}
       {leaving && <LeaveDialog onLeave={onClose} onStay={() => setLeaving(false)} />}
       {confirming && (
         <PostConfirm
@@ -479,6 +490,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
             [text('journal.column.date'), opening || chosenDate ? formatDate(opening ? asOf : chosenDate, format) : null],
             [text(transfer ? 'posting.from' : 'form.field.warehouse'), warehouse.label],
             [text('posting.to'), transfer ? target.label : null],
+            [text('employee.label'), employee.name],
           ]}
           lines={postedLines()}
           consequence={
@@ -647,6 +659,13 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                 activeOnly
                 onChange={(id, label) => setTarget({ id, label })}
               />
+            </label>
+          )}
+          {!phone && !recorded && <EmployeeSelect choice={employee} warehouseId={warehouse.id} />}
+          {answer?.employeeName && (
+            <label>
+              {text('employee.label')}
+              <input type="text" readOnly value={answer.employeeName} />
             </label>
           )}
         </div>

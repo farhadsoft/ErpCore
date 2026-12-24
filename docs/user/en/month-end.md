@@ -6,7 +6,7 @@ Check that the month's figures agree with each other before you pass them on. Th
 
 You need the **Accountant** or **Admin** role.
 
-**The books can be closed through a date.** **Settings > Company > Books closed until** (needs `identity.company.manage`) sets the last closed day; after that no goods receipt, stock posting, invoice, credit note, payment or ledger reversal can be dated on that day or earlier (see [Settings](settings.md#company)). Until you set a date, nothing locks a month, and a document dated inside the month can still be posted later. Run the checks again just before you pass the figures on, and before you close the month.
+**The books can be closed through a date.** **Settings > Company > Books closed until** (needs `identity.company.manage`) sets the last closed day; after that no goods receipt, stock posting, invoice, credit note, payment, refund, undo of either or ledger reversal can be dated on that day or earlier (see [Settings](settings.md#company)). Until you set a date, nothing locks a month, and a document dated inside the month can still be posted later. Run the checks again just before you pass the figures on, and before you close the month.
 
 In the examples the month is December: first day 1 December, last day 31 December.
 
@@ -37,13 +37,13 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 | 2 | **Reports > Receivables**, **As of** = last day, no customer: **Total** row, **Total** column | Account 211 | Period with no start, end = last day |
 | 3 | **Reports > Sales analysis**, **From** and **To** = the month, no customer or product: **Total**, **Net** | Account 601, credit minus debit (the screen shows it with a minus) | The month only |
 | 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
-| 5 | **Sales > Payment receipts**, period = the month: the **Cash** payments added up | Account 221, **Debit** | The month only |
-| 6 | The same list: the **Bank** payments added up | Account 223, **Debit** | The month only |
+| 5 | **Sales > Payment receipts**, period = the month: the **Cash** payments added up, without **Money returned** | Account 221, **Debit** | The month only |
+| 6 | The same list: the **Bank** and **Card** payments added up, without **Money returned** | Account 223, **Debit** | The month only |
 
 Notes:
 
 - Checks 1 and 2 read **Closing balance**. Checks 3 to 6 read **Turnover**.
-- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. In the file the method reads `cash` or `bank`.
+- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add only the rows with `payment` in the **Kind** column: a `refund` row is money given back, its amount is negative, and it stands in **Credit**, not in **Debit**. In the file the method reads `cash`, `card` or `bank`.
 - Account 531 grows with every goods receipt. Nothing clears it, because purchase invoices and supplier payments are not built. No report shows the same figure.
 - Account 701 is the cost of what was sold or issued. No report shows the same figure.
 - To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
@@ -86,7 +86,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 - Opening balances of accounts and manual journal entries.
 - A VAT report or return.
 - Purchases, supplier payments, cash and bank documents.
-- Changing or cancelling a recorded payment.
+- Editing a recorded payment. A wrong one is taken back with **Reverse** (Admin and Accountant): [Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake).
 - A download of the trial balance or the account card. Use **Print**.
 
 ## For developers

@@ -188,7 +188,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     // Nine delayed batches, each redrawing fifty rows: more than the default second on a busy machine.
     await waitFor(() => expect(screen.getByText('No inv-49')).toBeTruthy(), { timeout: 8000 })
     expect(bodyRows()).toHaveLength(50)
-    expect(cells(bodyRows()[0])).toEqual(['06.12.2026', 'No inv-0', 'Demo MMC', az['journal.method.cash'], '1 234,50 ₼'])
+    expect(cells(bodyRows()[0])).toEqual(['06.12.2026', 'No inv-0', 'Demo MMC', 'Ödəniş', 'Nağd', '1 234,50 ₼', '—'])
     expect(cells(bodyRows()[1]).slice(1, 3)).toEqual(['—', '—'])
     expect(api.asked('/api/sales/invoices/inv-50')).toHaveLength(0)
 
@@ -200,6 +200,39 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     const ids = payments.map((payment) => payment.invoiceId)
     expect(ids.map((id) => api.asked(`/api/sales/invoices/${id}`).length)).toEqual(ids.map(() => 1))
   }, 20_000)
+
+  it('says what each row is, how the money moved and who recorded it', async () => {
+    const row = (id: string, extra: object) =>
+      ({ id, invoiceId: 'inv', paymentDate: '2026-12-22', method: 'cash', amount: '59.00', currency: 'AZN', ...extra })
+    let mayReadNames = true
+    stubApi((url) => {
+      if (url.pathname === '/api/payments/payments')
+        return json([
+          row('r', { kind: 'refund', amount: '-59.00', createdBy: 'u-me' }),
+          row('c', { kind: 'payment', method: 'card', createdBy: 'u-other' }),
+          row('b', { method: 'bank', createdBy: null }),
+        ])
+      if (url.pathname === '/api/identity/members/names')
+        return mayReadNames ? json([{ userId: 'u-other', email: 'aysel@demo.example.com' }]) : json({ title: 'Forbidden' }, 403)
+      return json({ number: 'FV/1', buyerName: 'Demo MMC' })
+    })
+    const what = () => bodyRows().map((line) => cells(line).slice(3).map((text) => text?.replace('\u2212', '-')))
+
+    show(<PaymentsJournal userId="u-me" />)
+    await screen.findByText('aysel@demo.example.com')
+    expect(what()).toEqual([
+      ['Pul qaytarılması', 'Nağd', '-59,00 ₼', 'Siz'],
+      ['Ödəniş', 'Kart', '59,00 ₼', 'aysel@demo.example.com'],
+      ['Ödəniş', 'Bank', '59,00 ₼', '—'],
+    ])
+
+    // Without the right to read names a user still knows their own rows.
+    cleanup()
+    mayReadNames = false
+    show(<PaymentsJournal userId="u-me" />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    expect(what().map((line) => line[3])).toEqual(['Siz', '—', '—'])
+  })
 
   it('does not ask again for an invoice that was refused or is gone, but does after another failure (GH #245)', async () => {
     const payment = (invoiceId: string) => ({

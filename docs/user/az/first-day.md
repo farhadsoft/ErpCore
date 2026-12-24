@@ -1,6 +1,6 @@
 # ErpCore ilə ilk gün
 
-Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk keçirilmiş qaiməyə, ödənişə və borca qədər. Hər addım 22 dekabr 2026-da cari koddan qurulmuş demo quraşdırmada brauzerdə yoxlanılıb. Şəkillər azərbaycanca interfeysdəndir. Mağaza və adlar uydurmadır.
+Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaiməyə, ödənişə və borca qədər. Hər addım 22 dekabr 2026-da cari koddan qurulmuş demo quraşdırmada brauzerdə yoxlanılıb. Şəkillər azərbaycanca interfeysdəndir. Mağaza və adlar uydurmadır.
 
 **Kim edə bilər:** şirkəti yaradan şəxs. O, **Administrator** rolunu alır.
 
@@ -72,15 +72,15 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 2. **Anbar** seçin: adının bir hissəsini yazın və siyahıda üstünə klikləyin.
 3. Sətirdə **Məhsul** seçin. **Miqdar** (100) və **Vahidin maya dəyəri (ƏDV-siz)** (3) daxil edin.
 
-4. **Keçir** basın. "Sənəd keçirilsin?" sualına **Bəli** deyin.
+4. **Təsdiqlə** basın. "Sənəd təsdiqlənsin?" sualına **Bəli** deyin.
 
    ![Təsdiq](../img/first-day/09-post-confirm.png)
 
-   Keçirildikdən sonra forma belə görünür:
+   Təsdiqləndikdən sonra forma belə görünür:
 
    ![Mədaxil](../img/first-day/08-receipt.png)
 
-Mədaxilin qaralaması yoxdur. Keçirildikdən sonra dəyişdirmək olmur.
+Mədaxilin qaralaması yoxdur. Təsdiqləndikdən sonra dəyişdirmək olmur.
 
 > **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Onu bağlayan ekran yoxdur, çünki alış qaiməsi və təchizatçıya ödəniş hazır deyil. İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
 
@@ -101,19 +101,19 @@ Mədaxilin qaralaması yoxdur. Keçirildikdən sonra dəyişdirmək olmur.
 
    ![Qaralama qaimə](../img/first-day/11-invoice.png)
 
-5. **Keçir** basın və **Bəli** deyin. Qaimə nömrə alır. Səhv kredit qaiməsi ilə düzəldilir.
+5. **Təsdiqlə** basın və **Bəli** deyin. Qaimə nömrə alır. Səhv kredit qaiməsi ilə düzəldilir.
 
-   ![Keçirilmiş qaimə](../img/first-day/12-posted.png)
+   ![Təsdiqlənmiş qaimə](../img/first-day/12-posted.png)
 
 ## 9. Ödəniş
 
-1. Keçirilmiş qaimədə **Əsasında yarat**, sonra **Ödəniş qəbzi** seçin.
-2. **Üsul** (**Nağd** və ya **Bank**) seçin və məbləği (20) daxil edin.
+1. Təsdiqlənmiş qaimədə **Əsasında yarat**, sonra **Ödəniş qəbzi** seçin.
+2. **Üsul** (**Nağd**, **Kart** və ya **Bank**) seçin və məbləği (20) daxil edin.
 3. **Yadda saxla** basın.
 
    ![Ödəniş](../img/first-day/13-payment.png)
 
-> **Proqram hələ burada kömək etmir:** yadda saxlanmış ödənişi dəyişmək və ya ləğv etmək olmur. Məbləği əvvəlcə yoxlayın.
+> **Məbləği əvvəlcə yoxlayın:** yadda saxlanmış ödənişi dəyişmək olmur. Səhv ödənişi Administrator və Mühasib **Əks yazılış et** ilə geri götürə bilər ([Səhv daxil edilmiş yazılışın əks yazılışı](sales-documents.md#səhv-daxil-edilmiş-yazılışın-əks-yazılışı)). Onu **Pulu qaytar** ilə düzəltməyin: bu, alıcıya həqiqətən verilmiş pulu yazır.
 
 ## 10. Borcu harada görmək olar
 

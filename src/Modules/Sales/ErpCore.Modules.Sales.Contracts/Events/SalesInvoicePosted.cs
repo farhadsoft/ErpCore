@@ -4,7 +4,8 @@ namespace ErpCore.Modules.Sales.Contracts;
 
 /// <summary>
 /// Published in the same transaction that posted the invoice: the ledger posts the journal entry from this, so it carries the money
-/// per VAT rate, the cost of the goods the invoice moved, and the buyer. Every amount is positive; the credit note mirrors them.
+/// per VAT rate, the cost of the goods the invoice moved, and the buyer. The credit note mirrors them.
+/// Every amount is positive except <see cref="CostOfGoods"/>, which is negative when the goods left below a negative average cost.
 /// </summary>
 public sealed record SalesInvoicePosted(
     Guid InvoiceId,

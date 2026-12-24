@@ -74,7 +74,7 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 
 - Məhsul siyahıda görünür; kodu unikal olmalıdır.
 - **Kodu boş buraxmaq olar.** Saxlayanda şirkətin kod qaydasının (standart olaraq açıqdır) növbəti kodu verilir, sizin yazdığınız kod isə qalır. Qayda API ilə söndürülübsə (bax [API əlavəsi](api-appendix.md)), kod məcburidir. Saxlanmış məhsulun kodunu silmək olmaz. Anbar formasında kod hələ də tələb olunur. Fayldan yükləmədə hər sətrdə kod lazımdır.
-- **İşlənmiş məhsulun ölçü vahidi dəyişmir.** Məhsulda anbar hərəkəti, inventarizasiya sətri (qaralama da), açıq satış sifarişi sətri və ya keçirilmiş qaimə sətri olduqda o, işlənmiş sayılır. Eyni vahidlə saxlamaq olar. Vahidi azad etmək üçün məhsulu onu saxlayan qaralama inventarizasiyadan və ya açıq sifarişdən çıxarın. Əks halda yeni məhsul yaradın.
+- **İşlənmiş məhsulun ölçü vahidi dəyişmir.** Məhsulda anbar hərəkəti, inventarizasiya sətri (qaralama da), açıq satış sifarişi sətri və ya təsdiqlənmiş qaimə sətri olduqda o, işlənmiş sayılır. Eyni vahidlə saxlamaq olar. Vahidi azad etmək üçün məhsulu onu saxlayan qaralama inventarizasiyadan və ya açıq sifarişdən çıxarın. Əks halda yeni məhsul yaradın.
 - ƏDV dərəcəsi və ölçü vahidi yoxlanılır: səhv dəyər saxlanılmır, xəta sahənin yanında göstərilir.
 - Aktiv olmayan və ya silinməyə işarəli məhsul yeni satış sifarişinə və qaiməyə əlavə edilə bilməz. Yeni məhsul həmişə aktiv yaradılır.
 
@@ -85,7 +85,7 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 | `catalog.vat_rate_invalid` (400) | "ƏDV dərəcəsi yararsızdır." | Dərəcə ölkənin cədvəlində yoxdur. AZ: 18, 0, zw, np. |
 | `catalog.vat_rate_disabled` | "Şirkət bu ƏDV dərəcəsini tətbiq etmir; başqasını seçin və ya onu aktivləşdirin." | Dərəcə **Tənzimləmələr > Şirkət**, **Vergi** tabında bağlanıb. |
 | `catalog.unit_invalid` (400) | "Ölçü vahidi yararsızdır." | Vahid siyahıdan seçilməyib. |
-| `catalog.unit_in_use` (400) | "Bu məhsul anbar hərəkətlərində, inventarizasiyalarda, sifarişlərdə və ya təsdiq edilmiş sənədlərdə var, ona görə ölçü vahidi dəyişdirilə bilməz. Yalnız qaralama inventarizasiyada və ya açıq sifarişdədirsə, onu oradan silin; əks halda yeni vahid üçün yeni məhsul yaradın." | İşlənmiş məhsulun vahidi dəyişmir. Məhsulu onu saxlayan qaralama inventarizasiyadan və ya açıq sifarişdən çıxarın, ya da yeni məhsul yaradın. |
+| `catalog.unit_in_use` (400) | "Bu məhsul anbar hərəkətlərində, inventarizasiyalarda, sifarişlərdə və ya təsdiqlənmiş sənədlərdə var, ona görə ölçü vahidi dəyişdirilə bilməz. Yalnız qaralama inventarizasiyada və ya açıq sifarişdədirsə, onu oradan silin; əks halda yeni vahid üçün yeni məhsul yaradın." | İşlənmiş məhsulun vahidi dəyişmir. Məhsulu onu saxlayan qaralama inventarizasiyadan və ya açıq sifarişdən çıxarın, ya da yeni məhsul yaradın. |
 | `numbering.code_series_disabled` (422) | "Burada kod avtomatik verilmir; kodu özünüz yazın." | Kod boş buraxılıb, amma şirkətin kod qaydası söndürülüb. Kodu yazın. |
 | `numbering.series_busy` (409) | "Bu kataloqdan indi başqa bir yadda saxlama kod götürür; yenidən cəhd edin." | Başqa saxlama eyni anda kod götürürdü. Yenidən saxlayın. |
 | `catalog.code_series_exhausted` (409) | "Növbəti kodların hamısı tutulub; kodu özünüz yazın və ya başlanğıc nömrənin, yaxud rəqəmlərin sayının artırılmasını xahiş edin." | Qaydada boş kod qalmayıb. Qaydanı dəyişin və ya kodu yazın. |

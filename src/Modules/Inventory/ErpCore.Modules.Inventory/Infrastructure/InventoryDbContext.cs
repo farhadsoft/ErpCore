@@ -25,6 +25,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<StockCountLine> CountLines => Set<StockCountLine>();
 
+    public DbSet<StockState> States => Set<StockState>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Warehouse>(warehouse =>
@@ -140,6 +142,21 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             line.HasOne<StockCount>().WithMany().HasForeignKey(entity => entity.StockCountId);
             line.HasIndex(entity => entity.StockCountId)
                 .HasDatabaseName("ix_stock_count_lines_count");
+        });
+
+        modelBuilder.Entity<StockState>(state =>
+        {
+            // New's id is the company's id (StockStateId.BuiltInNew): whoever writes its row, it stays sellable, active and New.
+            state.ToTable("stock_states", table => table.HasCheckConstraint(
+                "ck_stock_states_new_fixed",
+                "id <> tenant_id OR (can_be_sold AND is_active AND normalized_name = 'NEW')"));
+            state.HasKey(entity => entity.Id);
+            state.Property(entity => entity.Name).HasMaxLength(StockState.MaxNameLength).IsRequired();
+            state.Property(entity => entity.NormalizedName).HasMaxLength(StockState.MaxNameLength).IsRequired();
+            state.Property(entity => entity.Version).IsConcurrencyToken();
+            state.HasIndex(entity => new { entity.TenantId, entity.NormalizedName })
+                .IsUnique()
+                .HasDatabaseName("ux_stock_states_tenant_name");
         });
         modelBuilder.MapIdempotencyKeys("idempotency_keys");
     }

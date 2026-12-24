@@ -14,8 +14,8 @@ internal readonly record struct PaymentId(Guid Value) : IStronglyTypedId, ICompa
 }
 
 /// <summary>
-/// One payment against one invoice: cash or bank in, receivables down. It is a financial record, so the table is append-only and a
-/// mistake is corrected by a later counter-entry rather than an edit.
+/// One payment against one invoice: cash, card or bank in, receivables down. It is a financial record, so the table is append-only and a
+/// mistake is corrected by a later counter-entry rather than an edit: a second row that names this one and carries the amount negative.
 /// </summary>
 internal sealed class Payment : ITenantOwned
 {
@@ -37,6 +37,19 @@ internal sealed class Payment : ITenantOwned
 
     public string Currency { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The till: the shop that took the money, which is not always the invoice's shop. A bank payment keeps the invoice's. Null for a
+    /// company without a warehouse, and for a payment recorded before the till was kept.
+    /// </summary>
+    public Guid? WarehouseId { get; private set; }
+
+    /// <summary>The payment this row takes back; null on a payment. The database holds the two rows to one invoice, currency, method and amount.</summary>
+    public PaymentId? ReversesPaymentId { get; private set; }
+
+    /// <summary>Why the payment was taken back. Free text that may name a person, so the audit trail stores no copy of it.</summary>
+    [Sensitive]
+    public string? Reason { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public Guid? CreatedBy { get; private set; }
@@ -48,6 +61,7 @@ internal sealed class Payment : ITenantOwned
         string method,
         decimal amount,
         Currency currency,
+        Guid? warehouseId,
         DateTimeOffset now,
         Guid? createdBy) => new()
     {
@@ -58,7 +72,25 @@ internal sealed class Payment : ITenantOwned
         Method = method,
         Amount = amount,
         Currency = currency.Code,
+        WarehouseId = warehouseId,
         CreatedAt = now,
         CreatedBy = createdBy,
+    };
+
+    /// <summary>The row that takes this payment back: the same invoice, method, currency and till, and exactly the opposite amount.</summary>
+    public Payment Reverse(DateOnly date, string reason, DateTimeOffset now, Guid reversedBy) => new()
+    {
+        Id = PaymentId.New(),
+        TenantId = TenantId,
+        InvoiceId = InvoiceId,
+        PaymentDate = date,
+        Method = Method,
+        Amount = -Amount,
+        Currency = Currency,
+        WarehouseId = WarehouseId,
+        ReversesPaymentId = Id,
+        Reason = reason,
+        CreatedAt = now,
+        CreatedBy = reversedBy,
     };
 }

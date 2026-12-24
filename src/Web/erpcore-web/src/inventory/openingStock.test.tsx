@@ -108,6 +108,8 @@ const cancelled = {
 type Sent = { path: string; body: unknown; key: string | null }
 let sent: Sent[] = []
 let document_: object = posted
+// Null: the list is not stubbed, so the forms name nobody and ask for no name.
+let people: object[] | null = null
 let answer: (path: string) => Response
 
 beforeEach(() => {
@@ -115,6 +117,8 @@ beforeEach(() => {
   auth.permissions = ['*']
   sent = []
   document_ = posted
+  people = null
+  localStorage.clear()
   answer = () => json(200, { number: 'IQ/2026/0001', documentDate: '2025-03-01', movements: [] })
   vi.stubGlobal(
     'fetch',
@@ -129,6 +133,7 @@ beforeEach(() => {
         return answer(pathname)
       }
       if (pathname === '/api/identity/company') return json(200, { baseCurrency: 'AZN' })
+      if (pathname === '/api/identity/employees') return people ? json(200, people) : json(404, { title: 'Not stubbed' })
       if (pathname === '/api/identity/company/calendar') return json(200, { today: TODAY })
       if (pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
       if (pathname === '/api/inventory/documents/d-1') return json(200, document_)
@@ -334,6 +339,46 @@ describe('opening stock journal and document', () => {
     const movements = plain(within(screen.getByRole('dialog')).getByRole('table'))
     expect(movements).toContain(az['journal.movement.opening'])
     expect(movements).toContain(az['journal.movement.openingCancel'])
+  })
+
+  const person = (id: string, name: string, userId: string | null, isActive = true) => ({ id, name, warehouseId: 'w-1', userId, isActive })
+  const confirmCancel = async (name: string) => {
+    fireEvent.click(cancelButton()!)
+    const question = within(screen.getByRole('alertdialog'))
+    await question.findByText(name)
+    fireEvent.click(question.getByRole('button', { name: az['openingStock.cancel'] }))
+  }
+
+  it('asks about and sends the name of who takes it back', async () => {
+    people = [person('e-1', 'Aysel Məmmədova', 'u-1')]
+    answer = () => json(200, cancelled)
+    await openFirst()
+    await confirmCancel('Aysel Məmmədova')
+
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].body).toEqual({ employeeId: 'e-1' })
+  })
+
+  it('opens the list when the name is refused, and takes it back under the one chosen there', async () => {
+    const orxan = person('e-2', 'Orxan Quliyev', null)
+    people = [person('e-1', 'Aysel Məmmədova', 'u-1'), orxan]
+    // Switched off after the list was read: the server knows first.
+    answer = () => {
+      if (sent.length > 1) return json(200, cancelled)
+      people = [person('e-1', 'Aysel Məmmədova', 'u-1', false), orxan]
+      return json(409, { title: 'Switched off', code: 'identity.employee_inactive' })
+    }
+    await openFirst()
+    await confirmCancel('Aysel Məmmədova')
+
+    const list = within(await screen.findByRole('dialog'))
+    expect(list.getByRole('alert').textContent).toContain('Aysel Məmmədova')
+    await waitFor(() => expect(list.queryByRole('button', { name: 'Aysel Məmmədova' })).toBeNull())
+    fireEvent.click(list.getByRole('button', { name: 'Orxan Quliyev' }))
+    await confirmCancel('Orxan Quliyev')
+
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1].body).toEqual({ employeeId: 'e-2' })
   })
 
   it('names the products that moved since, and stays posted', async () => {

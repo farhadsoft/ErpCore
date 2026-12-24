@@ -5,6 +5,7 @@ import az from '../locales/az.json'
 import type { RecordSummary } from '../metadata/references'
 import { resetUnsavedChanges } from '../unsaved'
 import { CountForm } from './CountForm'
+import { isEmployeeList, OWN_EMPLOYEES } from '../employees/testing'
 
 /* GH #990: a reopened count names its lines only once the products are read, so Yes waits for that. */
 
@@ -34,7 +35,10 @@ beforeEach(() => {
   resetUnsavedChanges()
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => json(String(input).includes('/counts/') ? stored : [])),
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (isEmployeeList(input)) return json(OWN_EMPLOYEES)
+      return json(String(input).includes('/counts/') ? stored : [])
+    }),
   )
 })
 

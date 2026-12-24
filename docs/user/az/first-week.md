@@ -12,7 +12,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 ### Bazar ertəsindən əvvəl (bir dəfə)
 
-1. **Tənzimləmələr > Şirkət**, **Vergi**: **ƏDV-yə cəlb olunmayan** əsasdır. **Şirkət** bölməsində **VÖEN**-i yazın və yadda saxlayın. VÖEN olmadan satış keçirilmir.
+1. **Tənzimləmələr > Şirkət**, **Vergi**: **ƏDV-yə cəlb olunmayan** əsasdır. **Şirkət** bölməsində **VÖEN**-i yazın və yadda saxlayın. VÖEN olmadan satış təsdiqlənmir.
 
    ![1-ci addım](../img/first-week/0208-01-vergi.png)
 
@@ -52,11 +52,11 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![1-ci addım](../img/first-week/0208-11-medaxil.png)
 
-2. **Qəsdən səhv:** Çayın miqdarını 0 edin, **Keçir və bağla**. Sənəd keçirilmir.
+2. **Qəsdən səhv:** Çayın miqdarını 0 edin, **Təsdiqlə və bağla**. Sənəd təsdiqlənmir.
 
    ![2-ci addım](../img/first-week/0208-12-medaxil-sehv.png)
 
-3. Miqdarı 20 edin, **Keçir və bağla**. Pəncərədə **Cəmi maya dəyəri** 310,00 ₼ olmalıdır. **Bəli**. Sənəd MD nömrəsi alır.
+3. Miqdarı 20 edin, **Təsdiqlə və bağla**. Pəncərədə **Cəmi maya dəyəri** 310,00 ₼ olmalıdır. **Bəli**. Sənəd MD nömrəsi alır.
 
    ![3-ci addım](../img/first-week/0208-13-medaxil-tesdiq.png)
 
@@ -72,15 +72,15 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![1-ci addım](../img/first-week/0209-01-satis.png)
 
-2. **Keçir**, **Bəli**. Sonra **Əsasında yarat > Ödəniş qəbzi**. **Üsul**: **Nağd** seçin (əvvəlcədən **Bank** durur). **Məbləğ** 70. **Yadda saxla**.
+2. **Təsdiqlə**, **Bəli**. Sonra **Əsasında yarat > Ödəniş qəbzi**. **Üsul**: **Nağd** seçin (əvvəlcədən **Bank** durur). **Məbləğ** 70. **Yadda saxla**.
 
    ![2-ci addım](../img/first-week/0209-02-odenis.png)
 
    ![2-ci addım](../img/first-week/0209-03-odenis-alindi.png)
 
-Qalıqlar düz gəlsin deyə ikinci satışı da keçirin: Şəkər 5 × 8 (şəkli yoxdur). Kartla ödəniş hələ proqramda yoxdur, ona görə onu ödənişsiz qoyun.
+Qalıqlar düz gəlsin deyə ikinci satışı da təsdiqləyin: Şəkər 5 × 8 (şəkli yoxdur). Onu ödənişsiz qoyun. (Kartla ödənişi necə qeyd etmək: [Ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək).)
 
-3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15, **Keçir**, **Bəli**. Anbarda 8 ədəd var, sənəd keçirilmir.
+3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15, **Təsdiqlə**, **Bəli**. Anbarda 8 ədəd var, sənəd təsdiqlənmir.
 
    ![3-ci addım](../img/first-week/0209-04-anbarda-catmir.png)
 
@@ -90,11 +90,11 @@ Qalıqlar düz gəlsin deyə ikinci satışı da keçirin: Şəkər 5 × 8 (şə
 
 ## 10 fevral, çərşənbə: satış və qaytarma
 
-1. Satış: Çay 2 × 10, keçirin, ödəniş **Nağd** 20. Sənədin altında **Tam ödənilib** yazılır.
+1. Satış: Çay 2 × 10, təsdiqləyin, ödəniş **Nağd** 20. Sənədin altında **Tam ödənilib** yazılır.
 
    ![1-ci addım](../img/first-week/0210-01-tam-odenilib.png)
 
-2. 9 fevralın 70 manatlıq qaiməsini açın: **Əsasında yarat > Qaytarma (kredit qaiməsi)**. Çay, **Qaytarılan miqdar** 1. **Yadda saxla**, **Keçir**, **Bəli**. Qaytarma KOR nömrəsi alır.
+2. 9 fevralın 70 manatlıq qaiməsini açın: **Əsasında yarat > Qaytarma (kredit qaiməsi)**. Çay, **Qaytarılan miqdar** 1. **Yadda saxla**, **Təsdiqlə**, **Bəli**. Qaytarma KOR nömrəsi alır.
 
    ![2-ci addım](../img/first-week/0210-02-qaytarma.png)
 
@@ -108,19 +108,19 @@ Qalıqlar düz gəlsin deyə ikinci satışı da keçirin: Şəkər 5 × 8 (şə
 
    ![4-ci addım](../img/first-week/0210-05-qaliqlar.png)
 
-Pulun alıcıya qaytarılması və günün yekunu hələ proqramda yoxdur.
+Bu addımlarda 10 manat geri qaytarılmır. Necə qaytarılır: [Alıcıya pul qaytarmaq](sales-documents.md#alıcıya-pul-qaytarmaq). Bir günün pulu: [Günün yekunu](sales-documents.md#günün-yekunu).
 
 ## 13 fevral, şənbə: son satış və say
 
-1. Satış: Qəhvə 1 × 15, keçirin, ödəniş **Nağd** 15. **Tam ödənilib**.
+1. Satış: Qəhvə 1 × 15, təsdiqləyin, ödəniş **Nağd** 15. **Tam ödənilib**.
 
    ![1-ci addım](../img/first-week/0213-01-satis.png)
 
-2. **Anbar > İnventarizasiya > Yarat**, Mağaza 1. **Faktiki miqdar**: Çay 15, Qəhvə 7, Şəkər 14. **Qəsdən səhv:** Şəkərə -1 yazın, **Keçir**. Sənəd keçirilmir.
+2. **Anbar > İnventarizasiya > Yarat**, Mağaza 1. **Faktiki miqdar**: Çay 15, Qəhvə 7, Şəkər 14. **Qəsdən səhv:** Şəkərə -1 yazın, **Təsdiqlə**. Sənəd təsdiqlənmir.
 
    ![2-ci addım](../img/first-week/0213-02-say-sehv.png)
 
-3. 14 yazın, **Keçir**, **Bəli**. Şəkər: **Uçot üzrə** 15, **Fərq** −1. Çay və Qəhvə: **Fərq** 0.
+3. 14 yazın, **Təsdiqlə**, **Bəli**. Şəkər: **Uçot üzrə** 15, **Fərq** −1. Çay və Qəhvə: **Fərq** 0.
 
    ![3-ci addım](../img/first-week/0213-03-say.png)
 
@@ -128,16 +128,15 @@ Pulun alıcıya qaytarılması və günün yekunu hələ proqramda yoxdur.
 
    ![4-ci addım](../img/first-week/0213-04-qaliqlar.png)
 
-Günün yekunu və kassa ekranları hələ proqramda yoxdur.
+Bir günün pulu [Günün yekunu](sales-documents.md#günün-yekunu) tabındadır. Kassa ekranları hələ proqramda yoxdur.
 
 ## Hələ ekranı olmayan günlər
 
-23 dekabr 2026-da `main`-də bu günlərin addımları yoxdur, ona görə sınaqda onları keçin:
+Bu günlərin addımlarının hələ ekranı yoxdur, ona görə sınaqda onları keçin:
 
 - **11 fevral, təchizatçıya ödəniş:** **Kimə borcluyuq** və təchizatçıya ödəniş ekranları.
-- **12 fevral, xərc:** **Pul vəsaitləri** (xərc, kassa) və **Günün yekunu** ekranları.
+- **12 fevral, xərc:** **Pul vəsaitləri** (xərc, kassa) ekranları.
 - **14 fevral, hesabatlar:** **Məhsul üzrə satış**, **Məhsul üzrə gəlir**, **Seçilmiş qiymətlə qalıq**.
-- Kartla ödəniş və pulun alıcıya qaytarılması da hələ yoxdur.
 
 Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-on-screen.md).
 

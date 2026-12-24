@@ -46,6 +46,8 @@ import { ALL_TIME, type PeriodChoice } from './period'
 import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
 import { useMemberNames } from './useMemberNames'
 import { useWindowState } from '../components/windowContext'
+import { EmployeeDialogs } from '../employees/EmployeePicker'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { usePeriodRange } from '../today'
 
 type Props = {
@@ -143,6 +145,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   // Only a row on screen can be acted on: a filtered-out one is not selected.
   const selected = rows.find((row) => row.id === selectedId) ?? null
   const confirmRow = selected && selected.id === confirmId ? selected : null
+  // A post from the list names the employee a new document would: the question says who (ERPCO-548).
+  const employee = useEmployeeChoice(confirmRow !== null)
   const filtered = range.from !== null || range.to !== null || needle !== '' || status !== '' || warehouseId !== '' || customer.id !== ''
 
   /** Selecting another row drops a pending post confirmation. */
@@ -206,11 +210,13 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
     setActionError(null)
     setRefusal(null)
     markBusy(row.id, true)
+    const { employeeId } = employee
     try {
-      await postKeys.run(row.id, (key) => postInvoice(row.id, key))
+      await postKeys.run(`${row.id}:${employeeId ?? ''}`, (key) => postInvoice(row.id, key, employeeId))
       reload()
     } catch (cause) {
-      setRefusal(postRefusal(intl, failure, cause, draftOf(read)).said)
+      // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
+      if (!employee.refused(cause)) setRefusal(postRefusal(intl, failure, cause, draftOf(read)).said)
     } finally {
       markBusy(row.id, false)
     }
@@ -280,6 +286,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         )
       case 'comment':
         return row.comment ? <CommentText text={row.comment} /> : missing
+      case 'employee':
+        return row.employeeName || missing
       case 'responsible':
         return (row.createdBy && members.get(row.createdBy)) || missing
       default:
@@ -394,11 +402,14 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
           details={[
             ...factsOf(confirmRow).slice(0, -1),
             [intl.formatMessage(message('form.field.warehouse')), confirmRow.warehouseId && warehouses.get(confirmRow.warehouseId)],
+            [intl.formatMessage(message('employee.label')), employee.name],
           ]}
           onCancel={() => setConfirmId(null)}
           onConfirm={(read) => void post(confirmRow, read)}
         />
       )}
+      {/* Only the refused name's list: the own-name question must not cover the question before a post. */}
+      {employee.list && <EmployeeDialogs choice={employee} />}
       {refusal && (
         <ConfirmDialog
           title={intl.formatMessage(message('dialog.error'))}

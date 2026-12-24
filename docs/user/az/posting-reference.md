@@ -9,9 +9,9 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 ## İlk sənəddən əvvəl
 
 - Plan şirkətin ilk yazılışında, şirkətin ölkəsinə görə yüklənir. Əvvəl əlavə etdiyiniz hesablar saxlanılır ([hesablar planı](chart-of-accounts.md#hesab-əlavə-etmək)).
-- Hesab adları Maliyyə Nazirliyinin 09.12.2019 tarixli Q-15 qaydalarında olduğu kimi azərbaycanca saxlanılır, ona görə bütün ekranlarda azərbaycanca görünür. İngiliscə ad almış şirkətdə adlar növbəti postlamada bir dəfə dəyişdirilir; yeni postlama olana qədər ingiliscə qalır.
+- Hesab adları Maliyyə Nazirliyinin 09.12.2019 tarixli Q-15 qaydalarında olduğu kimi azərbaycanca saxlanılır, ona görə bütün ekranlarda azərbaycanca görünür. İngiliscə ad almış şirkətdə adlar növbəti jurnala yazılışda bir dəfə dəyişdirilir; yeni yazılış olana qədər ingiliscə qalır.
 - Yazılış şirkətin əsas valyutasında aparılır. Başqa valyutadakı sənəd rədd edilir.
-- Yazılış sənədlə eyni anda deyil, bir az sonra yaranır. Rədd edilən yazılış **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür. Sənəd keçirilmiş qalır. Səbəb aradan qaldırıldıqdan sonra təkrar cəhd yalnız API ilədir: `POST /api/ledger/posting-failures/{id}/retry`.
+- Yazılış sənədlə eyni anda deyil, bir az sonra yaranır. Rədd edilən yazılış **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür. Sənəd təsdiqlənmiş qalır. Səbəb aradan qaldırıldıqdan sonra təkrar cəhd yalnız API ilədir: `POST /api/ledger/posting-failures/{id}/retry`.
 
 ## Hesablar
 
@@ -33,17 +33,17 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 
 ## Satış qaiməsi
 
-Tarix: qaimənin **verilmə tarixi**. Təsvir (yeni yazılışlar): Azərbaycan şirkəti üçün `Satış qaiməsi {nömrə}`, digər ölkələrdə `Sales invoice {nömrə}`. Əvvəl keçirilmiş yazılışlar öz mətnini saxlayır.
+Tarix: qaimənin **verilmə tarixi**. Təsvir (yeni yazılışlar): Azərbaycan şirkəti üçün `Satış qaiməsi {nömrə}`, digər ölkələrdə `Sales invoice {nömrə}`. Artıq jurnalda olan yazılışlar öz mətnini saxlayır.
 
 | Debet | Kredit | Məbləğ |
 |---|---|---|
 | 211 | | Yekun məbləğ |
 | | 601 | Endirimdən sonra ƏDV-siz cəmi (mal və xidmət) |
 | | 521 | ƏDV. ƏDV sıfırdırsa sətir olmur |
-| 701 | | Buraxılan malın maya dəyəri (keçirilmə anındakı orta maya) |
+| 701 | | Buraxılan malın maya dəyəri (təsdiqlənmə anındakı orta maya) |
 | | 205 | Eyni maya dəyəri |
 
-Maya sətirləri yalnız maya dəyəri sıfırdan böyük olan mallar üçün yaranır. Xidmətlərdə yoxdur. Eyni hesab və tərəf üzrə sətirlər toplanır.
+Maya sətirləri yalnız maya dəyəri sıfır olmayan mallar üçün yaranır. Maya dəyəri sıfırdan kiçik olduqda (buna mənfi qalıq və ya yuvarlaqlaşdırma səbəb ola bilər) iki maya sətri əks tərəflərə yazılır; mədaxil və məxaric üçün də belədir. Xidmətlərdə yoxdur. Eyni hesab və tərəf üzrə sətirlər toplanır.
 
 Nümunə (uydurma rəqəmlər): 100 AZN qiymətlə 10 vahid, üstəgəl 18% ƏDV, orta maya vahidə 60 AZN. Dt 211 1 180; Kt 601 1 000; Kt 521 180; Dt 701 600; Kt 205 600.
 
@@ -63,18 +63,18 @@ Qiymət dəyişikliyi üzrə kredit qaiməsi anbarı hərəkət etdirmir, ona g�
 
 ## Ödəniş
 
-Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə nömrəsi} (nağd)` və ya `(bank)`, digər ölkələrdə `Payment, invoice {qaimə nömrəsi} (cash)` və ya `(bank)`. Qaimə nömrəsi oxuna bilmirsə, mətn onsuz yazılır: `Ödəniş (nağd)` / `Payment (cash)`. Ödənişin daxili identifikatoru artıq yazılmır.
+Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə nömrəsi} (nağd)`, `(kart)` və ya `(bank)`, digər ölkələrdə `Payment, invoice {qaimə nömrəsi} (cash)`, `(card)` və ya `(bank)`. Alıcıya qaytarılmış pul eyni qayda ilə yazılır: `Pul qaytarılması, qaimə {qaimə nömrəsi} (nağd)` / `Money returned, invoice {qaimə nömrəsi} (cash)`. Geri alınmış ödənişin və ya qaytarmanın yazılışı `Storno: {köhnə mətn}` / `Reversal: {köhnə mətn}` olur (köhnə mətn daxili identifikator idisə, yalnız `Storno` / `Reversal`). Qaimə nömrəsi oxuna bilmirsə, mətn onsuz yazılır: `Ödəniş (nağd)` / `Payment (cash)`. Ödənişin daxili identifikatoru artıq yazılmır.
 
 | Üsul | Debet | Kredit | Məbləğ |
 |---|---|---|---|
 | **Nağd** | 221 | 211 | Ödənilən məbləğ |
 | **Bank** | 223 | 211 | Ödənilən məbləğ |
 
-Ödəniş bir keçirilmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödənişi dəyişmək və ya ləğv etmək üçün ekran və ya API yoxdur.
+Ödəniş bir təsdiqlənmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin əks yazılışı **Satış > Ödəniş qəbzləri** siyahısında **Əks yazılış et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da əks yazılışı eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
 
 ## Əl ilə anbar mədaxili və məxarici
 
-Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: məxaric **keçirdiyiniz** günü alır (şirkətinizin saat qurşağı üzrə), onu seçmək olmur. Mədaxil formadakı **Tarix**i alır: əvvəlki gün seçməsəniz, bu gün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)). Təsvir: Azərbaycanda `Mal mədaxili` və ya `Mal məxarici`, digər ölkələrdə `Stock receipt` və ya `Stock issue`; hər sətir üçün ayrıca yazılış.
+Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: məxaric **təsdiqlədiyiniz** günü alır (şirkətinizin saat qurşağı üzrə), onu seçmək olmur. Mədaxil formadakı **Tarix**i alır: əvvəlki gün seçməsəniz, bu gün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)). Təsvir: Azərbaycanda `Mal mədaxili` və ya `Mal məxarici`, digər ölkələrdə `Stock receipt` və ya `Stock issue`; hər sətir üçün ayrıca yazılış.
 
 | Sənəd | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -87,7 +87,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 
 ## İnventarizasiya
 
-**Anbar > İnventarizasiya**, inventarizasiya keçiriləndə. Fərqi olan hər sətir üçün bir yazılış. Tarix: inventarizasiyanın keçirildiyi gün, şirkətinizin saat qurşağı üzrə. Təsvir: Azərbaycanda `İnventarizasiya: artıq` və ya `İnventarizasiya: əskik`, digər ölkələrdə `Stock count surplus` və ya `Stock count shortage`.
+**Anbar > İnventarizasiya**, inventarizasiya təsdiqlənəndə. Fərqi olan hər sətir üçün bir yazılış. Tarix: inventarizasiyanın təsdiqləndiyi gün, şirkətinizin saat qurşağı üzrə. Təsvir: Azərbaycanda `İnventarizasiya: artıq` və ya `İnventarizasiya: əskik`, digər ölkələrdə `Stock count surplus` və ya `Stock count shortage`.
 
 | Fərq | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -97,35 +97,36 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - Tərəf anbar **dəyərinin** dəyişməsinə görə seçilir. Mənfi qalığa icazə veriləndə inventarizasiya miqdarı azalda, dəyəri isə artıra bilər.
 - Maya dəyəri 0 olan sətir yazılış yaratmır.
 - İlkin qalığı daxil etmək üçün inventarizasiyadan istifadə etməyin: artıq qalan hissə gəlirə yazılır.
-- Bu imkan əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar jurnala heç vaxt yazılmır.
+- Bu imkan əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar jurnala heç vaxt yazılmır.
 - Hesablar planı artıq olan şirkətə iki yeni hesab əlavə olunmur. Administrator onları yaradıb iki rolu təyin edənə qədər hər inventarizasiya sətri **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür ([addımlar, ingiliscə](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). Başqa səbəbdən rədd edilən inventarizasiya da həmin siyahıda görünür.
-- Yeniləmədən sonra keçirilmiş inventarizasiya «jurnalda yoxdur» rəqəmində qalırsa və siyahıda heç nə yoxdursa, administratora deyin: səbəb server jurnalındadır (log).
+- Yeniləmədən sonra təsdiqlənmiş inventarizasiya «jurnalda yoxdur» rəqəmində qalırsa və siyahıda heç nə yoxdursa, administratora deyin: səbəb server jurnalındadır (log).
 
 ## İlkin qalıq
 
-İlkin qalıq (`opening-stock.md`) hər sətir üçün bir yazılış yaradır, tarixi `asOf` tarixidir: debet 205 (Ukrayna: 281), kredit 000. Sətrin məbləği miqdar × vahid maya. 000 hesabı mövcud hesablar planına ilk ilkin qalıqda əlavə olunur. Yalnız AZ və UA şirkətləri keçirə bilər. Mənbə: `PostingRules.cs`, `ledger.opening_not_reversible`.
+İlkin qalıq (`opening-stock.md`) hər sətir üçün bir yazılış yaradır, tarixi `asOf` tarixidir: debet 205 (Ukrayna: 281), kredit 000. Sətrin məbləği miqdar × vahid maya. 000 hesabı mövcud hesablar planına ilk ilkin qalıqda əlavə olunur. Yalnız AZ və UA şirkətləri təsdiqləyə bilər. Mənbə: `PostingRules.cs`, `ledger.opening_not_reversible`.
 
 ## Əks yazılış
 
 - Yalnız API ilə: `POST /api/ledger/entries/{id}/reverse`, gövdə `{ "date": "yyyy-MM-dd" }`, `ledger.manage` icazəsi.
-- **Verdiyiniz tarixlə** yeni yazılış yaranır: eyni hesablar və məbləğlər, debet və kredit yerləri dəyişmiş. Təsvir: Azərbaycanda `Storno: {köhnə mətn}`, digər ölkələrdə `Reversal: {köhnə mətn}` (ən çoxu 200 simvol). Köhnə mətn yalnız daxili identifikator idisə (köhnə ödəniş yazılışı və ya köhnə əks yazılış), mətn sadəcə `Storno` / `Reversal` olur. İlkin yazılış qalır.
+- **Verdiyiniz tarixlə** yeni yazılış yaranır: eyni hesablar və məbləğlər, debet və kredit yerləri dəyişmiş. Təsvir: Azərbaycanda `Storno: {köhnə mətn}`, digər ölkələrdə `Reversal: {köhnə mətn}` (ən çoxu 200 simvol). Köhnə mətn yalnız daxili identifikator idisə (köhnə əks yazılış), mətn sadəcə `Storno` / `Reversal` olur. İlkin yazılış qalır.
 - İlkin qalıq yazılışı əl ilə əks yazılışla geri qaytarılmır (`409 ledger.opening_not_reversible`). Əvəzinə ilkin qalıq sənədini ləğv edin.
 - Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
 - Server tarixi ilkin yazılışın tarixi ilə tutuşdurmur.
-- **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi keçirilmiş, ödəniş qeydə alınmış qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
+- Ödənişin, pul qaytarmanın və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin və ya qaytarmanın özünü geri alın.
+- **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi təsdiqlənmiş qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
 - Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər birinə ayrıca əks yazılış edilir.
 
 ## Yazılış yaratmayanlar
 
 - **Anbarlar arası yerdəyişmə.** Yazılış yoxdur.
-- **Müştəri sifarişləri** və keçirilməmiş qaralamalar.
+- **Müştəri sifarişləri** və təsdiqlənməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
 - Kassa və bank sənədləri hazırlanmayıb, ona görə menyuda hələ **Pul vəsaitləri** bölməsi yoxdur. Müştəri ödənişi qaimədən qeyd edilir.
 - **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Malların ilkin qalığının öz sənədi var: [İlkin qalıqlar](opening-stock.md).
 
 ## Harada yoxlamaq olar
 
-- Keçirilmiş qaimə və ya kredit qaiməsi: **Hərəkətlər** basın və **Mühasibat yazılışları** bölməsinə baxın. Ödənişlər orada göstərilmir.
+- Təsdiqlənmiş qaimə və ya kredit qaiməsi: **Hərəkətlər** basın və **Mühasibat yazılışları** bölməsinə baxın. Ödənişlər orada göstərilmir.
 - **Hesabatlar > Hesab kartı** və **Hesabatlar > Dövriyyə-qalıq cədvəli** (`ledger.read`).
 
 ## Tərtibatçılar üçün

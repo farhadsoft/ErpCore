@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Http;
 using ErpCore.Modules.Metadata.Application;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Authorization;
@@ -111,7 +112,7 @@ internal static class RecordEndpoints
                     ? Results.Created($"/api/metadata/records/{entity}/{result.Value.Id}", View(result.Value))
                     : MetadataProblems.Failure(result.Error!);
             })
-            .LimitBody(BodyLimit)
+            .LimitBody(BodyLimit, MetadataProblems.Failure)
             .RequireAuthorization()
             .WithSummary("Creates a record")
             .WithDescription("The data shape is defined at runtime by GET /api/metadata/entities/{name}/schema. An entity a module stores needs that module's write permission instead of metadata.records.write. For a product: an empty code gets the next code of the company's rule; with the rule off it answers 422 numbering.code_series_disabled.");
@@ -141,7 +142,7 @@ internal static class RecordEndpoints
                     ? Results.Ok(View(result.Value))
                     : MetadataProblems.Failure(result.Error!);
             })
-            .LimitBody(BodyLimit)
+            .LimitBody(BodyLimit, MetadataProblems.Failure)
             .RequireAuthorization()
             .WithSummary("Updates a record")
             .WithDescription("A version that is not the record's current one is refused with 409 metadata.record_stale. The data shape is defined at runtime by GET /api/metadata/entities/{name}/schema. An entity a module stores needs that module's write permission instead of metadata.records.write.");

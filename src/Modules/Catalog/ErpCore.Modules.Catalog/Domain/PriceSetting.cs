@@ -97,6 +97,26 @@ internal sealed class PriceSettingDocument : ITenantOwned
         UpdatedAt = now;
         Version++;
     }
+
+    /// <summary>Draft to posted: the number and the moment come together, which is what the database guard asks for.</summary>
+    public void Post(string number, DateTimeOffset now, Guid? userId)
+    {
+        Status = PriceSettingStatus.Posted;
+        Number = number;
+        PostedAt = now;
+        PostedBy = userId;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>Posted to unposted, the end of the road; the number stays. The guard lets only status, the two unposted fields and the version differ.</summary>
+    public void Unpost(DateTimeOffset now, Guid? userId)
+    {
+        Status = PriceSettingStatus.Unposted;
+        UnpostedAt = now;
+        UnpostedBy = userId;
+        Version++;
+    }
 }
 
 /// <summary>One price list that has a column in the document.</summary>
@@ -176,6 +196,14 @@ internal sealed class PriceSettingCell : ITenantOwned
         new() { Id = PriceSettingCellId.New(), TenantId = tenantId, LineId = lineId, PriceListId = priceListId, NewUnitPrice = price };
 
     public void SetNewPrice(decimal? price) => NewUnitPrice = price;
+
+    /// <summary>Posting replaced a row of the same date: what it held is kept here, for unposting to put back.</summary>
+    public void RememberPrevious(decimal price, PriceSettingDocumentId? sourceDocumentId)
+    {
+        PreviousUnitPrice = price;
+        PreviousSourceDocumentId = sourceDocumentId;
+        HadPreviousRow = true;
+    }
 }
 
 /// <summary>A company's one switch for price documents and the card: whether a price may be dated before today. No row means off.</summary>

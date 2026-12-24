@@ -20,11 +20,20 @@ function open(answers: Parameters<typeof stubApi>[0], invoice = posted()) {
   return { api, view }
 }
 
-/** The line under the totals; the phone's copy under the status must say the same. */
+/**
+ * The line under the totals. The phone's copy under the status must say the same, unless the refund band is there: it says
+ * the amount and carries the button, so the phone shows it alone (GH #95).
+ */
 async function line(container: HTMLElement) {
   await waitFor(() => expect(container.querySelector('dd.paid-line')).not.toBeNull(), { timeout: 5000 })
   const foot = container.querySelector('dd.paid-line')!.textContent!.replace(/\s/g, ' ')
-  expect(container.querySelector('p.paid-line-top')!.textContent!.replace(/\s/g, ' ')).toBe(foot)
+  const band = container.querySelector('.refund-band span')
+  if (band) {
+    expect(container.querySelector('p.paid-line-top')).toBeNull()
+    expect(band.textContent!.replace(/\s/g, ' ')).toBe(foot)
+  } else {
+    expect(container.querySelector('p.paid-line-top')!.textContent!.replace(/\s/g, ' ')).toBe(foot)
+  }
   return foot
 }
 

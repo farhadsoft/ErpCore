@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ProductName } from '../catalog/ProductName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { listMembers } from '../audit/api'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
 import { listWarehouses, type WarehouseName } from '../sales/api'
@@ -26,6 +27,7 @@ import { ListExportLinks } from '../components/ListExportLinks'
 import { LIST_EXPORTS } from '../reporting/api'
 import { useInvoiceRefs } from './useInvoiceRefs'
 import { MarkConfirm } from './MarkConfirm'
+import { PAYMENT_METHODS } from './paymentText'
 import { PageTotals } from './PageTotals'
 import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
 import { useMemberNames } from './useMemberNames'
@@ -33,7 +35,12 @@ import { markOrder } from '../sales/orders'
 import { useWindowState } from '../components/windowContext'
 import { usePeriodRange } from '../today'
 import { useAuth } from '../auth/AuthProvider'
+import { moveFocus } from '../components/arrowKeys'
+import { DayTotal, type DayChoice } from './DayTotal'
 import { can } from '../auth/session'
+import { ActionKeys } from '../sales/actionKeys'
+import { PaymentEntry } from './PaymentEntry'
+import { ReverseDialog } from './ReverseDialog'
 
 /*
  * The journals of dated rows: customer orders, payment receipts and stock movements, each on the endpoint that already
@@ -194,12 +201,67 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
   )
 }
 
-const METHODS: Record<Payment['method'], MessageKey> = {
-  cash: 'journal.method.cash',
-  bank: 'journal.method.bank',
+/** Who recorded each row, by user id. Empty for a user who may not read the names; those rows then show the dash. */
+function useRecorderNames(): ReadonlyMap<string, string> {
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map())
+  useEffect(() => {
+    const abort = new AbortController()
+    listMembers(abort.signal)
+      .then((members) => !abort.signal.aborted && setNames(new Map(members.map((member) => [member.userId, member.email]))))
+      .catch(() => undefined)
+    return () => abort.abort()
+  }, [])
+  return names
 }
 
-export function PaymentsJournal() {
+const PAYMENT_TABS = [
+  ['entries', 'dayTotal.tabEntries'],
+  ['day', 'dayTotal.tab'],
+] as const
+
+/** Money taken from buyers and given back to them, row by row or summed for one date; `userId` is the signed-in user. */
+export function PaymentsJournal({ userId }: { userId?: string } = {}) {
+  const intl = useIntl()
+  const ids = useId()
+  const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>('entries')
+  // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
+  const [day, setDay] = useState<DayChoice>({ date: '', warehouseId: '' })
+  const recorders = useRecorderNames()
+  const title = intl.formatMessage(message('nav.item.paymentReceipts'))
+
+  return (
+    <section className="records journal payments-journal">
+      <div className="journal-heading">
+        <h2>{title}</h2>
+      </div>
+      <div role="tablist" className="document-tabs" aria-label={title} onKeyDown={(event) => moveFocus(event, 'horizontal')}>
+        {PAYMENT_TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`${ids}tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls={`${ids}panel`}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}
+          >
+            {intl.formatMessage(message(label))}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${tab}`} className="journal-panel">
+        {tab === 'entries' ? (
+          <PaymentEntries userId={userId} recorders={recorders} />
+        ) : (
+          <DayTotal userId={userId} recorders={recorders} choice={day} onChoose={setDay} />
+        )}
+      </div>
+    </section>
+  )
+}
+
+function PaymentEntries({ userId, recorders }: { userId?: string; recorders: ReadonlyMap<string, string> }) {
   const intl = useIntl()
   const { user } = useAuth()
   const format = useDisplayFormat()
@@ -216,55 +278,145 @@ export function PaymentsJournal() {
   const offset = page * PAGE_SIZE
   const rows = journal.rows.slice(offset, offset + PAGE_SIZE)
   const invoices = useInvoiceRefs(rows.map((payment) => payment.invoiceId))
+  const canReverse = can(user, 'payments.reverse')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [reversing, setReversing] = useState<Payment | null>(null)
+  const [keys] = useState(() => new ActionKeys())
+  const [done, setDone] = useState(false)
+  // The row an undo added: once the list has it, its page is shown.
+  const [follow, setFollow] = useState<string | null>(null)
+  const followed = follow ? journal.rows.findIndex((payment) => payment.id === follow) : -1
+  if (followed >= 0) {
+    setPage(Math.floor(followed / PAGE_SIZE))
+    setFollow(null)
+  }
+  // Only a row on screen can be acted on.
+  const selected = rows.find((payment) => payment.id === selectedId)
+  const offReason: MessageKey | null = !selected
+    ? 'journal.reason.select'
+    : selected.reversesId
+      ? 'refusal.payments.not_reversible'
+      : selected.reversedById
+        ? 'refusal.payments.already_reversed'
+        : null
 
   function choosePeriod(value: PeriodChoice) {
     setPage(0)
+    setFollow(null)
     setPeriod(value)
   }
 
   return (
-    <JournalView
-      title="nav.item.paymentReceipts"
-      count="journal.count.documents"
-      // Every payment of the period is here, so the count is exact.
-      seen={String(journal.rows.length)}
-      actions={{}}
-      // A payment is not created here: the line says where, to a member who may record one.
-      why={can(user, 'payments.write') ? 'journal.why.payments' : undefined}
-      filters={<PeriodPopover value={period} onChange={choosePeriod} />}
-      exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to }} />}
-      columns={[
-        { label: 'journal.column.date', cell: (payment) => formatDate(payment.paymentDate, format) },
-        { label: 'journal.column.invoice', cell: (payment) => invoices[payment.invoiceId]?.number ?? missing },
-        { label: 'journal.column.customer', cell: (payment) => invoices[payment.invoiceId]?.customer ?? missing },
-        { label: 'journal.column.method', cell: (payment) => intl.formatMessage(message(METHODS[payment.method])) },
-        {
-          label: 'journal.column.amount',
-          numeric: true,
-          cell: (payment) => <MoneyText amount={payment.amount} currency={payment.currency} />,
-          total: (shown) => <PageTotals items={shown} />,
-        },
-      ]}
-      rows={rows}
-      rowKey={(payment) => payment.id}
-      loading={journal.loading}
-      error={journal.error}
-      cause={journal.cause}
-      onRetry={journal.reload}
-      pager={
-        journal.rows.length > PAGE_SIZE
-          ? {
-              range: `${offset + 1}–${offset + rows.length}`,
-              hasPrev: page > 0,
-              hasNext: offset + rows.length < journal.rows.length,
-              onPrev: () => setPage(page - 1),
-              onNext: () => setPage(page + 1),
-            }
-          : undefined
-      }
-      filtered={range.from !== null || range.to !== null}
-      onClear={() => choosePeriod(ALL_TIME)}
-    />
+    <>
+      <JournalView
+        embedded
+        title="nav.item.paymentReceipts"
+        count="journal.count.documents"
+        // Every payment of the period is here, so the count is exact.
+        seen={String(journal.rows.length)}
+        actions={
+          canReverse
+            ? {
+                reverse: offReason
+                  ? { kind: 'off', reason: intl.formatMessage(message(offReason)) }
+                  : {
+                      kind: 'live',
+                      onClick: () => {
+                        setDone(false)
+                        setReversing(selected!)
+                      },
+                    },
+              }
+            : {}
+        }
+        selected={selected ? invoices[selected.invoiceId]?.number : null}
+        selection={
+          canReverse
+            ? {
+                key: selected?.id ?? null,
+                onSelect: (payment) => {
+                  if (payment.id === selectedId) return
+                  setSelectedId(payment.id)
+                  setDone(false)
+                },
+                // A payment has no screen of its own to open.
+                onOpen: () => undefined,
+              }
+            : undefined
+        }
+        notice={
+          done && (
+            <p role="status" className="toast">
+              {intl.formatMessage(message('journal.reverse.done'))}
+            </p>
+          )
+        }
+        // A payment is not created here: the line says where, to a member who may record one.
+        why={can(user, 'payments.write') ? 'journal.why.payments' : undefined}
+        filters={<PeriodPopover value={period} onChange={choosePeriod} />}
+        exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to }} />}
+        columns={[
+          // `own`: no button that would promise to open the row.
+          { label: 'journal.column.date', own: true, cell: (payment) => formatDate(payment.paymentDate, format) },
+          { label: 'journal.column.invoice', cell: (payment) => invoices[payment.invoiceId]?.number ?? missing },
+          { label: 'journal.column.customer', cell: (payment) => invoices[payment.invoiceId]?.customer ?? missing },
+          { label: 'journal.column.entry', cell: (payment) => <PaymentEntry payment={payment} /> },
+          { label: 'journal.column.method', cell: (payment) => intl.formatMessage(message(PAYMENT_METHODS[payment.method])) },
+          {
+            label: 'journal.column.amount',
+            numeric: true,
+            cell: (payment) => <MoneyText amount={payment.amount} currency={payment.currency} />,
+            total: (shown) => <PageTotals items={shown} />,
+          },
+          {
+            label: 'journal.column.recordedBy',
+            cell: (payment) =>
+              !payment.createdBy
+                ? missing
+                : payment.createdBy === userId
+                  ? intl.formatMessage(message('journal.recordedByYou'))
+                  : (recorders.get(payment.createdBy) ?? missing),
+          },
+        ]}
+        rows={rows}
+        rowKey={(payment) => payment.id}
+        loading={journal.loading}
+        error={journal.error}
+        cause={journal.cause}
+        onRetry={journal.reload}
+        pager={
+          journal.rows.length > PAGE_SIZE
+            ? {
+                range: `${offset + 1}–${offset + rows.length}`,
+                hasPrev: page > 0,
+                hasNext: offset + rows.length < journal.rows.length,
+                onPrev: () => setPage(page - 1),
+                onNext: () => setPage(page + 1),
+              }
+            : undefined
+        }
+        filtered={range.from !== null || range.to !== null}
+        onClear={() => choosePeriod(ALL_TIME)}
+      />
+      {reversing && (
+        <ReverseDialog
+          payment={reversing}
+          invoiceNumber={invoices[reversing.invoiceId]?.number ?? missing}
+          keys={keys}
+          onReversed={(undo) => {
+            setReversing(null)
+            setSelectedId(undo.id)
+            setFollow(undo.id)
+            setDone(true)
+            journal.reload()
+          }}
+          onClose={(stale) => {
+            setReversing(null)
+            if (stale) journal.reload()
+          }}
+        />
+      )}
+    </>
   )
 }
 

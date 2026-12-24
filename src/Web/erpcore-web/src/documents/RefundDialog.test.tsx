@@ -1,0 +1,255 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetUnsavedChanges } from '../unsaved'
+import { ActionKeys } from '../sales/actionKeys'
+import { InvoiceForm } from './InvoiceForm'
+import { RefundDialog } from './RefundDialog'
+import { json, posted, stubApi, wrap } from './testing'
+
+/* Money back to the buyer (GH #95, W2): who is offered it, what the window sends and where a refusal is said. */
+
+const session = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: session.permissions } }),
+}))
+vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
+vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
+
+const REFUNDS = '/api/payments/refunds'
+const RECEIVABLE = '/api/payments/receivables/i-1'
+const WAREHOUSES = '/api/inventory/warehouses'
+// The stubbed calendar answers the device's UTC date.
+const TODAY = new Date().toISOString().slice(0, 10)
+
+const shop = (id: string, name: string) => ({ id, code: id, name, isActive: true })
+const TWO = [shop('w-1', 'Gənclik'), shop('w-2', 'Nərimanov')]
+
+const owes = (patch: Record<string, unknown> = {}) => ({
+  invoiceId: 'i-1',
+  gross: '236.00',
+  credited: '59.00',
+  paid: '236.00',
+  outstanding: '-59.00',
+  refundable: '59.00',
+  latestDocumentDate: '2026-01-21',
+  currency: 'AZN',
+  ...patch,
+})
+
+const refusal = (code: string, status = 409) => () => json(status, { title: 'Refused.', code })
+
+beforeEach(() => {
+  resetUnsavedChanges()
+  session.permissions = ['sales.read', 'payments.read', 'payments.refund', 'inventory.read']
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+async function open({
+  receivable = () => json(200, owes()),
+  refund = () => json(201, { id: 'ref-1' }),
+  warehouses = () => json(200, TWO),
+}: {
+  receivable?: () => Response
+  refund?: () => Response
+  warehouses?: () => Response
+} = {}) {
+  const api = stubApi({
+    [`GET ${RECEIVABLE}`]: receivable,
+    [`GET ${WAREHOUSES}`]: warehouses,
+    [`POST ${REFUNDS}`]: refund,
+  })
+  const refunded = vi.fn()
+  wrap(<RefundDialog invoiceId="i-1" warehouseId="w-1" keys={new ActionKeys()} onRefunded={refunded} onClose={() => undefined} />)
+  const dialog = await screen.findByRole('dialog', { name: 'Pulu qaytar' })
+  await waitFor(() => expect(dialog.querySelector('.dialog-summary')).not.toBeNull())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  return { api, dialog, refunded }
+}
+
+const method = (dialog: HTMLElement) => within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Üsul' })
+const till = (dialog: HTMLElement) => within(dialog).queryByRole<HTMLSelectElement>('combobox', { name: 'Kassa' })
+const amount = (dialog: HTMLElement) => within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Məbləğ' })
+const date = (dialog: HTMLElement) => dialog.querySelector<HTMLInputElement>('input[type="date"]')!
+const set = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
+const give = (dialog: HTMLElement) => within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Pulu qaytar' })
+
+describe('the money-back window', () => {
+  it('shows what is owed back, starts at cash and offers no amount', async () => {
+    const { dialog } = await open()
+    expect(dialog.querySelector('.dialog-summary-total')?.textContent).toMatch(/^Alıcıya qaytarılmalı59,00/)
+    expect(method(dialog).value).toBe('cash')
+    expect(amount(dialog).value).toBe('')
+    expect(dialog.textContent).toContain('ErpCore fiskal çek vermir.')
+  })
+
+  it('shows today for cash, read-only, and sends no date', async () => {
+    const { api, dialog, refunded } = await open()
+    expect(date(dialog).value).toBe(TODAY)
+    expect(date(dialog).readOnly).toBe(true)
+    set(amount(dialog), '59,00')
+    fireEvent.click(give(dialog))
+    await waitFor(() => expect(refunded).toHaveBeenCalled())
+    const sent = api.sent('POST', REFUNDS)[0]
+    expect(sent.body).toEqual({ invoiceId: 'i-1', method: 'cash', amount: '59.00', warehouseId: 'w-1' })
+    expect(sent.key).toBeTruthy()
+  })
+
+  it('sends the date chosen for a card, and cash keeps to today after it', async () => {
+    const { api, dialog, refunded } = await open()
+    set(method(dialog), 'card')
+    expect(date(dialog).readOnly).toBe(false)
+    expect(dialog.textContent).toContain('21.01.2026 tarixindən')
+    set(date(dialog), '2026-01-22')
+    set(method(dialog), 'cash')
+    expect(date(dialog).value).toBe(TODAY)
+    set(method(dialog), 'card')
+    set(amount(dialog), '10')
+    fireEvent.click(give(dialog))
+    await waitFor(() => expect(refunded).toHaveBeenCalled())
+    expect(api.sent('POST', REFUNDS)[0].body).toMatchObject({ method: 'card', refundDate: '2026-01-22', warehouseId: 'w-1' })
+  })
+
+  it('names no till for a bank refund, also when one was chosen before', async () => {
+    const { api, dialog, refunded } = await open()
+    set(till(dialog)!, 'w-2')
+    set(method(dialog), 'bank')
+    expect(till(dialog)).toBeNull()
+    set(amount(dialog), '10')
+    fireEvent.click(give(dialog))
+    await waitFor(() => expect(refunded).toHaveBeenCalled())
+    expect(api.sent('POST', REFUNDS)[0].body).not.toHaveProperty('warehouseId')
+    expect(api.sent('POST', REFUNDS)[0].body).toHaveProperty('refundDate', TODAY)
+  })
+
+  it('sends nothing without an amount', async () => {
+    const { api, dialog } = await open()
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText('Tarixi və məbləği daxil edin.')
+    expect(api.sent('POST', REFUNDS)).toHaveLength(0)
+  })
+
+  it('says under the amount that what was typed is not a number', async () => {
+    const { dialog } = await open({ refund: refusal('payments.amount_format') })
+    set(amount(dialog), 'abc')
+    fireEvent.click(give(dialog))
+
+    await waitFor(() => expect(amount(dialog).getAttribute('aria-invalid')).toBe('true'))
+    expect(amount(dialog).getAttribute('aria-describedby')).toBe(dialog.querySelector('.field-refusal')?.id)
+  })
+
+  it('says under the amount that it is too much, and how much may be given by now', async () => {
+    let now = owes()
+    const { dialog } = await open({ receivable: () => json(200, now), refund: refusal('payments.exceeds_overpaid') })
+    // Someone else gave money back since the window was opened.
+    now = owes({ outstanding: '-20.00', refundable: '20.00', paid: '197.00' })
+    set(amount(dialog), '59')
+    fireEvent.click(give(dialog))
+    const text = await within(dialog).findByText('Alıcıya qaytarılmalı məbləğdən artıq pul qaytarmaq olmaz.')
+    expect(dialog.querySelector('.field-refusal')?.textContent).toMatch(/Ən çoxu: 20,00/)
+    expect(amount(dialog).getAttribute('aria-invalid')).toBe('true')
+    expect(amount(dialog).getAttribute('aria-describedby')).toBe(text.closest('.field-refusal')!.id)
+    expect(document.activeElement).toBe(amount(dialog))
+    expect(dialog.querySelector('.dialog-summary-total')?.textContent).toMatch(/20,00/)
+  })
+
+  it('says under the date that it is too early, with the earliest one', async () => {
+    const { dialog } = await open({ refund: refusal('payments.refund_date_early') })
+    set(method(dialog), 'bank')
+    set(date(dialog), '2026-01-19')
+    set(amount(dialog), '10')
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText('Tarix bu qaimənin son ödənişindən, kredit qaiməsindən və ya pul qaytarılmasının əks yazılışından əvvəl ola bilməz.')
+    expect(dialog.querySelector('.field-refusal')?.textContent).toContain('Ən erkən tarix: 21.01.2026')
+    expect(date(dialog).getAttribute('aria-invalid')).toBe('true')
+    expect(amount(dialog).getAttribute('aria-invalid')).toBeNull()
+
+    set(method(dialog), 'cash')
+    expect(dialog.querySelector('.field-refusal')).toBeNull()
+  })
+
+  it('cannot be sent while a document of the invoice is dated after today, and says from when', async () => {
+    const { api, dialog } = await open({ receivable: () => json(200, owes({ latestDocumentDate: '2999-03-04' })) })
+    expect(dialog.textContent).toContain('bu gündən sonrakı tarixli ödəniş')
+    expect(dialog.textContent).toContain('Həmin tarix: 04.03.2999')
+    expect(give(dialog).disabled).toBe(true)
+    set(amount(dialog), '10')
+    fireEvent.submit(dialog.querySelector('form')!)
+    expect(api.sent('POST', REFUNDS)).toHaveLength(0)
+  })
+
+  it('wraps a refusal about no field, keeps the key when the answer is lost and takes a new one after a refusal', async () => {
+    let answer: () => Response = () => json(500, { title: 'Lost.' })
+    const { api, dialog } = await open({ refund: () => answer() })
+    set(amount(dialog), '10')
+    fireEvent.click(give(dialog))
+    await waitFor(() => expect(give(dialog).disabled).toBe(false))
+    answer = refusal('payments.invoice_not_found', 404)
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText(/Pul qaytarılmadı: /)
+    await waitFor(() => expect(give(dialog).disabled).toBe(false))
+    fireEvent.click(give(dialog))
+    await waitFor(() => expect(api.sent('POST', REFUNDS)).toHaveLength(3))
+    const keys = api.sent('POST', REFUNDS).map((call) => call.key)
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).not.toBe(keys[1])
+  })
+
+  it('says under the till that one must be chosen', async () => {
+    const { dialog } = await open({ refund: refusal('payments.till_required', 400) })
+    set(amount(dialog), '10')
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText('Pulu qəbul edən və ya verən kassanı seçin.')
+    expect(till(dialog)!.getAttribute('aria-invalid')).toBe('true')
+    expect(dialog.textContent).not.toContain('Pul qaytarılmadı')
+  })
+})
+
+describe('the money-back band on the invoice', () => {
+  async function invoice(receivable: ReturnType<typeof owes>) {
+    let now = receivable
+    const api = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, posted()),
+      [`GET ${RECEIVABLE}`]: () => json(200, now),
+      [`POST ${REFUNDS}`]: () => {
+        now = owes({ outstanding: '0.00', refundable: '0.00', paid: '177.00' })
+        return json(201, { id: 'ref-1' })
+      },
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    // The balance is in when the line under the totals is.
+    await waitFor(() => expect(document.querySelector('.paid-line-mark')).not.toBeNull())
+    return api
+  }
+  const band = () => document.querySelector<HTMLElement>('.refund-band')
+
+  it('is offered with the amount to a member who may give money back, and goes once it is given', async () => {
+    await invoice(owes())
+    expect(band()!.textContent).toMatch(/^Alıcıya qaytarılmalı: 59,00/)
+    // The phone's line under the status would say the same amount a second time.
+    expect(document.querySelector('.paid-line-top')).toBeNull()
+
+    fireEvent.click(within(band()!).getByRole('button', { name: 'Pulu qaytar' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Pulu qaytar' })
+    set(amount(dialog), '59')
+    fireEvent.click(give(dialog))
+    await screen.findByText('Pulun qaytarılması qeydə alındı.')
+    await waitFor(() => expect(band()).toBeNull())
+  })
+
+  it('is not offered without payments.refund, though the line still says what is owed', async () => {
+    session.permissions = ['sales.read', 'payments.read', 'payments.write', 'payments.reverse']
+    await invoice(owes())
+    expect(band()).toBeNull()
+    expect(document.querySelector('.paid-line-top')?.textContent).toContain('Alıcıya qaytarılmalı')
+  })
+
+  it.each(['0.00', '23.60', '-0.00'])('is not offered when the outstanding amount is %s', async (outstanding) => {
+    await invoice(owes({ outstanding }))
+    expect(band()).toBeNull()
+  })
+})

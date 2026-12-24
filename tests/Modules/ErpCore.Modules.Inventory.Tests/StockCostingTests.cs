@@ -94,6 +94,42 @@ public sealed class StockCostingTests
         Assert.Equal(2.5m, balance.AverageUnitCost);
     }
 
+    [Fact]
+    public void A_negative_cost_coming_in_never_becomes_the_last_unit_cost()
+    {
+        // A sales return or a count surplus below a negative average (GH #935).
+        var (balance, cost) = StockCosting.Receive(new StockBalanceState(1m, -170.00m, 10.00m), 1m, -170m);
+
+        Assert.Equal(-170.00m, cost);
+        Assert.Equal(-340.00m, balance.TotalCost);
+        Assert.Equal(10.00m, balance.LastUnitCost);
+    }
+
+    [Theory]
+    [InlineData("1", "-170.00")]
+    [InlineData("1000", "-0.01")]
+    public void A_transfer_of_a_negative_cost_keeps_the_last_unit_cost(string quantity, string cost)
+    {
+        var balance = StockCosting.ReceiveAtCost(
+            new StockBalanceState(0m, 0m, 7.00m),
+            decimal.Parse(quantity, System.Globalization.CultureInfo.InvariantCulture),
+            decimal.Parse(cost, System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal(7.00m, balance.LastUnitCost);
+    }
+
+    [Fact]
+    public void Rounding_alone_can_leave_a_negative_value_on_a_positive_quantity()
+    {
+        // Negative stock is not needed: 0.15 over 1000 units averages 0.00015, stored as 0.0002, and 999 units take 0.20.
+        var (balance, _) = StockCosting.Receive(StockBalanceState.Empty, 1m, 0.15m);
+        (balance, _) = StockCosting.Receive(balance, 999m, 0m);
+
+        var (after, _) = StockCosting.Issue(balance, 999m);
+
+        Assert.Equal((1m, -0.05m), (after.Quantity, after.TotalCost));
+    }
+
     [Property(Arbitrary = [typeof(StockGenerators)])]
     internal bool The_balance_total_is_the_sum_of_its_movement_costs_and_zero_when_empty(Movements input)
     {

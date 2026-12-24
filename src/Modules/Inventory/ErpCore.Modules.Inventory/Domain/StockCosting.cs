@@ -1,6 +1,7 @@
 namespace ErpCore.Modules.Inventory.Domain;
 
-/// <summary>What one warehouse holds of one product: the quantity, the total cost still in stock and the last unit cost paid.</summary>
+/// <summary>What one warehouse holds of one product: the quantity, the total cost still in stock and the last unit cost paid,
+/// which is never negative.</summary>
 internal readonly record struct StockBalanceState(decimal Quantity, decimal TotalCost, decimal LastUnitCost)
 {
     public static StockBalanceState Empty => new(0m, 0m, 0m);
@@ -37,7 +38,8 @@ internal static class StockCosting
             {
                 Quantity = balance.Quantity + quantity,
                 TotalCost = balance.TotalCost + cost,
-                LastUnitCost = unitCost,
+                // A negative cost (a return or a count surplus below a negative average) is no price paid: it never becomes one.
+                LastUnitCost = unitCost < 0 ? balance.LastUnitCost : unitCost,
             },
             cost);
     }
@@ -48,7 +50,7 @@ internal static class StockCosting
         {
             Quantity = balance.Quantity + quantity,
             TotalCost = balance.TotalCost + cost,
-            LastUnitCost = quantity > 0 ? Round(cost / quantity, UnitDecimals) : balance.LastUnitCost,
+            LastUnitCost = quantity > 0 && cost >= 0 ? Round(cost / quantity, UnitDecimals) : balance.LastUnitCost,
         };
 
     /// <summary>Stock going out at the moving average; emptying the balance takes its whole remaining cost.</summary>

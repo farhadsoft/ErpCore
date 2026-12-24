@@ -14,7 +14,7 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 
 /// <summary>
 /// Posts a receipt, issue, transfer or opening stock as a document: the header, the movements, the number, the events and the answer to a keyed request
-/// commit together or not at all. It is the only writer of headers; the stock itself is posted by <see cref="StockPostingService"/> on
+/// commit together or not at all. Only an opening file (<see cref="OpeningStockImportService"/>) writes headers beside it; the stock itself is posted by <see cref="StockPostingService"/> on
 /// this service's transaction.
 ///
 /// Once the number is taken nothing is caught and carried on with: any fault leaves the method, and disposing the transaction gives the
@@ -27,18 +27,13 @@ internal sealed class StockDocumentService(
     StockPostingService stock,
     ITenantContext tenant,
     ITenantProfileQuery profiles,
+    IClosingDateLock closingDate,
     IOpeningStockReadiness ledger,
     IClock clock,
     IEmployeeDirectory employees,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency) : IStockDocumentService
 {
-    /// <summary>The earliest date opening stock can carry; a year typed wrong is refused instead of posted.</summary>
-    private static readonly DateOnly EarliestOpening = new(2000, 1, 1);
-
-    /// <summary>The countries whose chart template has the opening-balance account.</summary>
-    private static readonly string[] OpeningCountries = ["AZ", "UA"];
-
     public Task<Result<StockDocumentView>> PostAsync(StockPosting posting, Guid? employeeId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(posting);
@@ -53,31 +48,10 @@ internal sealed class StockDocumentService(
     {
         ArgumentNullException.ThrowIfNull(posting);
 
-        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
-        {
-            return Result.Failure<StockDocumentView>(new Error("inventory.tenant_required", "Stock is posted inside a company."));
-        }
-
-        var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
-        if (asOf is not { } date || date < EarliestOpening || date > today)
-        {
-            return Invalid<StockDocumentView>("asOf", "asOf is a date from 2000-01-01 to today.");
-        }
-
-        if (!OpeningCountries.Contains(profile.CountryCode, StringComparer.Ordinal))
-        {
-            return Result.Failure<StockDocumentView>(new Error(
-                "inventory.opening_country_unsupported",
-                "Opening stock can be entered by a company in Azerbaijan or Ukraine."));
-        }
-
-        var chart = await ledger.CheckAsync(cancellationToken);
-        if (chart.IsFailure)
-        {
-            return Result.Failure<StockDocumentView>(new Error("inventory.opening_chart_unready", chart.Error!.Message));
-        }
-
-        return await PostDatedAsync(posting, employeeId, date, cancellationToken);
+        var date = await OpeningStockRules.CheckAsync(asOf, profiles, ledger, clock, cancellationToken);
+        return date.IsSuccess
+            ? await PostDatedAsync(posting, employeeId, date.Value, cancellationToken)
+            : Result.Failure<StockDocumentView>(date.Error!);
     }
 
     private async Task<Result<StockDocumentView>> PostDatedAsync(
@@ -165,7 +139,10 @@ internal sealed class StockDocumentService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            // The header's row lock comes first: a second cancel of this document waits here and then reads what the first one wrote.
+            // The company row first: a closing waits for this cancel, or this cancel sees its date.
+            var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+
+            // Then the header's row: a second cancel of this document waits here and then reads what the first one wrote.
             var document = await db.Documents
                 .FromSql($"SELECT * FROM inventory.stock_documents WHERE id = {id} FOR UPDATE")
                 .SingleOrDefaultAsync(cancellationToken);
@@ -188,7 +165,7 @@ internal sealed class StockDocumentService(
                     "The document is already cancelled."));
             }
 
-            var reversed = await stock.ReverseOpeningAsync(document, cancellationToken);
+            var reversed = await stock.ReverseOpeningAsync(document, closing, cancellationToken);
             if (reversed.IsFailure)
             {
                 db.ChangeTracker.Clear();

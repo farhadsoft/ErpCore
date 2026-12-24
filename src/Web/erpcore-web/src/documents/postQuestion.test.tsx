@@ -17,12 +17,12 @@ afterEach(() => {
 const milk = { ...line, unitCode: 'LTR' }
 const second = { ...line, id: 'l-2', lineNo: 2, productId: 'p-2', productName: 'Quraşdırma', unitCode: 'HUR', quantity: '1.500', gross: '35.40' }
 
-/** Opens the stored draft and presses Keçir. */
+/** Opens the stored draft and presses Təsdiqlə. */
 async function ask(patch: Parameters<typeof stored>[0] = {}) {
   stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [milk], ...patch })) })
   wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
   await screen.findByRole('button', { name: 'Hərəkətlər' })
-  fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
   return question()
 }
 
@@ -66,7 +66,7 @@ describe('the question before posting an invoice (GH #968)', () => {
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('button', { name: 'Hərəkətlər' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '3' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     const { said, cells } = question()
     expect(cells()[1]).toEqual(['1', 'Süd 1 L', '3', 'Litr', ''])
     expect(said()).not.toContain('23,60')
@@ -80,7 +80,7 @@ describe('the question before posting an invoice (GH #968)', () => {
     for (const creditKind of ['return', 'price'] as const) {
       cleanup()
       const { said } = await ask({ kind: 'credit_note', creditKind, correctsInvoiceId: 'i-0' })
-      expect(said()).toContain('Sənəd keçiriləcək və sonra dəyişdirilə bilməz.')
+      expect(said()).toContain('Sənəd təsdiqlənəcək və sonra dəyişdirilə bilməz.')
       expect(said()).not.toContain('düzəliş')
     }
   })
@@ -116,8 +116,8 @@ describe('the question before posting an invoice (GH #968)', () => {
   it('keeps the unit of a copied line, which has no saved line of its own yet', async () => {
     stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [milk] })) })
     wrap(<InvoiceForm id={null} copyOf="i-1" onClose={() => undefined} />)
-    const post = await screen.findByRole('button', { name: 'Keçir' })
-    // A copy starts without dates; pressed before the company's today arrives, Keçir only asks for them.
+    const post = await screen.findByRole('button', { name: 'Təsdiqlə' })
+    // A copy starts without dates; pressed before the company's today arrives, Təsdiqlə only asks for them.
     await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Satış tarixi').value).not.toBe(''))
     fireEvent.click(post)
     await waitFor(() => expect(question().cells()[1].slice(0, 4)).toEqual(['1', 'Süd 1 L', '2', 'Litr']))

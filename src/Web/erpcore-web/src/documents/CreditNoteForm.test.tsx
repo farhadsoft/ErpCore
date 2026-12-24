@@ -6,8 +6,6 @@ import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { json, line, posted, stored, stubApi, wrap } from './testing'
 
-// An admin is signed in: what each right offers is rights.test.tsx.
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('../download', async (original) => ({ ...(await original<typeof import('../download')>()), saveBlob: vi.fn() }))
 
 const permissions = vi.hoisted(() => ({ current: ['*'] }))
@@ -195,7 +193,7 @@ describe('a credit note draft', () => {
     wrap(<InvoiceForm id="c-9" onClose={onClose} />)
     await screen.findByRole('heading', { name: az['form.title.creditDraft'] })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir və bağla' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə və bağla' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())

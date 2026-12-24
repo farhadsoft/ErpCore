@@ -77,36 +77,42 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
     }
 
     [Fact]
-    public async Task A_sales_member_writes_and_posts_invoices_but_cannot_issue_or_post_a_credit_note()
+    public async Task A_sales_member_credits_a_return_but_not_a_price()
     {
         var warehouse = await _sales.CreateWarehouseAsync();
         var customer = await _sales.CreateCustomerAsync();
         var product = await _sales.CreateProductAsync();
         await _sales.ReceiveAsync(warehouse, product, 3m, 10.00m);
 
-        // The owner posts the invoice and drafts the credit note: sales.credit is the Accountant's, not the Sales member's.
+        // The owner posts the invoice and drafts both notes; a seller holds sales.credit but not sales.credit_price.
         var invoice = await _sales.DraftAsync(customer, warehouse, product, 3m, 20.00m);
         var postedInvoice = await _sales.PostAndReadAsync(invoice);
         var invoiceLine = postedInvoice.GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
         var drafted = await _sales.Handler.PostJsonAsync(
             $"/api/sales/invoices/{invoice}/credit-notes",
-            new { issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, quantity = "1" } } });
+            new { kind = "price", issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, newUnitPrice = "18.00" } } });
         Assert.Equal(HttpStatusCode.Created, drafted.StatusCode);
-        var creditNote = (await drafted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        var priceNote = (await drafted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
         var sales = await MemberAsync("sales", "Sales");
         var refusedCreate = await BffHarness.PostJsonAsync(
             sales,
             $"/api/sales/invoices/{invoice}/credit-notes",
-            new { issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, quantity = "1" } } });
+            new { kind = "price", issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, newUnitPrice = "18.00" } } });
         Assert.Equal(HttpStatusCode.Forbidden, refusedCreate.StatusCode);
+        Assert.Equal("sales.credit_price_required", await SalesHarness.CodeOf(refusedCreate));
 
-        var refusedPost = await BffHarness.PostJsonAsync(sales, $"/api/sales/invoices/{creditNote}/post", new { });
+        var refusedPost = await BffHarness.PostJsonAsync(sales, $"/api/sales/invoices/{priceNote}/post", new { });
         Assert.Equal(HttpStatusCode.Forbidden, refusedPost.StatusCode);
-        Assert.Equal("sales.credit_required", await SalesHarness.CodeOf(refusedPost));
+        Assert.Equal("sales.credit_price_required", await SalesHarness.CodeOf(refusedPost));
 
-        var accountant = await MemberAsync("accountant", "Accountant");
-        var posted = await BffHarness.PostJsonAsync(accountant, $"/api/sales/invoices/{creditNote}/post", new { });
+        var returned = await BffHarness.PostJsonAsync(
+            sales,
+            $"/api/sales/invoices/{invoice}/credit-notes",
+            new { issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, quantity = "1" } } });
+        Assert.Equal(HttpStatusCode.Created, returned.StatusCode);
+        var returnNote = (await returned.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        var posted = await BffHarness.PostJsonAsync(sales, $"/api/sales/invoices/{returnNote}/post", new { });
         Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
         Assert.Equal("KOR/2026/0001", (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("number").GetString());
     }

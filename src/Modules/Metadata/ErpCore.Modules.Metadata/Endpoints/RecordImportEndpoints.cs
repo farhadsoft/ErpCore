@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.Http;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Metadata.Application;
 using ErpCore.Modules.Metadata.Application.Import;
@@ -9,7 +10,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Net.Http.Headers;
 
 namespace ErpCore.Modules.Metadata.Endpoints;
 
@@ -68,16 +68,14 @@ internal static class RecordImportEndpoints
                     return refusal;
                 }
 
-                if (IsCsv(request.ContentType) is not { } isCsv)
+                if (ImportUpload.IsCsv(request.ContentType) is not { } isCsv)
                 {
-                    return MetadataProblems.Failure(new Error(
-                        "metadata.import_type_unsupported",
-                        "Send the file itself as the body, with the content type of an XLSX or a CSV file."));
+                    return MetadataProblems.Failure(ImportUpload.TypeUnsupported);
                 }
 
-                if (await ReadBodyAsync(request.Body, cancellationToken) is not { } content)
+                if (await ImportUpload.ReadAsync(request.Body, ImportProfile.MaxBytes, cancellationToken) is not { } content)
                 {
-                    return RequestBodyLimit.Refused(ImportProfile.MaxBytes);
+                    return MetadataProblems.Failure(RequestBodyLimit.Refused(ImportProfile.MaxBytes));
                 }
 
                 var report = await imports.RunAsync(profile, content, isCsv, apply == true, cancellationToken);
@@ -90,7 +88,7 @@ internal static class RecordImportEndpoints
                     })
                     : MetadataProblems.Failure(report.Error!);
             })
-            .LimitBody(ImportProfile.MaxBytes)
+            .LimitBody(ImportProfile.MaxBytes, MetadataProblems.Failure)
             .RequireAuthorization()
             .WithSummary("Checks a file of records and, with apply=true, loads it")
             .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows. Without `apply` nothing is saved: the answer lists every row as new, existing or invalid. With `apply=true` the file is checked again; any invalid row is 422 metadata.import_rows_invalid and nothing is saved, otherwise every row is created, skipped (the company has it) or failed. An existing record is never changed. `entity` is product or customer. Needs the entity's read and write permission.");
@@ -117,34 +115,5 @@ internal static class RecordImportEndpoints
         }
 
         return null;
-    }
-
-    /// <summary>Whether the body is a CSV file or an XLSX one; null for any other content type.</summary>
-    private static bool? IsCsv(string? contentType) =>
-        !MediaTypeHeaderValue.TryParse(contentType, out var type) ? null
-            : type.MediaType.Equals(ImportFormats.CsvContentType, StringComparison.OrdinalIgnoreCase) ? true
-            : type.MediaType.Equals(ImportFormats.XlsxContentType, StringComparison.OrdinalIgnoreCase) ? false
-            : null;
-
-    /// <summary>
-    /// The whole body in memory, or null when it is over the cap. The handler counts for itself: a body need not declare its size, and the
-    /// server's own cap is not there under every server.
-    /// </summary>
-    private static async Task<byte[]?> ReadBodyAsync(Stream body, CancellationToken cancellationToken)
-    {
-        using var content = new MemoryStream();
-        var buffer = new byte[81_920];
-        int read;
-        while ((read = await body.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            if (content.Length + read > ImportProfile.MaxBytes)
-            {
-                return null;
-            }
-
-            content.Write(buffer, 0, read);
-        }
-
-        return content.ToArray();
     }
 }

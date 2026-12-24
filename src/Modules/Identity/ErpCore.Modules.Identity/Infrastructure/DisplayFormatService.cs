@@ -66,6 +66,8 @@ internal sealed partial class DisplayFormatService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockCompanyRowAsync(company.Id, cancellationToken);
+        await db.Entry(company).ReloadAsync(cancellationToken);
         company.SetDisplayFormat(parsed.Value);
         await db.SaveChangesAsync(cancellationToken);
         // The audit action column is varchar(16).

@@ -108,12 +108,12 @@ The receipt has no draft. After posting it cannot be changed.
 ## 9. Payment
 
 1. On the posted invoice press **Create based on**, then **Payment receipt**.
-2. Choose **Method** (**Cash** or **Bank**) and enter the amount (20).
+2. Choose **Method** (**Cash**, **Card** or **Bank**) and enter the amount (20).
 3. Press **Save**.
 
    ![Payment](../img/first-day/13-payment.png)
 
-> **The app does not help yet:** a saved payment cannot be edited or cancelled. Check the amount first.
+> **Check the amount first:** a saved payment cannot be edited. Admin and Accountant can take a wrong one back with **Reverse** ([Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake)). Do not correct it with **Give money back**: that records money really given to the buyer.
 
 ## 10. Where to see the debt
 

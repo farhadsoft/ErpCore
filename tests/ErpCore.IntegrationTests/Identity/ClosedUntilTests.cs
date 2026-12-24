@@ -250,8 +250,7 @@ public sealed class ClosedUntilTests(PostgresFixture postgres) : IAsyncLifetime,
         await CloseAsync(company, Closed);
 
         var paid = await PaymentAsync(company, invoice, Closed);
-        Assert.Equal("identity.period_closed", await SalesHarness.CodeOf(paid));
-        Assert.Equal(Text(Closed), (await paid.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("closedUntil").GetString());
+        await AssertClosedAsync(paid, "/paymentDate");
         var reversed = await company.PostJsonAsync($"/api/ledger/entries/{entry}/reverse", new { date = Text(Closed) });
         Assert.Equal("identity.period_closed", await SalesHarness.CodeOf(reversed));
         Assert.Equal(Text(Closed), (await reversed.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("closedUntil").GetString());
@@ -263,6 +262,61 @@ public sealed class ClosedUntilTests(PostgresFixture postgres) : IAsyncLifetime,
         Assert.Equal(HttpStatusCode.Created, (await PaymentAsync(company, invoice, Open)).StatusCode);
         var accepted = await company.PostJsonAsync($"/api/ledger/entries/{entry}/reverse", new { date = Text(Open) });
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_refund_cannot_be_dated_in_the_closed_period()
+    {
+        await using var company = await CompanyAsync();
+        var (invoice, _) = await OwedAsync(company);
+        await CloseAsync(company, Closed);
+
+        await AssertClosedAsync(await RefundAsync(company, invoice, Closed), "/refundDate");
+        Assert.Equal((0, 0), await RefundsAndEntriesAsync(company));
+
+        await company.TrackedAsync(async () => await CreatedAsync(RefundAsync(company, invoice, Open)));
+        Assert.Equal((1, 1), await RefundsAndEntriesAsync(company));
+    }
+
+    [Fact]
+    public async Task Cash_is_not_given_back_while_the_companys_today_is_closed()
+    {
+        await using var company = await CompanyAsync();
+        var (invoice, _) = await OwedAsync(company);
+        await CloseOverZoneChangeAsync(company);
+
+        // The server writes the date of a cash refund, so no field of the request is at fault.
+        await AssertClosedAsync(await RefundAsync(company, invoice, date: null), field: null, Today);
+        Assert.Equal((0, 0), await RefundsAndEntriesAsync(company));
+    }
+
+    [Fact]
+    public async Task The_undo_of_a_payment_cannot_be_dated_in_the_closed_period()
+    {
+        await using var company = await CompanyAsync();
+        var (_, payment) = await OwedAsync(company, credited: false);
+        await CloseAsync(company, Closed);
+
+        await AssertClosedAsync(await UndoAsync(company, "payments", payment, Closed), "/date");
+        Assert.Equal(0, await UndoneAsync(company, "payments"));
+
+        await CreatedAsync(UndoAsync(company, "payments", payment, Open));
+        Assert.Equal(1, await UndoneAsync(company, "payments"));
+    }
+
+    [Fact]
+    public async Task The_undo_of_a_refund_cannot_be_dated_in_the_closed_period()
+    {
+        await using var company = await CompanyAsync();
+        var (invoice, _) = await OwedAsync(company);
+        var refund = await CreatedAsync(RefundAsync(company, invoice, Before));
+        await CloseAsync(company, Closed);
+
+        await AssertClosedAsync(await UndoAsync(company, "refunds", refund, Closed), "/date");
+        Assert.Equal(0, await UndoneAsync(company, "refunds"));
+
+        await CreatedAsync(UndoAsync(company, "refunds", refund, Open));
+        Assert.Equal(1, await UndoneAsync(company, "refunds"));
     }
 
     [Fact]
@@ -379,6 +433,67 @@ public sealed class ClosedUntilTests(PostgresFixture postgres) : IAsyncLifetime,
         company.PostJsonAsync(
             "/api/payments/payments",
             new { invoiceId = invoice, amount = "1.00", method = "bank", paymentDate = Text(date) });
+
+    /// <summary>An invoice with 1.00 paid and, unless <paramref name="credited"/> is false, returned in full, all dated before the closing.</summary>
+    private static async Task<(Guid Invoice, Guid Payment)> OwedAsync(SalesHarness company, bool credited = true)
+    {
+        var (warehouse, customer, product) = await StockedAsync(company);
+        var invoice = await DraftAsync(company, customer, warehouse, product, Before);
+        var line = (await company.PostAndReadAsync(invoice)).GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
+        var payment = await CreatedAsync(PaymentAsync(company, invoice, Before));
+        if (credited)
+        {
+            var note = await CreatedAsync(CreditNoteAsync(company, invoice, line, Before));
+            await company.PostAndReadAsync(note);
+        }
+
+        return (invoice, payment);
+    }
+
+    /// <summary>1.00 given back: by bank on the date, or in cash when there is none.</summary>
+    private static Task<HttpResponseMessage> RefundAsync(SalesHarness company, Guid invoice, DateOnly? date) =>
+        BffHarness.PostJsonAsync(
+            company.Client,
+            "/api/payments/refunds",
+            new { invoiceId = invoice, amount = "1.00", method = date is null ? "cash" : "bank", refundDate = date is { } day ? Text(day) : null },
+            Key());
+
+    private static Task<HttpResponseMessage> UndoAsync(SalesHarness company, string kind, Guid id, DateOnly date) =>
+        BffHarness.PostJsonAsync(company.Client, $"/api/payments/{kind}/{id}/reverse", new { date = Text(date), reason = "Typed twice" }, Key());
+
+    private static Dictionary<string, string> Key() => new() { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") };
+
+    private static async Task<Guid> CreatedAsync(Task<HttpResponseMessage> request)
+    {
+        var response = await request;
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    /// <summary>The refusal says which day is closed and, when the request carried the date, which field to change.</summary>
+    private static async Task AssertClosedAsync(HttpResponseMessage response, string? field, DateOnly? until = null)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("identity.period_closed", await SalesHarness.CodeOf(response));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(Text(until ?? Closed), problem.GetProperty("closedUntil").GetString());
+        Assert.Equal(field, problem.TryGetProperty("errors", out var errors) ? Assert.Single(errors.EnumerateObject()).Name : null);
+    }
+
+    private async Task<(int Refunds, int Entries)> RefundsAndEntriesAsync(SalesHarness company)
+    {
+        await using var owner = await OwnerAsync();
+        return (
+            (int)await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{company.Tenant.Value}'", Ct),
+            (int)await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM ledger.journal_entries WHERE tenant_id = '{company.Tenant.Value}' AND source_type = 'payments.refund'", Ct));
+    }
+
+    /// <summary>How many undo rows the company has in <c>payments.payments</c> or <c>payments.refunds</c>.</summary>
+    private async Task<int> UndoneAsync(SalesHarness company, string table)
+    {
+        await using var owner = await OwnerAsync();
+        return (int)await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM payments.{table} WHERE tenant_id = '{company.Tenant.Value}' AND reverses_{table.TrimEnd('s')}_id IS NOT NULL", Ct);
+    }
 
     private Task<NpgsqlConnection> OwnerAsync() => TestDatabase.OpenOwnerConnectionAsync(_harness.OwnerConnectionString, Ct);
 }

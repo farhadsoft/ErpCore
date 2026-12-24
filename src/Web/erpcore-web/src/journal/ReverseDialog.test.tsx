@@ -1,0 +1,246 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
+import { PaymentsJournal } from './RegisterJournals'
+
+vi.setConfig({ testTimeout: 15_000 })
+
+const session = { permissions: ['payments.read', 'payments.reverse'] as string[] }
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-me', permissions: session.permissions } }) }))
+
+const TODAY = '2026-12-24'
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const row = (id: string, extra: object = {}) => ({
+  id,
+  invoiceId: 'i-1',
+  paymentDate: '2026-12-22',
+  method: 'cash',
+  amount: '450.00',
+  currency: 'AZN',
+  kind: 'payment',
+  ...extra,
+})
+
+type Sent = { path: string; body: unknown; key: string | null }
+
+/** The payments list, the company's date and one invoice; `reverse` answers each undo. */
+function api(rows: object[], reverse: (attempt: number) => Response = () => json(row('p-undo'), 201)) {
+  const sent: Sent[] = []
+  const list = [...rows]
+  let reads = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (init?.method === 'POST' && url.pathname.endsWith('/reverse')) {
+        const headers = new Headers(init.headers)
+        sent.push({ path: url.pathname, body: JSON.parse(String(init.body)), key: headers.get('Idempotency-Key') })
+        const answer = reverse(sent.length)
+        if (answer.status === 201) {
+          const id = url.pathname.split('/').at(-2)
+          const original = list.find((r) => (r as { id: string }).id === id) as ReturnType<typeof row>
+          const undo = (await answer.clone().json()) as { id: string }
+          list.unshift({ ...original, id: undo.id, amount: `-${original.amount}`, reversesId: id, reason: 'Səhv məbləğ' })
+          list[list.indexOf(original)] = { ...original, reversedById: undo.id }
+        }
+        return answer
+      }
+      if (url.pathname === '/api/payments/payments') {
+        reads++
+        return json(list)
+      }
+      if (url.pathname === '/api/identity/company/calendar') return json({ today: TODAY })
+      if (url.pathname === '/api/sales/invoices/i-1') return json({ id: 'i-1', number: 'FV/2026/0012', customerName: 'Alıcı' })
+      return json([])
+    }),
+  )
+  return { sent, reads: () => reads }
+}
+
+const show = () =>
+  render(
+    <IntlProvider locale="az" messages={az} defaultLocale="en">
+      <PaymentsJournal userId="u-me" />
+    </IntlProvider>,
+  )
+
+const bodyRows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr'))
+const rows = async (count: number) => {
+  await waitFor(() => expect(bodyRows()).toHaveLength(count))
+  return bodyRows()
+}
+const undoButton = () => screen.getByRole('button', { name: az['journal.action.reverse'] })
+const off = (element: HTMLElement) => element.getAttribute('aria-disabled') === 'true'
+const why = () => document.getElementById(undoButton().getAttribute('aria-describedby') ?? '')?.textContent
+
+async function open(index = 0, count = 1) {
+  fireEvent.click((await rows(count))[index])
+  fireEvent.click(undoButton())
+  return screen.findByRole('dialog')
+}
+const dateOf = (dialog: HTMLElement) => within(dialog).getByLabelText<HTMLInputElement>(az['journal.reverse.date'])
+const reasonOf = (dialog: HTMLElement) => within(dialog).getByLabelText<HTMLInputElement>(az['journal.reverse.reason'])
+const submit = (dialog: HTMLElement) =>
+  fireEvent.click(within(dialog).getByRole('button', { name: az['journal.action.reverse'] }))
+async function fill(dialog: HTMLElement, reason = 'Səhv məbləğ') {
+  await waitFor(() => expect(dateOf(dialog).value).not.toBe(''))
+  fireEvent.change(reasonOf(dialog), { target: { value: reason } })
+}
+const problem = (status: number, code: string) => json({ title: 'Refused', code }, status)
+
+beforeEach(() => {
+  session.permissions = ['payments.read', 'payments.reverse']
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('undo of a payment recorded by mistake (GH #95)', () => {
+  it('has no button and selects nothing for a member who may not undo', async () => {
+    session.permissions = ['payments.read', 'payments.write']
+    api([row('p-1')])
+    show()
+    fireEvent.click((await rows(1))[0])
+
+    expect(screen.queryByRole('button', { name: az['journal.action.reverse'] })).toBeNull()
+    expect(bodyRows()[0].getAttribute('aria-current')).toBeNull()
+  })
+
+  it('asks for a row first, then sends the date and the reason and marks both rows', async () => {
+    const server = api([row('p-1')])
+    show()
+    await rows(1)
+    expect(off(undoButton())).toBe(true)
+    expect(why()).toBe(az['journal.reason.select'])
+
+    const dialog = await open()
+    expect(dialog.textContent).toContain(az['journal.reverse.titlePayment'])
+    expect(dialog.textContent).toContain('FV/2026/0012')
+    await fill(dialog, '  Səhv məbləğ  ')
+    // The company's today, not the device's.
+    expect(dateOf(dialog).value).toBe(TODAY)
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(server.sent).toEqual([
+      { path: '/api/payments/payments/p-1/reverse', body: { date: TODAY, reason: 'Səhv məbləğ' }, key: expect.any(String) },
+    ])
+    const [undo, original] = await rows(2)
+    expect(undo.textContent).toContain(az['journal.entry.reversal'] + 'Səhv məbləğ')
+    expect(original.textContent).toContain(az['journal.entry.payment'] + az['journal.entry.reversed'])
+    // The new row is the current one, and it cannot be undone itself.
+    expect(undo.getAttribute('aria-current')).toBe('true')
+    expect(why()).toBe(az['refusal.payments.not_reversible'])
+    fireEvent.click(original)
+    expect(why()).toBe(az['refusal.payments.already_reversed'])
+    expect(screen.queryByText(az['journal.reverse.done'])).toBeNull()
+  })
+
+  it('takes money given back to the refunds route and shows the amount without its minus', async () => {
+    const server = api([row('r-1', { kind: 'refund', amount: '-59.00' })])
+    show()
+    const dialog = await open()
+
+    expect(dialog.textContent).toContain(az['journal.reverse.titleRefund'])
+    expect(dialog.textContent).toContain(az['journal.reverse.amountReturned'])
+    expect(dialog.querySelector('.dialog-summary-total dd')!.textContent).not.toMatch(/[-−]/)
+    expect(dialog.textContent).not.toContain(az['journal.reverse.hintPayment'])
+    await fill(dialog)
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    expect(server.sent[0].path).toBe('/api/payments/refunds/r-1/reverse')
+    expect(server.sent[0].key).toBeTruthy()
+  })
+
+  it("offers the record's own date when it is after today", async () => {
+    api([row('p-1', { paymentDate: '2026-12-30' })])
+    show()
+    const dialog = await open()
+
+    await waitFor(() => expect(dateOf(dialog).value).toBe('2026-12-30'))
+  })
+
+  it('says what is missing at both fields and sends nothing', async () => {
+    const server = api([row('p-1')])
+    show()
+    const dialog = await open()
+    await waitFor(() => expect(dateOf(dialog).value).toBe(TODAY))
+    fireEvent.change(dateOf(dialog), { target: { value: '' } })
+    fireEvent.change(reasonOf(dialog), { target: { value: '   ' } })
+    submit(dialog)
+
+    expect(within(dialog).getByText(az['refusal.payments.date_invalid'])).toBeTruthy()
+    expect(within(dialog).getByText(az['refusal.payments.reason_invalid'])).toBeTruthy()
+    expect(dateOf(dialog).getAttribute('aria-invalid')).toBe('true')
+    expect(reasonOf(dialog).getAttribute('aria-invalid')).toBe('true')
+    expect(server.sent).toHaveLength(0)
+  })
+
+  it('puts a refused date at the date and keeps the dialog for another try under a new key', async () => {
+    const server = api([row('p-1')], () => problem(400, 'payments.reverse_date_early'))
+    show()
+    const dialog = await open()
+    await fill(dialog)
+    submit(dialog)
+
+    const text = await within(dialog).findByText(new RegExp(az['refusal.payments.reverse_date_early']))
+    expect(text.id).toBe('reverse-date-error')
+    submit(dialog)
+    await waitFor(() => expect(server.sent).toHaveLength(2))
+    expect(server.sent[1].key).not.toBe(server.sent[0].key)
+  })
+
+  it('repeats an undo whose answer was lost under the same key, also from a reopened dialog', async () => {
+    const server = api([row('p-1')], (attempt) => (attempt === 1 ? json({ title: 'Down' }, 500) : json(row('p-undo'), 201)))
+    show()
+    let dialog = await open()
+    await fill(dialog)
+    submit(dialog)
+    await within(dialog).findByRole('alert')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(undoButton())
+    dialog = await screen.findByRole('dialog')
+    await fill(dialog)
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    expect(server.sent[1].key).toBe(server.sent[0].key)
+  })
+
+  it('stops after "already undone" and reads the list again on close', async () => {
+    const server = api([row('p-1')], () => problem(409, 'payments.already_reversed'))
+    show()
+    const dialog = await open()
+    await fill(dialog)
+    submit(dialog)
+
+    await within(dialog).findByText(new RegExp(az['refusal.payments.already_reversed']))
+    expect(within(dialog).getByRole('button', { name: az['journal.action.reverse'] })).toHaveProperty('disabled', true)
+    const before = server.reads()
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) }))
+    await waitFor(() => expect(server.reads()).toBe(before + 1))
+  })
+
+  it('warns about a payment from an earlier year, and only about that', async () => {
+    api([row('p-old', { paymentDate: '2025-12-28' }), row('p-new')])
+    show()
+    let dialog = await open(0, 2)
+    await within(dialog).findByText(az['journal.reverse.earlierYear'])
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(bodyRows()[1])
+    fireEvent.click(undoButton())
+    dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(dateOf(dialog).value).toBe(TODAY))
+    expect(within(dialog).queryByText(az['journal.reverse.earlierYear'])).toBeNull()
+  })
+})

@@ -65,6 +65,24 @@ internal static class PriceSettingEndpoints
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Deletes a draft; a posted or unposted document is never deleted");
 
+        group.MapPost("/price-setting/documents/{id:guid}/post", async (Guid id, IPriceSettingService service, CancellationToken cancellationToken) =>
+            {
+                var result = await service.PostAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.PricesPost)
+            .WithSummary("Posts a draft: writes its prices from the document date, takes the number and freezes the document")
+            .WithDescription("422 names the row that fails; 409 when the document is not a draft.");
+
+        group.MapPost("/price-setting/documents/{id:guid}/unpost", async (Guid id, IPriceSettingService service, CancellationToken cancellationToken) =>
+            {
+                var result = await service.UnpostAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.PricesPost)
+            .WithSummary("Unposts a posted document, once")
+            .WithDescription("409 price_changed_later when a later price replaced one of its rows, 409 in_use when a posted document stands on it; nothing is changed then.");
+
         group.MapGet("/price-settings", async (IPriceSettingService service, CancellationToken cancellationToken) =>
             {
                 var result = await service.GetSettingsAsync(cancellationToken);

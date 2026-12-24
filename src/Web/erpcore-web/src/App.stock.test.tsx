@@ -6,6 +6,7 @@ import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
 import { resetUnsavedChanges } from './unsaved'
+import { isEmployeeList, OWN_EMPLOYEES } from './employees/testing'
 
 // This file renders the whole shell; see App.unsaved.test.tsx for why its limit is longer.
 vi.setConfig({ testTimeout: 15_000 })
@@ -88,7 +89,8 @@ describe('Closing a stock document window (GH #772)', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const journal = String(input).includes('/api/inventory/documents?')
-        const body: unknown = init?.method === 'POST' ? { documentId: 'd-1', movements: [] } : journal ? { items: [], nextCursor: null } : []
+        const read = isEmployeeList(input) ? OWN_EMPLOYEES : journal ? { items: [], nextCursor: null } : []
+        const body: unknown = init?.method === 'POST' ? { documentId: 'd-1', movements: [] } : read
         return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }),
     )

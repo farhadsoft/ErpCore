@@ -1,0 +1,14 @@
+# Pages under docs/user/en/ that still link Azerbaijani pictures. Remove a line when its page links only img/en/.
+account.md
+dashboard.md
+first-day.md
+first-week.md
+getting-started.md
+invitations.md
+navigation.md
+partners.md
+products.md
+reports.md
+set-prices.md
+stock-documents.md
+studio.md

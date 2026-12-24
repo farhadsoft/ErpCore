@@ -88,11 +88,7 @@ internal sealed class ImportFields
 
         return problems.Count == 0
             ? Result.Success<IReadOnlyList<ImportField?>>(columns)
-            : Result.Failure<IReadOnlyList<ImportField?>>(new Error(
-                "metadata.import_header_invalid",
-                "The column names in the first row are not right: "
-                    + string.Join("; ", problems.Select(problem => $"'{problem.Header ?? problem.Field}' is {problem.Problem}")) + ".",
-                Extensions: new Dictionary<string, object?> { ["columns"] = problems }));
+            : Result.Failure<IReadOnlyList<ImportField?>>(ImportHeaderProblem.Refusal(problems));
     }
 
     private static string NameOf(JsonObject field) => field["name"]!.GetValue<string>();
@@ -102,9 +98,6 @@ internal sealed class ImportFields
         && field["hidden"]?.GetValue<bool>() != true
         && !profile.Unsupported.Contains(NameOf(field));
 }
-
-/// <summary>One wrong header: its column (null when the column is not there), what it says, the field it means, and what is wrong.</summary>
-internal sealed record ImportHeaderProblem(int? Column, string? Header, string? Field, string Problem);
 
 /// <summary>One field of the definition, read once.</summary>
 internal sealed class ImportField(JsonObject field, bool supported, bool textOnly)
@@ -133,29 +126,4 @@ internal sealed class ImportField(JsonObject field, bool supported, bool textOnl
         (node["label"] as JsonObject ?? [])
             .Where(label => label.Value is JsonValue)
             .ToDictionary(label => label.Key, label => label.Value!.GetValue<string>().Trim(), StringComparer.Ordinal);
-}
-
-/// <summary>A name with its labels: a field, or one option of an enum.</summary>
-internal sealed record ImportName(string Name, IReadOnlyDictionary<string, string> Labels)
-{
-    public string Label(string language) =>
-        Labels.GetValueOrDefault(language) is { Length: > 0 } label ? label : Labels.GetValueOrDefault("en") is { Length: > 0 } english ? english : Name;
-
-    /// <summary>
-    /// What <paramref name="text"/> names: the exact name first, then a name without regard to case, then a label. More than one answer
-    /// means the text does not say which.
-    /// </summary>
-    public static IReadOnlyList<string> Find(string text, IReadOnlyList<ImportName> names)
-    {
-        if (names.Any(name => name.Name == text))
-        {
-            return [text];
-        }
-
-        var folded = ImportText.Fold(text);
-        string[] byName = [.. names.Where(name => ImportText.Fold(name.Name) == folded).Select(name => name.Name)];
-        return byName.Length > 0
-            ? byName
-            : [.. names.Where(name => name.Labels.Values.Any(label => ImportText.Fold(label) == folded)).Select(name => name.Name)];
-    }
 }

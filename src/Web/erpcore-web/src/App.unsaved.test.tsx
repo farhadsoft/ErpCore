@@ -7,6 +7,7 @@ import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
 import { resetUnsavedChanges } from './unsaved'
+import { isEmployeeList, OWN_EMPLOYEES } from './employees/testing'
 
 // This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
@@ -77,9 +78,9 @@ describe('Leaving a form with unsaved changes through the shell (GH #246)', () =
     )
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => {
+      vi.fn(async (input: RequestInfo | URL) => {
         // The invoice list and the warehouse list both answer a plain array.
-        const body: unknown[] = []
+        const body: unknown[] = isEmployeeList(input) ? OWN_EMPLOYEES : []
         return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }),
     )
@@ -252,6 +253,7 @@ const answerJson = (body: unknown) =>
 
 async function studioFetch(input: RequestInfo | URL) {
   const url = String(input)
+  if (isEmployeeList(input)) return answerJson(OWN_EMPLOYEES)
   const entity = /\/api\/metadata\/entities\/([a-z]+)/.exec(url)?.[1]
   if (!entity) return answerJson([])
   if (url.endsWith('/overlay')) return answerJson({ version: 0, overlay: {} })

@@ -1,7 +1,7 @@
-namespace ErpCore.Modules.Metadata.Application.Import;
+namespace ErpCore.Infrastructure.Import;
 
-/// <summary>The words of the template's explanation sheet in one language. A <c>{0}</c> is filled by <see cref="ImportTemplateService"/>.</summary>
-internal sealed record ImportTemplateTexts
+/// <summary>The words of a template's explanation sheet in one language, for every module that offers a file to fill in. A <c>{0}</c> is filled by its template service.</summary>
+public sealed record ImportTemplateTexts
 {
     public required string Sheet { get; init; }
 

@@ -32,6 +32,9 @@ export interface InvoiceSummary {
   comment?: string | null
   /** The user who created it; old documents name none. */
   createdBy?: string | null
+  /** Who did the work, written at posting; a draft and documents from before have none. */
+  employeeId?: string | null
+  employeeName?: string | null
 }
 
 /** A downloaded document: the stored bytes and the name to save them under. */
@@ -306,11 +309,12 @@ export async function createWarehouse(input: { code: string; name: string; isAct
  * Posts a draft: the document gets its number and can no longer change. The `Idempotency-Key` makes a repeated click (or a retry
  * after a lost answer) replay the first answer instead of posting twice.
  */
-export async function postInvoice(id: string, idempotencyKey: string, signal?: AbortSignal): Promise<void> {
+export async function postInvoice(id: string, idempotencyKey: string, employeeId?: string): Promise<void> {
   const response = await apiFetch(`/api/sales/invoices/${encodeURIComponent(id)}/post`, {
     method: 'POST',
-    headers: { 'Idempotency-Key': idempotencyKey },
-    signal,
+    // Without a name the server takes the signed-in user's own record.
+    headers: { 'Idempotency-Key': idempotencyKey, ...(employeeId ? { 'Content-Type': 'application/json' } : {}) },
+    ...(employeeId ? { body: JSON.stringify({ employeeId }) } : {}),
   })
   if (!response.ok) throw await failure(response)
 }

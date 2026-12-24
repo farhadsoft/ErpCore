@@ -1,4 +1,4 @@
-using ErpCore.Modules.Catalog.Contracts;
+﻿using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
@@ -80,6 +80,134 @@ public sealed class ReportServiceTests
         Assert.True(report.IsSuccess);
         Assert.Equal(0, report.Value.Reconciliation.PendingPostings);
         Assert.True(report.Value.Reconciliation.Matches);
+    }
+
+    private static readonly (string Type, Guid Id) Paid = (LedgerSourceTypes.Payment, Guid.Parse("0195f000-0000-7000-8000-0000000000e1"));
+
+    private static readonly (string Type, Guid Id) TakenBack = (LedgerSourceTypes.PaymentReversal, Guid.Parse("0195f000-0000-7000-8000-0000000000e2"));
+
+    /// <summary>An invoice of 123.00 in the ledger, paid in full, and the payment taken back: a second row with a negative amount.</summary>
+    private static async Task<ReconciliationView> ReversedPaymentAsync(
+        IReadOnlyList<(string Type, Guid Id)> booked,
+        IReadOnlyList<(string Type, Guid Id)> refused,
+        decimal receivables)
+    {
+        var service = Service(
+            posting: [],
+            failures: [],
+            payments: [new OpenPayment(Paid.Id, Invoice, 123m), new OpenPayment(TakenBack.Id, Invoice, -123m)],
+            ledger: new FakeLedger([Invoice], [], 0m) { Booked = booked, Refused = refused, Receivables = receivables });
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        return report.Value.Reconciliation;
+    }
+
+    [Fact]
+    public async Task A_booked_payment_reversal_puts_the_receivable_back_on_both_sides()
+    {
+        var reconciliation = await ReversedPaymentAsync(booked: [Paid, TakenBack], refused: [], receivables: 123m);
+
+        Assert.Equal(
+            (123m, 0m, 0, 0),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    [Fact]
+    public async Task A_payment_reversal_the_ledger_has_not_booked_yet_is_pending_not_a_difference()
+    {
+        var reconciliation = await ReversedPaymentAsync(booked: [Paid], refused: [], receivables: 0m);
+
+        Assert.Equal(
+            (0m, 0m, 1, 0),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    [Fact]
+    public async Task A_payment_reversal_the_ledger_refused_is_a_failure_not_pending()
+    {
+        var reconciliation = await ReversedPaymentAsync(booked: [Paid], refused: [TakenBack], receivables: 0m);
+
+        Assert.Equal(
+            (0m, 0m, 0, 1),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    [Fact]
+    public async Task A_payment_and_its_reversal_both_refused_are_two_failures_and_no_difference()
+    {
+        var reconciliation = await ReversedPaymentAsync(booked: [], refused: [Paid, TakenBack], receivables: 123m);
+
+        Assert.Equal(
+            (123m, 0m, 0, 2),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    private static readonly (string Type, Guid Id) GivenBack = (LedgerSourceTypes.Refund, Guid.Parse("0195f000-0000-7000-8000-0000000000e3"));
+
+    private static readonly (string Type, Guid Id) RefundUndone = (LedgerSourceTypes.RefundReversal, Guid.Parse("0195f000-0000-7000-8000-0000000000e4"));
+
+    /// <summary>An invoice of 123.00 in the ledger, 123.00 given back, and the refund undone: a second row with a negative amount.</summary>
+    private static async Task<ReconciliationView> ReversedRefundAsync(
+        IReadOnlyList<(string Type, Guid Id)> booked,
+        IReadOnlyList<(string Type, Guid Id)> refused,
+        decimal receivables)
+    {
+        var service = Service(
+            posting: [],
+            failures: [],
+            refunds: [new OpenRefund(GivenBack.Id, Invoice, 123m), new OpenRefund(RefundUndone.Id, Invoice, -123m)],
+            ledger: new FakeLedger([Invoice], [], 0m) { Booked = booked, Refused = refused, Receivables = receivables });
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        return report.Value.Reconciliation;
+    }
+
+    [Fact]
+    public async Task A_booked_refund_reversal_takes_the_refund_off_both_sides()
+    {
+        var reconciliation = await ReversedRefundAsync(booked: [GivenBack, RefundUndone], refused: [], receivables: 123m);
+
+        Assert.Equal(
+            (123m, 0m, 0, 0),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    [Fact]
+    public async Task A_refund_reversal_the_ledger_has_not_booked_yet_is_pending_not_a_difference()
+    {
+        var reconciliation = await ReversedRefundAsync(booked: [GivenBack], refused: [], receivables: 246m);
+
+        Assert.Equal(
+            (246m, 0m, 1, 0),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    [Fact]
+    public async Task A_refund_reversal_the_ledger_refused_is_a_failure_not_pending()
+    {
+        var reconciliation = await ReversedRefundAsync(booked: [GivenBack], refused: [RefundUndone], receivables: 246m);
+
+        Assert.Equal(
+            (246m, 0m, 0, 1),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+    }
+
+    [Fact]
+    public async Task A_refund_and_its_reversal_both_refused_are_two_failures_and_no_difference()
+    {
+        var reconciliation = await ReversedRefundAsync(booked: [], refused: [GivenBack, RefundUndone], receivables: 123m);
+
+        Assert.Equal(
+            (123m, 0m, 0, 2),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
     }
 
     [Fact]
@@ -494,14 +622,17 @@ public sealed class ReportServiceTests
         decimal ledgerCredit = 0m,
         IReadOnlyList<StockAsOfRow>? stock = null,
         IReadOnlyList<ReservationInfo>? reserved = null,
+        IReadOnlyList<OpenPayment>? payments = null,
+        IReadOnlyList<OpenRefund>? refunds = null,
+        FakeLedger? ledger = null,
         string? goldUnit = null,
         IReadOnlyList<CountMovement>? counts = null) =>
         new(
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
             new FakeStock(stock ?? [], counts ?? []),
             new FakeWarehouses(),
-            new FakeReceivables(),
-            new FakeLedger(posting, failures, ledgerCredit),
+            new FakeReceivables(payments ?? [], refunds ?? []),
+            ledger ?? new FakeLedger(posting, failures, ledgerCredit),
             new FakeParties(),
             new FakeProducts(goldUnit),
             new FakeProfiles(),
@@ -541,26 +672,39 @@ public sealed class ReportServiceTests
         public Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             Task.FromResult(lines);
 
-        public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(string text, int limit, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
+            string text, int limit, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DocumentSearchHit>>([]);
+
+        public Task<IReadOnlySet<Guid>> InWarehousesAsync(
+            IReadOnlyCollection<Guid> invoiceIds, IReadOnlyCollection<Guid> warehouseIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public IReadOnlyList<Guid> Posting => posting;
     }
 
     private sealed class FakeLedger(IReadOnlyList<Guid> posting, IReadOnlyList<Guid> failures, decimal credit) : ILedgerBalanceQuery
     {
+        /// <summary>What the journal booked and refused beyond the invoices, as source type and document.</summary>
+        public IReadOnlyList<(string Type, Guid Id)> Booked { get; init; } = [];
+
+        public IReadOnlyList<(string Type, Guid Id)> Refused { get; init; } = [];
+
+        public decimal Receivables { get; init; }
+
         public Task<LedgerTurnover> TurnoverAsync(string role, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
-            Task.FromResult(new LedgerTurnover(0m, role == "revenue" ? credit : 0m, "PLN"));
+            Task.FromResult(new LedgerTurnover(role == "receivables" ? Receivables : 0m, role == "revenue" ? credit : 0m, "PLN"));
 
         public Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(string sourceType, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlySet<Guid>>(
-                sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? posting.ToHashSet() : new HashSet<Guid>());
+            Task.FromResult<IReadOnlySet<Guid>>(Of(sourceType, posting, Booked));
 
         public Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(string sourceType, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlySet<Guid>>(
-                sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? failures.ToHashSet() : new HashSet<Guid>());
+            Task.FromResult<IReadOnlySet<Guid>>(Of(sourceType, failures, Refused));
 
-        public Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken) => Task.FromResult(failures.Count);
+        public Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken) => Task.FromResult(failures.Count + Refused.Count);
+
+        private static HashSet<Guid> Of(string sourceType, IReadOnlyList<Guid> invoices, IReadOnlyList<(string Type, Guid Id)> others) =>
+            [.. sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? invoices : [], .. others.Where(other => other.Type == sourceType).Select(other => other.Id)];
     }
 
     private sealed class FakeStock(IReadOnlyList<StockAsOfRow> rows, IReadOnlyList<CountMovement> counts) : IStockQuery
@@ -586,14 +730,17 @@ public sealed class ReportServiceTests
     {
         public Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Main ? "Main" : "Branch"));
+
+        public Task<IReadOnlyList<Guid>> ListActiveIdsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
     }
 
-    private sealed class FakeReceivables : IReceivableQuery
+    private sealed class FakeReceivables(IReadOnlyList<OpenPayment> payments, IReadOnlyList<OpenRefund> refunds) : IReceivableQuery
     {
         public Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<ReceivableInfo?>(null);
 
         public Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
-            Task.FromResult(new ReceivablesAsOfReport([], []));
+            Task.FromResult(new ReceivablesAsOfReport([], payments, refunds));
     }
 
     private sealed class FakeParties : IPartyQuery
@@ -612,6 +759,14 @@ public sealed class ReportServiceTests
         public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<ProductInfo?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<ProductInfo?>(null);
+
+        public Task<IReadOnlyDictionary<Guid, ProductInfo>> GetManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, ProductInfo>>(new Dictionary<Guid, ProductInfo>());
+
+        public Task<IReadOnlyDictionary<string, ProductInfo>> GetByCodesAsync(
+            IReadOnlyCollection<string> codes,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<string, ProductInfo>>(new Dictionary<string, ProductInfo>());
 
         public Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Gold ? "QIZIL üzük" : "Widget"));

@@ -43,6 +43,10 @@ public sealed class EntryTextTests
         Guid.CreateVersion7(), new TenantId(Guid.CreateVersion7()), Guid.CreateVersion7(), new DateOnly(2026, 12, 23), method,
         new Money(100m, Azn), null);
 
+    private static PaymentRefunded Refund(string method) => new(
+        Guid.CreateVersion7(), new TenantId(Guid.CreateVersion7()), Guid.CreateVersion7(), new DateOnly(2026, 12, 23), method,
+        new Money(100m, Azn), null);
+
     private static StockMoved Stock(string kind, decimal cost = 10m) => new(
         Guid.CreateVersion7(), new TenantId(Guid.CreateVersion7()), Guid.CreateVersion7(), kind, Guid.CreateVersion7(),
         Guid.CreateVersion7(), 1m, new Money(cost, Azn), DateTimeOffset.UtcNow, null, Guid.CreateVersion7(), new DateOnly(2026, 12, 23));
@@ -64,6 +68,8 @@ public sealed class EntryTextTests
     [InlineData("az", "bank", "FV/2026/0015", "Ödəniş, qaimə FV/2026/0015 (bank)")]
     [InlineData("en", "cash", "FV/2026/0015", "Payment, invoice FV/2026/0015 (cash)")]
     [InlineData("en", "bank", "FV/2026/0015", "Payment, invoice FV/2026/0015 (bank)")]
+    [InlineData("az", "card", "FV/2026/0015", "Ödəniş, qaimə FV/2026/0015 (kart)")]
+    [InlineData("en", "card", "FV/2026/0015", "Payment, invoice FV/2026/0015 (card)")]
     [InlineData("az", "cash", null, "Ödəniş (nağd)")]
     [InlineData("en", "bank", null, "Payment (bank)")]
     public void A_payment_names_its_invoice_and_never_its_id(string language, string method, string? number, string expected)
@@ -73,6 +79,21 @@ public sealed class EntryTextTests
 
         Assert.Equal(expected, text);
         Assert.DoesNotContain(payment.PaymentId.ToString(), text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("az", "cash", "FV/2026/0015", "Pul qaytarılması, qaimə FV/2026/0015 (nağd)")]
+    [InlineData("az", "card", "FV/2026/0015", "Pul qaytarılması, qaimə FV/2026/0015 (kart)")]
+    [InlineData("az", "bank", null, "Pul qaytarılması (bank)")]
+    [InlineData("en", "card", "FV/2026/0015", "Money returned, invoice FV/2026/0015 (card)")]
+    [InlineData("en", "cash", null, "Money returned (cash)")]
+    public void Money_given_back_names_its_invoice_and_never_its_id(string language, string method, string? number, string expected)
+    {
+        var refund = Refund(method);
+        var text = PostingRules.For(refund, ChartOf(language), Azn, number).Value.Description;
+
+        Assert.Equal(expected, text);
+        Assert.DoesNotContain(refund.RefundId.ToString(), text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -114,6 +135,18 @@ public sealed class EntryTextTests
     [InlineData("en", "Reversal: Satış qaiməsi FV/2026/0015")]
     public void A_reversal_follows_the_old_text(string language, string expected) =>
         Assert.Equal(expected, PostingTexts.Reversal(language, "Satış qaiməsi FV/2026/0015", Guid.CreateVersion7()));
+
+    [Theory]
+    [InlineData("az", "Storno: Ödəniş, qaimə FV/2026/0015 (kart)", "Storno: Pul qaytarılması, qaimə FV/2026/0015 (kart)")]
+    [InlineData("en", "Reversal: Payment, invoice FV/2026/0015 (card)", "Reversal: Money returned, invoice FV/2026/0015 (card)")]
+    public void An_undone_payment_and_an_undone_refund_say_what_is_taken_back(string language, string payment, string refund)
+    {
+        var paid = PostingRules.For(Payment("card"), ChartOf(language), Azn, "FV/2026/0015").Value;
+        var returned = PostingRules.For(Refund("card"), ChartOf(language), Azn, "FV/2026/0015").Value;
+
+        Assert.Equal(payment, PostingTexts.Reversal(language, paid.Description, paid.SourceEventId));
+        Assert.Equal(refund, PostingTexts.Reversal(language, returned.Description, returned.SourceEventId));
+    }
 
     [Theory]
     [InlineData("az", "Storno")]

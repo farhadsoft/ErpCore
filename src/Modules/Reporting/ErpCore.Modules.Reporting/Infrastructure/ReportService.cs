@@ -283,7 +283,7 @@ internal sealed class ReportService(
             rows.Sum(row => row.CreditBalance),
             rows.Sum(row => row.Total));
 
-        var reconciliation = await ReceivablesReconciliationAsync(query.AsOf, documents, report.Payments, currency, cancellationToken);
+        var reconciliation = await ReceivablesReconciliationAsync(query.AsOf, documents, report.Payments, report.Refunds, currency, cancellationToken);
         var page = Page(rows, query.Limit, query.Cursor, row => row.CustomerId.ToString("N"));
         return Result.Success(new ReceivablesReportView(
             query.AsOf,
@@ -583,30 +583,40 @@ internal sealed class ReportService(
         DateOnly asOf,
         IReadOnlyList<PostedDocumentInfo> documents,
         IReadOnlyList<OpenPayment> payments,
+        IReadOnlyList<OpenRefund> refunds,
         Currency currency,
         CancellationToken cancellationToken)
     {
         var postedInvoices = await PostedIdsAsync(LedgerSourceTypes.SalesInvoice, null, asOf, cancellationToken);
         var postedNotes = await PostedIdsAsync(LedgerSourceTypes.SalesCreditNote, null, asOf, cancellationToken);
+        // A payment or refund taken back is a row of its own with a negative amount, booked under a source type of its own.
         var postedPayments = await PostedIdsAsync(LedgerSourceTypes.Payment, null, asOf, cancellationToken);
+        postedPayments.UnionWith(await PostedIdsAsync(LedgerSourceTypes.PaymentReversal, null, asOf, cancellationToken));
+        var postedRefunds = await PostedIdsAsync(LedgerSourceTypes.Refund, null, asOf, cancellationToken);
+        postedRefunds.UnionWith(await PostedIdsAsync(LedgerSourceTypes.RefundReversal, null, asOf, cancellationToken));
         var failed = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, cancellationToken));
         failed.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, cancellationToken));
-        var failedPayments = await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Payment, cancellationToken);
+        var failedPayments = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Payment, cancellationToken));
+        failedPayments.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.PaymentReversal, cancellationToken));
+        var failedRefunds = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Refund, cancellationToken));
+        failedRefunds.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.RefundReversal, cancellationToken));
 
         var invoices = documents.Where(document => document.Kind == SalesDocumentKinds.Invoice).ToList();
         var notes = documents.Where(document => document.Kind == SalesDocumentKinds.CreditNote).ToList();
         // A document whose posting is empty — a zero-value service invoice, a transfer — writes no journal entry
         // (LedgerPostingService.cs:90), so the ledger rightly has no entry for it: it is neither pending nor a difference.
         // A zero-value goods invoice still posts its cost leg, so it is posted either way.
-        // (Payments cannot be zero: PaymentsService refuses a non-positive amount.)
+        // (Payments and refunds cannot be zero: PaymentsService refuses a non-positive amount.)
         var pending = invoices.Count(document => document.Gross != 0m && !postedInvoices.Contains(document.Id) && !failed.Contains(document.Id))
             + notes.Count(document => document.Gross != 0m && !postedNotes.Contains(document.Id) && !failed.Contains(document.Id))
-            + payments.Count(payment => !postedPayments.Contains(payment.Id) && !failedPayments.Contains(payment.Id));
+            + payments.Count(payment => !postedPayments.Contains(payment.Id) && !failedPayments.Contains(payment.Id))
+            + refunds.Count(refund => !postedRefunds.Contains(refund.Id) && !failedRefunds.Contains(refund.Id));
 
         var subLedger =
             invoices.Where(document => postedInvoices.Contains(document.Id)).Sum(document => document.Gross)
             - notes.Where(document => postedNotes.Contains(document.Id)).Sum(document => document.Gross)
-            - payments.Where(payment => postedPayments.Contains(payment.Id)).Sum(payment => payment.Amount);
+            - payments.Where(payment => postedPayments.Contains(payment.Id)).Sum(payment => payment.Amount)
+            + refunds.Where(refund => postedRefunds.Contains(refund.Id)).Sum(refund => refund.Amount);
 
         var turnover = await ledger.TurnoverAsync("receivables", null, asOf, cancellationToken);
         var ledgerBalance = turnover.Debit - turnover.Credit;

@@ -36,6 +36,7 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["numbering.number_series.year"] = 2026,
         ["numbering.series_formats.digits"] = (short)5,
         ["numbering.series_formats.year_part"] = (short)0,
+        ["payments.refunds.method"] = "cash",
     };
 
     [Fact]

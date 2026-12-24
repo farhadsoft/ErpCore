@@ -20,6 +20,8 @@ import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { saveFailure } from '../components/states'
+import { EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 
 const KINDS: CreditKind[] = ['return', 'price']
 
@@ -45,6 +47,8 @@ export function CreditNoteForm({
   const form = useRef<HTMLElement>(null)
   // A lower price with no goods back is a right of its own; without it there is one kind, and no choice to make.
   const kinds: CreditKind[] = can(useAuth().user, 'sales.credit_price') ? KINDS : ['return']
+  // Who takes the return (ERPCO-548). The draft stores no name: the choice stays on the device until it is posted.
+  const employee = useEmployeeChoice()
 
   const [kind, setKind] = useState<CreditKind>('return')
   const [issueDate, setIssueDate] = useState('')
@@ -115,6 +119,7 @@ export function CreditNoteForm({
         </span>
       </div>
 
+      <EmployeeDialogs choice={employee} warehouseId={invoice.warehouseId} />
       {leaving && <LeaveDialog onLeave={onBack} onStay={() => setLeaving(false)} />}
       {error && (
         <ConfirmDialog
@@ -144,7 +149,13 @@ export function CreditNoteForm({
             {intl.formatMessage(message('form.field.issueDate'))}
             <input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
           </label>
+          <EmployeeSelect choice={employee} warehouseId={invoice.warehouseId} />
         </div>
+        {invoice.employeeName && (
+          <p className="muted">
+            {intl.formatMessage(message('employee.soldByLine'), { name: invoice.employeeName, number: invoice.number })}
+          </p>
+        )}
 
         {/* On a phone each line is a card, so that the box to type in is never off the screen (GH #930). */}
         <div className="records">

@@ -24,4 +24,10 @@ public interface ILedgerPosting
     Task<Result> PostAsync(StockMoved message, CancellationToken cancellationToken);
 
     Task<Result> PostAsync(PaymentRecorded message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(PaymentRefunded message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(PaymentReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(RefundReversed message, CancellationToken cancellationToken);
 }

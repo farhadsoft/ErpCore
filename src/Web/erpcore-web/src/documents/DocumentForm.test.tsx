@@ -69,10 +69,10 @@ describe('the document form', () => {
     expect(screen.getByRole('heading', { name: 'Qaimə (qaralama)' }).parentElement!.textContent).toBe('Qaimə (qaralama), 05.12.2026')
     // A draft has no number yet: it is said as text, not shown in a box (GH #881).
     expect(screen.queryByRole('textbox', { name: 'Nömrə' })).toBeNull()
-    expect(screen.getByText('Nömrə', { selector: '.document-fields span' }).parentElement!.textContent).toBe('NömrəKeçiriləndə verilir')
+    expect(screen.getByText('Nömrə', { selector: '.document-fields span' }).parentElement!.textContent).toBe('NömrəTəsdiqlənəndə verilir')
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Valyuta' }).value).toBe('AZN')
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Mallar (1)', 'Əlavə'])
-    for (const name of ['Keçir və bağla', 'Yadda saxla', 'Keçir', 'Silinməyə işarələ', 'Bağla']) expect(button(name)).toBeTruthy()
+    for (const name of ['Təsdiqlə və bağla', 'Yadda saxla', 'Təsdiqlə', 'Silinməyə işarələ', 'Bağla']) expect(button(name)).toBeTruthy()
     expect(document.body.textContent).not.toContain('ƏDV daxildir')
     expect(screen.queryByRole('button', { name: 'Sifarişi aç' })).toBeNull()
   })
@@ -150,7 +150,7 @@ describe('the document form', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
 
     press('Enter', { ctrlKey: true }, quantity(1))
-    const question = screen.getByRole('alertdialog', { name: 'Sənəd keçirilsin?' })
+    const question = screen.getByRole('alertdialog', { name: 'Sənəd təsdiqlənsin?' })
     // A second Ctrl+Enter over the question does not answer it.
     press('Enter', { ctrlKey: true })
     press('Enter', { ctrlKey: true }, within(question).getByRole('button', { name: 'Xeyr' }))
@@ -200,7 +200,7 @@ describe('the document form', () => {
 
     await waitFor(() => expect(hints()).toContain('Inssətir əlavə et'))
     expect(hints()).toEqual(
-      expect.arrayContaining(['F2xananı redaktə et', 'Delsətri sil', 'Ctrl+Syadda saxla', 'Ctrl+Enterkeçir və bağla', 'Escbağla']),
+      expect.arrayContaining(['F2xananı redaktə et', 'Delsətri sil', 'Ctrl+Syadda saxla', 'Ctrl+Entertəsdiqlə və bağla', 'Escbağla']),
     )
     expect(hints()).not.toContain('Entersətri aç')
   })

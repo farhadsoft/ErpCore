@@ -1,9 +1,11 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Application;
+using ErpCore.Modules.Inventory.Application.OpeningFile;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Endpoints;
 using ErpCore.Modules.Inventory.Infrastructure;
@@ -11,6 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ErpCore.Modules.Inventory;
 
@@ -28,13 +31,20 @@ public sealed class InventoryModule : IModule
         services.AddScoped<StockPostingService>();
         services.AddScoped<IStockService>(provider => provider.GetRequiredService<StockPostingService>());
         services.AddScoped<IStockDocumentService, StockDocumentService>();
+        services.AddScoped<IOpeningStockImport, OpeningStockImportService>();
+
+        // Shared with every module that loads a file: one is read at a time in the process.
+        services.TryAddSingleton<ImportLock>();
+        services.TryAddSingleton<ImportSlot>();
         services.AddScoped<IStockQuery, StockQuery>();
         services.AddScoped<IProductUsageQuery, StockProductUsage>();
         services.AddScoped<IWarehouseQuery, WarehouseQuery>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<ICostAccess, CostAccess>();
         services.AddScoped<IWarehouseCodes, WarehouseCodes>();
+        services.AddScoped<IStockStates, StockStates>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/inventory").MapInventory().MapWarehouseCodes().MapInventoryExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) =>
+        app.MapGroup("/api/inventory").MapInventory().MapOpeningStockImport().MapWarehouseCodes().MapStockStates().MapInventoryExports();
 }

@@ -72,6 +72,8 @@ type Props<Row> = {
   empty?: { none: MessageKey; filtered: MessageKey; hint?: MessageKey }
   /** A line under the table. */
   hint?: MessageKey
+  /** The list is one tab of a screen that draws its own section and heading. */
+  embedded?: boolean
 }
 
 /**
@@ -106,6 +108,7 @@ export function JournalView<Row>({
   onClear,
   empty = { none: 'journal.empty.rows', filtered: 'journal.empty.rowsFiltered' },
   hint,
+  embedded = false,
 }: Props<Row>) {
   const intl = useIntl()
   const totals = columns.some((column) => column.total)
@@ -114,11 +117,15 @@ export function JournalView<Row>({
   const cardPart = (column: JournalColumn<Row>, index: number) =>
     column.card ?? (column.numeric ? 'amount' : index === 0 && !titled ? 'title' : undefined)
 
+  const Frame = embedded ? 'div' : 'section'
+
   return (
-    <section className="records journal" aria-busy={loading}>
-      <div className="journal-heading">
-        <h2>{intl.formatMessage(message(title))}</h2>
-      </div>
+    <Frame className={embedded ? 'journal-panel' : 'records journal'} aria-busy={loading}>
+      {!embedded && (
+        <div className="journal-heading">
+          <h2>{intl.formatMessage(message(title))}</h2>
+        </div>
+      )}
       <JournalToolbar actions={actions} selected={selected} columns={chooser} exports={exports} />
       {why && <OffLines lines={[intl.formatMessage(message(why))]} />}
       <FilterRow
@@ -255,6 +262,6 @@ export function JournalView<Row>({
         </div>
       )}
       {hint && <p className="muted journal-hint">{intl.formatMessage(message(hint))}</p>}
-    </section>
+    </Frame>
   )
 }

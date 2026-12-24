@@ -13,7 +13,7 @@ namespace ErpCore.Modules.Inventory.Contracts;
 /// and its connection already carries the company (a module context's tenant interceptor publishes it when it opens the connection).
 /// Reads of the product catalogue and the tenant profile use their own connections and are outside the caller's transaction.
 ///
-/// The whole posting (validation, the zero-row balance placeholders, the <c>FOR UPDATE</c> locks and <c>SaveChanges</c>) runs under a
+/// The whole posting (validation, the empty balances of new products, the balance locks and <c>SaveChanges</c>) runs under a
 /// savepoint of its own. A posting that fails with an exception (a lock timeout <c>55P03</c>, a cancellation, or any other in-posting
 /// fault) rolls back to that savepoint and rethrows the original exception; a refusal (a <see cref="Result"/> failure,
 /// <c>inventory.already_posted</c> included) rolls back to the savepoint and is returned. In both cases the caller's transaction stays

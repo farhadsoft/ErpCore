@@ -108,9 +108,22 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("payment_date");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReversesPaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_payment_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
 
                     b.HasKey("Id")
                         .HasName("pk_payments");
@@ -118,7 +131,102 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                     b.HasIndex("TenantId", "InvoiceId")
                         .HasDatabaseName("ix_payments_tenant_invoice");
 
-                    b.ToTable("payments", "payments");
+                    b.HasIndex("TenantId", "ReversesPaymentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_payments_one_reversal");
+
+                    b.HasIndex("TenantId", "Id", "InvoiceId", "Currency", "Method", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_payments_link");
+
+                    b.ToTable("payments", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_payments_reversal", "(reverses_payment_id IS NULL AND amount > 0 AND reason IS NULL) OR (reverses_payment_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.Refund", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateOnly>("RefundDate")
+                        .HasColumnType("date")
+                        .HasColumnName("refund_date");
+
+                    b.Property<Guid?>("ReversesRefundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_refund_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_refunds");
+
+                    b.HasIndex("TenantId", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("ux_refunds_tenant_id");
+
+                    b.HasIndex("TenantId", "InvoiceId")
+                        .HasDatabaseName("ix_refunds_tenant_invoice");
+
+                    b.HasIndex("TenantId", "RefundDate")
+                        .HasDatabaseName("ix_refunds_tenant_date");
+
+                    b.HasIndex("TenantId", "ReversesRefundId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_refunds_one_reversal");
+
+                    b.HasIndex("TenantId", "Id", "InvoiceId", "Currency", "Method", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_refunds_link");
+
+                    b.ToTable("refunds", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_refunds_method", "method IN ('cash', 'card', 'bank')");
+
+                            t.HasCheckConstraint("ck_refunds_reversal", "(reverses_refund_id IS NULL AND amount > 0 AND reason IS NULL) OR (reverses_refund_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+                        });
                 });
 #pragma warning restore 612, 618
         }

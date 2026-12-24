@@ -51,7 +51,7 @@ const next = () => text(document.querySelector('.problem-next'))
 const sentence = () => text(screen.getByRole('alertdialog').querySelector('.confirm-text p')?.firstChild as Element)
 
 /** Posts the stored draft and returns once the refusal is on screen. */
-async function refusedPost(refusal: () => Response, show = () => void wrap(<InvoiceForm id="i-1" onClose={() => undefined} />), post = 'Keçir', yes = 'Bəli') {
+async function refusedPost(refusal: () => Response, show = () => void wrap(<InvoiceForm id="i-1" onClose={() => undefined} />), post = 'Təsdiqlə', yes = 'Bəli') {
   stubApi({ [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })), [`POST ${INVOICE}/post`]: refusal })
   show()
   fireEvent.click(await screen.findByRole('button', { name: post }))
@@ -64,7 +64,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
   it('words a short stock in az, with the unit, the next step and the reference on their own lines', async () => {
     await refusedPost(() => shortage(PARENT))
 
-    expect(sentence()).toBe('Sənəd keçirilmədi: Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
+    expect(sentence()).toBe('Sənəd təsdiqlənmədi: Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
     expect(next()).toBe('Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.')
     expect(reference()).toBe(`Dəstək üçün: inventory.insufficient_stock · ${TRACE}`)
     expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
@@ -82,7 +82,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
     await refusedPost(() => problem({ code: 'sales.invoice_posted', traceId: PARENT }))
 
     expect(sentence()).toBe(
-      'Sənəd keçirilmədi: Qaimə artıq keçirilib: onu dəyişdirmək və ya əvvəlcədən baxmaq olmur; düzəliş üçün kredit qaiməsi yaradın və ya PDF-i yükləyin.',
+      'Sənəd təsdiqlənmədi: Qaimə artıq təsdiqlənib: onu dəyişdirmək və ya əvvəlcədən baxmaq olmur; düzəliş üçün kredit qaiməsi yaradın və ya PDF-i yükləyin.',
     )
     expect(next()).toBeUndefined()
     expect(reference()).toBe(`Dəstək üçün: sales.invoice_posted · ${TRACE}`)
@@ -146,7 +146,7 @@ describe('the warning before posting has two cases (GH #814)', () => {
     expect(await warningOf([SHORT_MILK])).toEqual([
       'Anbarda mal çatmır',
       'Süd 1 L: anbarda 2 Litr var, bu sənəddə 5 Litr tələb olunur.',
-      'Şirkət mənfi qalığa icazə vermirsə, sənəd keçirilməyəcək. Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.',
+      'Şirkət mənfi qalığa icazə vermirsə, sənəd təsdiqlənməyəcək. Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.',
     ])
   })
 
@@ -156,7 +156,7 @@ describe('the warning before posting has two cases (GH #814)', () => {
       'Malın bir hissəsi başqa sənədlər üçün rezerv edilib',
       'Süd 1 L: anbarda 5 Litr, ondan rezerv 1 Litr, bu sənəddə 5 Litr.',
       'Çörək: anbarda 10 Ədəd, ondan rezerv 8 Ədəd, bu sənəddə 5 Ədəd.',
-      'Rezerv keçirməyə mane olmur. Amma rezerv edən sənədlərə mal çatmaya bilər.',
+      'Rezerv təsdiqləməyə mane olmur. Amma rezerv edən sənədlərə mal çatmaya bilər.',
     ])
   })
 

@@ -8,6 +8,7 @@ using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Wolverine.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ internal sealed class InventoryService(
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
+    IClosingDateLock closingDate,
     IEmployeeDirectory employees,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
@@ -349,8 +351,10 @@ internal sealed class InventoryService(
         }
 
         // The row lock serialises two postings of one count: the second waits here, then reads the status the first one wrote, so
-        // its adjustments never start. The draft check therefore lives inside the transaction, not before it.
+        // its adjustments never start. The draft check therefore lives inside the transaction, not before it. The company row is locked
+        // before the count's: a closing waits for this count, or this count sees its date.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
 
         var count = await db.Counts
             .FromSql($"SELECT * FROM inventory.stock_counts WHERE id = {id} FOR UPDATE")
@@ -375,7 +379,7 @@ internal sealed class InventoryService(
 
         try
         {
-            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, profile.TimeZone, profile.ClosedUntil, cancellationToken);
+            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, profile.TimeZone, closing, cancellationToken);
             if (posted.IsFailure)
             {
                 // Disposing the transaction rolls the new adjustment rows and the count's expected quantities back; the scope forgets

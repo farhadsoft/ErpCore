@@ -30,7 +30,7 @@ describe('why a button is off (GH #820)', () => {
     wrap(<InvoiceForm id={null} onClose={() => undefined} />)
 
     expect(lines()).toEqual([
-      sentence(az['journal.reason.postFirst'], 'Çap: Faktura', 'Əsasında yarat', 'Hərəkətlər'),
+      sentence(az['journal.reason.postFirst'], 'Çap: Qaimə', 'Əsasında yarat', 'Hərəkətlər'),
       sentence(az['structure.saveFirst'], 'Önizləmə (PDF)', 'Silinməyə işarələ', 'Sənəd strukturu'),
     ])
   })
@@ -50,7 +50,7 @@ describe('why a button is off (GH #820)', () => {
 
     // One bubble at a time: a key clicks the button, with no press elsewhere and no blur.
     fireEvent.click(button('Sənəd strukturu'))
-    fireEvent.click(button('Çap: Faktura'))
+    fireEvent.click(button('Çap: Qaimə'))
     expect(Array.from(document.querySelectorAll('.off-bubble'), (node) => node.textContent)).toEqual([az['journal.reason.postFirst']])
     fireEvent.pointerDown(document.body)
     expect(bubble()).toBeNull()
@@ -71,7 +71,7 @@ describe('why a button is off (GH #820)', () => {
     })
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('toolbar')
-    await waitFor(() => expect(lines()).toEqual([sentence(az['journal.reason.onlyDraft'], 'Keçir və bağla', 'Yadda saxla', 'Keçir', 'Silinməyə işarələ')]))
+    await waitFor(() => expect(lines()).toEqual([sentence(az['journal.reason.onlyDraft'], 'Təsdiqlə və bağla', 'Yadda saxla', 'Təsdiqlə', 'Silinməyə işarələ')]))
 
     fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true })
     expect(bubble()).toBe(az['journal.reason.onlyDraft'])
@@ -85,7 +85,7 @@ describe('why a button is off (GH #820)', () => {
     stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
 
-    await waitFor(() => expect(lines()).toEqual([sentence(az['journal.reason.postFirst'], 'Çap: Faktura', 'Əsasında yarat', 'Hərəkətlər')]))
+    await waitFor(() => expect(lines()).toEqual([sentence(az['journal.reason.postFirst'], 'Çap: Qaimə', 'Əsasında yarat', 'Hərəkətlər')]))
   })
 
   it('says nothing while the app is busy, and keeps the line’s place', () => {

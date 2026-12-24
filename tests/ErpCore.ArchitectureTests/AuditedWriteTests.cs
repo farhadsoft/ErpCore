@@ -14,9 +14,9 @@ public sealed partial class AuditedWriteTests
         ["src/Modules/Audit/ErpCore.Modules.Audit/Infrastructure/AuditTrail.cs"] =
             "ExecuteSql: set_config('app.tenant_id', …, true) for the security event's own transaction, a session setting, not a row write",
         ["src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/MemberAdmin.cs"] =
-            "ExecuteSql: SELECT … FOR UPDATE on the company row and the advisory lock on an invited address, locks, not writes",
-        ["src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/CompanyProfileService.cs"] =
-            "ExecuteSql: SELECT … FOR UPDATE on the company row before a session lifetime change, a lock, not a write",
+            "ExecuteSql: the advisory lock on an invited address, a lock, not a write",
+        ["src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/CompanyRowLock.cs"] =
+            "ExecuteSql: the advisory lock on the company and SELECT … FOR UPDATE on its row, locks, not writes",
         ["src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/HostSessionStore.cs"] =
             "ExecuteDelete/ExecuteUpdate on identity.bff_sessions (sign-out, expiry, per-user cap, monotonic renew) and ExecuteSql: the per-user "
             + "advisory lock (GH #6); SqlQuery: the company's session lifetime read FOR SHARE, a lock; the row is a credential "

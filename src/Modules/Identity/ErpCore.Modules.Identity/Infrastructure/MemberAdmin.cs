@@ -743,8 +743,7 @@ internal sealed partial class MemberAdmin(
     }
 
     /// <summary>Serialises the changes of one company: every role and status change takes this lock for its transaction.</summary>
-    private async Task LockCompanyAsync(TenantId tenant, CancellationToken cancellationToken) =>
-        _ = await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.tenants WHERE id = {tenant.Value} FOR UPDATE", cancellationToken);
+    private Task LockCompanyAsync(TenantId tenant, CancellationToken cancellationToken) => db.LockCompanyRowAsync(tenant, cancellationToken);
 
     private async Task<Dictionary<TenantMembershipId, IReadOnlyList<string>>> RolesByMembershipAsync(
         List<TenantMembershipId> memberships,

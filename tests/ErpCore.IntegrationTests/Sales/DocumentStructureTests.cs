@@ -64,6 +64,7 @@ public sealed class DocumentStructureTests(PostgresFixture postgres) : IAsyncLif
 
         var payments = await ListAsync($"/api/payments/payments?invoiceId={invoice}");
         Assert.Equal([payment], payments.Select(Id));
+        Assert.Equal("payment", payments[0].GetProperty("kind").GetString());
 
         // The sums the dialog shows are the documents' own, and they match the receivable.
         var receivable = await ReadAsync($"/api/payments/receivables/{invoice}");

@@ -6,7 +6,7 @@ Bu səhifə serveri idarə edən şəxs üçündür. Server və oradakı məluma
 
 ## Nə baş verir
 
-Proqram verilənlər bazasına məhdud hüquqlu giriş ilə qoşulmalıdır. Giriş həddən artıq güclüdürsə, proqram işə düşmür: bir sətir xəta yazır və `1` kodu ilə dayanır. Belə girişlə bir şirkətin məlumatını başqasından ayıran qoruma və ya keçirilmiş mühasibat yazılışlarının qoruması söndürülə bilər.
+Proqram verilənlər bazasına məhdud hüquqlu giriş ilə qoşulmalıdır. Giriş həddən artıq güclüdürsə, proqram işə düşmür: bir sətir xəta yazır və `1` kodu ilə dayanır. Belə girişlə bir şirkətin məlumatını başqasından ayıran qoruma və ya jurnala yazılmış mühasibat yazılışlarının qoruması söndürülə bilər.
 
 Layihənin hazır `deploy/docker-compose.yml` faylı ilə qurulmuş serverdə dəyişiklik lazım deyil. Yoxlama öz compose faylınızla və ya öz xidmətinizlə qurulmuş serverə aiddir.
 

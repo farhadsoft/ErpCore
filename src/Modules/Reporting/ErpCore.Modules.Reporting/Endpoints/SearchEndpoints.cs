@@ -13,7 +13,7 @@ namespace ErpCore.Modules.Reporting.Endpoints;
 /// <summary>
 /// <c>GET /api/search?q=</c>: at most five customers, suppliers, products and sales documents whose name, tax id, code or number
 /// contains the text. Any signed-in member may ask; each kind needs its own module's read permission, and a kind the caller may not
-/// read is absent from the answer, as a dashboard tile is. A member limited to locations gets no sales documents.
+/// read is absent from the answer, as a dashboard tile is. A member limited to locations finds the sales documents of those only.
 /// </summary>
 internal static class SearchEndpoints
 {
@@ -27,12 +27,13 @@ internal static class SearchEndpoints
                 GlobalSearch search,
                 CancellationToken cancellationToken) =>
             {
-                // Sales documents belong to a shop and are not filtered yet, so a member limited to locations gets none (GH #620).
-                var limited = (await dataScope.GetAsync(cancellationToken)).IsRestricted;
+                // Sales documents belong to a shop: a member limited to locations finds only their shops' ones (GH #620).
+                var locations = await dataScope.GetAsync(cancellationToken);
                 var scope = new SearchScope(
                     await authorization.HasPermissionAsync(context.User, PartiesPermissions.Read),
                     await authorization.HasPermissionAsync(context.User, CatalogPermissions.Read),
-                    !limited && await authorization.HasPermissionAsync(context.User, SalesPermissions.Read));
+                    await authorization.HasPermissionAsync(context.User, SalesPermissions.Read),
+                    locations.IsRestricted ? locations.WarehouseIds : null);
                 var result = await search.SearchAsync(q, scope, cancellationToken);
                 return result.IsSuccess ? Results.Json(Wire(result.Value)) : ReportingProblems.Failure(result.Error!);
             })

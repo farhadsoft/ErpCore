@@ -43,7 +43,7 @@ Date: the **issue date** of the invoice. Description (new entries): `Satış qai
 | 701 | | Cost of the goods issued (average cost at posting) |
 | | 205 | The same cost |
 
-The cost lines appear only for goods with a cost above zero. Services have none. Lines on the same account and side are added together.
+The cost lines appear only for goods with a cost that is not zero. When the cost is below zero (negative stock, or rounding, can cause it), the two cost lines take the opposite sides; the same holds for a goods receipt or goods issue. Services have none. Lines on the same account and side are added together.
 
 Example (invented figures): 10 units at 100 AZN plus 18% VAT, average cost 60 AZN per unit. Dr 211 1,180; Cr 601 1,000; Cr 521 180; Dr 701 600; Cr 205 600.
 
@@ -63,14 +63,14 @@ A price-change credit note moves no stock, so it has no 205 and 701 lines.
 
 ## Payment
 
-Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (nağd)` or `(bank)` in Azerbaijan, `Payment, invoice {invoice number} (cash)` or `(bank)` elsewhere. If the invoice number cannot be read, the text is `Ödəniş (nağd)` / `Payment (cash)` without it. The payment's internal id is no longer written.
+Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (nağd)`, `(kart)` or `(bank)` in Azerbaijan, `Payment, invoice {invoice number} (cash)`, `(card)` or `(bank)` elsewhere. Money given back to the buyer is described the same way: `Pul qaytarılması, qaimə {invoice number} (nağd)` / `Money returned, invoice {invoice number} (cash)`. The entry of an undone payment or refund reads `Storno: {old text}` / `Reversal: {old text}` (only `Storno` / `Reversal` when the old text was an internal id). If the invoice number cannot be read, the text is `Ödəniş (nağd)` / `Payment (cash)` without it. The payment's internal id is no longer written.
 
 | Method | Debit | Credit | Amount |
 |---|---|---|---|
 | **Cash** | 221 | 211 | The amount paid |
 | **Bank** | 223 | 211 | The amount paid |
 
-A payment is recorded against one posted sales invoice and cannot exceed what is still owed. There is no screen or API to edit or cancel a payment.
+A payment is recorded against one posted sales invoice and cannot exceed what is still owed. A payment is never edited. One recorded by mistake is reversed in **Sales > Payment receipts** with **Reverse** (permission `payments.reverse`; API: `POST /api/payments/payments/{id}/reverse`), on the date you give: the same accounts and amount with debit and credit swapped. Money given back is reversed the same way (`POST /api/payments/refunds/{id}/reverse`).
 
 ## Manual stock receipt and goods issue
 
@@ -108,11 +108,12 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 ## Reversal
 
 - API only: `POST /api/ledger/entries/{id}/reverse` with `{ "date": "yyyy-MM-dd" }`, permission `ledger.manage`.
-- It writes a new entry on **the date you give**, with the same accounts and amounts and debit and credit swapped. Description: `Storno: {old text}` in Azerbaijan, `Reversal: {old text}` elsewhere (at most 200 characters). When the old text was only an internal id (an older payment entry, or an older reversal), the text is just `Storno` / `Reversal`. The original entry stays.
+- It writes a new entry on **the date you give**, with the same accounts and amounts and debit and credit swapped. Description: `Storno: {old text}` in Azerbaijan, `Reversal: {old text}` elsewhere (at most 200 characters). When the old text was only an internal id (an older reversal), the text is just `Storno` / `Reversal`. The original entry stays.
 - An opening stock entry cannot be reversed by hand (`409 ledger.opening_not_reversible`). Cancel the opening stock document instead.
 - One entry is reversed once. A second try is refused. The reversal is an entry of its own and can itself be reversed.
 - The server does not check the date against the original entry.
-- **Only the journal changes.** The invoice or credit note stays posted, the payment stays recorded, stock does not move, and the amount the invoice owes does not change.
+- The entry of a payment, of money given back or of an undo of either is not reversed here (`409`): undo the payment or the refund itself.
+- **Only the journal changes.** The invoice or credit note stays posted, stock does not move, and the amount the invoice owes does not change.
 - A manual stock document has one entry per line, so each is reversed separately.
 
 ## What does not post

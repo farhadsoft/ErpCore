@@ -52,7 +52,7 @@ The goods move at once. The shop does not have to confirm that they arrived. A p
 
 The goods leave the warehouse on the invoice. If that warehouse does not have enough, posting is refused, even when another shop has the goods. A company that allows negative stock is the exception ([settings](settings.md)).
 
-A **Sales** member cannot record the payment. An **Admin** or **Accountant** records it ([record a payment](sales-documents.md#record-a-payment)).
+An **Admin**, **Accountant** or **Sales** member records the payment. For cash and card choose the **Till** of the shop that took the money ([record a payment](sales-documents.md#record-a-payment)).
 
 To list one shop's invoices, use the **Warehouse** filter in **Sales documents**.
 
@@ -78,8 +78,8 @@ An **Admin** opens **Settings > Users and roles**, types the email, ticks the ro
 | Stock balances report | yes | yes | no | no |
 | See the cost of goods on stock screens | yes | yes | no | yes |
 | Create and post sales invoices | yes | yes | yes | no |
-| Record a payment | yes | yes | no | no |
-| Credit note (return) | yes | yes | no | no |
+| Record a payment | yes | yes | yes | no |
+| Credit note (return) | yes | yes | yes | no |
 
 The table shows the four ready-made roles.
 
@@ -87,7 +87,7 @@ The table shows the four ready-made roles.
 
 A role applies to the whole company, not to one shop. **Every seller sees every shop** and can choose any warehouse on an invoice. A Warehouse member can move and count goods in any place.
 
-Planned for later, not in the app yet: limiting a member to their own shop, a seller taking money, and a sales report by shop.
+Planned for later, not in the app yet: limiting a member to their own shop, and a sales report by shop.
 
 ## Related pages
 

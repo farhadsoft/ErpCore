@@ -2,7 +2,7 @@
 
 ## What it is for
 
-The Payments module (`src/Modules/Payments/`) records payments against posted sales invoices, lists recorded payments, and computes per-invoice receivable balances (`gross`, `credited`, `paid`, `outstanding`). Payment rows are append-only, and every amount on the wire is a decimal string (`PaymentsEndpoints.cs`, `PaymentAppendOnlyTests.cs`).
+The Payments module (`src/Modules/Payments/`) records payments against posted sales invoices and money given back to buyers, undoes a payment or a refund recorded by mistake, lists them, adds up the money of one day, and computes per-invoice receivable balances (`gross`, `credited`, `paid`, `outstanding`, `refundable`). Payment and refund rows are append-only, and every amount on the wire is a decimal string (`PaymentsEndpoints.cs`, `PaymentAppendOnlyTests.cs`).
 
 ## Feature status
 
@@ -10,27 +10,84 @@ The Payments module (`src/Modules/Payments/`) records payments against posted sa
 |---|---|---|
 | Transactional `Idempotency-Key` on `POST /api/payments/payments` | DONE | `src/Kernel/ErpCore.Infrastructure/Idempotency/IdempotencyFilter.cs`, `IdempotencyStore.cs`, `IdempotencyRecorder.cs`, `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/PaymentsEndpoints.cs`, `Infrastructure/PaymentsService.cs`; `tests/ErpCore.IntegrationTests/Payments/IdempotencyTests.cs`, `tests/ErpCore.IntegrationTests/Idempotency/IdempotencyRouteTests.cs` (PR #151, GH #128) |
 | Record a payment against a posted invoice (`POST /api/payments/payments`) | DONE | `PaymentsEndpoints.cs` (`PaymentsFlowTests.cs`, `ReceivableLockTests.cs`); screen: **Create based on > Payment receipt** on a posted invoice (`src/Web/erpcore-web/src/documents/PaymentDialog.tsx`, `DocumentActions.test.tsx`; PR #260), needs `payments.write` |
-| List payments and read invoice receivable balance (`GET /api/payments/payments`, `GET /api/payments/receivables/{invoiceId}`) | PARTIAL | `PaymentsEndpoints.cs` (`PaymentsFlowTests.cs`); **Sales > Payment receipts** lists payments read-only, aged receivables are in **Reports**, and the payment window shows the open amount |
+| Give money back to a buyer who is owed it (`POST /api/payments/refunds`), by cash, card or bank | DONE; screen: **Give money back** on a posted invoice (`documents/RefundDialog.tsx`, `RefundDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223013000_AddRefunds.cs`; `RefundTests.cs`, `RefundTillTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.refund` |
+| Undo a payment recorded by mistake (`POST /api/payments/payments/{id}/reverse`) | DONE; screen: **Reverse** in **Sales > Payment receipts** (`journal/ReverseDialog.tsx`, `ReverseDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223190000_AddPaymentReversal.cs`; `PaymentUndoTests.cs`, `PaymentUndoDatabaseTests.cs`, `PaymentUndoMigrationTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.reverse` |
+| Undo a refund recorded by mistake (`POST /api/payments/refunds/{id}/reverse`) | DONE; screen: **Reverse** in **Sales > Payment receipts** (`journal/ReverseDialog.tsx`, `ReverseDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223233000_AddRefundReversal.cs`; `RefundUndoTests.cs`, `RefundUndoDatabaseTests.cs`, `RefundUndoMigrationTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.reverse` |
+| Read the money of one day, by method, person and till (`GET /api/payments/day-totals`) | DONE; screen: **Day total** in **Sales > Payment receipts** (`journal/DayTotal.tsx`, `DayTotal.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.DayTotalsAsync`, `Application/DayTotals.cs`; `DayTotalsTests.cs` (GH #95), needs `payments.read` |
+| List payments and read invoice receivable balance (`GET /api/payments/payments`, `GET /api/payments/receivables/{invoiceId}`) | PARTIAL | `PaymentsEndpoints.cs` (`PaymentsFlowTests.cs`); **Sales > Payment receipts** lists payments and money given back and undoes a wrong one, aged receivables are in **Reports**, and the payment window shows the open amount |
 
 ## User workflows
 
 ### 1. Check what an invoice owes and record a payment (API)
 
-Role needed: `payments.read` (`Admin`, `Accountant`, or `Sales`) to read; `payments.write` (`Admin` or `Accountant`) to record a payment (`StarterRoles.cs`, `PaymentsPermissions.cs`).
+Role needed: `payments.read` (`Admin`, `Accountant`, or `Sales`) to read; `payments.write` (`Admin`, `Accountant` or `Sales`) to record a payment (`StarterRoles.cs`, `PaymentsPermissions.cs`).
 
-1. Call `GET /api/payments/receivables/{invoiceId}` (`payments.read`) to inspect `{ invoiceId, gross, credited, paid, outstanding, currency }`.
-2. Call `POST /api/payments/payments` (`payments.write`) with `{ "invoiceId": "<guid>", "paymentDate": "yyyy-MM-dd", "method": "bank", "amount": "10.00" }` and an `Idempotency-Key` header (1–200 characters).
+1. Call `GET /api/payments/receivables/{invoiceId}` (`payments.read`) to inspect `{ invoiceId, gross, credited, paid, outstanding, currency, refundable, latestDocumentDate }`. `paid` is what was paid less what was given back.
+2. Call `POST /api/payments/payments` (`payments.write`) with `{ "invoiceId": "<guid>", "paymentDate": "yyyy-MM-dd", "method": "bank", "amount": "10.00" }` and an `Idempotency-Key` header (1–200 characters). `method` is `cash`, `card` or `bank`. Cash and card take an optional `warehouseId`, the till that took the money; without it the invoice's warehouse is used. If that one is no longer active and there are several to choose from, the answer is `400 payments.till_required`; a warehouse that cannot be used, or any `warehouseId` with `bank`, is `400 payments.till_invalid`.
 3. Result: inside one database transaction (`PaymentsService.RecordAsync`), the service acquires the invoice receivable lock, verifies the payment does not exceed `outstanding` (`409 payments.exceeds_outstanding`), inserts the payment into `payments.payments`, writes the rendered `201 Created` response into `payments.idempotency_keys` (`IdempotencyRecorder.RecordAsync`), and flushes the Wolverine outbox message for the ledger.
-4. The ledger side follows asynchronously from the published `PaymentRecorded`: `PostingRules` debits the account behind the payment's `method` role (`cash` or `bank`) and credits the account behind the chart's `receivables` role — both resolved from the company's own chart, never hardcoded (`src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs`). For a company created from `templates/charts-of-accounts/az.json` those roles are `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** (since PR #178) with `receivables` = `211`, so a cash payment debits `221` and a bank payment debits `223`, each crediting `211` (`tests/ErpCore.IntegrationTests/Ledger/LedgerChartTemplateTests.cs`). The other templates map the same roles to their own codes: `pl.json` `100` / `120` / `200`, `de-skr03.json` `1000` / `1200` / `1400`, `ua.json` `301` / `311` / `361`.
+4. The ledger side follows asynchronously from the published `PaymentRecorded`: `PostingRules` debits the account behind the payment's `method` role (`cash`, or `bank` for a card and a bank payment) and credits the account behind the chart's `receivables` role — both resolved from the company's own chart, never hardcoded (`src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs`). For a company created from `templates/charts-of-accounts/az.json` those roles are `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** (since PR #178) with `receivables` = `211`, so a cash payment debits `221` and a bank payment debits `223`, each crediting `211` (`tests/ErpCore.IntegrationTests/Ledger/LedgerChartTemplateTests.cs`). The other templates map the same roles to their own codes: `pl.json` `100` / `120` / `200`, `de-skr03.json` `1000` / `1200` / `1400`, `ua.json` `301` / `311` / `361`.
 5. Repeating the same `POST /api/payments/payments` with the same `Idempotency-Key` within 24 hours returns the original `201 Created` body with `Idempotent-Replay: true` without recording a second payment — even if the server crashed immediately after the transaction committed (`IdempotencyTests.cs`, `IdempotencyRouteTests.cs`).
 6. An overlapping retry sent while the first request still holds the session advisory lock receives `409 Conflict` (`idempotency.in_progress`); a key longer than 200 characters receives `400 Bad Request` (`idempotency.invalid_key`).
-7. Call `GET /api/payments/payments?invoiceId=<guid>` (`payments.read`) to list recorded payments.
+7. Call `GET /api/payments/payments?invoiceId=<guid>` (`payments.read`) to list recorded payments and refunds. Each row has `kind` (`payment` or `refund`), `createdBy` and `warehouseId`; a refund's `amount` is negative. An undo is a row of the same `kind` as the row it takes back, with the opposite `amount` (negative for a payment, positive for a refund), `reversesId` and `reason`; the row it takes back shows `reversedById`.
+
+### 2. Give money back to the buyer
+
+Role needed: `payments.refund` (`Admin`, `Accountant` or `Sales`).
+
+On screen: open the posted invoice and press **Give money back** beside the amount owed to the buyer, choose the method, give the amount and, for card or bank, the date.
+
+1. A buyer is owed money when a credit note is posted after the invoice was paid: `outstanding` is then below zero and `refundable` says how much can be given back.
+2. Call `POST /api/payments/refunds` with `{ "invoiceId": "<guid>", "method": "cash", "amount": "59.00" }` and an `Idempotency-Key` header; without the header the answer is `400 payments.key_required`. `warehouseId` works as for a payment.
+3. Cash is given back with the company's date of today, so a cash request carries no date (`400 payments.refund_cash_date`). A card or bank refund needs `refundDate`: not after today (`400 payments.refund_date_future`) and not before the invoice's last payment, credit note or undo of a refund (`409 payments.refund_date_early`).
+4. More than `refundable` is refused (`409 payments.exceeds_overpaid`), and so is any refund while the invoice has a payment or credit note dated after today (`409 payments.refund_later_document`).
+5. The ledger debits `receivables` and credits `cash`, or `bank` for card and bank. That entry cannot be reversed in the journal (`409 ledger.reverse_payment_instead`); a refund recorded by mistake is undone as in section 4.
+
+### 3. Undo a payment recorded by mistake
+
+Role needed: `payments.reverse` (`Admin` or `Accountant`).
+
+On screen: **Sales > Payment receipts**, choose the row, **Reverse**, give the date and the reason.
+
+1. The screen calls `POST /api/payments/payments/{id}/reverse` with `{ "date": "yyyy-MM-dd", "reason": "Typed twice" }` and, best, an `Idempotency-Key` header. A corrected request needs a new key: the old one repeats its first answer.
+2. The payment stays as it is. A second row with the opposite amount and the same invoice, method, currency and till is added, and the invoice owes the money again.
+3. `date` is not before the payment's date or the last undo of a refund of the same invoice (`409 payments.reverse_date_early`) and not after the company's today (`400 payments.reverse_date_future`). A payment dated after today is undone on its own date.
+4. `reason` is 1 to 500 characters on one line (`400 payments.reason_invalid`). It shows in the payment list and its CSV and XLSX files; the audit log says who undid what, without the reason.
+5. A payment is undone once (`409 payments.already_reversed`), an undo is not undone (`422 payments.not_reversible`), and a payment whose money already went back to the buyer cannot be undone (`409 payments.undo_refund_first`).
+6. The ledger books the same accounts and amount with debit and credit swapped, on the date you gave. Reports as of an earlier date still count the payment. The journal refuses to reverse any entry of a payment, a refund or an undo by hand (`409 ledger.reverse_payment_instead`).
+
+### 4. Undo a refund recorded by mistake
+
+Role needed: `payments.reverse` (`Admin` or `Accountant`).
+
+On screen: as in section 3, on the row of the money returned.
+
+1. The screen calls `POST /api/payments/refunds/{id}/reverse` with `{ "date": "yyyy-MM-dd", "reason": "Not paid out" }` and an `Idempotency-Key` header; without the header the answer is `400 payments.key_required`. An unknown refund is `404 payments.refund_not_found`.
+2. The refund stays as it is. A second row with the opposite amount and the same invoice, method, currency and till is added, and the buyer is owed the money again.
+3. `date` is not before the refund's date (`409 payments.reverse_date_early`) and not after the company's today (`400 payments.reverse_date_future`). The rule for `reason` is that of section 3. A refund is undone once (`409 payments.already_reversed`), an undo is not undone (`422 payments.not_reversible`), and the invoice's balance never stands in the way.
+4. The ledger books the refund's accounts and amount with debit and credit swapped, on the date you gave. Reports as of an earlier date still count the refund, so neither the next card or bank refund nor the undo of a payment is dated before it. To correct a typing mistake, date the undo on the refund's own date.
+
+### 5. Add up the money of one day
+
+Role needed: `payments.read` (`Admin`, `Accountant` or `Sales`).
+
+On screen: open **Sales > Payment receipts** and choose the **Day total** tab. It starts at the company's today; the arrows, the date box and **Today** change the date, and **Till** (shown when there is more than one warehouse and you may read them) keeps one till. The screen shows the figures by method with a total, the same by person and till, the entries of the date (50 at a time) and, apart from the total, those recorded that day for another date. Names of other people need `audit.entries.read` (`Admin`, `Accountant`); without it you see **You** for your own lines and a dash for the rest.
+
+By the API:
+
+
+1. Call `GET /api/payments/day-totals?date=yyyy-MM-dd`. Without `date` you get the company's today; a date that cannot be read, or outside the years 2000 to 2100, is `400 payments.date_invalid`.
+2. `cash`, `card` and `bank` each show `in` (payments), `back` (refunds), `undone` (how many undos carry this date and what they add; negative for undone payments) and `result` = `in` − `back` + `undone`. A payment that was undone stays in `in` on its own date.
+3. `people` splits the same money by who recorded it and at which till. An undo counts for the person who undid.
+4. `rows` are the payments, refunds and undos of the date. `otherDate` are those entered during that day but dated another day; they are in no total here, but in the total of their own date.
+5. Add `warehouseId` to see one till. It goes by the till that took or gave the money, not by the invoice's warehouse. Rows without a till show only when you leave `warehouseId` out.
+
+This is what was recorded for the date, not the cash in the drawer: there is no opening balance and there are no expenses.
 
 ### Permanent project rule — no riba (no interest of any kind)
 
 ErpCore contains no riba (no interest of any kind):
 
-- Payments record principal settlements only (`src/Modules/Payments/ErpCore.Modules.Payments/Domain/Payment.cs`, `Infrastructure/ReceivableQuery.cs`: `outstanding = gross - credited - paid`), and partial payments are interest-free principal reductions.
+- Payments record principal settlements only (`src/Modules/Payments/ErpCore.Modules.Payments/Domain/Payment.cs`, `Infrastructure/ReceivableQuery.cs`: `outstanding = gross - credited - paid`, `paid` being net of refunds), and partial payments are interest-free principal reductions.
 - Overdue invoices in the Receivables ageing report (`Current`, `1-30`, `31-60`, `61-90`, `90+` days past `DueDate` in `src/Modules/Reporting/ErpCore.Modules.Reporting/Infrastructure/ReportService.cs`) never accrue late-payment interest, default interest, interest-bearing installments, or system-generated interest income or expense postings.
 - Recorded in [ADR-0007](../adr/0007-no-riba.md) (PR #180), and guarded by `tests/ErpCore.ArchitectureTests/NoInterestTests.cs` (PR #186, `781ec08`: `"faiz"` / `"Faiz"` has no exemption in chart-template names/roles or code identifiers, while C# string literals and web locale files are not scanned; early-payment discounts and fixed fees require an owner decision).
 

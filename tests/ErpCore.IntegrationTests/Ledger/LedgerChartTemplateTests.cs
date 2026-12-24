@@ -35,18 +35,27 @@ public sealed class LedgerChartTemplateTests(PostgresFixture postgres) : IAsyncL
         var amount = new Money(50.00m, new Currency("AZN"));
         var cash = new PaymentRecorded(Guid.CreateVersion7(), company, Guid.CreateVersion7(), new DateOnly(2026, 12, 10), "cash", amount, null);
         var bank = new PaymentRecorded(Guid.CreateVersion7(), company, Guid.CreateVersion7(), new DateOnly(2026, 12, 10), "bank", amount, null);
+        var card = new PaymentRecorded(Guid.CreateVersion7(), company, Guid.CreateVersion7(), new DateOnly(2026, 12, 10), "card", amount, null);
+        var cashBack = new PaymentRefunded(Guid.CreateVersion7(), company, Guid.CreateVersion7(), new DateOnly(2026, 12, 10), "cash", amount, Guid.CreateVersion7());
+        var cardBack = new PaymentRefunded(Guid.CreateVersion7(), company, Guid.CreateVersion7(), new DateOnly(2026, 12, 10), "card", amount, Guid.CreateVersion7());
 
         await using (var scope = _sales.Handler.Factory.Services.CreateAsyncScope())
         {
             var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
             await bus.InvokeAsync(cash, Ct);
             await bus.InvokeAsync(bank, Ct);
+            await bus.InvokeAsync(card, Ct);
+            await bus.InvokeAsync(cashBack, Ct);
+            await bus.InvokeAsync(cardBack, Ct);
         }
 
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
 
         Assert.Equal(new Dictionary<string, decimal> { ["221"] = 50.00m, ["211"] = -50.00m }, await LinesAsync(owner, company, cash.PaymentId));
         Assert.Equal(new Dictionary<string, decimal> { ["223"] = 50.00m, ["211"] = -50.00m }, await LinesAsync(owner, company, bank.PaymentId));
+        Assert.Equal(new Dictionary<string, decimal> { ["223"] = 50.00m, ["211"] = -50.00m }, await LinesAsync(owner, company, card.PaymentId));
+        Assert.Equal(new Dictionary<string, decimal> { ["211"] = 50.00m, ["221"] = -50.00m }, await LinesAsync(owner, company, cashBack.RefundId));
+        Assert.Equal(new Dictionary<string, decimal> { ["211"] = 50.00m, ["223"] = -50.00m }, await LinesAsync(owner, company, cardBack.RefundId));
 
         var roles = await PairsAsync(owner, "SELECT role, account_code FROM ledger.account_roles WHERE tenant_id = @tenant AND role IN ('cash', 'bank')", company);
         Assert.Equal("221", roles["cash"]);

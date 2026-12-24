@@ -33,6 +33,10 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string CreditPriceGrant = "20261222140000_GrantSalesCreditPrice";
 
+    private const string BeforeRefundGrant = "20261224030000_AddTenantClosedUntil";
+
+    private const string RefundGrant = "20261224040000_GrantRefundReverseAndSellerRights";
+
     private const string ProbeGrantId = "29990101000000_ProbeGrant";
 
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
@@ -90,8 +94,8 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
             foreach (var tenant in tenants)
             {
-                Assert.Equal(["payments.read", "payments.write"], Permissions(granted, tenant, "Accountant", "payments."));
-                Assert.Equal(["payments.read"], Permissions(granted, tenant, "Sales", "payments."));
+                Assert.Equal(["payments.read", "payments.refund", "payments.reverse", "payments.write"], Permissions(granted, tenant, "Accountant", "payments."));
+                Assert.Equal(["payments.read", "payments.refund", "payments.write"], Permissions(granted, tenant, "Sales", "payments."));
                 Assert.Empty(Permissions(granted, tenant, "Warehouse", "payments."));
             }
         }
@@ -196,7 +200,7 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
             foreach (var tenant in tenants)
             {
                 Assert.Equal(["sales.credit_price"], Permissions(granted, tenant, "Accountant", "sales."));
-                Assert.Empty(Permissions(granted, tenant, "Sales", "sales."));
+                Assert.DoesNotContain("sales.credit_price", Permissions(granted, tenant, "Sales", "sales."));
                 Assert.Empty(Permissions(granted, tenant, "Warehouse", "sales."));
                 Assert.Equal(["sales.credit"], Permissions(granted, tenant, "Own role", "sales."));
             }
@@ -208,6 +212,54 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
             await MigrateAsync(database, BeforeCreditPriceGrant);
 
             Assert.DoesNotContain(await ReadPermissionsAsync(database), row => row.Permission == "sales.credit_price");
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_money_back_rights_reach_the_accountant_and_the_seller_of_every_existing_company_and_leave_a_trail()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, BeforeRefundGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            foreach (var tenant in tenants)
+            {
+                await ExecuteAsync(DatabaseConnection(database), $"""
+                    INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES ('{Guid.CreateVersion7()}', '{tenant}', 'Own role');
+                    INSERT INTO identity.tenant_role_permissions (tenant_id, role_id, permission)
+                    SELECT tenant_id, id, 'payments.read' FROM identity.tenant_roles WHERE tenant_id = '{tenant}' AND name = 'Own role'
+                    """);
+            }
+
+            await MigrateAsync(database, RefundGrant);
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["payments.refund", "payments.reverse"], Permissions(granted, tenant, "Accountant", string.Empty));
+                Assert.Equal(["payments.refund", "payments.write", "sales.credit"], Permissions(granted, tenant, "Sales", string.Empty));
+                Assert.Empty(Permissions(granted, tenant, "Warehouse", string.Empty));
+                Assert.Equal(["payments.read"], Permissions(granted, tenant, "Own role", string.Empty));
+            }
+
+            Assert.Equal(
+                Sorted(
+                [
+                    .. tenants.Select(tenant => Entry(tenant, "Accountant", "Created", null, "payments.refund, payments.reverse")),
+                    .. tenants.Select(tenant => Entry(tenant, "Sales", "Created", null, "payments.refund, payments.write, sales.credit")),
+                ]),
+                await ReadTrailAsync(database, RefundGrant));
+
+            await MigrateAsync(database, BeforeRefundGrant);
+
+            // Down takes back exactly what Up gave.
+            Assert.All(await ReadPermissionsAsync(database), row => Assert.Equal(("Own role", "payments.read"), (row.Role, row.Permission)));
         }
         finally
         {

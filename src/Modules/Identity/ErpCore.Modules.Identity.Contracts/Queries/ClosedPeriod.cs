@@ -14,11 +14,11 @@ public static class ClosedPeriod
 
     /// <summary>Why <paramref name="date"/> cannot be used, or null when it is after the closed period or nothing is closed.</summary>
     /// <param name="date">The date of the document.</param>
-    /// <param name="closedUntil">The last closed day, or null when nothing is closed.</param>
+    /// <param name="closing">The last closed day, read under the lock that keeps it true until the document commits.</param>
     /// <param name="field">The JSON pointer of the request's date, when the caller has one.</param>
-    public static Error? Refusal(DateOnly date, DateOnly? closedUntil, string? field = null)
+    public static Error? Refusal(DateOnly date, LockedClosingDate closing, string? field = null)
     {
-        if (closedUntil is not { } last || date > last)
+        if (closing.Until is not { } last || date > last)
         {
             return null;
         }

@@ -8,6 +8,15 @@ public interface IProductQuery
     /// <summary>The product, or null when it does not exist in the current company.</summary>
     Task<ProductInfo?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>The products that exist in the current company, keyed by id, read in one query. An id the company does not have is absent.</summary>
+    Task<IReadOnlyDictionary<Guid, ProductInfo>> GetManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The products of the current company with exactly these codes, keyed by code, read in one query: a file names its products by code.
+    /// A code the company does not have is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, ProductInfo>> GetByCodesAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
     /// <summary>
     /// The names of the products that exist in the current company, keyed by id: a report groups by product and reads its labels in one
     /// query instead of one per row. An id the company does not have is absent.

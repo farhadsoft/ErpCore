@@ -4,6 +4,7 @@ import { ProductName } from '../catalog/ProductName'
 import { productText } from '../catalog/productText'
 import { Banner, LoadError, LockedNotice, Skeleton } from '../components/states'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
+import { EmployeeDialogs } from '../employees/EmployeePicker'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
@@ -160,6 +161,8 @@ function Posted({
           ['posting.to', warehouseName(document.targetWarehouseId)],
         ] as [MessageKey, string][])
       : ([['form.field.warehouse', warehouseName(document.warehouseId)]] as [MessageKey, string][])),
+    // A document posted before the name was recorded has none.
+    ...(document.employeeName ? ([['employee.label', document.employeeName]] as [MessageKey, string][]) : []),
   ]
 
   return (
@@ -295,6 +298,13 @@ function Posted({
           date={date}
           warehouse={warehouseName(document.warehouseId)}
           amount={totalCosts ? sums : null}
+        />
+      )}
+      {opening && cancelling.employee.list && (
+        <EmployeeDialogs
+          choice={cancelling.employee}
+          warehouseId={document.warehouseId ?? ''}
+          place={warehouseName(document.warehouseId)}
         />
       )}
       {movements && (

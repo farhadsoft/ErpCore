@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useWindowState } from './windowContext'
 
 /** Ctrl+S or ⌘S. `code` too: on a Cyrillic layout the key that says S types another letter. */
@@ -19,7 +19,8 @@ export function useShellKey(handle: (event: KeyboardEvent) => boolean): void {
   useLayoutEffect(() => {
     latest.current = { handle, shown }
   })
-  useEffect(() => {
+  // Also a layout effect: a passive one runs after the screen is shown, and a key pressed in between was lost.
+  useLayoutEffect(() => {
     function listen(event: KeyboardEvent) {
       if (!latest.current.shown || event.defaultPrevented) return
       const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')

@@ -60,9 +60,18 @@ export type Payment = {
   id: string
   invoiceId: string
   paymentDate: string
-  method: 'cash' | 'bank'
+  method: 'cash' | 'card' | 'bank'
+  /** Money given back carries a minus. */
   amount: string
   currency: string
+  kind?: 'payment' | 'refund'
+  /** The user who recorded it. */
+  createdBy?: string | null
+  warehouseId?: string | null
+  /** On an undo: the row it takes back. That row carries `reversedById`, the undo its `reason`. */
+  reversesId?: string | null
+  reversedById?: string | null
+  reason?: string | null
 }
 
 /** The endpoint has no paging: one answer carries every payment of the period. */
@@ -73,6 +82,39 @@ export async function listPayments(range: PeriodRange, signal: AbortSignal): Pro
   )
   return { rows, next: null }
 }
+
+/** One method of a day. `in` and `back` are positive as recorded; `undone` carries the sign of what the undos add. */
+export type MethodFigures = { in: string; back: string; undone: { count: number; amount: string }; result: string }
+
+export type MoneyFigures = Record<Payment['method'], MethodFigures>
+
+/** A row of a day's money. It has no reason and no "undone later" mark: the payment list has those. */
+export type DayRow = {
+  kind: 'payment' | 'refund'
+  id: string
+  invoiceId: string
+  warehouseId: string | null
+  /** The business date. */
+  date: string
+  method: Payment['method']
+  amount: string
+  createdAt: string
+  createdBy: string | null
+  reversesId: string | null
+}
+
+export type DayTotals = MoneyFigures & {
+  date: string
+  currency: string
+  people: (MoneyFigures & { createdBy: string | null; warehouseId: string | null })[]
+  rows: DayRow[]
+  /** Entered during the day, dated another one; no total counts them. */
+  otherDate: DayRow[]
+}
+
+/** An empty `date` is the company's today; an empty `warehouseId` is every till. */
+export const getDayTotals = (date: string, warehouseId: string, signal: AbortSignal) =>
+  getJson<DayTotals>(withQuery('/api/payments/day-totals', { date, warehouseId }), signal)
 
 export type Movement = {
   id: string

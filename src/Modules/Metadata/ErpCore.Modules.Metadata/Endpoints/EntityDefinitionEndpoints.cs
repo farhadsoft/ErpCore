@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Http;
 using ErpCore.Modules.Metadata.Application;
 using ErpCore.Modules.Metadata.Contracts;
 using Json.Patch;
@@ -83,7 +84,7 @@ internal static class EntityDefinitionEndpoints
                     ? Results.Ok(new { effective = result.Value.Effective, diff = result.Value.Diff })
                     : MetadataProblems.Failure(result.Error!);
             })
-            .LimitBody(BodyLimit)
+            .LimitBody(BodyLimit, MetadataProblems.Failure)
             .RequirePermission(MetadataPermissions.DefinitionsManage)
             .WithSummary("Shows what an overlay patch would change")
             .WithDescription("Applies the patch without storing it and returns the effective definition plus the diff from today's overlay.");
@@ -99,7 +100,7 @@ internal static class EntityDefinitionEndpoints
                     ? Results.Created($"/api/metadata/entities/{name}/overlay", new { version = result.Value })
                     : MetadataProblems.Failure(result.Error!);
             })
-            .LimitBody(BodyLimit)
+            .LimitBody(BodyLimit, MetadataProblems.Failure)
             .RequirePermission(MetadataPermissions.DefinitionsManage)
             .WithSummary("Applies an overlay patch as a new version")
             .WithDescription("`baseVersion` must be the active version; a caller that lost against another writer gets 409 metadata.overlay_stale.");
@@ -115,7 +116,7 @@ internal static class EntityDefinitionEndpoints
                     ? Results.Ok(new { activeVersion = result.Value })
                     : MetadataProblems.Failure(result.Error!);
             })
-            .LimitBody(BodyLimit)
+            .LimitBody(BodyLimit, MetadataProblems.Failure)
             .RequirePermission(MetadataPermissions.DefinitionsManage)
             .WithSummary("Activates an earlier overlay version")
             .WithDescription("`toVersion` 0 activates the base definition. Nothing is deleted: every version stays in the history.");

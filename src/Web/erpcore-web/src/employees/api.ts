@@ -27,3 +27,16 @@ export async function saveEmployee(id: string | null, input: EmployeeInput): Pro
     throw await readProblem(response)
   }
 }
+
+/** The signed-in user's own record, made once with just a name. 409 when there is one already. */
+export async function createOwnEmployee(name: string): Promise<Employee> {
+  const response = await apiFetch('/api/identity/employees/own', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!response.ok) {
+    throw await readProblem(response)
+  }
+  return (await response.json()) as Employee
+}

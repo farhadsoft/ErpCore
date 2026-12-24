@@ -20,6 +20,9 @@ export type CountSummary = {
   /** Given when the count is posted; a draft and a count posted before numbering have none. */
   number?: string | null
   documentDate?: string | null
+  /** Who counted, named when the count is posted (ERPCO-548). */
+  employeeId?: string | null
+  employeeName?: string | null
 }
 
 export type CountLine = {
@@ -37,6 +40,8 @@ export type Count = {
   lines: CountLine[]
   number?: string | null
   documentDate?: string | null
+  employeeId?: string | null
+  employeeName?: string | null
 }
 
 export type CountLineInput = { productId: string; countedQuantity: string }
@@ -94,9 +99,11 @@ export async function setCountLines(id: string, lines: CountLineInput[]): Promis
   )
 }
 
-export async function postCount(id: string): Promise<Count> {
+export async function postCount(id: string, employeeId?: string): Promise<Count> {
+  // Without a name there is no body: the server then takes the signed-in user's own record.
+  const request = employeeId ? jsonRequest({ employeeId }, 'POST') : { method: 'POST' }
   return withTimeout(async (signal) =>
-    readJson<Count>(await apiFetch(`/api/inventory/counts/${id}/post`, { method: 'POST', signal })),
+    readJson<Count>(await apiFetch(`/api/inventory/counts/${id}/post`, { ...request, signal })),
   )
 }
 
@@ -117,6 +124,8 @@ export type PostingInput = {
   sourceKey: string
   /** A receipt's date (yyyy-MM-dd); without it the server dates the document today. An issue or transfer takes none. */
   documentDate?: string
+  /** Who the document names (ERPCO-548); without it the server takes the signed-in user's own record. */
+  employeeId?: string
 }
 
 /** How long a posting may stay out. The server answers in well under a second; past this the answer is "unknown", not "failed". */
@@ -146,6 +155,7 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise
 export type PostedStock = {
   number?: string | null
   documentDate?: string | null
+  employeeName?: string | null
   warnings?: string[]
   movements: { quantity: string; unitCost?: string | null; totalCost?: { amount: string } | null }[]
 }
@@ -172,12 +182,13 @@ export async function postStock(kind: DocumentKind, input: PostingInput, idempot
 }
 
 /** Takes opening stock back by reversing movements; the document and its number stay. Answers with the cancelled document. */
-export async function cancelOpeningStock(id: string, idempotencyKey: string): Promise<StockDocument> {
+export async function cancelOpeningStock(id: string, idempotencyKey: string, employeeId?: string): Promise<StockDocument> {
+  const request = employeeId ? jsonRequest({ employeeId }, 'POST') : { method: 'POST', headers: {} }
   return withTimeout(async (signal) =>
     readJson<StockDocument>(
       await apiFetch(`/api/inventory/opening-stock/${id}/cancel`, {
-        method: 'POST',
-        headers: { 'Idempotency-Key': idempotencyKey },
+        ...request,
+        headers: { ...request.headers, 'Idempotency-Key': idempotencyKey },
         signal,
       }),
     ),
@@ -203,6 +214,9 @@ export type StockDocumentHeader = {
   /** Set on cancelled opening stock only; its status stays `posted`. */
   cancelledAt?: string | null
   cancelledBy?: string | null
+  /** Who the document names; a document posted before has none (ERPCO-548). */
+  employeeId?: string | null
+  employeeName?: string | null
 }
 
 export type StockDocumentRow = StockDocumentHeader & { lineCount: number; hasZeroCost?: boolean }
@@ -257,4 +271,19 @@ export async function saveWarehouse(id: string | null, input: WarehouseInput): P
       jsonRequest(input, id ? 'PUT' : 'POST'),
     ),
   )
+}
+
+/** A state goods can be in (plan 58). `isNew` marks the built-in "New", which the company cannot change. */
+export type StockState = { id: string; name: string; canBeSold: boolean; isActive: boolean; isNew: boolean }
+
+export type StockStateInput = { name: string; canBeSold: boolean; isActive: boolean }
+
+export async function listStockStates(signal?: AbortSignal): Promise<StockState[]> {
+  return readJson<StockState[]>(await apiFetch('/api/inventory/states', { signal }))
+}
+
+/** Writing a state needs `inventory.settings.manage`. A state is deactivated, never deleted. */
+export async function saveStockState(id: string | null, input: StockStateInput): Promise<StockState> {
+  const url = id ? `/api/inventory/states/${id}` : '/api/inventory/states'
+  return readJson<StockState>(await apiFetch(url, jsonRequest(input, id ? 'PUT' : 'POST')))
 }

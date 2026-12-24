@@ -197,7 +197,7 @@ internal sealed partial class RecordImportService(
             if (index >= columns.Count || columns[index] is not { } field)
             {
                 errors.Add(new ImportRowError(
-                    null, index + 1, "metadata.import_cell_without_header", "The cell has a value, but its column has no name in the first row."));
+                    null, index + 1, ImportCellRules.WithoutHeader.Code, ImportCellRules.WithoutHeader.Message));
                 continue;
             }
 

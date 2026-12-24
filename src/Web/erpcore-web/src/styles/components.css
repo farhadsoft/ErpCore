@@ -1382,6 +1382,14 @@ fieldset.form-body {
   font-size: var(--text-13);
 }
 
+/* The reason of an undo, under the word in the same cell. */
+.entry-reason {
+  display: block;
+  max-inline-size: 24rem;
+  font-size: var(--text-13);
+  overflow-wrap: anywhere;
+}
+
 .journal-hint,
 .journal-toggle {
   font-size: var(--text-13);
@@ -1829,6 +1837,72 @@ fieldset.form-body {
   margin-block-start: var(--space-4);
 }
 
+/* The employee's own name and the full list of names (ERPCO-548). */
+.modal.employee-sheet .modal-dialog,
+.employee-own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.employee-sheet :is(h2, p) {
+  margin: 0;
+}
+
+.employee-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.employee-own label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.employee-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-1);
+}
+
+.employee-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-block-end: 1px solid var(--rule);
+  border-radius: 0;
+  /* A button with no class is drawn as the primary one; a row of names is not. */
+  box-shadow: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.employee-list li:last-child button {
+  border-block-end: 0;
+}
+
+.employee-list button[aria-pressed='true'] {
+  background: var(--sunken);
+  font-weight: 600;
+}
+
+.employee-list button[aria-pressed='true']::after {
+  content: '✓' / '';
+}
+
 /* The global table rule aligns every cell after the first to the end; in a movements table only the numbers go there. */
 .movements :is(caption, th:not(.amount), td:not(.amount)) {
   text-align: start;
@@ -1865,7 +1939,7 @@ fieldset.form-body {
   text-align: start;
 }
 
-/* Document structure: order → invoice → credit notes and payments, one indented row per document. */
+/* Document structure: order → invoice → credit notes, one indented row per document; then the payments as a table. */
 .document-structure,
 .document-structure ul {
   margin: 0;
@@ -1886,6 +1960,10 @@ fieldset.form-body {
 .structure-row .amount {
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
+}
+
+.structure-payments {
+  margin-block-start: var(--space-4);
 }
 
 .structure-totals {
@@ -3209,4 +3287,59 @@ fieldset.form-body {
 .refusal-list p,
 .refusal-list ul {
   margin: 0 0 var(--space-1);
+}
+
+/* Payment receipts: the tabs, and the day total under the second one. */
+.payments-journal .journal-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.day-total :is(.day-note, .day-heading) {
+  margin: 0;
+}
+
+.day-note {
+  font-size: var(--text-13);
+}
+
+.day-heading {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-14);
+}
+
+.day-date,
+.day-till {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.journal .day-figures tbody th {
+  font-weight: 600;
+}
+
+.journal .day-figures tbody th[data-part='method'] {
+  font-weight: 400;
+}
+
+.journal .day-people :is(th[data-part='who'], td[data-part='till']) {
+  background: var(--surface);
+  font-weight: 600;
+  vertical-align: top;
+}
+
+.journal .day-people tbody {
+  border-block-end: 2px solid var(--rule-strong);
+}
+
+.journal .day-people tbody tr.day-subtotal :is(th, td) {
+  background: var(--sunken);
+  font-weight: 600;
+}
+
+.tag.other-date {
+  border-color: var(--mark);
 }

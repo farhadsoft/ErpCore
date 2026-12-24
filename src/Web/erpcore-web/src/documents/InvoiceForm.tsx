@@ -40,7 +40,8 @@ import { DocumentStructureDialog } from './DocumentStructureDialog'
 import { InvoiceToolbar } from './InvoiceToolbar'
 import { MovementsDialog } from './MovementsDialog'
 import { PaymentDialog } from './PaymentDialog'
-import { PaymentStateLine, usePaymentState } from './PaymentState'
+import { RefundDialog } from './RefundDialog'
+import { PaymentStateLine, isNegative, usePaymentState } from './PaymentState'
 import { ReferenceSelect } from './ReferenceSelect'
 import { postRefusal } from './postRefusal'
 import { refusedAt, refusedLine, type Refused } from './refusedAt'
@@ -56,6 +57,9 @@ import {
   type LineDraft,
 } from './draft'
 import { useCompanyToday } from '../today'
+import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
+import { useSoldBy } from './useSoldBy'
 import { FIELD_LABELS } from './fieldLabels'
 import { PdfScreen } from './PdfScreen'
 import { PendingField } from './PendingField'
@@ -196,7 +200,9 @@ function InvoiceEditor({
   const [notice, setNotice] = useState<string | null>(null)
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
   const [keys] = useState(() => new ActionKeys())
-  const [panel, setPanel] = useState<null | 'payment' | 'movements' | 'creditNote' | 'structure'>(startPanel ?? null)
+  const [panel, setPanel] = useState<null | 'payment' | 'refund' | 'movements' | 'creditNote' | 'structure'>(
+    startPanel ?? null,
+  )
   /** The PDF a phone has open over the form (GH #895): the posted document's, or the draft's preview. */
   const [showing, setShowing] = useState<null | 'posted' | 'draft'>(null)
   const phone = usePhone()
@@ -223,9 +229,14 @@ function InvoiceEditor({
     posted && detail.kind === 'invoice' && can(user, 'payments.read') ? detail.id : null,
     payments,
   )
+  // The balance that owes the buyer, and only for a member who may give the money back (GH #95).
+  const owedBack =
+    paymentState && 'receivable' in paymentState && can(user, 'payments.refund') && isNegative(paymentState.receivable.outstanding)
+      ? paymentState.receivable
+      : null
   // A saved credit note cannot be changed, but its draft is still posted from here.
   const creditDraft = detail?.kind === 'credit_note' && !posted
-  const mayReprice = can(useAuth().user, 'sales.credit_price')
+  const mayReprice = can(user, 'sales.credit_price')
   // Posting a price note asks for the same right as making one: without it the post buttons are not offered.
   const mayPost = !(creditDraft && detail?.creditKind === 'price' && !mayReprice)
   // A service is corrected by its price only, so without the right there is nothing to credit on an invoice of services.
@@ -235,6 +246,10 @@ function InvoiceEditor({
     message(creditDraft ? 'form.readonly.creditDraft' : can(user, 'sales.credit') ? 'form.readonly' : 'form.readonly.noCredit'),
   )
   const marked = detail?.status === 'draft' && detail.markedForDeletion === true
+  // The employee is chosen where the document can be posted from (ERPCO-548).
+  const postable = !posted && !marked && mayPost
+  const employee = useEmployeeChoice(postable)
+  const soldBy = useSoldBy(detail?.kind === 'credit_note' ? (detail.correctsInvoiceId ?? null) : null)
   // A stored, unchanged document shows its own amounts; anything typed since is priced by the server.
   const live = !readOnly && (detail === null || changed)
   const preview = usePreview(draft, live)
@@ -342,9 +357,15 @@ function InvoiceEditor({
       return
     }
     const { id, version } = target
+    const { employeeId } = employee
     try {
-      await keys.run(`post:${id}:${version}`, (key) => postInvoice(id, key))
+      // Another name is another request: it must not meet the key of the refused or lost one.
+      await keys.run(`post:${id}:${version}${employeeId ? `:${employeeId}` : ''}`, (key) => postInvoice(id, key, employeeId))
     } catch (cause) {
+      if (employee.refused(cause)) {
+        setBusy(false)
+        return
+      }
       const { said, refused } = postRefusal(intl, reason, cause, shown)
       setRefused(refused)
       setError(said)
@@ -461,6 +482,7 @@ function InvoiceEditor({
       intl.formatMessage(message('form.field.warehouse')),
       priceChange ? null : warehouses.find((warehouse) => warehouse.id === draft.warehouseId)?.name,
     ],
+    [intl.formatMessage(message('employee.label')), employee.name],
   ]
   const postLines = (): PostedLines => ({
     lines: draft.lines
@@ -523,7 +545,8 @@ function InvoiceEditor({
         unsaved={changed && !readOnly}
       />
       {/* The phone shows the line here, under the status; a wide screen shows it under the totals. The stylesheet hides one. */}
-      {paymentState && (
+      {/* The phone shows one of the two: the band below says the same amount and carries the button. */}
+      {paymentState && !owedBack && (
         <p className="paid-line paid-line-top">
           <PaymentStateLine state={paymentState} />
         </p>
@@ -549,6 +572,7 @@ function InvoiceEditor({
           structure: detail ? null : saveFirst,
           movements: posted ? null : postFirst,
         }}
+        above={postable ? <EmployeeBar choice={employee} warehouseId={draft.warehouseId} /> : undefined}
         // Only what the member's rights allow: the server refuses the rest on saving (GH #919).
         createItems={[
           ...(can(user, 'payments.write')
@@ -569,6 +593,14 @@ function InvoiceEditor({
         onClose={leave}
       />
 
+      {postable && (
+        <EmployeeDialogs
+          choice={employee}
+          warehouseId={draft.warehouseId}
+          place={warehouses.find((warehouse) => warehouse.id === draft.warehouseId)?.name}
+          title={creditNote ? 'employee.choose' : 'employee.choose.sale'}
+        />
+      )}
       {confirm === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setConfirm(null)} />}
       {confirm === 'openOrder' && orderId && (
         <LeaveDialog onLeave={() => onOpenOrder?.(orderId)} onStay={() => setConfirm(null)} />
@@ -616,6 +648,18 @@ function InvoiceEditor({
       )}
       {/* A posted credit note is corrected by nothing of its own, so it says nothing about a correction. */}
       {readOnly && !(posted && detail.kind === 'credit_note') && <LockedNotice>{lockedReason}</LockedNotice>}
+      {owedBack && (
+        <div className="state-banner refund-band">
+          <span>
+            {intl.formatMessage(message('payment.state.owed'))} <strong>
+              <MoneyText amount={owedBack.outstanding.slice(1)} currency={owedBack.currency} />
+            </strong>
+          </span>
+          <button type="button" className="journal-button primary" onClick={() => setPanel('refund')}>
+            {intl.formatMessage(message('refund.title'))}
+          </button>
+        </div>
+      )}
       {/* The server compares the stored draft, so the warning waits while what is on screen differs from it. */}
       {detail && detail.kind === 'invoice' && detail.status === 'draft' && !changed && (
         <AvailabilityWarning
@@ -629,6 +673,7 @@ function InvoiceEditor({
       {panel === 'payment' && detail && (
         <PaymentDialog
           invoiceId={detail.id}
+          warehouseId={detail.warehouseId}
           keys={keys}
           // A lost or refused answer can leave the balance old (the money arrived, or someone else paid): read it again.
           onClose={() => {
@@ -639,6 +684,23 @@ function InvoiceEditor({
             setPanel(null)
             setPayments((previous) => previous + 1)
             setNotice(intl.formatMessage(message('payment.saved')))
+          }}
+        />
+      )}
+      {panel === 'refund' && detail && (
+        <RefundDialog
+          invoiceId={detail.id}
+          warehouseId={detail.warehouseId}
+          keys={keys}
+          // As with a payment: a lost or refused answer can leave the balance old.
+          onClose={() => {
+            setPanel(null)
+            setPayments((previous) => previous + 1)
+          }}
+          onRefunded={() => {
+            setPanel(null)
+            setPayments((previous) => previous + 1)
+            setNotice(intl.formatMessage(message('refund.saved')))
           }}
         />
       )}
@@ -711,6 +773,19 @@ function InvoiceEditor({
             <input type="date" value={draft.saleDate} disabled={readOnly} onChange={(event) => edit({ saleDate: event.target.value })} />
           </label>
           {!creditNote && <PriceListField prices={prices} />}
+          {postable && !phone && <EmployeeSelect choice={employee} warehouseId={draft.warehouseId} />}
+          {posted && detail.employeeName && (
+            <label>
+              {intl.formatMessage(message('employee.label'))}
+              <input type="text" readOnly value={detail.employeeName} />
+            </label>
+          )}
+          {soldBy && (
+            <label>
+              {intl.formatMessage(message('employee.soldBy'))}
+              <input type="text" readOnly value={soldBy} />
+            </label>
+          )}
           {orderId && onOpenOrder && (
             <div>
               <span>{intl.formatMessage(message('form.field.order'))}</span>

@@ -5,6 +5,8 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { getJson, withQuery, type Payment } from '../journal/api'
+import { PaymentEntry } from '../journal/PaymentEntry'
+import { PAYMENT_METHODS } from '../journal/paymentText'
 import { useReason } from '../journal/useJournal'
 import { getInvoice, INVOICE_PAGE_SIZE, listInvoices, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
 import { getOrder, type OrderDetail } from '../sales/orders'
@@ -48,8 +50,8 @@ async function loadChain(start: StructureStart, signal: AbortSignal): Promise<Ch
 }
 
 /**
- * "Sənəd strukturu": the order, the invoice made from it, the invoice's credit notes and its payments, each with its own
- * amount as the server stored it. Payments are a permission of their own, so without it the documents still show and a note says why
+ * "Sənəd strukturu": the order, the invoice made from it, the invoice's credit notes, each with its own amount as
+ * the server stored it, and under them the money taken and given back. Payments are a permission of their own, so without it the documents still show and a note says why
  * the payments do not.
  */
 export function DocumentStructureDialog({ start, onClose }: { start: StructureStart; onClose: () => void }) {
@@ -140,7 +142,7 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
         current('invoice', invoice.id),
         documentName(invoice),
         <MoneyText amount={invoice.gross} currency={invoice.currency} />,
-        notes.length > 0 || (money && 'payments' in money && money.payments.length > 0) ? (
+        notes.length > 0 ? (
           <ul>
             {notes.map((note) =>
               item(
@@ -150,19 +152,6 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
                 noteAmount(note),
               ),
             )}
-            {money &&
-              'payments' in money &&
-              money.payments.map((payment) =>
-                item(
-                  payment.id,
-                  false,
-                  intl.formatMessage(message('structure.payment'), {
-                    date: formatDate(payment.paymentDate, format),
-                    method: label(payment.method === 'cash' ? 'journal.method.cash' : 'journal.method.bank'),
-                  }),
-                  <MoneyText amount={`-${payment.amount}`} currency={payment.currency} />,
-                ),
-              )}
           </ul>
         ) : undefined,
       )
@@ -188,6 +177,36 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
           <p role="alert" className="error">
             {money.error}
           </p>
+        )}
+        {money && 'payments' in money && money.payments.length > 0 && (
+          <table className="movements structure-payments">
+            <caption>{label('structure.payments')}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{label('journal.column.date')}</th>
+                <th scope="col">{label('journal.column.entry')}</th>
+                <th scope="col">{label('payment.method')}</th>
+                <th scope="col" className="amount">
+                  {label('journal.column.amount')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* The server answers the newest first; a history reads from the oldest. The sign is the server's. */}
+              {[...money.payments].reverse().map((payment) => (
+                <tr key={payment.id}>
+                  <td>{formatDate(payment.paymentDate, format)}</td>
+                  <td>
+                    <PaymentEntry payment={payment} />
+                  </td>
+                  <td>{label(PAYMENT_METHODS[payment.method])}</td>
+                  <td className="amount">
+                    <MoneyText amount={payment.amount} currency={payment.currency} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
         {money && 'receivable' in money && (
           <dl className="structure-totals">

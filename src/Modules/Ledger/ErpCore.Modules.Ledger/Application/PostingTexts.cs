@@ -20,15 +20,27 @@ internal static class PostingTexts
         Cut(Az(language) ? $"Kredit qaiməsi {number}" : $"Sales credit note {number}");
 
     /// <summary>A payment names its invoice when the sales module knows it; it never falls back to the payment's id.</summary>
-    public static string Payment(string language, bool cash, string? invoiceNumber)
+    public static string Payment(string language, string method, string? invoiceNumber) =>
+        Settlement(language, Az(language) ? "Ödəniş" : "Payment", method, invoiceNumber);
+
+    /// <summary>Money given back, in the words of the payment list; it names its invoice the way a payment does.</summary>
+    public static string Refund(string language, string method, string? invoiceNumber) =>
+        Settlement(language, Az(language) ? "Pul qaytarılması" : "Money returned", method, invoiceNumber);
+
+    private static string Settlement(string language, string word, string method, string? invoiceNumber)
     {
-        var method = Az(language) ? (cash ? "nağd" : "bank") : (cash ? "cash" : "bank");
+        var how = method switch
+        {
+            "cash" => Az(language) ? "nağd" : "cash",
+            "card" => Az(language) ? "kart" : "card",
+            _ => "bank",
+        };
         if (string.IsNullOrWhiteSpace(invoiceNumber))
         {
-            return Cut(Az(language) ? $"Ödəniş ({method})" : $"Payment ({method})");
+            return Cut($"{word} ({how})");
         }
 
-        return Cut(Az(language) ? $"Ödəniş, qaimə {invoiceNumber} ({method})" : $"Payment, invoice {invoiceNumber} ({method})");
+        return Cut(Az(language) ? $"{word}, qaimə {invoiceNumber} ({how})" : $"{word}, invoice {invoiceNumber} ({how})");
     }
 
     public static string Stock(string language, string kind) => Cut(kind switch

@@ -51,6 +51,8 @@ internal sealed class CompanyProfileService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockCompanyRowAsync(company.Id, cancellationToken);
+        await db.Entry(company).ReloadAsync(cancellationToken);
         company.UpdateProfile(
             input.Name.Trim(),
             Blank(input.TaxId),
@@ -88,8 +90,10 @@ internal sealed class CompanyProfileService(
             return Result.Failure(NoCompany());
         }
 
-        var oldIban = company.Iban;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockCompanyRowAsync(company.Id, cancellationToken);
+        await db.Entry(company).ReloadAsync(cancellationToken);
+        var oldIban = company.Iban;
         company.UpdateLegalDetails(iban, Blank(input.SecondTaxId), Blank(input.LegalForm), input.IssueEQaime);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -126,7 +130,7 @@ internal sealed class CompanyProfileService(
 
         // The row is locked before it is read, so the audit row's old value is the one this change replaced.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        _ = await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.tenants WHERE id = {tenantId.Value} FOR UPDATE", cancellationToken);
+        await db.LockCompanyRowAsync(tenantId, cancellationToken);
         var company = await CurrentAsync(cancellationToken);
         if (company is null)
         {
@@ -155,7 +159,7 @@ internal sealed class CompanyProfileService(
         // The row is locked before it is read, so the audit row's old value is the one this change replaced, and the time zone that
         // says what today is cannot change under the check.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        _ = await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.tenants WHERE id = {tenantId.Value} FOR UPDATE", cancellationToken);
+        await db.LockCompanyRowAsync(tenantId, cancellationToken);
         var company = await CurrentAsync(cancellationToken);
         if (company is null)
         {
@@ -205,7 +209,7 @@ internal sealed class CompanyProfileService(
         // The company row is locked before it is read, so two changes queue and the audit row's old value is the one replaced, and a
         // sign-in reading the lifetime FOR SHARE waits for this change (lock order: company, user, rows; see HostSessionRevoker).
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        _ = await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.tenants WHERE id = {tenantId.Value} FOR UPDATE", cancellationToken);
+        await db.LockCompanyRowAsync(tenantId, cancellationToken);
         var company = await CurrentAsync(cancellationToken);
         if (company is null)
         {
@@ -276,6 +280,8 @@ internal sealed class CompanyProfileService(
         await storage.SaveAsync(path, stream, cancellationToken);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockCompanyRowAsync(company.Id, cancellationToken);
+        await db.Entry(company).ReloadAsync(cancellationToken);
         company.SetLogo(path, contentType);
         await db.SaveChangesAsync(cancellationToken);
         await audit.WriteAsync([IdentityAuditEvents.Company("logo_updated", company, tenant.UserId, http.HttpContext, clock.UtcNow)], db, cancellationToken);

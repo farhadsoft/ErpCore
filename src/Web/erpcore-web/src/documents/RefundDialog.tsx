@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useIntl } from 'react-intl'
+import { ProblemText } from '../components/ProblemText'
+import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate, formatMoney } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { normalizeDecimal } from '../metadata/fields'
+import { ProblemError } from '../metadata/api'
+import type { ActionKeys } from '../sales/actionKeys'
+import { createRefund, getReceivable, type PaymentMethod, type Receivable, type RefundInput } from '../sales/payments'
+import { useCompanyToday } from '../today'
+import { DecimalInput } from './DecimalInput'
+import { DocumentDialog } from './DocumentDialog'
+import { showTyped } from './draft'
+import { TillField, useTill } from './TillField'
+import { useFailureText } from './useFailureText'
+
+const NOTHING = /^-?0*(\.0*)?$/
+
+/** Where a refusal is said: under the field it is about, with the figure that bounds it, or at the foot of the window. */
+const AMOUNT_REFUSALS = ['payments.exceeds_overpaid', 'payments.amount_invalid', 'payments.amount_format']
+const DATE_REFUSALS = ['payments.date_invalid', 'payments.refund_date_future', 'payments.refund_date_early']
+/** Refusals that say the figures on screen are old. */
+const STALE = ['payments.exceeds_overpaid', 'payments.refund_date_early', 'payments.refund_later_document']
+
+type Refused = { at: 'amount' | 'date' | 'window'; code: string; said: Said }
+
+type Props = {
+  invoiceId: string
+  /** The invoice's shop: the till starts there. */
+  warehouseId?: string | null
+  /** The document's keys: a refund repeated after a lost answer must reuse its key, also after the dialog was closed. */
+  keys: ActionKeys
+  onRefunded: () => void
+  onClose: () => void
+}
+
+/** Money given back to the buyer of a posted invoice; what may be given back is the server's figure. */
+export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose }: Props) {
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const reason = useFailureText()
+  const today = useCompanyToday()
+  const form = useRef<HTMLFormElement>(null)
+  const [receivable, setReceivable] = useState<Receivable | null>(null)
+  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [typedDate, setDate] = useState<string | null>(null)
+  const till = useTill(warehouseId, method)
+  const [amount, setAmount] = useState('')
+  const [refused, setRefused] = useState<Refused | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // Cash leaves the till today and the server writes the date itself; card and bank money can be dated.
+  const cash = method === 'cash'
+  const date = cash ? today : (typedDate ?? today)
+  const latest = receivable?.latestDocumentDate ?? null
+  // Nothing can be given back before a document that is dated later than today.
+  const blocked = latest !== null && today !== '' && latest > today
+
+  useEffect(() => {
+    const abort = new AbortController()
+    getReceivable(invoiceId, abort.signal).then(
+      (next) => !abort.signal.aborted && setReceivable(next),
+      (cause: unknown) => {
+        if (!abort.signal.aborted) setRefused({ at: 'window', code: '', said: reason(cause) })
+      },
+    )
+    return () => abort.abort()
+    // The failure text reads the locale; a language change must not ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoiceId])
+
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus()
+  }, [refused])
+
+  function changeMethod(next: PaymentMethod) {
+    setMethod(next)
+    setRefused(null)
+    till.clearRefusal()
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    // The money is on its way: a second Enter must not send it again.
+    if (busy || blocked) return
+    if (!amount.trim() || (!cash && !date)) {
+      setRefused({ at: 'window', code: '', said: { text: label('payment.incomplete') } })
+      return
+    }
+    const input: RefundInput = {
+      invoiceId,
+      method,
+      amount: normalizeDecimal(amount.trim()),
+      ...(!cash && { refundDate: date }),
+      ...(till.warehouseId && { warehouseId: till.warehouseId }),
+    }
+    setRefused(null)
+    till.clearRefusal()
+    setBusy(true)
+    try {
+      await keys.run(`refund:${JSON.stringify(input)}`, (key) => createRefund(input, key))
+      onRefunded()
+    } catch (cause) {
+      if (!(await till.refused(cause))) await show(cause)
+      setBusy(false)
+    }
+  }
+
+  async function show(cause: unknown) {
+    const code = (cause instanceof ProblemError && cause.code) || ''
+    const at = AMOUNT_REFUSALS.includes(code) ? 'amount' : DATE_REFUSALS.includes(code) ? 'date' : 'window'
+    // Someone else moved the money or a document since the window was opened. If it cannot be read, the old figures stay.
+    if (STALE.includes(code)) await getReceivable(invoiceId).then(setReceivable, () => undefined)
+    const said = reason(cause)
+    setRefused({
+      at,
+      code,
+      said:
+        at === 'window' && code !== 'payments.refund_later_document'
+          ? inSentence(said, (text) => intl.formatMessage(message('refund.failed'), { reason: text }))
+          : said,
+    })
+  }
+
+  const label = (key: MessageKey) => intl.formatMessage(message(key))
+  const money = (value: string) => (receivable ? <MoneyText amount={value} currency={receivable.currency} /> : null)
+  const owed = receivable?.outstanding.startsWith('-') && !NOTHING.test(receivable.outstanding)
+
+  /** The figure that says how far the refused field may go. */
+  function bound(): string | null {
+    if (!refused || !receivable) return null
+    if (refused.code === 'payments.exceeds_overpaid' && receivable.refundable !== undefined) {
+      return intl.formatMessage(message('refund.atMost'), {
+        amount: formatMoney(receivable.refundable, receivable.currency, format),
+      })
+    }
+    if (refused.code === 'payments.refund_date_early' && latest) {
+      return intl.formatMessage(message('refund.earliestDate'), { date: formatDate(latest, format) })
+    }
+    return null
+  }
+
+  const refusalAt = (field: 'amount' | 'date') =>
+    refused?.at === field && (
+      <div className="field-refusal" id={`refund-${field}-refusal`}>
+        <p role="alert" className="field-error">
+          <ProblemText said={refused.said} />
+        </p>
+        {bound() && <p>{bound()}</p>}
+      </div>
+    )
+
+  const atFoot = refused?.at === 'window' ? refused : null
+
+  return (
+    <DocumentDialog title={label('refund.title')} onClose={onClose}>
+      <form ref={form} onSubmit={(event) => void save(event)}>
+        {receivable && (
+          <dl className="dialog-summary">
+            {receivable.gross !== undefined && (
+              <div>
+                <dt>{label('structure.gross')}</dt>
+                <dd>{money(receivable.gross)}</dd>
+              </div>
+            )}
+            {receivable.credited !== undefined && !NOTHING.test(receivable.credited) && (
+              <div>
+                <dt>{label('structure.credited')}</dt>
+                <dd>{money(receivable.credited)}</dd>
+              </div>
+            )}
+            {receivable.paid !== undefined && (
+              <div>
+                <dt>{label('structure.paid')}</dt>
+                <dd>{money(receivable.paid)}</dd>
+              </div>
+            )}
+            <div className="dialog-summary-total">
+              <dt>{label(owed ? 'refund.owed' : 'structure.outstanding')}</dt>
+              <dd>{money(owed ? receivable.outstanding.slice(1) : receivable.outstanding)}</dd>
+            </div>
+          </dl>
+        )}
+        <div className="dialog-fields">
+          <label>
+            {label('payment.method')}
+            <select value={method} disabled={blocked} onChange={(event) => changeMethod(event.target.value as PaymentMethod)}>
+              <option value="cash">{label('journal.method.cash')}</option>
+              <option value="card">{label('journal.method.card')}</option>
+              <option value="bank">{label('journal.method.bank')}</option>
+            </select>
+          </label>
+          <TillField till={till} />
+          <label>
+            {label('payment.date')}
+            <input
+              type="date"
+              value={date}
+              readOnly={cash}
+              aria-invalid={refused?.at === 'date' || undefined}
+              aria-describedby={refused?.at === 'date' ? 'refund-date-refusal' : undefined}
+              onChange={(event) => setDate(event.target.value)}
+            />
+          </label>
+          {refusalAt('date')}
+          <label>
+            {label('payment.amount')}
+            <DecimalInput
+              label={label('payment.amount')}
+              value={amount}
+              invalid={refused?.at === 'amount'}
+              describedBy={refused?.at === 'amount' ? 'refund-amount-refusal' : undefined}
+              show={(wire) => showTyped(wire, format)}
+              onChange={setAmount}
+            />
+          </label>
+          {refusalAt('amount')}
+        </div>
+        {blocked ? (
+          <>
+            <p role="alert" className="error">
+              {label('refusal.payments.refund_later_document')}
+            </p>
+            <p>{intl.formatMessage(message('refund.thatDate'), { date: formatDate(latest, format) })}</p>
+          </>
+        ) : (
+          <>
+            {atFoot && (
+              <p role="alert" className="error">
+                <ProblemText said={atFoot.said} />
+              </p>
+            )}
+            {cash ? (
+              <p className="dialog-note under">{label('refund.cashNote')}</p>
+            ) : (
+              latest && (
+                <p className="dialog-note under">
+                  {intl.formatMessage(message('refund.dateRange'), { date: formatDate(latest, format) })}
+                </p>
+              )
+            )}
+          </>
+        )}
+        <div className="modal-actions">
+          <span className="dialog-hint">
+            <kbd>Tab</kbd> {label('dialog.tabHint')}
+          </span>
+          <button type="submit" className="journal-button" disabled={busy || blocked}>
+            {label('refund.title')}
+            <kbd aria-hidden="true">Enter</kbd>
+          </button>
+          <button type="button" className="journal-button" onClick={onClose}>
+            {label('journal.confirm.cancel')}
+            <kbd aria-hidden="true">Esc</kbd>
+          </button>
+        </div>
+      </form>
+    </DocumentDialog>
+  )
+}

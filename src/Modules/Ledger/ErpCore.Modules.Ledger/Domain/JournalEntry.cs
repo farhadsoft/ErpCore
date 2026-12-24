@@ -141,5 +141,21 @@ internal sealed class JournalEntry : ITenantOwned
             Id.Value,
             postedAt);
 
+    /// <summary>
+    /// The storno entry a document of its own asks for (a reversed payment), so it is found by that document and not by this entry.
+    /// <paramref name="linked"/> is false when this entry already has the one reversal that may point at it.
+    /// </summary>
+    public JournalEntry Reverse(DateOnly date, DateTimeOffset postedAt, string description, string sourceType, Guid sourceEventId, bool linked) =>
+        new(
+            JournalEntryId.New(),
+            TenantId,
+            date,
+            [.. Lines.Select(line => line.Mirror())],
+            linked ? Id : null,
+            description,
+            sourceType,
+            sourceEventId,
+            postedAt);
+
     private static Result<JournalEntry> Fail(string code, string message) => Result.Failure<JournalEntry>(new Error(code, message));
 }

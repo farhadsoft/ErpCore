@@ -1,16 +1,16 @@
-# Hesabatlar: satış, anbar, debitor (CSV/XLSX yükləmə; faktura PDF-i Satış sənədlərində)
+# Hesabatlar: satış, anbar, debitor (CSV/XLSX yükləmə; qaimə PDF-i Satış sənədlərində)
 
 ## Məqsəd
 
-Üç hesabatı (satış, anbar, debitor) oxumaq, filtrləmək və qruplaşdırmaq; həmçinin onları CSV və ya XLSX kimi yükləmək. Faktura PDF-ləri bu ekranda deyil: onları [Satış sənədləri](sales-documents.md) ekranından çap edin. Şəkillər **AZ demo şirkəti "Nümunə Ticarət MMC"** üzərində çəkilib (AZN, ƏDV 18%): demo sənədləri bu şirkətdədir.
+Üç hesabatı (satış, anbar, debitor) oxumaq, filtrləmək və qruplaşdırmaq; həmçinin onları CSV və ya XLSX kimi yükləmək. Qaimə PDF-ləri bu ekranda deyil: onları [Satış sənədləri](sales-documents.md) ekranından çap edin. Şəkillər **AZ demo şirkəti "Nümunə Ticarət MMC"** üzərində çəkilib (AZN, ƏDV 18%): demo sənədləri bu şirkətdədir.
 
 **Dil qeydi:** hesabat ekranı **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Server xətasının səbəbi ingiliscə qalır. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 ## İlkin şərtlər
 
 - İcazələr: Satış tabı `reporting.sales`, Anbar tabı `reporting.stock`, Debitor borcları tabı `reporting.receivables`, yükləmə düymələri əlavə olaraq `reporting.export` tələb edir. Administrator və Mühasibdə hamısı var; Satış rolunda yalnız `reporting.sales` var (ixrac yoxdur).
-- Faktura PDF endpoint-i (`GET /api/sales/invoices/{id}/pdf`) üçün `sales.read` icazəsi lazımdır. Onun düyməsi bu ekranda deyil, **Satış sənədləri**ndədir (aşağıda addım 6); `sales.read` həm Administratorda, həm Satış rolunda var.
-- Demo fakturaların tarixi demo məlumatların yaradıldığı gündən 2–75 gün əvvələ düşür: satış hesabatında "Başlanğıc" tarixini genişləndirmək lazım gələ bilər (şəkil 1-dəki kimi).
+- Qaimə PDF endpoint-i (`GET /api/sales/invoices/{id}/pdf`) üçün `sales.read` icazəsi lazımdır. Onun düyməsi bu ekranda deyil, **Satış sənədləri**ndədir (aşağıda addım 6); `sales.read` həm Administratorda, həm Satış rolunda var.
+- Demo qaimələrin tarixi demo məlumatların yaradıldığı gündən 2–75 gün əvvələ düşür: satış hesabatında "Başlanğıc" tarixini genişləndirmək lazım gələ bilər (şəkil 1-dəki kimi).
 
 ## Bütün hesabatlar
 
@@ -82,7 +82,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Klik linkin ünvanına keçmir: tətbiq faylı əvvəlcə özü alır, sonra serverin verdiyi adla yükləmələr qovluğuna saxlayır (`src/Web/erpcore-web/src/components/ExportLinks.tsx`). Yükləmə rədd edilsə və ya alınmasa, hesabatda qalırsınız və mesaj çıxır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**, **Bunu ixrac etmək üçün icazəniz yoxdur.** və ya **Faylı yükləmək mümkün olmadı.** Eyni fayl hələ alınarkən ikinci klik heç nə etmir. Ctrl, Cmd, Shift və ya Alt ilə klik brauzerin öhdəsinə qalır: o, linki özü açır, məsələn yeni tabda; service worker `/api`-ni şəbəkəyə buraxır (PR #169), ona görə həmin sorğu serverə çatır.
 
-6. **Faktura PDF-i.** **Satış > Satış sənədləri**ni açın, **keçirilmiş** sətri seçib **Çap** basın, ya da qaiməni açıb **Çap: Faktura** basın ([satış sənədləri](sales-documents.md)). Fayl `GET /api/sales/invoices/{id}/pdf` ünvanından gəlir (`sales.read` icazəsi). Aşağıdakı şəkildə AZ demo şirkətinin **FV/2026/0014** demo fakturasının yuxarı hissəsi görünür. Çap olunan sözlər interfeys dilindən yox, şirkətin ölkəsindən asılıdır: Azərbaycandakı şirkət üçün Azərbaycan dilində, Ukrayna, Polşa və Almaniya üçün həmin ölkənin dilində, qalan ölkələr üçün ingiliscə. Şəkil bu dəyişiklikdən əvvəl çəkilib və köhnə mətni göstərir:
+6. **Qaimə PDF-i.** **Satış > Satış sənədləri**ni açın, **təsdiqlənmiş** sətri seçib **Çap** basın, ya da qaiməni açıb **Çap: Qaimə** basın ([satış sənədləri](sales-documents.md)). Fayl `GET /api/sales/invoices/{id}/pdf` ünvanından gəlir (`sales.read` icazəsi). Aşağıdakı şəkildə AZ demo şirkətinin **FV/2026/0014** demo qaiməsinin yuxarı hissəsi görünür. Çap olunan sözlər interfeys dilindən yox, şirkətin ölkəsindən asılıdır: Azərbaycandakı şirkət üçün Azərbaycan dilində, Ukrayna, Polşa və Almaniya üçün həmin ölkənin dilində, qalan ölkələr üçün ingiliscə. Şəkil bu dəyişiklikdən əvvəl çəkilib və köhnə mətni göstərir:
 
    ![](../img/reports/06-invoice-pdf.png)
 
@@ -92,7 +92,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
 - Hər tab öz cədvəlini və cəmi sətrini göstərir; cəmilər bütün dövrü əhatə edir, bir səhifəni yox.
 - **CSV/XLSX:** ixrac endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri onluq dəqiqliklə ixrac edir və ekrandakı linklər faylı yükləyir: tətbiq onu alıb saxlayır (addım 5).
-- **Faktura PDF:** **Satış sənədləri**ndə **Çap** ilə, ya da `GET /api/sales/invoices/{id}/pdf` ilə — daxil olmuş sessiya və ya bearer token ilə.
+- **Qaimə PDF:** **Satış sənədləri**ndə **Çap** ilə, ya da `GET /api/sales/invoices/{id}/pdf` ilə — daxil olmuş sessiya və ya bearer token ilə.
 
 ### Uyğunlaşma (reconciliation) bannerləri
 
@@ -103,7 +103,7 @@ Serverin göndərdiyi vəziyyətə görə cədvəlin üstündə banner çıxa bi
 
 **Anbar** tabında filtrsiz hesabat anbarın dəyərini jurnalla belə müqayisə edir:
 - "Anbarın dəyəri jurnalla üst-üstə düşür: X AZN" — fərq yoxdur.
-- "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı inventarizasiyadandır. İnventarizasiyanın nəticəsi artıq anbar qalığında var; bu fərq jurnalda yoxdur, bu imkan əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar isə jurnala heç vaxt yazılmır: mühasibinizə bildirin.
+- "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı inventarizasiyadandır. İnventarizasiyanın nəticəsi artıq anbar qalığında var; bu fərq jurnalda yoxdur, bu imkan əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar isə jurnala heç vaxt yazılmır: mühasibinizə bildirin.
 - "Anbar ilə jurnal arasında fərq: X AZN" — fərqin hamısının və ya bir hissəsinin səbəbi burada görünmür. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, mühasibinizə bildirin.
 
 Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.

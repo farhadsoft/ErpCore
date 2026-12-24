@@ -7,6 +7,7 @@ import type { ActionKeys } from '../sales/actionKeys'
 import { createPayment, getReceivable, type PaymentInput, type Receivable } from '../sales/payments'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
+import { TillField, useTill } from './TillField'
 import { showTyped } from './draft'
 import { useCompanyToday } from '../today'
 import { useFailureText } from './useFailureText'
@@ -14,9 +15,13 @@ import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 
 const NOTHING = /^-?0*(\.0*)?$/
+/** Nothing, or less than nothing: the buyer is owed money, and that is not an amount to take. */
+const NOT_OWED = /^(-.*|0*(\.0*)?)$/
 
 type Props = {
   invoiceId: string
+  /** The invoice's shop: the till starts there. */
+  warehouseId?: string | null
   /** The document's keys: a payment repeated after a lost answer must reuse its key, also after the dialog was closed. */
   keys: ActionKeys
   onPaid: () => void
@@ -24,14 +29,15 @@ type Props = {
 }
 
 /** A payment receipt against the posted invoice; what is still owed is the server's figure. */
-export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
+export function PaymentDialog({ invoiceId, warehouseId, keys, onPaid, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
   const [receivable, setReceivable] = useState<Receivable | null>(null)
   const [date, setDate] = useState('')
   useCompanyToday((today) => setDate((typed) => typed || today))
-  const [method, setMethod] = useState<PaymentInput['method']>('bank')
+  const [method, setMethod] = useState<PaymentInput['method']>('cash')
+  const till = useTill(warehouseId, method)
   const [amount, setAmount] = useState('')
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
@@ -43,7 +49,7 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
         if (abort.signal.aborted) return
         setReceivable(next)
         // Offered, not imposed: an amount already typed stays.
-        if (!NOTHING.test(next.outstanding)) setAmount((typed) => typed || next.outstanding)
+        if (!NOT_OWED.test(next.outstanding)) setAmount((typed) => typed || next.outstanding)
       },
       (cause: unknown) => {
         if (!abort.signal.aborted) setError(reason(cause))
@@ -54,6 +60,11 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoiceId])
 
+  function changeMethod(next: PaymentInput['method']) {
+    setMethod(next)
+    till.clearRefusal()
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault()
     // The money is on its way: a second Enter must not send it again.
@@ -62,14 +73,21 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
       setError({ text: intl.formatMessage(message('payment.incomplete')) })
       return
     }
-    const input: PaymentInput = { invoiceId, paymentDate: date, method, amount: normalizeDecimal(amount.trim()) }
+    const input: PaymentInput = {
+      invoiceId,
+      paymentDate: date,
+      method,
+      amount: normalizeDecimal(amount.trim()),
+      ...(till.warehouseId && { warehouseId: till.warehouseId }),
+    }
     setError(null)
+    till.clearRefusal()
     setBusy(true)
     try {
       await keys.run(`pay:${JSON.stringify(input)}`, (key) => createPayment(input, key))
       onPaid()
     } catch (cause) {
-      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('payment.failed'), { reason: said })))
+      if (!(await till.refused(cause))) setError(inSentence(reason(cause), (said) => intl.formatMessage(message('payment.failed'), { reason: said })))
       setBusy(false)
     }
   }
@@ -113,11 +131,13 @@ export function PaymentDialog({ invoiceId, keys, onPaid, onClose }: Props) {
           </label>
           <label>
             {label('payment.method')}
-            <select value={method} onChange={(event) => setMethod(event.target.value as PaymentInput['method'])}>
-              <option value="bank">{label('journal.method.bank')}</option>
+            <select value={method} onChange={(event) => changeMethod(event.target.value as PaymentInput['method'])}>
               <option value="cash">{label('journal.method.cash')}</option>
+              <option value="card">{label('journal.method.card')}</option>
+              <option value="bank">{label('journal.method.bank')}</option>
             </select>
           </label>
+          <TillField till={till} />
           <label>
             {label('payment.amount')}
             <DecimalInput

@@ -1,6 +1,9 @@
 namespace ErpCore.Modules.Inventory.Contracts;
 
-/// <summary>The labels of the current company's warehouses, for a reader that shows stock per warehouse (the stock availability report).</summary>
+/// <summary>
+/// The warehouses of the current company as other modules need them: their labels for a reader that shows stock per warehouse, and the
+/// active ones for a payment that names the till it went into.
+/// </summary>
 public interface IWarehouseQuery
 {
     /// <summary>
@@ -8,4 +11,7 @@ public interface IWarehouseQuery
     /// absent.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>The ids of the current company's active warehouses, in no particular order; empty when it has none.</summary>
+    Task<IReadOnlyList<Guid>> ListActiveIdsAsync(CancellationToken cancellationToken);
 }

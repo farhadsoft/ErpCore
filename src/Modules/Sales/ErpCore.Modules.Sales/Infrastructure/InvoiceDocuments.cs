@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Authorization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using ErpCore.Infrastructure.Storage;
@@ -25,7 +26,8 @@ internal sealed partial class InvoiceDocuments(
     IPartyQuery parties,
     IVatStatusReader vatStatuses,
     IClock clock,
-    ILogger<InvoiceDocuments> log) : IInvoiceDocuments
+    ILogger<InvoiceDocuments> log,
+    IDataScope dataScope) : IInvoiceDocuments
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -33,7 +35,7 @@ internal sealed partial class InvoiceDocuments(
     {
         var id = new InvoiceId(invoiceId);
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceFile>(new Error(
                 "sales.invoice_not_found",
@@ -113,7 +115,7 @@ internal sealed partial class InvoiceDocuments(
     {
         var id = new InvoiceId(invoiceId);
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceFile>(new Error(
                 "sales.invoice_not_found",

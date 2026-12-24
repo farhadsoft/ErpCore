@@ -7,7 +7,7 @@ namespace ErpCore.Modules.Inventory.Endpoints;
 /// Inventory's RFC 7807 mapping: a missing warehouse or count is a 404; an already posted document, a taken warehouse code, a
 /// refused issue, a warehouse or a code rule changed since it was read, a code series that is busy or has no free code and a write that lost a race are
 /// 409; a source key reserved for sales documents and a code rule with a bad value or switched off are a 422; everything else is the
-/// caller's input (400). The code travels in the <c>code</c> extension.
+/// caller's input (400). An opening stock file answers as a file of records does: 409 while another one is loaded or read, 415, 422 for its rows, 500. The code travels in the <c>code</c> extension.
 /// </summary>
 internal static class InventoryProblems
 {
@@ -15,7 +15,7 @@ internal static class InventoryProblems
     {
         var status = error.Code switch
         {
-            "inventory.not_found" or "inventory.warehouse_not_found" or "inventory.product_not_found" =>
+            "inventory.not_found" or "inventory.warehouse_not_found" or "inventory.product_not_found" or "inventory.state_not_found" =>
                 StatusCodes.Status404NotFound,
             "inventory.already_posted" or "inventory.count_posted" or "inventory.warehouse_code_taken"
                 or "identity.employee_inactive" or "inventory.insufficient_stock" or "inventory.counted_since" or "inventory.warehouse_stale"
@@ -23,9 +23,13 @@ internal static class InventoryProblems
                 or "inventory.opening_stock_moved" or "inventory.opening_chart_unready"
                 or "inventory.opening_cancel_moved" or "inventory.cancel_already_cancelled" or "inventory.cancel_not_opening"
                 or "numbering.format_stale" or "numbering.series_busy" or "catalog.code_series_exhausted"
+                or "metadata.import_running" or "metadata.import_busy"
+                or "inventory.state_name_taken" or "inventory.state_new_fixed" or "inventory.state_stale"
                 => StatusCodes.Status409Conflict,
             "inventory.source_key_reserved" or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid"
-                or "numbering.code_series_disabled" => StatusCodes.Status422UnprocessableEntity,
+                or "numbering.code_series_disabled" or "metadata.import_rows_invalid" => StatusCodes.Status422UnprocessableEntity,
+            "metadata.import_type_unsupported" => StatusCodes.Status415UnsupportedMediaType,
+            "metadata.import_stopped" => StatusCodes.Status500InternalServerError,
             _ => StatusCodes.Status400BadRequest,
         };
 

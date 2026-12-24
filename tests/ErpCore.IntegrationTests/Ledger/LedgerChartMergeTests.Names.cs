@@ -77,14 +77,46 @@ public sealed partial class LedgerChartMergeTests
     public async Task An_azerbaijani_reversal_is_described_in_azerbaijani()
     {
         await using var company = await CompanyAsync();
-        await InvokeAsync(CashPayment(company));
+        var warehouse = await company.CreateWarehouseAsync();
+        var product = await company.CreateProductAsync(vatRate: "18");
+        await company.TrackedAsync(() => company.ReceiveAsync(warehouse, product, 5m, 10.00m));
         var entry = Assert.Single(await StringsAsync(company, "SELECT id::text FROM ledger.journal_entries"));
 
         var reversed = await company.PostJsonAsync($"/api/ledger/entries/{entry}/reverse", new { date = "2026-12-10" });
         Assert.True(reversed.StatusCode == HttpStatusCode.OK, await reversed.Content.ReadAsStringAsync(Ct));
 
         var texts = await StringsAsync(company, "SELECT description FROM ledger.journal_entries WHERE reverses_entry_id IS NOT NULL");
-        Assert.Equal("Storno: Ödəniş (nağd)", Assert.Single(texts));
+        Assert.Equal("Storno: Mal mədaxili", Assert.Single(texts));
+    }
+
+    /// <summary>The invoice id is not a posted invoice of this company, so the texts carry no number, and still no id.</summary>
+    [Theory]
+    [InlineData("AZ", "AZN", "cash", "Ödəniş (nağd)", "Pul qaytarılması (nağd)", "Storno")]
+    [InlineData("AZ", "AZN", "card", "Ödəniş (kart)", "Pul qaytarılması (kart)", "Storno")]
+    [InlineData("PL", "PLN", "card", "Payment (card)", "Money returned (card)", "Reversal")]
+    public async Task Money_taken_given_back_and_undone_is_described_in_the_companys_language(
+        string country, string currency, string method, string paid, string returned, string undone)
+    {
+        await using var company = await CompanyAsync(country, currency);
+        var (invoice, day) = (Guid.CreateVersion7(), new DateOnly(2026, 12, 10));
+        var amount = new Money(50.00m, new Currency(currency));
+        var payment = new PaymentRecorded(Guid.CreateVersion7(), company.Tenant, invoice, day, method, amount, null);
+        var refund = new PaymentRefunded(Guid.CreateVersion7(), company.Tenant, invoice, day, method, amount, null);
+
+        await InvokeAsync(payment);
+        await InvokeAsync(refund);
+        await InvokeAsync(new RefundReversed(Guid.CreateVersion7(), company.Tenant, refund.RefundId, invoice, day, method, amount, null));
+        await InvokeAsync(new PaymentReversed(Guid.CreateVersion7(), company.Tenant, payment.PaymentId, invoice, day, method, amount, null));
+
+        var texts = await StringsAsync(company, "SELECT source_type || '=' || description FROM ledger.journal_entries");
+        Assert.Equal(
+            [
+                $"payments.payment={paid}",
+                $"payments.payment_reversal={undone}: {paid}",
+                $"payments.refund={returned}",
+                $"payments.refund_reversal={undone}: {returned}",
+            ],
+            texts.Order(StringComparer.Ordinal));
     }
 
     [Theory]

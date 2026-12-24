@@ -1,0 +1,292 @@
+using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Infrastructure.Import;
+using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Application.OpeningFile;
+using ErpCore.Modules.Inventory.Domain;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using Wolverine.EntityFrameworkCore;
+
+namespace ErpCore.Modules.Inventory.Infrastructure;
+
+/// <summary>
+/// Loads opening stock from a file. All of it goes in with one transaction or none does: half a load looks like a full one. The file is
+/// read and checked again on an apply, and the rows are decided under the locks of their balances (see
+/// <see cref="StockPostingService.LockOpeningAsync"/>), so a load cannot act on stock that changes meanwhile.
+///
+/// A file holds costs and codes, and a parser's or the database's message can quote them: a failure is logged as the type of the
+/// exception, never the exception itself.
+/// </summary>
+internal sealed partial class OpeningStockImportService(
+    InventoryDbContext db,
+    StockPostingService stock,
+    IProductQuery products,
+    ITenantProfileQuery profiles,
+    IClosingDateLock closingDate,
+    IOpeningStockReadiness ledger,
+    IClock clock,
+    IEmployeeDirectory employees,
+    IDbContextOutbox<InventoryDbContext> outbox,
+    IIdempotencyRecorder idempotency,
+    ImportLock importLock,
+    ImportSlot slot,
+    ILogger<OpeningStockImportService> logger) : IOpeningStockImport
+{
+    /// <summary>What the import lock calls this load; one runs at a time in a company.</summary>
+    private const string LockName = "opening-stock";
+
+    /// <summary>How many bad rows the refusal of a load lists; the preview lists them all.</summary>
+    private const int RefusedRows = 100;
+
+    public Task<Result<OpeningFilePreview>> PreviewAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken) =>
+        GuardedAsync(
+            async () =>
+            {
+                var read = await ReadAsync(content, isCsv, asOf, cancellationToken);
+                if (read.IsFailure)
+                {
+                    return Result.Failure<OpeningFilePreview>(read.Error!);
+                }
+
+                var file = read.Value;
+                await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+                {
+                    var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+                    if (ClosedPeriod.Refusal(file.AsOf, closing, "/asOf") is { } closed)
+                    {
+                        return Result.Failure<OpeningFilePreview>(closed);
+                    }
+                }
+
+                return Result.Success(new OpeningFilePreview(file.AsOf, file.Currency, await CheckAsync(file.Rows, cancellationToken)));
+            },
+            cancellationToken);
+
+    public async Task<Result<OpeningFileLoad>> ApplyAsync(
+        byte[] content,
+        bool isCsv,
+        DateOnly? asOf,
+        Guid? employeeId,
+        CancellationToken cancellationToken)
+    {
+        var company = await stock.CompanyAsync(cancellationToken);
+        if (company.IsFailure)
+        {
+            return Result.Failure<OpeningFileLoad>(company.Error!);
+        }
+
+        return await GuardedAsync(
+            async () =>
+            {
+                await using var held = await importLock.TryAcquireAsync(company.Value.Tenant, LockName, cancellationToken);
+                if (held is null)
+                {
+                    return Result.Failure<OpeningFileLoad>(new Error(
+                        "metadata.import_running", "Another opening stock file is being loaded; wait until it has finished."));
+                }
+
+                var read = await ReadAsync(content, isCsv, asOf, cancellationToken);
+                if (read.IsFailure)
+                {
+                    return Result.Failure<OpeningFileLoad>(read.Error!);
+                }
+
+                // A row that is wrong by itself refuses the file already, so nothing has to be locked to say so.
+                if (read.Value.Rows.Any(row => row.Errors.Count > 0))
+                {
+                    return Refused(await CheckAsync(read.Value.Rows, cancellationToken));
+                }
+
+                // The employee is settled before the transaction: the own record is saved on Identity's connection.
+                var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
+                return employee.IsFailure
+                    ? Result.Failure<OpeningFileLoad>(employee.Error!)
+                    : await PostAsync(read.Value, company.Value, employee.Value, cancellationToken);
+            },
+            cancellationToken);
+    }
+
+    private async Task<Result<OpeningFileLoad>> PostAsync(
+        OpeningFile file,
+        (TenantId Tenant, Currency Currency, string TimeZone) company,
+        EmployeeSummary employee,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // The company row first: a closing waits for this load, or this load sees its date.
+            var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+            if (ClosedPeriod.Refusal(file.AsOf, closing, "/asOf") is { } closed)
+            {
+                return Result.Failure<OpeningFileLoad>(closed);
+            }
+
+            var balances = await stock.LockOpeningAsync(file.Rows, company.Tenant, cancellationToken);
+
+            // After the locks, so a posting or a cancel that was in flight has committed and is seen.
+            var rows = await CheckAsync(file.Rows, cancellationToken);
+            if (rows.Any(row => row.Outcome == OpeningOutcomes.Invalid))
+            {
+                db.ChangeTracker.Clear();
+                return Refused(rows);
+            }
+
+            var posted = await stock.PostOpeningFileAsync(
+                [.. rows.Where(row => row.Outcome == OpeningOutcomes.New).Select(row => row.Row)],
+                balances,
+                new OpeningFilePosting(
+                    company.Tenant, company.Currency, company.TimeZone, file.AsOf, clock.UtcNow, employee.Id, employee.Name),
+                cancellationToken);
+            if (posted.IsFailure)
+            {
+                db.ChangeTracker.Clear();
+                return Result.Failure<OpeningFileLoad>(posted.Error!);
+            }
+
+            foreach (var stockMoved in posted.Value.Events)
+            {
+                await outbox.PublishAsync(stockMoved);
+            }
+
+            var load = new OpeningFileLoad(file.AsOf, company.Currency, OpeningFileCounts.Of(rows), posted.Value.Documents);
+            await idempotency.RecordAsync(db, load);
+
+            // The flush saves the documents and the key and commits this transaction.
+            await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+            return Result.Success(load);
+        }
+        catch
+        {
+            // GH #38: a fault rolls the transaction back, so nothing this attempt tracked may stay on the scope.
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    /// <summary>The file's rows with their warehouses and products, once the company can enter opening stock on that date.</summary>
+    private async Task<Result<OpeningFile>> ReadAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken)
+    {
+        var date = await OpeningStockRules.CheckAsync(asOf, profiles, ledger, clock, cancellationToken);
+        if (date.IsFailure)
+        {
+            return Result.Failure<OpeningFile>(date.Error!);
+        }
+
+        var read = Parse(content, isCsv);
+        if (read.IsFailure)
+        {
+            return Result.Failure<OpeningFile>(read.Error!);
+        }
+
+        var rows = read.Value;
+        string[] warehouseCodes = [.. rows.Select(row => row.WarehouseCode).OfType<string>().Distinct(StringComparer.Ordinal)];
+        string[] productCodes = [.. rows.Select(row => row.ProductCode).OfType<string>().Distinct(StringComparer.Ordinal)];
+        var warehouses = await db.Warehouses.AsNoTracking()
+            .Where(warehouse => warehouseCodes.Contains(warehouse.Code))
+            .Select(warehouse => new OpeningWarehouse(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive))
+            .ToListAsync(cancellationToken);
+        OpeningFileReader.Resolve(
+            rows,
+            warehouses.ToDictionary(warehouse => warehouse.Code, StringComparer.Ordinal),
+            await products.GetByCodesAsync(productCodes, cancellationToken));
+
+        // The rules above found the company, so it has a profile.
+        var profile = await profiles.GetCurrentAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The company of the request has no profile.");
+        return Result.Success(new OpeningFile(date.Value, profile.BaseCurrency, rows));
+    }
+
+    /// <summary>Reads the file in the one slot every import shares, and gives the slot back before anything is posted.</summary>
+    private Result<IReadOnlyList<OpeningFileRow>> Parse(byte[] content, bool isCsv)
+    {
+        if (!slot.TryTake())
+        {
+            return Result.Failure<IReadOnlyList<OpeningFileRow>>(new Error(
+                "metadata.import_busy", "The server is reading another file; try again in a moment."));
+        }
+
+        try
+        {
+            var sheet = isCsv
+                ? ImportFileReader.ReadCsv(content, OpeningFileReader.Limits)
+                : ImportFileReader.ReadXlsx(content, OpeningFileReader.Limits);
+            return sheet.IsSuccess
+                ? OpeningFileReader.Read(sheet.Value)
+                : Result.Failure<IReadOnlyList<OpeningFileRow>>(ForCaller(sheet.Error!));
+        }
+        finally
+        {
+            slot.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<OpeningCheckedRow>> CheckAsync(IReadOnlyList<OpeningFileRow> rows, CancellationToken cancellationToken) =>
+        OpeningFileCheck.Run(rows, await stock.OpeningStateAsync([.. rows.Where(row => row.Errors.Count == 0)], cancellationToken));
+
+    private static Result<OpeningFileLoad> Refused(IReadOnlyList<OpeningCheckedRow> rows) =>
+        Result.Failure<OpeningFileLoad>(new Error(
+            "metadata.import_rows_invalid",
+            "Some rows are not right, so nothing was loaded.",
+            Extensions: new Dictionary<string, object?>
+            {
+                ["counts"] = OpeningFileCounts.Of(rows),
+                ["rows"] = rows
+                    .Where(row => row.Outcome == OpeningOutcomes.Invalid)
+                    .Take(RefusedRows)
+                    .Select(row => new { row = row.Row.Number, outcome = row.Outcome, errors = row.Errors })
+                    .ToList(),
+            }));
+
+    /// <summary>
+    /// Runs a check or a load and answers a fault without its message. A unique violation goes on: it is how a repeat of the key that lost
+    /// the race shows, and the idempotency filter answers it.
+    /// </summary>
+    private async Task<Result<T>> GuardedAsync<T>(Func<Task<Result<T>>> run, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await run();
+        }
+        catch (Exception exception) when (
+            !(exception is OperationCanceledException && cancellationToken.IsCancellationRequested) && !IsUniqueViolation(exception))
+        {
+            Log.Stopped(logger, exception.GetType().Name);
+            return Result.Failure<T>(new Error(
+                "metadata.import_stopped",
+                "The load stopped because of a server error. Load the same file again: what was saved is not added twice."));
+        }
+    }
+
+    private static bool IsUniqueViolation(Exception? exception) =>
+        exception is not null
+        && (exception is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } || IsUniqueViolation(exception.InnerException));
+
+    /// <summary>An unreadable file's exception type goes to the log; the caller gets the advice only.</summary>
+    private Error ForCaller(Error error)
+    {
+        if (error.Extensions?.GetValueOrDefault(ImportFileReader.CauseKey) is not string cause)
+        {
+            return error;
+        }
+
+        Log.Unreadable(logger, cause);
+        return error with { Extensions = null };
+    }
+
+    private sealed record OpeningFile(DateOnly AsOf, Currency Currency, IReadOnlyList<OpeningFileRow> Rows);
+
+    private static partial class Log
+    {
+        [LoggerMessage(Level = LogLevel.Information, Message = "An uploaded opening stock file could not be read: {ExceptionType}")]
+        public static partial void Unreadable(ILogger logger, string exceptionType);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "An opening stock file stopped: {ExceptionType}")]
+        public static partial void Stopped(ILogger logger, string exceptionType);
+    }
+}

@@ -63,6 +63,7 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
         { label: 'journal.column.date', cell: dateOf },
         { label: 'journal.column.warehouse', cell: warehouseName },
         { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
+        { label: 'journal.column.employee', card: 'skip', cell: (row) => row.employeeName || missing },
       ]}
       rows={journal.rows}
       rowKey={(row) => row.id}

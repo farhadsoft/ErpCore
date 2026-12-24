@@ -84,7 +84,7 @@ describe('DashboardPage (GH #472)', () => {
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Əsas göstəricilər' })).toBeTruthy()
     await screen.findByRole('table')
-    await screen.findByText('qaralama qaimə keçirilməyib')
+    await screen.findByText('qaralama qaimə təsdiqlənməyib')
     expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'Satış, dekabr',
       'Satış, noyabr',
@@ -121,7 +121,7 @@ describe('DashboardPage (GH #472)', () => {
     const onOpen = vi.fn()
     renderInAzerbaijani(onOpen)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'qaralama qaimə keçirilməyib' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'qaralama qaimə təsdiqlənməyib' }))
 
     expect(onOpen).toHaveBeenCalledWith('sales', 'sales.documents')
   })
@@ -148,7 +148,7 @@ describe('DashboardPage (GH #472)', () => {
     renderInAzerbaijani(() => {})
 
     const box = (await screen.findByRole('heading', { level: 3, name: 'Diqqət tələb edir' })).parentElement!
-    expect(box.textContent).toBe('Diqqət tələb edir2qaralama qaimə keçirilməyib')
+    expect(box.textContent).toBe('Diqqət tələb edir2qaralama qaimə təsdiqlənməyib')
   })
 
   // A count that failed is not a count of nothing: the box keeps quiet about it (GH #1005).

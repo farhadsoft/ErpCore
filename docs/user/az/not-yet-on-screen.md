@@ -12,8 +12,8 @@ Hələ hazır olmayan heç nə heç bir rola göstərilmir: onun menyu bəndi v�
 |---|---|---|
 | Alış | Alış sənədləri, Təchizatçı sifarişləri, Təchizatçıya qaytarmalar, Alış təhlili | Ekranlar hələ tikilməyib |
 | Pul vəsaitləri (bütün bölmə) | Kassa mədaxil orderi, Kassa məxaric orderi, Bank çıxarışları, Kassalar, Bank hesabları, Pul vəsaitlərinin hərəkəti | Ekranlar hələ tikilməyib |
-| Mədaxil, Məxaric və Anbarlar arası yerdəyişmə jurnalları | **Kopyala**, **Keçir**, **Silinməyə işarələ**, **Çap** | Keçirilmiş anbar sənədi dəyişdirilmir, saxlanılan qaralama isə hələ yoxdur |
-| Keçirilmiş anbar sənədi | **Çap**, **Əsasında yarat**, **Hərəkətlər** | Hələ hazır deyil |
+| Mədaxil, Məxaric və Anbarlar arası yerdəyişmə jurnalları | **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ**, **Çap** | Təsdiqlənmiş anbar sənədi dəyişdirilmir, saxlanılan qaralama isə hələ yoxdur |
+| Təsdiqlənmiş anbar sənədi | **Çap**, **Əsasında yarat**, **Hərəkətlər** | Hələ hazır deyil |
 | Yeni anbar sənədi | **Yadda saxla** | Bu sənədlərin saxlanılan qaralaması hələ yoxdur |
 
 ## Backend hazırdır, ekran yoxdur

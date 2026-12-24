@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.IntegrationTests.Auth;
@@ -28,7 +29,7 @@ internal sealed record IdempotentRoute(
     public override string ToString() => Name;
 }
 
-/// <summary>One prepared call: where, what, and the count of the command's effect in the company.</summary>
+/// <summary>One prepared call: where, what (a text is sent as a CSV file, anything else as JSON), and the count of the command's effect in the company.</summary>
 internal sealed record RouteCall(string Path, object Body, Func<Task<long>> Effect);
 
 internal static class IdempotentRoutes
@@ -45,6 +46,33 @@ internal static class IdempotentRoutes
                     "/api/payments/payments",
                     new { invoiceId = invoice, amount = "10.00", method = "bank", paymentDate = Today },
                     () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}' AND invoice_id = '{invoice}'"));
+            }),
+        new("payment-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/payments/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.payments",
+            async world =>
+            {
+                var payment = await world.PaymentAsync();
+                return new RouteCall(
+                    $"/api/payments/payments/{payment}/reverse",
+                    new { date = Today, reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}' AND reverses_payment_id = '{payment}'"));
+            }),
+        new("refunds", "payments", typeof(PaymentsDbContext), "POST /api/payments/refunds", HttpStatusCode.Created, "id", "payments.refunds",
+            async world =>
+            {
+                var invoice = await world.OwedInvoiceAsync();
+                return new RouteCall(
+                    "/api/payments/refunds",
+                    new { invoiceId = invoice, amount = "10.00", method = "bank", refundDate = Today },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{world.Tenant}' AND invoice_id = '{invoice}'"));
+            }),
+        new("refund-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/refunds/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.refunds",
+            async world =>
+            {
+                var refund = await world.RefundAsync();
+                return new RouteCall(
+                    $"/api/payments/refunds/{refund}/reverse",
+                    new { date = Today, reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{world.Tenant}' AND reverses_refund_id = '{refund}'"));
             }),
         new("orders", "sales", typeof(SalesDbContext), "POST /api/sales/orders", HttpStatusCode.Created, "id", "sales.orders",
             async world =>
@@ -115,6 +143,14 @@ internal static class IdempotentRoutes
                     new { warehouseId = warehouse, asOf = "2026-01-01", lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } },
                     world.MovementsAsync);
             }),
+        new("opening-stock-file", "inventory", typeof(InventoryDbContext), "POST /api/inventory/opening-stock/import/apply", HttpStatusCode.OK, "documents", "inventory.stock_movements",
+            async world =>
+            {
+                await world.WarehouseAsync();
+                await world.ProductAsync();
+                await world.MoveToAzerbaijanAsync();
+                return new RouteCall("/api/inventory/opening-stock/import/apply?asOf=2026-01-01", RouteWorld.OpeningFile, world.MovementsAsync);
+            }),
         new("opening-stock-cancel", "inventory", typeof(InventoryDbContext), "POST /api/inventory/opening-stock/{id:guid}/cancel", HttpStatusCode.OK, "id", "inventory.stock_documents",
             async world =>
             {
@@ -157,8 +193,18 @@ internal static class IdempotentRoutes
     public static IdempotentRoute Named(string name) => All.Single(route => route.Name == name);
 
     /// <summary>Sends one keyed call in the company's browser.</summary>
-    public static Task<HttpResponseMessage> SendAsync(SalesHarness company, RouteCall call, string key) =>
-        BffHarness.PostJsonAsync(company.Client, call.Path, call.Body, new Dictionary<string, string> { ["Idempotency-Key"] = key });
+    public static async Task<HttpResponseMessage> SendAsync(SalesHarness company, RouteCall call, string key)
+    {
+        if (call.Body is not string csv)
+        {
+            return await BffHarness.PostJsonAsync(company.Client, call.Path, call.Body, new Dictionary<string, string> { ["Idempotency-Key"] = key });
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, call.Path) { Content = new StringContent(csv, Encoding.UTF8, "text/csv") };
+        request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(company.Client));
+        request.Headers.Add("Idempotency-Key", key);
+        return await company.Client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
 }
 
 /// <summary>
@@ -167,6 +213,9 @@ internal static class IdempotentRoutes
 /// </summary>
 internal sealed class RouteWorld(SalesHarness sales)
 {
+    /// <summary>An opening stock file of the product and the warehouse a world creates.</summary>
+    public const string OpeningFile = "warehouse,code,quantity,unitCost\nMAIN,P-1,5,10.00\n";
+
     private Guid? _warehouse;
 
     private Guid? _secondWarehouse;
@@ -178,6 +227,8 @@ internal sealed class RouteWorld(SalesHarness sales)
     private bool _stocked;
 
     private Guid? _posted;
+
+    private bool _owed;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -252,6 +303,69 @@ internal sealed class RouteWorld(SalesHarness sales)
         return draft;
     }
 
+    /// <summary>A payment of 10.00 on the posted invoice; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> PaymentAsync(bool undone = false)
+    {
+        var recorded = await sales.PostJsonAsync(
+            "/api/payments/payments",
+            new { invoiceId = await PostedInvoiceAsync(), amount = "10.00", method = "bank", paymentDate = IdempotentRoutes.Today });
+        Assert.Equal(HttpStatusCode.Created, recorded.StatusCode);
+        var payment = (await recorded.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        if (undone)
+        {
+            var undo = await sales.PostJsonAsync(
+                $"/api/payments/payments/{payment}/reverse",
+                new { date = IdempotentRoutes.Today, reason = "Typed twice" });
+            Assert.Equal(HttpStatusCode.Created, undo.StatusCode);
+        }
+
+        return payment;
+    }
+
+    /// <summary>The posted invoice of 73.80, paid in full and one of its three pieces returned: the company owes the buyer 24.60.</summary>
+    public async Task<Guid> OwedInvoiceAsync()
+    {
+        if (_owed)
+        {
+            return await PostedInvoiceAsync();
+        }
+
+        var invoice = await PostedInvoiceAsync();
+        var paid = await sales.PostJsonAsync(
+            "/api/payments/payments",
+            new { invoiceId = invoice, amount = "73.80", method = "bank", paymentDate = IdempotentRoutes.Today });
+        Assert.Equal(HttpStatusCode.Created, paid.StatusCode);
+        var note = await sales.PostJsonAsync(
+            $"/api/sales/invoices/{invoice}/credit-notes",
+            new { issueDate = IdempotentRoutes.Today, lines = new[] { new { invoiceLineId = PostedLine, quantity = "1" } } });
+        Assert.Equal(HttpStatusCode.Created, note.StatusCode);
+        await sales.PostAndReadAsync((await note.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid());
+        _owed = true;
+        return invoice;
+    }
+
+    /// <summary>A refund of 10.00 of the 24.60 the buyer is owed; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> RefundAsync(bool undone = false)
+    {
+        var refund = await PostKeyedAsync(
+            "/api/payments/refunds",
+            new { invoiceId = await OwedInvoiceAsync(), amount = "10.00", method = "bank", refundDate = IdempotentRoutes.Today });
+        if (undone)
+        {
+            await PostKeyedAsync($"/api/payments/refunds/{refund}/reverse", new { date = IdempotentRoutes.Today, reason = "Typed twice" });
+        }
+
+        return refund;
+    }
+
+    private async Task<Guid> PostKeyedAsync(string path, object body)
+    {
+        var response = await BffHarness.PostJsonAsync(
+            sales.Client, path, body, new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
     /// <summary>The invoice numbers the company has taken: the FV series' counter, which a posting moves once.</summary>
     public Task<long> InvoiceNumbersAsync() =>
         CountAsync($"SELECT coalesce(max(last_value), 0)::bigint FROM numbering.number_series WHERE tenant_id = '{Tenant}' AND code = 'FV'");
@@ -298,7 +412,8 @@ internal sealed class RouteWorld(SalesHarness sales)
     public async Task<bool> PersistedAsync(IdempotentRoute route, HttpResponseMessage response)
     {
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
-        var id = body.GetProperty(route.IdProperty).GetGuid();
+        var named = body.GetProperty(route.IdProperty);
+        var id = named.ValueKind == JsonValueKind.Array ? named[0].GetProperty("id").GetGuid() : named.GetGuid();
         var column = route.IdTable == "inventory.stock_movements" ? "document_id" : "id";
         return await CountAsync($"SELECT count(*) FROM {route.IdTable} WHERE {column} = '{id}'") > 0;
     }

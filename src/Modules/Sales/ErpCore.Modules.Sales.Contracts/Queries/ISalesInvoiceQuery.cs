@@ -23,8 +23,23 @@ public interface ISalesInvoiceQuery
     /// <summary>
     /// At most <paramref name="limit"/> invoices and credit notes of the current company whose number contains
     /// <paramref name="text"/>, case-insensitively, newest first. Only a posted document has a number, so a draft is never a hit.
+    /// <paramref name="warehouseIds"/> keeps the documents of those warehouses, for a member limited to some locations (GH #620);
+    /// null keeps every document.
     /// </summary>
-    Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(string text, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
+        string text,
+        int limit,
+        IReadOnlyCollection<Guid>? warehouseIds,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ids among <paramref name="invoiceIds"/> whose document was issued from one of <paramref name="warehouseIds"/>, asked in
+    /// one batch for a list that filters another module's rows by their invoice's shop (GH #620).
+    /// </summary>
+    Task<IReadOnlySet<Guid>> InWarehousesAsync(
+        IReadOnlyCollection<Guid> invoiceIds,
+        IReadOnlyCollection<Guid> warehouseIds,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -33,8 +48,19 @@ public interface ISalesInvoiceQuery
 /// </summary>
 public sealed record DocumentSearchHit(Guid Id, string Kind, string Number, DateOnly IssueDate, Guid CustomerId, string? BuyerName);
 
-/// <summary>The gross of a posted invoice and the gross of the credit notes that corrected it; both positive.</summary>
-public sealed record InvoiceBalanceInfo(Guid InvoiceId, string Number, Guid CustomerId, Money Gross, Money Credited);
+/// <summary>
+/// The gross of a posted invoice and the gross of the posted credit notes that corrected it, both positive;
+/// <see cref="LatestCreditNoteDate"/> is the latest issue date of those notes, or null without one. <see cref="WarehouseId"/> is the
+/// shop that sold, or null when the invoice names none.
+/// </summary>
+public sealed record InvoiceBalanceInfo(
+    Guid InvoiceId,
+    string Number,
+    Guid CustomerId,
+    Money Gross,
+    Money Credited,
+    DateOnly? LatestCreditNoteDate,
+    Guid? WarehouseId);
 
 /// <summary>
 /// One posted invoice or credit note as the reports read it. <see cref="DueDate"/> is what the receivables report ages against; a

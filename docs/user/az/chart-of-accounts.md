@@ -11,9 +11,9 @@
 
 ## Hesab əlavə etmək
 
-Şirkətinizin ölkəsinin standart planı ilk keçirmə ilə gəlir. Ondan əvvəl öz hesablarınızı əlavə edə bilərsiniz: şirkətdə jurnal yazılışı olana qədər keçirmə sizdə olmayan standart hesabları əlavə edir, sizinkilərə toxunmur. Sizin hesab yazılış rolu üçün yalnız standart kodu, standart növü və standart adı (ingiliscə və ya planın öz dilində) olduqda istifadə edilir. Əks halda keçirmə rədd edilir və rolun adı göstərilir; rolu öz hesabınıza yönəldin (`PUT /api/ledger/roles/{role}`) və təkrar cəhd edin.
+Şirkətinizin ölkəsinin standart planı ilk təsdiqləmə ilə gəlir. Ondan əvvəl öz hesablarınızı əlavə edə bilərsiniz: şirkətdə jurnal yazılışı olana qədər təsdiqləmə sizdə olmayan standart hesabları əlavə edir, sizinkilərə toxunmur. Sizin hesab yazılış rolu üçün yalnız standart kodu, standart növü və standart adı (ingiliscə və ya planın öz dilində) olduqda istifadə edilir. Əks halda təsdiqləmə rədd edilir və rolun adı göstərilir; rolu öz hesabınıza yönəldin (`PUT /api/ledger/roles/{role}`) və təkrar cəhd edin.
 
-Azərbaycandakı şirkətdə standart hesabların adları azərbaycancadır, ekran ingiliscə olanda da. Hesabları ingiliscə yaradılmış şirkət növbəti keçirmədə azərbaycanca adları alır, bir dəfə: yalnız hələ də standart ingiliscə adı daşıyan hesab. Özünüz seçdiyiniz ad saxlanılır, sonradan yazdığınız ingiliscə ad da.
+Azərbaycandakı şirkətdə standart hesabların adları azərbaycancadır, ekran ingiliscə olanda da. Hesabları ingiliscə yaradılmış şirkət növbəti təsdiqləmədə azərbaycanca adları alır, bir dəfə: yalnız hələ də standart ingiliscə adı daşıyan hesab. Özünüz seçdiyiniz ad saxlanılır, sonradan yazdığınız ingiliscə ad da.
 
 1. **Tənzimləmələr > Hesablar planı** açın (**Mühasibat** qrupunda). Sütunlar: **Kod**, **Ad**, **Növ**, **Üst hesab**, **Vəziyyət**.
 2. **Yarat** basın.

@@ -25,7 +25,7 @@
 
 Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, **VÖEN** və **Əsas valyuta**) və **Əlaqə və ünvan** (**Telefon**, **E-poçt**, **Ünvan**, **Ünvan, ikinci sətir**, **Şəhər**, **Poçt indeksi**). Bunlar sənədlərdə çap olunan satıcı məlumatlarıdır. Ünvan sahələrindən biri doldurulubsa, ünvan və şəhər məcburidir. Loqo (PNG və ya JPEG, ən çox 512 KB) fayl seçilən kimi saxlanır, **Yadda saxla** lazım deyil. **Saat qurşağı** da seçilən kimi saxlanır; yeni sənədlər, nömrələr və hesabatlar üçün bugünkü tarixi o təyin edir. Siyahıda Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin və UTC var. **Əsas valyuta** yalnız oxunur: şirkət yaradılanda təyin edilir, hesabatlar və mühasibat uçotu bu valyutada aparılır. Ölkə sahəsi yoxdur.
 
-**Dövr bu tarixədək bağlıdır** (dəyişmək üçün `identity.company.manage` lazımdır) sonuncu bağlı gündür. Onun ayrıca **Bağlanma tarixini yadda saxla** düyməsi var və yalnız bu gündən əvvəlki gün qəbul olunur; **Bütün günləri yenidən aç** bağlanma tarixini silir, boş tarix xanası isə heç vaxt yadda saxlanmır. Bundan sonra o günə və ondan əvvəlki günlərə sənəd tarixi qoymaq olmur: malların mədaxili, hesab-faktura və kredit-nota (qaralamanın keçirilməsi də), ödəniş və mühasibat storno yazılışı rədd edilir. Tarixsiz kredit-nota hesab-fakturanın tarixini götürür, ona görə o tarix bağlıdırsa, daha sonrakı tarix verin; kredit-nota qaralaması dəyişdirilmir, yenisini yaradıb köhnəsini silinməyə işarələyin. Buraxılış tarixi sonradırsa, bağlı dövrə düşən satış tarixi qəbul olunur. Mühasibat yazılışı uğursuz olub və həll edilməyibsə, ekran xəbərdarlıq edir (`ledger.read` icazəsi olanlara): təkrar cəhd köhnə tarixi saxlayır.
+**Dövr bu tarixədək bağlıdır** (dəyişmək üçün `identity.company.manage` lazımdır) sonuncu bağlı gündür. Onun ayrıca **Bağlanma tarixini yadda saxla** düyməsi var və yalnız bu gündən əvvəlki gün qəbul olunur; **Bütün günləri yenidən aç** bağlanma tarixini silir, boş tarix xanası isə heç vaxt yadda saxlanmır. Bundan sonra o günə və ondan əvvəlki günlərə sənəd tarixi qoymaq olmur: malların mədaxili, qaimə və kredit-nota (qaralamanın təsdiqlənməsi də), ödəniş, pul qaytarılması, onların geri alınması və mühasibat storno yazılışı rədd edilir. Tarixsiz kredit-nota qaimənin tarixini götürür, ona görə o tarix bağlıdırsa, daha sonrakı tarix verin; kredit-nota qaralaması dəyişdirilmir, yenisini yaradıb köhnəsini silinməyə işarələyin. Buraxılış tarixi sonradırsa, bağlı dövrə düşən satış tarixi qəbul olunur. Mühasibat yazılışı uğursuz olub və həll edilməyibsə, ekran xəbərdarlıq edir (`ledger.read` icazəsi olanlara): təkrar cəhd köhnə tarixi saxlayır.
 
 ### Hüquqi rekvizitlər
 
@@ -41,7 +41,7 @@ Qanuni ƏDV dərəcələrinin cədvəli (**Təklif olunur**, **Dərəcə**, **Ad
 
 ### Anbar tənzimləmələri
 
-**Qalıqlara nəzarət** başlığı altında bir seçim var: **Anbar qalığının mənfiyə düşməsinə icazə ver**. Altındakı izah: "Söndürülübsə, qalığı sıfırdan aşağı salacaq sənəd keçirilmir."
+**Qalıqlara nəzarət** başlığı altında bir seçim var: **Anbar qalığının mənfiyə düşməsinə icazə ver**. Altındakı izah: "Söndürülübsə, qalığı sıfırdan aşağı salacaq sənəd təsdiqlənmir."
 
 ### Sessiyalar
 
@@ -49,7 +49,7 @@ Bir sahə var: **Sessiyanın müddəti (saat)**. Daxil olma, istifadəçi nə q�
 
 ### İşçilər
 
-**Tənzimləmələr > İşçilər** ayrıca ekrandır: şirkətdə işləyən şəxslər. **+ İşçi əlavə et** (Ins) **Ad**, **Mağaza və ya anbar** (və ya bütün mağazalar), **Proqrama girişi (istəyə görə)** (şəxsin öz hesabı; ortaq telefonun hesabı deyil) və **Aktiv** soruşur. Şəxs haqqında yalnız ad saxlanılır. İşçi silinmir: əvəzinə **Aktiv** işarəsini götürün. Keçirilmiş satış qaiməsi, kredit qaiməsi və anbar sənədi onu edən işçini saxlayır. Ekranlar işçi soruşmur: server daxil olmuş şəxsin öz işçi qeydini (ilk istifadədə yaradılır) və ya API-də `employeeId` ilə göstərilən işçini yazır (bax: [API əlavəsi](api-appendix.md)).
+**Tənzimləmələr > İşçilər** ayrıca ekrandır: şirkətdə işləyən şəxslər. **+ İşçi əlavə et** (Ins) **Ad**, **Mağaza və ya anbar** (və ya bütün mağazalar), **Proqrama girişi (istəyə görə)** (şəxsin öz hesabı; ortaq telefonun hesabı deyil) və **Aktiv** soruşur. Şəxs haqqında yalnız ad saxlanılır. İşçi silinmir: əvəzinə **Aktiv** işarəsini götürün. Təsdiqlənmiş satış qaiməsi, kredit qaiməsi və anbar sənədi onu edən işçini saxlayır. Ekranlar işçi soruşmur: server daxil olmuş şəxsin öz işçi qeydini (ilk istifadədə yaradılır) və ya API-də `employeeId` ilə göstərilən işçini yazır (bax: [API əlavəsi](api-appendix.md)).
 
 ## Gözlənilən nəticə
 

@@ -32,23 +32,23 @@ ErpCore kiçik və orta bizneslər üçün metadata ilə idarə olunan ERP-dir. 
 
 - **Hesablar və şirkətlər:** qeydiyyat, e-poçtun təsdiqi, giriş, parolun sıfırlanması, dəvətin qəbulu, şirkət dəyişdirmə. İstifadəçilər və rollar ekranında insanlar dəvət olunur, dəvətlər təkrar göndərilir və ya ləğv edilir, üzvün rolları dəyişdirilir və üzv söndürülür.
 - **Kataloqlar:** müştərilər, təchizatçılar (ünvanlar, əlaqə şəxsləri), qruplarla məhsullar və anbarlar. Siyahılarda axtarış və CSV/XLSX yükləmə var.
-- **Satışlar:** sifarişlər, qaimələr (sifarişdən və ya sıfırdan), keçirmə, PDF, kredit qeydləri, ödəniş qəbzləri və qaralamanın silinmək üçün işarələnməsi.
+- **Satışlar:** sifarişlər, qaimələr (sifarişdən və ya sıfırdan), təsdiqləmə, PDF, kredit qaimələri, ödəniş qəbzləri və qaralamanın silinmək üçün işarələnməsi.
 - **Anbar:** mal qəbulu, mal buraxılışı, anbarlar arasında köçürmə və inventarizasiya.
-- **Mühasibat kitabı:** keçirilmiş sənədlərin yazdığı jurnal yazıları, sınaq balansı, hesablar planı, hesab kartı və keçirmə xətalarının siyahısı.
+- **Mühasibat kitabı:** təsdiqlənmiş sənədlərin yazdığı jurnal yazıları, sınaq balansı, hesablar planı, hesab kartı və jurnala yazılmayan əməliyyatların siyahısı.
 - **Hesabatlar:** idarə paneli, satışlar, anbar qalıqları və debitor borcları; CSV/XLSX ixracı ilə.
 - **Parametrlər:** şirkət məlumatları və loqo, nömrə və tarix formatları, ƏDV dərəcələri, mənfi qalıq, audit jurnalı və ixracı.
 - **Studio:** müştərilər, təchizatçılar və məhsullar üçün fərdi sahələr; baxış, tətbiq və geri qaytarma ilə.
 - **Rola görə menyu:** üzv yalnız icazələrinin verdiyi bölmələri görür. Menyu nə göstərirsə göstərsin, server hər sorğunu yoxlayır.
-- **Axtarış:** müştərilər, təchizatçılar, məhsullar və keçirilmiş satış sənədləri üzrə.
+- **Axtarış:** müştərilər, təchizatçılar, məhsullar və təsdiqlənmiş satış sənədləri üzrə.
 
 Hələ hazır olmayan ekranlar menyuda göstərilmir.
 
 **Yalnız API ilə:**
 
 - Satış sifarişinin silinməsi.
-- Keçirilmiş qaimənin e-poçtla göndərilməsi.
+- Təsdiqlənmiş qaimənin e-poçtla göndərilməsi.
 - Ştrix kodlar.
-- Keçirmə xətasının təkrarı, jurnalın ləğvi və mühasibat hesab rollarının təyini.
+- Jurnala yazılmayan əməliyyatın təkrarı, jurnalın ləğvi və mühasibat hesab rollarının təyini.
 - Bütün jurnal yazılarının siyahısı.
 - Məhsul və müştərilərin XLSX və ya CSV faylından yüklənməsi (qiymətlərsiz).
 

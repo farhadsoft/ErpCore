@@ -68,6 +68,13 @@ internal static class PostingRules
 
     public const string Payment = LedgerSourceTypes.Payment;
 
+    public const string Refund = LedgerSourceTypes.Refund;
+
+    // The two reversals have no rule below: each mirrors the lines stored for its original, whatever the chart maps today.
+    public const string PaymentReversal = LedgerSourceTypes.PaymentReversal;
+
+    public const string RefundReversal = LedgerSourceTypes.RefundReversal;
+
     public static bool IsOpening(string movementKind) =>
         movementKind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel;
 
@@ -156,27 +163,52 @@ internal static class PostingRules
 
     /// <summary>A recorded payment: the money arrived, so the receivable it settles goes down (a credit note is not this).</summary>
     public static Result<JournalPosting> For(PaymentRecorded posted, Chart chart, Currency baseCurrency, string? invoiceNumber = null) =>
-        For(posted.PaymentId, posted.TenantId, posted.PaymentDate, posted.Method, posted.Amount, chart, baseCurrency, invoiceNumber);
+        Settlement(
+            Payment,
+            posted.PaymentId,
+            PostingTexts.Payment(chart.Language, posted.Method, invoiceNumber),
+            posted.PaymentDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            moneyIn: true);
 
-    public static Result<JournalPosting> For(
-        Guid paymentId,
-        TenantId tenantId,
-        DateOnly paymentDate,
+    /// <summary>
+    /// Money given back: the payment's entry with the sides swapped. It carries no VAT line, because the VAT moved with the credit note.
+    /// </summary>
+    public static Result<JournalPosting> For(PaymentRefunded posted, Chart chart, Currency baseCurrency, string? invoiceNumber = null) =>
+        Settlement(
+            Refund,
+            posted.RefundId,
+            PostingTexts.Refund(chart.Language, posted.Method, invoiceNumber),
+            posted.RefundDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            moneyIn: false);
+
+    /// <summary>Money against receivables. Only cash is the cash account; a card and the bank are both the bank account.</summary>
+    private static Result<JournalPosting> Settlement(
+        string sourceType,
+        Guid sourceId,
+        string description,
+        DateOnly date,
         string method,
         Money amount,
         Chart chart,
         Currency baseCurrency,
-        string? invoiceNumber = null)
+        bool moneyIn)
     {
         if (amount.Currency != baseCurrency)
         {
             return Mismatch(amount.Currency, baseCurrency);
         }
 
-        return Build(paymentDate, Payment, paymentId, PostingTexts.Payment(chart.Language, method == "cash", invoiceNumber), amount.Currency, lines =>
+        return Build(date, sourceType, sourceId, description, amount.Currency, lines =>
         {
-            var role = method == "cash" ? "cash" : "bank";
-            var asset = chart.Resolve(role);
+            var asset = chart.Resolve(method == "cash" ? "cash" : "bank");
             if (asset.IsFailure)
             {
                 return Refuse(asset);
@@ -188,8 +220,9 @@ internal static class PostingRules
                 return Refuse(receivable);
             }
 
-            lines.Add(JournalLine.DebitOf(asset.Value, amount.Amount, amount.Currency));
-            lines.Add(JournalLine.CreditOf(receivable.Value, amount.Amount, amount.Currency));
+            var (debit, credit) = moneyIn ? (asset.Value, receivable.Value) : (receivable.Value, asset.Value);
+            lines.Add(JournalLine.DebitOf(debit, amount.Amount, amount.Currency));
+            lines.Add(JournalLine.CreditOf(credit, amount.Amount, amount.Currency));
             return Result.Success();
         });
     }
@@ -200,7 +233,8 @@ internal static class PostingRules
     /// Opening stock goes against the opening balances account and never against goods received, which would be a debt to a supplier
     /// that does not exist; its cancellation mirrors the stored entry (<see cref="ForOpeningCancel"/>). A count adjustment books the
     /// difference against its own gain or loss role, the side following the sign of the cost. Transfers are not posted: they net to
-    /// zero inside the one inventory account.
+    /// zero inside the one inventory account. The inventory account moves the way the stock value moves, by the sign of the cost and
+    /// never by the kind: with a negative average, a receipt can lower the value and an issue can raise it.
     /// </summary>
     public static Result<JournalPosting> For(StockMoved moved, Chart chart, Currency baseCurrency)
     {
@@ -233,6 +267,7 @@ internal static class PostingRules
                 return Result.Success();
             }
 
+            var raisesValue = moved.TotalCost.Amount > 0m;
             if (IsOpening(moved.Kind))
             {
                 var held = chart.Resolve("inventory");
@@ -266,8 +301,8 @@ internal static class PostingRules
                     return Refuse(grni);
                 }
 
-                lines.Add(JournalLine.DebitOf(stock.Value, amount, moved.TotalCost.Currency));
-                lines.Add(JournalLine.CreditOf(grni.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.DebitOf(raisesValue ? stock.Value : grni.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.CreditOf(raisesValue ? grni.Value : stock.Value, amount, moved.TotalCost.Currency));
                 return Result.Success();
             }
 
@@ -285,8 +320,8 @@ internal static class PostingRules
                     return Refuse(inventory);
                 }
 
-                lines.Add(JournalLine.DebitOf(cogs.Value, amount, moved.TotalCost.Currency));
-                lines.Add(JournalLine.CreditOf(inventory.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.DebitOf(raisesValue ? inventory.Value : cogs.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.CreditOf(raisesValue ? cogs.Value : inventory.Value, amount, moved.TotalCost.Currency));
                 return Result.Success();
             }
 
@@ -463,12 +498,11 @@ internal static class PostingRules
             return Refuse(stock);
         }
 
-        lines.Add(mirror
-            ? JournalLine.DebitOf(stock.Value, cost.Amount, cost.Currency)
-            : JournalLine.DebitOf(cogs.Value, cost.Amount, cost.Currency));
-        lines.Add(mirror
-            ? JournalLine.CreditOf(cogs.Value, cost.Amount, cost.Currency)
-            : JournalLine.CreditOf(stock.Value, cost.Amount, cost.Currency));
+        // A negative cost (stock issued below a negative average) flips the sides the document would take; the amounts stay positive.
+        var intoStock = mirror != cost.Amount < 0m;
+        var amount = Math.Abs(cost.Amount);
+        lines.Add(JournalLine.DebitOf(intoStock ? stock.Value : cogs.Value, amount, cost.Currency));
+        lines.Add(JournalLine.CreditOf(intoStock ? cogs.Value : stock.Value, amount, cost.Currency));
         return Result.Success();
     }
 }

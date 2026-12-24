@@ -57,4 +57,15 @@ public static class LedgerSourceTypes
     public const string InventoryOpening = "inventory.opening";
 
     public const string Payment = "payments.payment";
+
+    public const string Refund = "payments.refund";
+
+    /// <summary>
+    /// The booking that takes a payment back; its source id is the reversal row. Not <c>payments.reversal</c>: a name that ends in
+    /// <c>.reversal</c> is an entry reversed by hand.
+    /// </summary>
+    public const string PaymentReversal = "payments.payment_reversal";
+
+    /// <summary>The booking that takes a refund back; its source id is the reversal row.</summary>
+    public const string RefundReversal = "payments.refund_reversal";
 }

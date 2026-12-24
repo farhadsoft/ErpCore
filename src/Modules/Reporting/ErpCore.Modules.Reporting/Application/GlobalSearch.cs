@@ -48,13 +48,16 @@ internal sealed class GlobalSearch(IPartyQuery parties, IProductQuery products, 
         var customers = scope.Parties ? await parties.SearchAsync(text, PartyRole.Customer, HitsPerKind, cancellationToken) : null;
         var suppliers = scope.Parties ? await parties.SearchAsync(text, PartyRole.Supplier, HitsPerKind, cancellationToken) : null;
         var productHits = scope.Products ? await products.SearchAsync(text, HitsPerKind, cancellationToken) : null;
-        var documentHits = scope.Documents ? await documents.SearchByNumberAsync(text, HitsPerKind, cancellationToken) : null;
+        var documentHits = scope.Documents ? await documents.SearchByNumberAsync(text, HitsPerKind, scope.DocumentWarehouses, cancellationToken) : null;
         return Result.Success(new SearchView(text, customers, suppliers, productHits, documentHits));
     }
 }
 
-/// <summary>Which kinds the caller may read: <c>parties.read</c>, <c>catalog.read</c> and <c>sales.read</c>.</summary>
-internal sealed record SearchScope(bool Parties, bool Products, bool Documents);
+/// <summary>
+/// Which kinds the caller may read: <c>parties.read</c>, <c>catalog.read</c> and <c>sales.read</c>.
+/// <paramref name="DocumentWarehouses"/> are the shops of a member limited to some locations, and null for one who is not.
+/// </summary>
+internal sealed record SearchScope(bool Parties, bool Products, bool Documents, IReadOnlyCollection<Guid>? DocumentWarehouses = null);
 
 /// <summary>The hits of one search; a null kind is one the caller may not read.</summary>
 internal sealed record SearchView(

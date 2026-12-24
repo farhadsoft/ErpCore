@@ -87,7 +87,7 @@ describe('an invoice while it is saving', () => {
     const post = held()
     await openInvoice({ [`POST ${INVOICE}/post`]: post.response })
 
-    fireEvent.click(button('Keçir'))
+    fireEvent.click(button('Təsdiqlə'))
     fireEvent.click(await screen.findByRole('button', { name: 'Bəli' }))
 
     await waitFor(() => expect(locked(textbox('Miqdar 1'))).toBe(true))

@@ -8,6 +8,7 @@ using ErpCore.Modules.Ledger.Domain;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace ErpCore.Modules.Ledger.Infrastructure;
@@ -22,11 +23,12 @@ internal sealed class LedgerService(
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
+    IClosingDateLock closingDate,
     LedgerPostingService posting) : ILedgerService
 {
     // The source type column holds 40 characters, so a sales source type carries at most three ".reversal" suffixes; the chain
     // can never be longer, and this bound only guards the loop.
-    private const int MaxReversalChain = 8;
+    internal const int MaxReversalChain = 8;
 
     public async Task<Result<IReadOnlyList<AccountView>>> ListAccountsAsync(CancellationToken cancellationToken)
     {
@@ -343,6 +345,14 @@ internal sealed class LedgerService(
             return Result.Failure<EntryView>(EntryNotFound(id));
         }
 
+        if (entry.SourceType.StartsWith("payments.", StringComparison.Ordinal))
+        {
+            // Reversing the entry alone would leave the money counted on the invoice and gone from the cash account.
+            return Result.Failure<EntryView>(new Error(
+                "ledger.reverse_payment_instead",
+                "This entry belongs to a payment or a refund. Undo it in the payments list."));
+        }
+
         // Its document is cancelled instead: that takes the quantity back together with the value.
         if (entry.SourceType == PostingRules.InventoryOpening)
         {
@@ -356,8 +366,10 @@ internal sealed class LedgerService(
             return Result.Failure<EntryView>(new Error("ledger.already_reversed", "The entry is already reversed."));
         }
 
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
-        if (ClosedPeriod.Refusal(date, profile?.ClosedUntil, "/date") is { } closed)
+        // Held until the reversal commits: a closing waits for it, or it sees the new date.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+        if (ClosedPeriod.Refusal(date, closing, "/date") is { } closed)
         {
             return Result.Failure<EntryView>(closed);
         }
@@ -369,6 +381,7 @@ internal sealed class LedgerService(
 
         var domainLines = lines.Select(line => line.ToLine()).ToList();
 
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
         var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
         var reversal = entry.Reverse(date, clock.UtcNow, PostingTexts.Reversal(language, entry.Description, entry.SourceEventId));
         db.JournalEntries.Add(reversal);
@@ -377,6 +390,7 @@ internal sealed class LedgerService(
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (Violates(exception, "ux_journal_entries_source"))
         {
@@ -420,6 +434,9 @@ internal sealed class LedgerService(
             PostingRules.SalesCreditNote => await RetryCreditNoteAsync(failure.Payload, cancellationToken),
             PostingRules.InventoryMovement or PostingRules.InventoryOpening => await RetryStockAsync(failure.Payload, cancellationToken),
             PostingRules.Payment => await RetryPaymentAsync(failure.Payload, cancellationToken),
+            PostingRules.Refund => await RetryRefundAsync(failure.Payload, cancellationToken),
+            PostingRules.PaymentReversal => await RetryPaymentReversalAsync(failure.Payload, cancellationToken),
+            PostingRules.RefundReversal => await RetryRefundReversalAsync(failure.Payload, cancellationToken),
             _ => Result.Failure(new Error("ledger.source_unknown", $"No retry exists for '{failure.SourceType}'.")),
         };
 
@@ -454,6 +471,27 @@ internal sealed class LedgerService(
         var message = LedgerPayload.Deserialize<PaymentRecorded>(payload)
             ?? throw new InvalidOperationException("A stored payment payload is not readable.");
         return await posting.PostPaymentAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryRefundAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<PaymentRefunded>(payload)
+            ?? throw new InvalidOperationException("A stored refund payload is not readable.");
+        return await posting.PostRefundAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryPaymentReversalAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<PaymentReversed>(payload)
+            ?? throw new InvalidOperationException("A stored payment reversal payload is not readable.");
+        return await posting.PostPaymentReversalAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryRefundReversalAsync(string payload, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<RefundReversed>(payload)
+            ?? throw new InvalidOperationException("A stored refund reversal payload is not readable.");
+        return await posting.PostRefundReversalAsync(message, cancellationToken);
     }
 
     private async Task<Result> RetryStockAsync(string payload, CancellationToken cancellationToken)

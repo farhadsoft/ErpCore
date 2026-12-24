@@ -27,6 +27,7 @@ public sealed class CatalogInventoryGrantsTests(PostgresFixture postgres) : ICla
         ("inventory.settings", NoDelete),
         ("inventory.stock_counts", NoDelete),
         ("inventory.stock_count_lines", ReadWrite),
+        ("inventory.stock_states", NoDelete),
     ];
 
     [Fact]

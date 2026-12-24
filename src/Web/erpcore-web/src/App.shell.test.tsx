@@ -5,6 +5,7 @@ import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
 import { resetUnsavedChanges } from './unsaved'
+import { isEmployeeList, OWN_EMPLOYEES } from './employees/testing'
 
 // This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
@@ -65,7 +66,12 @@ beforeEach(() => {
   )
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    vi.fn(async (input: RequestInfo | URL) =>
+      new Response(JSON.stringify(isEmployeeList(input) ? OWN_EMPLOYEES : []), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ),
   )
 })
 
@@ -146,7 +152,8 @@ describe('status bar and shortcuts', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const list = String(input).startsWith('/api/sales/invoices?')
-        return new Response(JSON.stringify(list ? [invoice] : []), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        const body = isEmployeeList(input) ? OWN_EMPLOYEES : list ? [invoice] : []
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }),
     )
     renderApp()

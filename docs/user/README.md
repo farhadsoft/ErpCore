@@ -16,7 +16,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
    - [Yalnız qiyməti düzəldən kredit qaiməsi: kim yaza bilər](az/price-credit-notes.md)
 8. [Studio: xüsusi sahələr və versiyalar](az/studio.md)
 9. [Əsas göstəricilər](az/dashboard.md)
-10. [Hesabatlar: satış, anbar, debitor (CSV/XLSX yükləmə; faktura PDF-i Satış sənədlərində)](az/reports.md)
+10. [Hesabatlar: satış, anbar, debitor (CSV/XLSX yükləmə; qaimə PDF-i Satış sənədlərində)](az/reports.md)
 11. [Hələ ekranda olmayanlar](az/not-yet-on-screen.md)
 12. [API əlavəsi: ekranı olmayan funksiyalar](az/api-appendix.md)
 13. [Anbarlar və inventarizasiya](az/stocktaking.md)
@@ -35,6 +35,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 26. [0.1.3 versiyasında yeniliklər](az/whats-new-0.1.3.md)
 27. [İlkin qalıqlar: malların başlanğıc qalığı](az/opening-stock.md)
 28. [0.1.4 versiyasında yeniliklər](az/whats-new-0.1.4.md)
+29. [0.1.5 versiyasında yeniliklər](az/whats-new-0.1.5.md)
 
 ## English
 
@@ -67,6 +68,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 26. [What is new in 0.1.3](en/whats-new-0.1.3.md)
 27. [Opening stock: the goods you already had](en/opening-stock.md)
 28. [What is new in 0.1.4](en/whats-new-0.1.4.md)
+29. [What is new in 0.1.5](en/whats-new-0.1.5.md)
 
 ## Qeydlər / Notes
 

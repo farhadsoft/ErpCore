@@ -24,18 +24,22 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
             return null;
         }
 
-        var credited = await db.Invoices.AsNoTracking()
+        // One read, so the sum and the latest date always speak of the same notes.
+        var notes = await db.Invoices.AsNoTracking()
             .Where(note => note.CorrectsInvoiceId == id
                 && note.Kind == InvoiceKind.CreditNote
                 && note.Status == InvoiceStatus.Posted)
-            .SumAsync(note => note.GrossAmount, cancellationToken);
+            .Select(note => new { note.GrossAmount, note.IssueDate })
+            .ToListAsync(cancellationToken);
         var currency = new Currency(invoice.Currency);
         return new InvoiceBalanceInfo(
             invoice.Id.Value,
             invoice.Number!,
             invoice.CustomerId,
             new Money(invoice.GrossAmount, currency),
-            new Money(credited, currency));
+            new Money(notes.Sum(note => note.GrossAmount), currency),
+            notes.Max(note => (DateOnly?)note.IssueDate),
+            invoice.WarehouseId == Guid.Empty ? null : invoice.WarehouseId);
     }
 
     public async Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(
@@ -121,15 +125,47 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
             row.line.UnitCode))];
     }
 
-    public async Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(string text, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlySet<Guid>> InWarehousesAsync(
+        IReadOnlyCollection<Guid> invoiceIds,
+        IReadOnlyCollection<Guid> warehouseIds,
+        CancellationToken cancellationToken)
+    {
+        if (invoiceIds.Count == 0 || warehouseIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = invoiceIds.Select(id => new InvoiceId(id)).ToArray();
+        var shops = warehouseIds.ToArray();
+        var found = await db.Invoices.AsNoTracking()
+            .Where(invoice => ids.Contains(invoice.Id) && shops.Contains(invoice.WarehouseId))
+            .Select(invoice => invoice.Id)
+            .ToListAsync(cancellationToken);
+        return found.Select(id => id.Value).ToHashSet();
+    }
+
+    public async Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
+        string text,
+        int limit,
+        IReadOnlyCollection<Guid>? warehouseIds,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var pattern = LikePattern.Contains(text.Trim());
 
         // Most recently created first (version-7 GUIDs order by creation), not by issue date or posting.
-        var documents = await db.Invoices
+        var numbered = db.Invoices
             .AsNoTracking()
-            .Where(invoice => invoice.Number != null && EF.Functions.ILike(invoice.Number, pattern, "\\"))
+            .Where(invoice => invoice.Number != null && EF.Functions.ILike(invoice.Number, pattern, "\\"));
+
+        // Before the limit, so a member's own hits are not crowded out by another shop's.
+        if (warehouseIds is not null)
+        {
+            var shops = warehouseIds.ToArray();
+            numbered = numbered.Where(invoice => shops.Contains(invoice.WarehouseId));
+        }
+
+        var documents = await numbered
             .OrderByDescending(invoice => invoice.Id)
             .Take(limit)
             .Select(invoice => new { invoice.Id, invoice.Kind, invoice.Number, invoice.IssueDate, invoice.CustomerId, invoice.BuyerName })

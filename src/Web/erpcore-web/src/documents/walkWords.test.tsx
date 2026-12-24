@@ -37,7 +37,7 @@ const said = (node: Element) => node.textContent!.replaceAll('\u00a0', ' ')
 /* The second walk of 23 Dec, rows 14 and 15 (GH #1005). */
 describe('the question before posting an invoice', () => {
   it.each([
-    ['az', 'Keçir', 'Yekun məbləğ23,60 ₼'],
+    ['az', 'Təsdiqlə', 'Yekun məbləğ23,60 ₼'],
     ['en', 'Post', 'TotalAZN 23.60'],
   ] as const)('labels the total with VAT as the document does, in %s', async (locale, post, total) => {
     open(locale, {})
@@ -52,7 +52,7 @@ describe('the question before posting an invoice', () => {
 
 describe('the notice on a posted document', () => {
   it.each([
-    ['az', 'Keçirilmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir. Onu mühasib və ya administrator yarada bilər.'],
+    ['az', 'Təsdiqlənmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir. Onu mühasib və ya administrator yarada bilər.'],
     ['en', 'A posted document cannot be changed; correct it with a credit note. An accountant or an administrator can create one.'],
   ] as const)('says who can make a credit note to a member who cannot, in %s', async (locale, notice) => {
     member.permissions = sales
@@ -62,7 +62,7 @@ describe('the notice on a posted document', () => {
   })
 
   it.each([
-    ['az', 'Keçirilmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir.'],
+    ['az', 'Təsdiqlənmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir.'],
     ['en', 'A posted document cannot be changed; correct it with a credit note.'],
   ] as const)('stays short for a member who can make one, in %s', async (locale, notice) => {
     open(locale, posted)

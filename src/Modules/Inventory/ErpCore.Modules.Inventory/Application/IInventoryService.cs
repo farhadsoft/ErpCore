@@ -148,6 +148,9 @@ internal static class MovementSources
     /// </summary>
     public const string SalesKeyPrefix = "sales:";
 
+    /// <summary>How the key of a sales return starts: the only receipt that may carry a negative unit cost (GH #935).</summary>
+    public const string SalesReturnKeyPrefix = SalesKeyPrefix + "credit:";
+
     /// <summary>
     /// How every key this module stamps on its own documents starts (<c>inventory:count:{id}</c>). A source key posts once, so a typed
     /// key of this form would block the document it names; the public posting routes refuse it as well.

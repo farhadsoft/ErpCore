@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Authorization;
 using System.Net;
 using ErpCore.Infrastructure.Email;
 using ErpCore.Infrastructure.Tenancy;
@@ -26,7 +27,8 @@ internal sealed partial class InvoiceSender(
     ITenantContext tenant,
     IOptions<SendOptions> options,
     IClock clock,
-    ILogger<InvoiceSender> log) : IInvoiceSender
+    ILogger<InvoiceSender> log,
+    IDataScope dataScope) : IInvoiceSender
 {
     private const int PerInvoicePerDay = 3;
 
@@ -34,7 +36,7 @@ internal sealed partial class InvoiceSender(
     {
         var id = new InvoiceId(invoiceId);
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure(new Error("sales.invoice_not_found", $"No invoice has the id {invoiceId}."));
         }

@@ -396,7 +396,7 @@ function content(
     case 'orders':
       return <SalesOrders key={id} userId={userId} />
     case 'payments':
-      return <PaymentsJournal key={id} />
+      return <PaymentsJournal key={id} userId={userId} />
     case 'movements':
       return <MovementsJournal key={id} />
     case 'warehouses':

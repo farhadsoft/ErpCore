@@ -76,6 +76,7 @@ internal static class SalesExportEndpoints
             })
             .RequirePermission(SalesPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
+            .ScopeFiltered()
             .WithSummary("Downloads the sales orders as CSV or XLSX, with the list's filters");
 
         group.MapGet("/invoices/export", async (
@@ -169,6 +170,7 @@ internal static class SalesExportEndpoints
             })
             .RequirePermission(SalesPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
+            .ScopeFiltered()
             .WithSummary("Downloads the invoices and credit notes as CSV or XLSX, with the list's filters");
 
         return group;

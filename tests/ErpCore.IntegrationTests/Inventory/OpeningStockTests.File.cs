@@ -1,0 +1,403 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using ClosedXML.Excel;
+using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Sales;
+
+namespace ErpCore.IntegrationTests.Inventory;
+
+/// <summary>Opening stock from a file (<c>POST /api/inventory/opening-stock/import</c> checks, <c>…/apply</c> loads all of it or nothing).</summary>
+public sealed partial class OpeningStockTests
+{
+    private const string Header = "warehouse,code,quantity,unitCost\n";
+
+    private const string XlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    [Fact]
+    public async Task A_check_writes_nothing_and_the_load_posts_what_it_showed()
+    {
+        await _company.CreateWarehouseAsync();
+        await _company.CreateWarehouseAsync("SHOP");
+        await ProductAsync(_company, "P-1");
+        await ProductAsync(_company, "P-2");
+        await ProductAsync(_company, "P-3");
+        const string File = Header + "MAIN,P-1,5,10.00\nMAIN,P-2,\"2,5\",\"4,1\"\nSHOP,P-1,3,9.99\nSHOP,P-3,0,7\n";
+
+        var preview = await LoadedAsync(await CheckFileAsync(File));
+
+        Assert.Equal("total 4, new 3, existing 0, empty 1, invalid 0, rounded 0", Counts(preview));
+        Assert.Equal(["new", "new", "new", "empty"], Texts(preview, "rows", "outcome"));
+        Assert.Equal(["MAIN|2|60.25", "SHOP|1|29.97"], preview.GetProperty("warehouses").EnumerateArray().Select(Summary));
+        await AssertNothingPostedAsync(_company);
+        await using var owner = await OwnerAsync();
+        Assert.Equal(0L, await CountAsync(owner, "inventory.stock_balances", _company));
+
+        HttpResponseMessage response = null!;
+        await _company.TrackedAsync(async () => response = await ApplyFileAsync(File));
+        var load = await LoadedAsync(response);
+
+        Assert.Equal("90.22", load.GetProperty("totalCost").GetString());
+        var documents = load.GetProperty("documents").EnumerateArray().ToList();
+        Assert.Equal(
+            [$"IQ/{_today.Year}/0001|MAIN|2|60.25", $"IQ/{_today.Year}/0002|SHOP|1|29.97"],
+            documents.Select(document => $"{document.GetProperty("number").GetString()}|{Summary(document)}"));
+        Assert.Equal(
+            ["1|5.0000|10.0000|50.00", "2|2.5000|4.1000|10.25"],
+            await TestDatabase.StringsAsync(
+                owner,
+                $"""
+                SELECT line_no || '|' || round(quantity, 4) || '|' || round(unit_cost, 4) || '|' || round(total_cost, 2)
+                  FROM inventory.stock_movements WHERE document_id = '{documents[0].GetProperty("id").GetGuid()}' ORDER BY line_no
+                """,
+                Ct));
+        Assert.Equal(3L, await CountAsync(owner, "ledger.journal_entries", _company));
+        Assert.Equal(["205|90.22|0.00", "000|0.00|90.22"], await JournalAsync(_company));
+
+        // The row without stock left no balance behind.
+        Assert.Equal(3L, await CountAsync(owner, "inventory.stock_balances", _company));
+    }
+
+    [Theory]
+    [InlineData("SHOP,P-2,1,0", "inventory.opening_row_cost")]
+    [InlineData("SHOP,NONE,1,1", "inventory.opening_row_product")]
+    public async Task A_bad_row_in_the_second_warehouse_leaves_nothing_in_the_first(string bad, string code)
+    {
+        await _company.CreateWarehouseAsync();
+        await _company.CreateWarehouseAsync("SHOP");
+        await ProductAsync(_company, "P-1");
+        await ProductAsync(_company, "P-2");
+
+        await RowsRefusedAsync(await ApplyFileAsync($"{Header}MAIN,P-1,5,10\n{bad}\n"), $"3|{code}");
+
+        await AssertNothingPostedAsync(_company);
+        await using var owner = await OwnerAsync();
+        Assert.Equal(0L, await CountAsync(owner, "inventory.stock_balances", _company));
+
+        // Put right, the file loads, and the refused attempt has used no number.
+        var load = await LoadedAsync(await ApplyFileAsync($"{Header}MAIN,P-1,5,10\nSHOP,P-2,1,1\n"));
+        Assert.Equal([$"IQ/{_today.Year}/0001", $"IQ/{_today.Year}/0002"], Texts(load, "documents", "number"));
+    }
+
+    [Fact]
+    public async Task The_same_file_again_adds_nothing_and_a_changed_one_is_refused_until_its_document_is_cancelled()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+
+        // More decimals than are stored: compared as they were stored, or the second load would call them different.
+        const string File = Header + "MAIN,P-1,1.234567,2.000051\n";
+        var first = await LoadedAsync(await ApplyFileAsync(File));
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1", Counts(first));
+        var document = first.GetProperty("documents")[0].GetProperty("id").GetGuid();
+        var before = await StockSnapshotAsync();
+
+        var again = await LoadedAsync(await ApplyFileAsync(File));
+
+        Assert.Equal("total 1, new 0, existing 1, empty 0, invalid 0, rounded 1", Counts(again));
+        Assert.Empty(again.GetProperty("documents").EnumerateArray());
+        Assert.Equal(document, (await LoadedAsync(await CheckFileAsync(File))).GetProperty("rows")[0].GetProperty("documentId").GetGuid());
+
+        var number = $"IQ/{_today.Year}/0001";
+        foreach (var changed in (string[])["2,2.0001", "1.2346,3", "0,0"])
+        {
+            var refused = await RowsRefusedAsync(await ApplyFileAsync($"{Header}MAIN,P-1,{changed}\n"), "2|inventory.opening_row_differs");
+            Assert.Equal(number, refused.GetProperty("rows")[0].GetProperty("errors")[0].GetProperty("documentNumber").GetString());
+        }
+
+        Assert.Equal(before, await StockSnapshotAsync());
+
+        await CancelledAsync(await CancelAsync(document));
+        var reloaded = await LoadedAsync(await ApplyFileAsync(File));
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1", Counts(reloaded));
+    }
+
+    /// <summary>One product of a document that moved keeps the whole document from being cancelled, so no row may advise a cancel.</summary>
+    [Fact]
+    public async Task A_changed_row_is_not_told_to_cancel_a_document_that_cannot_be()
+    {
+        var warehouse = await _company.CreateWarehouseAsync();
+        var sold = await ProductAsync(_company, "P-1");
+        await ProductAsync(_company, "P-2");
+        const string File = Header + "MAIN,P-1,5,10\nMAIN,P-2,5,10\n";
+        await LoadedAsync(await ApplyFileAsync(File));
+        await PostedAsync(await _company.PostJsonAsync(
+            "/api/inventory/issues", new { warehouseId = warehouse, lines = new[] { new { productId = sold, quantity = "1" } } }));
+
+        await RowsRefusedAsync(
+            await ApplyFileAsync(Header + "MAIN,P-1,4,10\nMAIN,P-2,6,10\n"),
+            "2|inventory.opening_row_locked",
+            "3|inventory.opening_row_locked");
+        Assert.Equal(
+            "total 2, new 0, existing 2, empty 0, invalid 0, rounded 0", Counts(await LoadedAsync(await ApplyFileAsync(File))));
+    }
+
+    [Fact]
+    public async Task A_product_that_moved_without_an_opening_is_refused()
+    {
+        var warehouse = await _company.CreateWarehouseAsync();
+        await _company.ReceiveAsync(warehouse, await ProductAsync(_company, "P-1"), 1m, 1m);
+
+        await RowsRefusedAsync(await ApplyFileAsync(Header + "MAIN,P-1,5,10\n"), "2|inventory.opening_row_moved");
+    }
+
+    [Fact]
+    public async Task Of_two_loads_at_once_one_is_refused()
+    {
+        var warehouse = await _company.CreateWarehouseAsync();
+        var product = await ProductAsync(_company, "P-1");
+        await CancelledAsync(await CancelAsync(await OpenedAsync(warehouse, _today, Line(product, "1", "1"))));
+        const string File = Header + "MAIN,P-1,5,10\n";
+
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct);
+        await using var holder = await app.BeginTransactionAsync(Ct);
+        await LockBalanceAsync(app, warehouse, product);
+        var first = ApplyFileAsync(File);
+        await WaitForBlockedAsync(app.ProcessID, 1);
+
+        var second = await ApplyFileAsync(File).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("metadata.import_running", await SalesHarness.CodeOf(second));
+
+        await holder.CommitAsync(Ct);
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 0", Counts(await LoadedAsync(await first)));
+
+        // The lock went with the load.
+        await LoadedAsync(await ApplyFileAsync(File));
+    }
+
+    /// <summary>
+    /// The other posting is first in the queue for a balance of the second warehouse, the load behind it. A load that took its number, or
+    /// decided about its rows, before the locks would deadlock with the opening or act on stock that has changed.
+    /// </summary>
+    [Theory]
+    [InlineData("opening")]
+    [InlineData("transfer")]
+    [InlineData("cancel")]
+    public async Task A_load_waits_for_a_posting_in_flight_and_then_sees_it(string other)
+    {
+        await _company.CreateWarehouseAsync("AMAIN");
+        var shop = await _company.CreateWarehouseAsync("SHOP");
+        var store = await _company.CreateWarehouseAsync("STORE");
+        await ProductAsync(_company, "P-1");
+        var product = await ProductAsync(_company, "P-2");
+        await _company.ReceiveAsync(store, product, 9m, 1m);
+        var opening = await OpenedAsync(shop, _today, Line(product, "5", "10"));
+        if (other != "cancel")
+        {
+            await CancelledAsync(await CancelAsync(opening));
+        }
+
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct);
+        await using var holder = await app.BeginTransactionAsync(Ct);
+        await LockBalanceAsync(app, shop, product);
+        var posting = other switch
+        {
+            "opening" => OpenAsync(_company, shop, _today, Line(product, "5", "10")),
+            "transfer" => _company.PostJsonAsync(
+                "/api/inventory/transfers",
+                new { warehouseId = store, targetWarehouseId = shop, lines = new[] { new { productId = product, quantity = "1" } } }),
+            _ => CancelAsync(opening),
+        };
+        await WaitForBlockedAsync(app.ProcessID, 1);
+        var load = ApplyFileAsync(Header + "AMAIN,P-1,1,1\nSHOP,P-2,5,10\n");
+        await WaitForBlockedAsync(app.ProcessID, 2);
+        await holder.CommitAsync(Ct);
+
+        Assert.True((await posting).IsSuccessStatusCode, await (await posting).Content.ReadAsStringAsync(Ct));
+        if (other == "transfer")
+        {
+            await RowsRefusedAsync(await load, "3|inventory.opening_row_moved");
+        }
+        else
+        {
+            Assert.Equal(
+                other == "opening"
+                    ? "total 2, new 1, existing 1, empty 0, invalid 0, rounded 0"
+                    : "total 2, new 2, existing 0, empty 0, invalid 0, rounded 0",
+                Counts(await LoadedAsync(await load)));
+        }
+    }
+
+    [Fact]
+    public async Task A_file_may_hold_more_lines_than_a_typed_document()
+    {
+        const int Lines = 501;
+        var warehouse = await _company.CreateWarehouseAsync();
+        var seed = await ProductAsync(_company, "SEED");
+        await using var owner = await OwnerAsync();
+        await TestDatabase.ExecuteAsync(
+            owner,
+            $"""
+            INSERT INTO catalog.products
+            SELECT (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'code', 'B-' || i))).*
+              FROM catalog.products p CROSS JOIN generate_series(1, {Lines}) i WHERE p.id = '{seed}'
+            """,
+            Ct);
+        var typed = Enumerable.Repeat(Line(seed, "1", "1"), Lines).ToArray();
+        foreach (var refused in new[]
+                 {
+                     await OpenAsync(_company, warehouse, _today, typed),
+                     await _company.PostJsonAsync("/api/inventory/receipts", new { warehouseId = warehouse, lines = typed }),
+                 })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("line_count", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+
+        var load = await LoadedAsync(await ApplyFileAsync(
+            Header + string.Concat(Enumerable.Range(1, Lines).Select(i => string.Create(CultureInfo.InvariantCulture, $"MAIN,B-{i},{i},1\n")))));
+
+        var document = Assert.Single(load.GetProperty("documents").EnumerateArray());
+        Assert.Equal("MAIN|501|125751.00", Summary(document));
+        var read = await ReadAsync(_company, $"/api/inventory/documents/{document.GetProperty("id").GetGuid()}");
+        Assert.Equal(Lines, read.GetProperty("lines").GetArrayLength());
+
+        await CancelledAsync(await CancelAsync(document.GetProperty("id").GetGuid()));
+        Assert.Equal(
+            0L,
+            await TestDatabase.CountAsync(
+                owner,
+                $"SELECT count(*) FROM inventory.stock_balances WHERE tenant_id = '{_company.Tenant.Value}' AND (quantity <> 0 OR total_cost <> 0)",
+                Ct));
+    }
+
+    [Fact]
+    public async Task The_template_takes_a_full_file_and_not_one_row_more()
+    {
+        const int Rows = 2_000;
+        var response = await _company.Client.GetAsync($"{Route}/import/template?language=az", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var workbook = new XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync(Ct)));
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal(["Anbar", "Kod", "Miqdar", "Maya dəyəri (ƏDV-siz)", "Ad"], sheet.Row(1).CellsUsed().Select(cell => cell.GetString()));
+        void Fill(int row)
+        {
+            sheet.Cell(row, 1).Value = "MAIN";
+            sheet.Cell(row, 2).Value = $"PRODUCT-CODE-{row:D6}";
+            sheet.Cell(row, 3).Value = row + 0.125;
+            sheet.Cell(row, 4).Value = row + 0.3725;
+            sheet.Cell(row, 5).Value = $"A product with a name of a usual length, number {row}";
+        }
+
+        for (var row = 2; row <= Rows + 1; row++)
+        {
+            Fill(row);
+        }
+
+        var full = await LoadedAsync(await SendFileAsync("import", Saved(workbook), XlsxType));
+        Assert.Equal(Rows, full.GetProperty("counts").GetProperty("total").GetInt32());
+
+        Fill(Rows + 2);
+        foreach (var path in (string[])["import", "import/apply"])
+        {
+            var refused = await SendFileAsync(path, Saved(workbook), XlsxType);
+            Assert.False(refused.IsSuccessStatusCode);
+            Assert.Equal("metadata.import_limit_exceeded", await SalesHarness.CodeOf(refused));
+        }
+
+        await AssertNothingPostedAsync(_company);
+    }
+
+    [Fact]
+    public async Task A_member_needs_the_right_and_sees_a_cost_only_with_the_cost_right()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        const string File = Header + "MAIN,P-1,5,10\n";
+        using var without = await MemberAsync("inventory.read", "inventory.write", "inventory.cost.read");
+        foreach (var path in (string[])["import", "import/apply"])
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendFileAsync(path, Encoding.UTF8.GetBytes(File), "text/csv", without)).StatusCode);
+        }
+
+        using var opener = await MemberAsync("inventory.opening");
+        foreach (var path in (string[])["import", "import/apply"])
+        {
+            var body = (await LoadedAsync(await SendFileAsync(path, Encoding.UTF8.GetBytes(File), "text/csv", opener))).GetRawText();
+            Assert.DoesNotContain("cost", body, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("\"new\":1", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Another_company_s_codes_are_unknown()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        await using var other = await OpenCompanyAsync("AZ", "AZN");
+        await other.CreateWarehouseAsync("THEIRS");
+        await ProductAsync(other, "P-THEIRS");
+
+        await RowsRefusedAsync(
+            await ApplyFileAsync(Header + "THEIRS,P-1,1,1\nMAIN,P-THEIRS,1,1\n"),
+            "2|inventory.opening_row_warehouse",
+            "3|inventory.opening_row_product");
+    }
+
+    [Fact]
+    public async Task A_file_dated_in_a_closed_period_is_refused()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        var closed = _today.AddDays(-1);
+        await CloseBooksAsync(closed);
+
+        foreach (var path in (string[])["import", "import/apply"])
+        {
+            await AssertPeriodClosedAsync(
+                await SendFileAsync(path, Encoding.UTF8.GetBytes(Header + "MAIN,P-1,5,10\n"), "text/csv", asOf: closed), closed);
+        }
+
+        await AssertNothingPostedAsync(_company);
+    }
+
+    private Task<HttpResponseMessage> CheckFileAsync(string csv) => SendFileAsync("import", Encoding.UTF8.GetBytes(csv), "text/csv");
+
+    private Task<HttpResponseMessage> ApplyFileAsync(string csv) => SendFileAsync("import/apply", Encoding.UTF8.GetBytes(csv), "text/csv");
+
+    private async Task<HttpResponseMessage> SendFileAsync(string path, byte[] file, string type, HttpClient? browser = null, DateOnly? asOf = null)
+    {
+        browser ??= _company.Client;
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Route}/{path}?asOf={Iso(asOf ?? _today)}") { Content = new ByteArrayContent(file) };
+        request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(browser));
+        request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(type);
+        return await browser.SendAsync(request, Ct);
+    }
+
+    private static async Task<JsonElement> LoadedAsync(HttpResponseMessage response) => await CancelledAsync(response);
+
+    /// <summary>The refusal of a load for its rows: exactly these, as the row's number and its one code.</summary>
+    private static async Task<JsonElement> RowsRefusedAsync(HttpResponseMessage response, params string[] rows)
+    {
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode} {body}");
+        var problem = JsonDocument.Parse(body).RootElement.Clone();
+        Assert.Equal("metadata.import_rows_invalid", problem.GetProperty("code").GetString());
+        Assert.Equal(
+            rows,
+            problem.GetProperty("rows").EnumerateArray().Select(row =>
+                $"{row.GetProperty("row").GetInt32()}|{Assert.Single(row.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString()}"));
+        return problem;
+    }
+
+    private static string Counts(JsonElement answer) =>
+        string.Join(", ", answer.GetProperty("counts").EnumerateObject().Select(count => $"{count.Name} {count.Value.GetInt32()}"));
+
+    private static IEnumerable<string?> Texts(JsonElement answer, string list, string property) =>
+        answer.GetProperty(list).EnumerateArray().Select(item => item.GetProperty(property).GetString());
+
+    /// <summary>A warehouse of a check or a document of a load: code, lines and total.</summary>
+    private static string Summary(JsonElement item) =>
+        $"{(item.TryGetProperty("code", out var code) ? code : item.GetProperty("warehouseCode")).GetString()}|{item.GetProperty("lineCount").GetInt32()}|{item.GetProperty("totalCost").GetString()}";
+
+    private static byte[] Saved(XLWorkbook workbook)
+    {
+        // Not disposed: ClosedXML reads the last saved stream again when the same workbook is saved a second time.
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+}

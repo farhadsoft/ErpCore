@@ -1,0 +1,167 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ActionKeys } from '../sales/actionKeys'
+import { PaymentDialog } from './PaymentDialog'
+import { json, stubApi, wrap } from './testing'
+
+/* The payment window: the till is asked only where there is a choice of tills, and what is chosen is what is sent. */
+
+const PAYMENTS = '/api/payments/payments'
+const WAREHOUSES = '/api/inventory/warehouses'
+
+const shop = (id: string, name: string, isActive = true) => ({ id, code: id, name, isActive })
+const TWO = [shop('w-1', 'Gənclik'), shop('w-2', 'Nərimanov'), shop('w-3', 'Köhnə', false)]
+
+const refusal = (code: string) => () => json(400, { title: 'Refused.', code })
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+async function open({
+  warehouses = () => json(200, TWO),
+  pay = () => json(201, { id: 'pay-1' }),
+  warehouseId = 'w-1',
+  outstanding = '23.60',
+}: {
+  warehouses?: () => Response
+  pay?: () => Response
+  warehouseId?: string | null
+  outstanding?: string
+} = {}) {
+  const api = stubApi({
+    'GET /api/payments/receivables/i-1': () =>
+      json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '0.00', outstanding, currency: 'AZN' }),
+    [`GET ${WAREHOUSES}`]: warehouses,
+    [`POST ${PAYMENTS}`]: pay,
+  })
+  const paid = vi.fn()
+  wrap(<PaymentDialog invoiceId="i-1" warehouseId={warehouseId} keys={new ActionKeys()} onPaid={paid} onClose={() => undefined} />)
+  const dialog = await screen.findByRole('dialog', { name: 'Ödəniş qəbzi' })
+  await waitFor(() => expect(dialog.querySelector('.dialog-summary')).not.toBeNull())
+  await waitFor(() => expect(api.sent('GET', WAREHOUSES)).toHaveLength(1))
+  // The answers are in: a field that is going to appear has appeared.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  return { api, dialog, paid }
+}
+
+const till = (dialog: HTMLElement) => within(dialog).queryByRole<HTMLSelectElement>('combobox', { name: 'Kassa' })
+const method = (dialog: HTMLElement) => within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Üsul' })
+const amount = (dialog: HTMLElement) => within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Məbləğ' })
+const pick = (select: HTMLElement, value: string) => fireEvent.change(select, { target: { value } })
+const save = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Yadda saxla' }))
+const names = (select: HTMLSelectElement) => [...select.options].map((option) => option.textContent)
+
+describe('the payment window', () => {
+  it('offers cash, card and bank, and starts at cash', async () => {
+    const { dialog } = await open()
+    expect(names(method(dialog))).toEqual(['Nağd', 'Kart', 'Bank'])
+    expect(method(dialog).value).toBe('cash')
+  })
+
+  it.each(['-59.00', '0.00'])('offers no amount when %s is still owed', async (outstanding) => {
+    const { dialog } = await open({ outstanding })
+    expect(amount(dialog).value).toBe('')
+  })
+})
+
+describe('the till', () => {
+  it('lists the active warehouses, starts at the invoice shop and sends what is chosen', async () => {
+    const { api, dialog, paid } = await open()
+    expect(names(till(dialog)!)).toEqual(['Gənclik', 'Nərimanov'])
+    expect(till(dialog)!.value).toBe('w-1')
+    pick(till(dialog)!, 'w-2')
+    save(dialog)
+    await waitFor(() => expect(paid).toHaveBeenCalled())
+    expect(api.sent('POST', PAYMENTS)[0].body).toMatchObject({ method: 'cash', warehouseId: 'w-2' })
+  })
+
+  it('is asked for a card too, and an untouched field sends the shop it shows', async () => {
+    const { api, dialog, paid } = await open()
+    pick(method(dialog), 'card')
+    expect(till(dialog)!.value).toBe('w-1')
+    save(dialog)
+    await waitFor(() => expect(paid).toHaveBeenCalled())
+    expect(api.sent('POST', PAYMENTS)[0].body).toMatchObject({ method: 'card', warehouseId: 'w-1' })
+  })
+
+  it('is neither shown nor sent for a bank payment, also when one was chosen before', async () => {
+    const { api, dialog, paid } = await open()
+    pick(till(dialog)!, 'w-2')
+    pick(method(dialog), 'bank')
+    expect(till(dialog)).toBeNull()
+    save(dialog)
+    await waitFor(() => expect(paid).toHaveBeenCalled())
+    expect(api.sent('POST', PAYMENTS)[0].body).not.toHaveProperty('warehouseId')
+  })
+
+  it.each([
+    ['one active warehouse', () => json(200, [TWO[0], TWO[2]])],
+    ['no warehouse', () => json(200, [])],
+    ['warehouses that are not the user\'s to read', () => json(403, { title: 'Forbidden' })],
+  ])('is left out with %s', async (_name, warehouses) => {
+    const { api, dialog, paid } = await open({ warehouses })
+    expect(till(dialog)).toBeNull()
+    save(dialog)
+    await waitFor(() => expect(paid).toHaveBeenCalled())
+    expect(api.sent('POST', PAYMENTS)[0].body).not.toHaveProperty('warehouseId')
+  })
+
+  it.each([['w-3'], [null]])('starts empty when the invoice shop is %s, and says under it that one is needed', async (warehouseId) => {
+    const { api, dialog } = await open({ warehouseId, pay: refusal('payments.till_required') })
+    expect(till(dialog)!.value).toBe('')
+    expect(names(till(dialog)!)[0]).toBe('—')
+    save(dialog)
+
+    const text = await within(dialog).findByText('Pulu qəbul edən və ya verən kassanı seçin.')
+    expect(api.sent('POST', PAYMENTS)[0].body).not.toHaveProperty('warehouseId')
+    const field = till(dialog)!
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(field.getAttribute('aria-describedby')).toBe(text.id)
+    await waitFor(() => expect(document.activeElement).toBe(field))
+    expect(dialog.textContent).not.toContain('Ödəniş qeydə alınmadı')
+
+    pick(field, 'w-2')
+    expect(within(dialog).queryByText('Pulu qəbul edən və ya verən kassanı seçin.')).toBeNull()
+  })
+
+  it('is cleared and read again when the chosen one can no longer be used, and the next try has a key of its own', async () => {
+    let list = [...TWO, shop('w-4', 'Yasamal')]
+    let answer = refusal('payments.till_invalid')
+    const { api, dialog, paid } = await open({ warehouses: () => json(200, list), pay: () => answer() })
+    list = [TWO[1], shop('w-4', 'Yasamal')]
+    save(dialog)
+    await within(dialog).findByText('Bu kassadan burada istifadə etmək olmaz. Başqasını seçin.')
+    expect(names(till(dialog)!)).toEqual(['—', 'Nərimanov', 'Yasamal'])
+    expect(till(dialog)!.value).toBe('')
+
+    answer = () => json(201, { id: 'pay-1' })
+    pick(till(dialog)!, 'w-4')
+    save(dialog)
+    await waitFor(() => expect(paid).toHaveBeenCalled())
+    const [first, second] = api.sent('POST', PAYMENTS)
+    expect(second.body).toMatchObject({ warehouseId: 'w-4' })
+    expect(second.key).not.toBe(first.key)
+  })
+
+  it('is cleared after such a refusal also when the list still has that till', async () => {
+    const { dialog } = await open({ pay: refusal('payments.till_invalid') })
+    pick(till(dialog)!, 'w-2')
+    save(dialog)
+    await within(dialog).findByText('Bu kassadan burada istifadə etmək olmaz. Başqasını seçin.')
+    expect(names(till(dialog)!)).toEqual(['—', 'Gənclik', 'Nərimanov'])
+    expect(till(dialog)!.value).toBe('')
+  })
+
+  it('goes away when one is left, and the window then says why the payment was refused', async () => {
+    let list = TWO
+    const { dialog } = await open({ warehouses: () => json(200, list), pay: refusal('payments.till_invalid') })
+    list = [TWO[1]]
+    save(dialog)
+    await within(dialog).findByText('Ödəniş qeydə alınmadı: Bu kassadan burada istifadə etmək olmaz. Başqasını seçin.')
+    expect(till(dialog)).toBeNull()
+  })
+})

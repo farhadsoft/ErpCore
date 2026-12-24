@@ -47,7 +47,7 @@ function hasAmounts(answer: Receivable | null) {
 }
 
 const isZero = (amount: string) => /^-?0*(\.0*)?$/.test(amount)
-const isNegative = (amount: string) => amount.startsWith('-') && !isZero(amount)
+export const isNegative = (amount: string) => amount.startsWith('-') && !isZero(amount)
 
 const isPositive = (amount: string | undefined) => amount !== undefined && !isZero(amount) && !isNegative(amount)
 

@@ -76,7 +76,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 2](../img/first-week/0209-03-odenis-alindi.png)
 
-Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). Card payment is not in the program yet, so leave it unpaid.
+Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). Leave it unpaid. (How to take a card payment: [Record a payment](sales-documents.md#record-a-payment).)
 
 3. **A deliberate mistake:** a new sale, Coffee 20 pieces, price 15, **Post**, **Yes**. There are only 8 in stock, so the document is refused.
 
@@ -106,7 +106,7 @@ Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). C
 
    ![step 4](../img/first-week/0210-05-qaliqlar.png)
 
-Paying money back to the customer and the end-of-day total are not in the program yet.
+The steps here do not give the 10.00 back. How to do it: [Give money back](sales-documents.md#give-money-back). The money of one day: [Day total](sales-documents.md#day-total).
 
 ## 13 February, Saturday: last sale and stock count
 
@@ -126,16 +126,15 @@ Paying money back to the customer and the end-of-day total are not in the progra
 
    ![step 4](../img/first-week/0213-04-qaliqlar.png)
 
-The end-of-day total and the cash screens are not in the program yet.
+The money of one day is under [Day total](sales-documents.md#day-total). The cash screens are not in the program yet.
 
 ## Days without a screen yet
 
-On 23 December 2026 `main` has no screens for these days, so skip them in the trial:
+These days have no screens yet, so skip them in the trial:
 
 - **11 February, paying the supplier:** the screens for what we owe and for paying a supplier.
-- **12 February, expense:** the **Cash and bank** screens (expense, cash desk) and the end-of-day total.
+- **12 February, expense:** the **Cash and bank** screens (expense, cash desk).
 - **14 February, reports:** sales by product, profit by product, stock at a chosen price.
-- Card payment and paying money back to a customer are missing too.
 
 The list of functions without a screen: [Not yet on screen](not-yet-on-screen.md).
 

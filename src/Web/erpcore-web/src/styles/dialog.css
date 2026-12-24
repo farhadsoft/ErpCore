@@ -126,6 +126,15 @@
   grid-column: 2;
 }
 
+/* The column's own gap is the distance between its fields. */
+.dialog-body .dialog-fields > .field {
+  margin-block-end: 0;
+}
+
+.dialog-body .dialog-fields [aria-invalid='true'] {
+  border-color: var(--error);
+}
+
 .dialog-body .dialog-fields :is(input:not([type='checkbox']), select) {
   box-sizing: border-box;
   width: 100%;
@@ -194,11 +203,37 @@
   font-size: var(--text-13);
 }
 
+.dialog-note.under {
+  margin-block-start: var(--space-2);
+}
+
+.dialog-note.strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.undo-warn {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--amber);
+  border-inline-start-width: 4px;
+  font-size: var(--text-13);
+}
+
 .dialog-roles label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--row-dense);
+}
+
+/* What a field's refusal says sits under the field, and the figure that bounds it under that. */
+.dialog-body .dialog-fields > .field-refusal {
+  padding-inline-start: calc(8rem + var(--space-2));
+}
+
+.field-refusal p {
+  margin: 0;
 }
 
 .dialog-roles label:has(:disabled) {
@@ -222,6 +257,10 @@
 
   .dialog-body .field .field-error {
     grid-column: 1;
+  }
+
+  .dialog-body .dialog-fields > .field-refusal {
+    padding-inline-start: 0;
   }
 
   .dialog-hint {

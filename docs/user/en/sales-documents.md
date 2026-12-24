@@ -14,8 +14,9 @@ Find, create, post and print invoices on screen, and view credit notes. Added by
 
 Open **Sales > Sales documents**. It is also the first screen after sign-in.
 
-- Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Responsible** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it opens that order, and **Close** brings you back.
-- **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Responsible** too.
+- Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Employee** (who the document names), **Entered by** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it opens that order, and **Close** brings you back.
+- **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Entered by** too.
+- A document you can post has an **Employee** field (on a phone, a row of names above the post button): it starts with the name chosen last on this device, otherwise your own, and you can change it before posting. A posted document shows it.
 - Newest documents come first, 50 to a page; the arrows under the table turn the pages. The row count shows "+" while there are more.
 - **Total, this page** adds the amounts of the rows on screen, one line for each currency. It is not the total of the whole list.
 - Click a row to select it (or move with the arrow keys). Click the number, double-click the row or press Enter to open it.
@@ -86,13 +87,45 @@ No invoice is made from an order that is not saved or is marked for deletion.
 
 ## Record a payment
 
-You need `payments.write` (roles Admin and Accountant).
+You need `payments.write` (roles Admin, Accountant and Sales).
 
 1. Open a posted invoice.
 2. Press **Create based on** and choose **Payment receipt**.
-3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Bank** or **Cash**) and the amount, then press **Save** (Enter). You see "Payment recorded." A date after today (in the company's time zone) is refused with "The date cannot be after today." (`payments.date_future`, 400); nothing is recorded.  While the payment is on its way a second Enter sends nothing.
+3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Cash**, **Card** or **Bank**; it starts at **Cash**) and the amount. With more than one active warehouse, cash and card also ask for the **Till**: it starts at the invoice's warehouse. Then press **Save** (Enter). You see "Payment recorded." A date after today (in the company's time zone) is refused with "The date cannot be after today." (`payments.date_future`, 400); nothing is recorded. While the payment is on its way a second Enter sends nothing.
 
-**Sales > Payment receipts** lists the payments.
+**Sales > Payment receipts** lists the payments and the money returned to buyers.
+
+## Give money back
+
+You need `payments.refund` (roles Admin, Accountant and Sales). Money is owed to the buyer when a credit note is posted on a paid invoice.
+
+1. Open the posted invoice. Above the header it shows **To give back to the buyer:** and the amount.
+2. Press **Give money back**.
+3. Fill in **Method** (it starts at **Cash**) and **Amount**, which opens empty. Cash is given back with today's date only. For **Card** and **Bank** you can change **Date**: from the latest payment, credit note or undone refund of the invoice to today. With more than one active warehouse, cash and card also ask for the **Till**.
+4. Press **Give money back** (Enter). You see "The money returned is recorded."
+
+More than the buyer is owed is refused, and the most you may give is shown under the field. If the invoice has a payment or credit note dated after today, money cannot be given back before that date. ErpCore issues no fiscal receipt.
+
+## Day total
+
+You need `payments.read` (roles Admin, Accountant and Sales).
+
+1. Open **Sales > Payment receipts** and choose the **Day total** tab. It starts at today; change the date with the arrows, the date box or **Today**.
+2. With more than one warehouse, you can choose one **Till**.
+3. The screen shows **Money in**, **Returned to buyers**, **Undone** and **Result** for cash, card and bank, the same figures by person and till, and then the entries of the date. Entries recorded that day for another date are listed apart and are not in the total.
+
+This is not the cash in the drawer: there is no opening balance and there are no expenses. Admin and Accountant see the names of other people; others see **You** on their own lines and a dash on the rest.
+
+## Reverse a record entered by mistake
+
+Use this only for a wrong entry, for example a wrong amount or a payment typed twice. Money really given back to a buyer is not a reversal. Admin and Accountant can reverse.
+
+1. Open **Sales > Payment receipts** and click the row.
+2. Press **Reverse**.
+3. Check the **Reversal date** and write the **Reason** in one line. Do not put personal data in it: it is shown in lists and exports.
+4. Press **Reverse**.
+
+The row you reversed stays and is marked **Reversed**. A new row **Reversal** with the opposite amount and your reason appears, and the ledger books the opposite entry on the reversal date. A record is reversed once, and a reversal cannot be reversed. A payment whose money already went back to the buyer cannot be reversed: reverse the money returned first.
 
 ## Not enough stock
 
@@ -100,7 +133,7 @@ A posting that needs more than the warehouse holds is refused. The message names
 
 ## Returns (credit notes)
 
-**Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin and Accountant). Lowering a price with no goods back also needs `sales.credit_price` (Admin and Accountant). Without it you credit returned goods only, and an invoice of services alone offers no credit note.
+**Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin, Accountant and Sales). Lowering a price with no goods back also needs `sales.credit_price` (Admin and Accountant). Without it you credit returned goods only, and an invoice of services alone offers no credit note.
 
 With `sales.credit`, **Create** (Ins) on the **Returns** list opens the **Choose the invoice to return** window: choose a posted invoice, and the credit note form of step 1 opens. Without that right the list has no **Create**.
 

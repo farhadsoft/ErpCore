@@ -19,6 +19,7 @@ import type { ThemeChoice } from '../theme'
 import { hasUnsavedChanges } from '../unsaved'
 import { readCookie } from './session'
 import type { SessionUser } from './session'
+import { forgetEmployeeChoices } from '../employees/memory'
 
 type SessionBarProps = {
   user: SessionUser | null
@@ -54,6 +55,8 @@ export function SessionBar({ user, themeChoice, onChooseTheme }: SessionBarProps
 
   function signOut() {
     setAsking(false)
+    // The next person on a shared device does not inherit the name chosen on documents.
+    forgetEmployeeChoices()
     logout.current?.requestSubmit()
   }
 

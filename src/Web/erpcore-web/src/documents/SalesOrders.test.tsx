@@ -338,7 +338,7 @@ describe('the order’s comment', () => {
     const server = api(answers())
     await openOrder()
     expect(comment().value).toBe('Zəng edin')
-    expect(document.getElementById(comment().getAttribute('aria-describedby')!)?.textContent).toBe('Şəxsi məlumat yazmayın: keçirilmiş sənəddə şərh dəyişdirilmir.')
+    expect(document.getElementById(comment().getAttribute('aria-describedby')!)?.textContent).toBe('Şəxsi məlumat yazmayın: təsdiqlənmiş sənəddə şərh dəyişdirilmir.')
     type('Miqdar 1', '3')
 
     expect((await save(server)).comment).toBe('Zəng edin')

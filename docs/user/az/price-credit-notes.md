@@ -4,7 +4,7 @@
 
 Bu səhifə kassada və ofisdə işləyənlər və Administrator üçündür.
 
-Keçirilmiş qaimədə mal geri qayıtmadan qiyməti azaltmaq üçün ayrıca icazə lazımdır. Bu, kredit qaiməsinin **Qiymətin azaldılması** növüdür. Malın qaytarılması üçün bu yeni icazə lazım deyil. Kredit qaiməsinin necə yazıldığı: [Qaytarmalar](sales-documents.md#qaytarmalar-kredit-qaimələri).
+Təsdiqlənmiş qaimədə mal geri qayıtmadan qiyməti azaltmaq üçün ayrıca icazə lazımdır. Bu, kredit qaiməsinin **Qiymətin azaldılması** növüdür. Malın qaytarılması üçün bu yeni icazə lazım deyil. Kredit qaiməsinin necə yazıldığı: [Qaytarmalar](sales-documents.md#qaytarmalar-kredit-qaimələri).
 
 ## Kim yaza bilər
 
@@ -15,7 +15,7 @@ Keçirilmiş qaimədə mal geri qayıtmadan qiyməti azaltmaq üçün ayrıca ic
 | Satış | yox | yox |
 | Anbar | yox | yox |
 
-Yaratmaq və keçirmək üçün eyni icazə lazımdır. Keçirmək üçün bundan əlavə adi keçirmə icazəsi də lazımdır.
+Yaratmaq və təsdiqləmək üçün eyni icazə lazımdır. Təsdiqləmək üçün bundan əlavə adi təsdiqləmə icazəsi də lazımdır.
 
 **Yeniləmədən sonra:** yeniləmə adı «Accountant» (ekranda **Mühasib**) olan rola bu icazəni özü əlavə edir. Administratorda onsuz da bütün icazələr var. Yəni hazır rollarla heç kimin işi dəyişmir.
 
@@ -34,15 +34,15 @@ Bu icazəni ayrıca vermək olmur: proqramda rolların icazələrini dəyişən 
 
 **Satış** rolu (kassa):
 
-1. Keçirilmiş qaimədə **Əsasında yarat** menyusunda kredit qaiməsi bəndi yoxdur: nə mal, nə də xidmət üçün. Forma açılmır, ona görə yadda saxlayanda heç nə rədd edilmir.
-2. Keçirilmiş qaimədə bu bildiriş görünür: «Keçirilmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir. Onu mühasib və ya administrator yarada bilər.»
+1. Təsdiqlənmiş qaimədə **Əsasında yarat** menyusunda kredit qaiməsi bəndi yoxdur: nə mal, nə də xidmət üçün. Forma açılmır, ona görə yadda saxlayanda heç nə rədd edilmir.
+2. Təsdiqlənmiş qaimədə bu bildiriş görünür: «Təsdiqlənmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir. Onu mühasib və ya administrator yarada bilər.»
 
 Kimsə kredit qaiməsi icazəsinə malikdir, amma qiymət icazəsinə malik deyil (hazır rollarda belə hal yoxdur):
 
 - yalnız **Malın qaytarılması** yazır;
 - yalnız xidmətlərdən ibarət qaimədə kredit qaiməsi təklif olunmur;
-- başqasının saxladığı qiymət azaldılması qaralamasında **Keçir** və **Keçir və bağla** düymələri göstərilmir.
+- başqasının saxladığı qiymət azaldılması qaralamasında **Təsdiqlə** və **Təsdiqlə və bağla** düymələri göstərilmir.
 
-API ilə belə cəhd `403` və `sales.credit_price_required` kodu ilə rədd edilir. Mətni: «Keçirilmiş qaimədə qiyməti azaltmaq üçün ayrıca icazə lazımdır. Malın qaytarılması üçün lazım deyil.»
+API ilə belə cəhd `403` və `sales.credit_price_required` kodu ilə rədd edilir. Mətni: «Təsdiqlənmiş qaimədə qiyməti azaltmaq üçün ayrıca icazə lazımdır. Malın qaytarılması üçün lazım deyil.»
 
 **Nə etməli:** qiyməti azaltmaq lazımdırsa, mühasibə və ya administratora müraciət edin. Qiyməti azaltmaq əvəzinə saxta mal qaytarılması yazmayın: qaytarma anbar qalığını dəyişir.

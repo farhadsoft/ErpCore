@@ -105,7 +105,8 @@ internal sealed class PriceListItem : ITenantOwned
         PriceListId priceListId,
         ProductId productId,
         decimal unitPrice,
-        DateOnly validFrom) =>
+        DateOnly validFrom,
+        PriceSettingDocumentId? sourceDocumentId = null) =>
         new()
         {
             Id = PriceListItemId.New(),
@@ -114,6 +115,7 @@ internal sealed class PriceListItem : ITenantOwned
             ProductId = productId,
             UnitPrice = unitPrice,
             ValidFrom = validFrom,
+            SourceDocumentId = sourceDocumentId,
         };
 
     /// <summary>
@@ -124,5 +126,19 @@ internal sealed class PriceListItem : ITenantOwned
     {
         UnitPrice = unitPrice;
         SourceDocumentId = null;
+    }
+
+    /// <summary>A price document writes the row: the price and the document's id, so unposting finds it again.</summary>
+    public void SetPriceFromDocument(decimal unitPrice, PriceSettingDocumentId documentId)
+    {
+        UnitPrice = unitPrice;
+        SourceDocumentId = documentId;
+    }
+
+    /// <summary>Unposting puts back what the document replaced: the earlier price and the document (or none) that wrote it.</summary>
+    public void Restore(decimal unitPrice, PriceSettingDocumentId? sourceDocumentId)
+    {
+        UnitPrice = unitPrice;
+        SourceDocumentId = sourceDocumentId;
     }
 }

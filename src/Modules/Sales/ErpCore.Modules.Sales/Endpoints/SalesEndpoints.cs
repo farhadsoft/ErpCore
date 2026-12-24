@@ -43,6 +43,7 @@ internal static class SalesEndpoints
                     : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Lists the sales orders of the company, newest first")
             .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the order date; `q` matches the customer name; `status` is `draft` (not marked for deletion), `invoiced` or `marked`; pass the last id of a page as `cursor`.");
 
@@ -52,6 +53,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Reads one sales order");
 
         group.MapPost("/orders", async (OrderBody body, ISalesService sales, CancellationToken cancellationToken) =>
@@ -66,6 +68,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? OrderCreated(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .Idempotent<OrderView>("sales", OrderCreated)
             .WithSummary("Creates a draft sales order")
             .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
@@ -86,6 +89,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Changes a draft sales order")
             .WithDescription("An invoiced order is not changed.");
 
@@ -95,17 +99,20 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? Results.NoContent() : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Deletes a draft sales order");
 
         group.MapPost("/orders/{id:guid}/mark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkOrderAsync(sales, id, marked: true, cancellationToken))
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Marks a draft sales order for deletion")
             .WithDescription("The order stays in the journal and stays editable, but is not invoiced until it is unmarked. Repeating the call changes nothing; an invoiced order is refused with 409.");
 
         group.MapPost("/orders/{id:guid}/unmark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkOrderAsync(sales, id, marked: false, cancellationToken))
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Removes the deletion mark from a draft sales order")
             .WithDescription("Repeating the call changes nothing.");
 
@@ -140,6 +147,7 @@ internal static class SalesEndpoints
                     : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Turns a draft order into a draft invoice");
 
         group.MapGet("/invoices", async (
@@ -164,6 +172,7 @@ internal static class SalesEndpoints
                     : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Lists the invoices and credit notes of the company, newest first")
             .WithDescription("`status` is `draft` (not marked for deletion), `posted` or `marked`; `from` and `to` (yyyy-MM-dd, inclusive) bound the issue date; `q` matches the number, the printed buyer name or the customer name; `warehouseId` is the issuing warehouse; `correctsInvoiceId` keeps the credit notes of that one invoice (the document structure); pass the last id of a page as `cursor`.");
 
@@ -173,6 +182,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Reads one invoice or credit note");
 
         group.MapGet("/invoices/{id:guid}/availability", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
@@ -182,6 +192,7 @@ internal static class SalesEndpoints
             })
             .RequirePermission(SalesPermissions.Read)
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Compares a draft invoice's goods with what is free in its warehouse")
             .WithDescription("Per goods product: requested, on hand, reserved by other open orders and draft invoices made from orders, and free (on hand minus reserved). `short` is true when a line asks for more than is free. It only warns: posting is never refused for a reservation. A posted invoice or a credit note returns no lines.");
 
@@ -196,6 +207,7 @@ internal static class SalesEndpoints
                     : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Downloads the PDF of a posted invoice or credit note")
             .WithDescription("The first download stores the rendered document and its SHA-256; every later download serves those bytes after verifying the hash.");
 
@@ -221,6 +233,7 @@ internal static class SalesEndpoints
                 return Results.File(result.Value.Content, "application/pdf");
             })
             .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
             .WithSummary("Previews a draft invoice or credit note as a PDF with a draft watermark and no number")
             .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf. "
                 + "An invoice draft saved under another VAT status than the one on its issue date answers 409 sales.vat_status_changed until it is saved again.");
@@ -237,6 +250,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? InvoiceCreated(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceCreated)
             .WithSummary("Creates a draft invoice")
             .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
@@ -253,6 +267,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? Results.Ok(SalesWire.Preview(result.Value)) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Prices an invoice body without saving it")
             .WithDescription("Takes the create body and returns net, VAT and gross per line, in total and per VAT rate, as decimal strings, "
                 + "computed exactly as create and posting compute them. It writes nothing. It needs the issue date and at least one line "
@@ -274,6 +289,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Changes a draft invoice")
             .WithDescription("A posted invoice is immutable; correct it with a credit note.");
 
@@ -302,6 +318,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? InvoiceCreated(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Credit)
+            .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceCreated)
             .WithSummary("Creates a draft credit note for a posted invoice")
             .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
@@ -309,12 +326,14 @@ internal static class SalesEndpoints
         group.MapPost("/invoices/{id:guid}/mark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkInvoiceAsync(sales, id, marked: true, cancellationToken))
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Marks a draft invoice or credit note for deletion")
             .WithDescription("The draft stays in the journal and stays editable, but is not posted until it is unmarked; no number is taken. Repeating the call changes nothing; a posted document is refused with 409.");
 
         group.MapPost("/invoices/{id:guid}/unmark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkInvoiceAsync(sales, id, marked: false, cancellationToken))
             .RequirePermission(SalesPermissions.Write)
+            .ScopeFiltered()
             .WithSummary("Removes the deletion mark from a draft invoice or credit note")
             .WithDescription("Repeating the call changes nothing.");
 
@@ -338,6 +357,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? Results.Accepted() : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Send)
+            .ScopeFiltered()
             .WithSummary("Sends a posted invoice or credit note to its buyer")
             .WithDescription("Both the sender's and the company owner's email addresses must be confirmed; three sends per invoice per day and the instance caps apply.");
 
@@ -376,6 +396,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Post)
+            .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceOk)
             .WithSummary("Posts a draft invoice or credit note")
             .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction.");
@@ -383,6 +404,7 @@ internal static class SalesEndpoints
         group.MapGet("/price-lists", async (ISalesService sales, CancellationToken cancellationToken) =>
                 Results.Ok((await sales.ListPriceListsAsync(cancellationToken)).Select(SalesWire.Response)))
             .RequirePermission(SalesPermissions.Write)
+            .ScopeNotLocationData("Price lists belong to the company, not to a shop.")
             .WithSummary("Lists the price lists a sales document may use")
             .WithDescription("The default list comes first. The caller needs the right to write sales documents, not the catalog's own.");
 
@@ -402,6 +424,7 @@ internal static class SalesEndpoints
                 return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Write)
+            .ScopeNotLocationData("Price lists belong to the company, not to a shop.")
             .WithSummary("Reads the prices of up to 100 products in one price list on a date")
             .WithDescription("`on` (yyyy-MM-dd) is required and `productId` is repeated, 1 to 100 times. Each price is the one with the latest `validFrom` not after `on`; a product without a price on that date is left out, never answered as zero.");
 

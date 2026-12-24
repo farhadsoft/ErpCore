@@ -143,11 +143,11 @@ describe('a refused invoice line', () => {
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     type('Miqdar 1', '3')
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
     const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
 
-    expect(box.textContent).toContain('Sənəd keçirilmədi (sətir 1): ')
+    expect(box.textContent).toContain('Sənəd təsdiqlənmədi (sətir 1): ')
     fireEvent.click(within(box).getByRole('button'))
     expect(invalid(screen.getByRole('button', { name: 'Məhsul 1' }))).toBe(true)
   })

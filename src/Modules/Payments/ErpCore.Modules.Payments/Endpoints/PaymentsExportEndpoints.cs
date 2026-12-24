@@ -39,23 +39,29 @@ internal static class PaymentsExportEndpoints
                     "payments",
                     [
                         new ExportColumn("Id", ExportCellKind.Text),
+                        new ExportColumn("Kind", ExportCellKind.Text),
                         new ExportColumn("Invoice id", ExportCellKind.Text),
                         new ExportColumn("Payment date", ExportCellKind.Date),
                         new ExportColumn("Method", ExportCellKind.Text),
                         new ExportColumn("Amount", ExportCellKind.Money),
                         new ExportColumn("Currency", ExportCellKind.Text),
                         new ExportColumn("Recorded at", ExportCellKind.Date),
+                        new ExportColumn("Reverses id", ExportCellKind.Text),
+                        new ExportColumn("Reason", ExportCellKind.Text),
                     ],
                     [
                         .. result.Value.Select(payment => (IReadOnlyList<ExportCell>)
                         [
                             ExportCell.Of(payment.Id),
+                            ExportCell.Of(payment.Kind),
                             ExportCell.Of(payment.InvoiceId),
                             ExportCell.Date(payment.PaymentDate),
                             ExportCell.Of(payment.Method),
                             ExportCell.Money(payment.Amount),
                             ExportCell.Of(payment.Currency),
                             ExportCell.Instant(payment.CreatedAt),
+                            ExportCell.Of(payment.ReversesId),
+                            ExportCell.Of(payment.Reason ?? string.Empty),
                         ]),
                     ],
                     null);
@@ -71,8 +77,9 @@ internal static class PaymentsExportEndpoints
             })
             .RequirePermission(PaymentsPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
-            .WithSummary("Downloads the payments, newest first, as CSV or XLSX")
-            .WithDescription("The payment list's filters: invoiceId, and from/to (yyyy-MM-dd, inclusive) on the payment date.");
+            .ScopeFiltered()
+            .WithSummary("Downloads the payments and refunds, newest first, as CSV or XLSX")
+            .WithDescription("The payment list's filters: invoiceId, and from/to (yyyy-MM-dd, inclusive) on the date. The amount of a refund is negative. An undo has the opposite amount of the row it takes back, and names that row and the reason.");
 
         return group;
     }

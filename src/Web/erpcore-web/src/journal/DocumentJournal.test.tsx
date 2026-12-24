@@ -219,7 +219,7 @@ describe('DocumentJournal', () => {
     expect(listed).toHaveLength(3)
     const headers = within(listed[0]).getAllByRole('columnheader').map((cell) => cell.textContent)
     expect(headers).toEqual(
-      ['journal.column.status', 'journal.column.date', 'journal.column.number', 'journal.column.customer', 'journal.column.warehouse', 'journal.column.amount', 'journal.column.currency', 'journal.column.order', 'journal.column.comment', 'journal.column.responsible'].map(
+      ['journal.column.status', 'journal.column.date', 'journal.column.number', 'journal.column.customer', 'journal.column.warehouse', 'journal.column.amount', 'journal.column.currency', 'journal.column.order', 'journal.column.comment', 'journal.column.employee', 'journal.column.responsible'].map(
         (key) => (az as Record<string, string>)[key],
       ),
     )
@@ -236,7 +236,7 @@ describe('DocumentJournal', () => {
     expect(invoiceRow.getByText(az['sales.status.posted'])).toBeTruthy()
 
     // A draft has no number, no buyer, no warehouse and no order: "—" for each.
-    expect(draftRow.getAllByText(az['sales.missing'])).toHaveLength(6)
+    expect(draftRow.getAllByText(az['sales.missing'])).toHaveLength(7)
     expect(draftRow.getByText(az['sales.status.draft'])).toBeTruthy()
     expect(screen.getByText('2 sənəd')).toBeTruthy()
     expect(screen.getByText(az['journal.hint.open'])).toBeTruthy()
@@ -302,6 +302,7 @@ describe('DocumentJournal', () => {
         'journal.column.order',
         'journal.column.status',
         'journal.column.comment',
+        'journal.column.employee',
         'journal.column.responsible',
       ),
     )
@@ -315,6 +316,7 @@ describe('DocumentJournal', () => {
       'journal.column.currency',
       'journal.column.order',
       'journal.column.comment',
+      'journal.column.employee',
       'journal.column.responsible',
     )
     expect(columns()).toEqual(kept)
@@ -328,7 +330,7 @@ describe('DocumentJournal', () => {
     cleanup()
     renderPage('az', 'invoice', { userId: 'u-2' })
     await screen.findByText('INV/2026/000001')
-    expect(columns()).toHaveLength(10)
+    expect(columns()).toHaveLength(11)
   })
 
   it('has no Order column on returns and remembers their columns apart from sales', async () => {
@@ -350,6 +352,7 @@ describe('DocumentJournal', () => {
         'journal.column.warehouse',
         'journal.column.amount',
         'journal.column.currency',
+        'journal.column.employee',
         'journal.column.responsible',
       ),
     )
@@ -363,7 +366,7 @@ describe('DocumentJournal', () => {
     stubApi([[postedInvoice], [postedInvoice]])
     renderPage('az', 'invoice', { userId: 'u-1' })
     await screen.findByText('INV/2026/000001')
-    expect(columns()).toHaveLength(10)
+    expect(columns()).toHaveLength(11)
 
     cleanup()
     const blocked = () => {
@@ -372,11 +375,11 @@ describe('DocumentJournal', () => {
     vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked, clear: () => undefined })
     renderPage('az', 'invoice', { userId: 'u-1' })
     await screen.findByText('INV/2026/000001')
-    expect(columns()).toHaveLength(10)
+    expect(columns()).toHaveLength(11)
     openChooser()
     // The state keeps its column: hiding it leaves the icon, with the name for a screen reader.
     toggle('journal.column.status')
-    expect(columns()).toHaveLength(10)
+    expect(columns()).toHaveLength(11)
     const mark = document.querySelector('tbody .state')!
     expect(mark.getAttribute('title')).toBe(az['sales.status.posted'])
     expect(mark.querySelector('.visually-hidden')!.textContent).toBe(az['sales.status.posted'])
@@ -388,7 +391,7 @@ describe('DocumentJournal', () => {
 
     await screen.findByText('INV/2026/000001')
     expect(api.lists()[0].url.searchParams.get('kind')).toBe('invoice')
-    expect(within(rows()[1]).getAllByText(az['sales.missing'])).toHaveLength(4) // the warehouse, the order, the comment and the responsible
+    expect(within(rows()[1]).getAllByText(az['sales.missing'])).toHaveLength(5) // the warehouse, the order, the comment and the responsible
   })
 
   it('shows credit notes read-only under Qaytarmalar, with the tag', async () => {
@@ -607,7 +610,7 @@ describe('DocumentJournal', () => {
   it.each([
     [
       'az',
-      'Sənəd keçirilmədi: Yağ 5W-30 (P-2): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.',
+      'Sənəd təsdiqlənmədi: Yağ 5W-30 (P-2): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.',
       'Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.',
       `Dəstək üçün: inventory.insufficient_stock · ${TRACE}`,
     ],
@@ -634,7 +637,7 @@ describe('DocumentJournal', () => {
     await refusedPost({ title: 'Server title.', code: 'sales.product_invalid', errors: { '/lines/1/productId': ['Server field.'] }, traceId })
 
     expect(sentenceOf()).toBe(
-      'Sənəd keçirilmədi (sətir 2): Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.',
+      'Sənəd təsdiqlənmədi (sətir 2): Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.',
     )
     expect(part('.problem-next')).toBeUndefined()
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['dialog.ok'] }))
@@ -1096,7 +1099,7 @@ describe('mark for deletion', () => {
     await waitFor(() => expect(states()).toEqual(['marked']))
     fireEvent.click(document.querySelector('tbody tr')!)
     expect(enabled(action('journal.action.post'))).toBe(false)
-    expect(screen.getByText('Silinməyə işarəli sənəd keçirilmir.')).toBeTruthy()
+    expect(screen.getByText('Silinməyə işarəli sənəd təsdiqlənmir.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'İşarəni götür' }))
     await loaded()
     expect(sent(api.calls, '/d-0001/unmark-for-deletion')).toHaveLength(1)

@@ -55,3 +55,14 @@ internal readonly record struct StockCountLineId(Guid Value) : IStronglyTypedId
 {
     public static StockCountLineId New() => new(Guid.CreateVersion7());
 }
+
+/// <summary>
+/// A state goods can be in (plan 58). The company's built-in New has a fixed id of its own, so nothing has to look it up: the company's
+/// id. Its row is written when the company switches states on; on lines and movements an empty state means New.
+/// </summary>
+internal readonly record struct StockStateId(Guid Value) : IStronglyTypedId
+{
+    public static StockStateId New() => new(Guid.CreateVersion7());
+
+    public static StockStateId BuiltInNew(TenantId tenantId) => new(tenantId.Value);
+}

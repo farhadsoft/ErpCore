@@ -59,6 +59,47 @@ internal sealed partial class LedgerPostingService(
             cancellationToken);
     }
 
+    Task<Result> ILedgerPosting.PostAsync(PaymentRefunded message, CancellationToken cancellationToken) =>
+        PostRefundAsync(message, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(PaymentReversed message, CancellationToken cancellationToken) =>
+        PostPaymentReversalAsync(message, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(RefundReversed message, CancellationToken cancellationToken) =>
+        PostRefundReversalAsync(message, cancellationToken);
+
+    /// <summary>Money given back names its invoice as a payment does, and a retry posts the same way.</summary>
+    public async Task<Result> PostRefundAsync(PaymentRefunded message, CancellationToken cancellationToken)
+    {
+        var invoice = await invoices.GetAsync(message.InvoiceId, cancellationToken);
+        return await PostAsync(
+            message,
+            PostingRules.Refund,
+            message.RefundId,
+            (posted, chart, currency) => PostingRules.For(posted, chart, currency, invoice?.Number),
+            cancellationToken);
+    }
+
+    public Task<Result> PostPaymentReversalAsync(PaymentReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.Payment,
+            message.OriginalPaymentId,
+            PostingRules.PaymentReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
+    public Task<Result> PostRefundReversalAsync(RefundReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.Refund,
+            message.OriginalRefundId,
+            PostingRules.RefundReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
     public async Task<Result> PostAsync<TEvent>(
         TEvent message,
         string sourceType,
@@ -181,6 +222,130 @@ internal sealed partial class LedgerPostingService(
             }
         }
     }
+
+    /// <summary>
+    /// Books the document that takes another one back: the opposite of the lines stored for the original, so a role mapped to another
+    /// account since then changes nothing. The accountant may already have reversed the original's entry by hand, and may have reversed
+    /// that reversal; the chain says whether the original still counts. When it does not, the last hand reversal is reversed first, so
+    /// the original is taken back exactly once whatever the chain was.
+    /// </summary>
+    private async Task<Result> PostReversalAsync<TEvent>(
+        TEvent message,
+        string originalType,
+        Guid originalId,
+        string reversalType,
+        Guid reversalId,
+        DateOnly date,
+        CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure(new Error("ledger.tenant_required", "The ledger posts inside a company."));
+        }
+
+        if (await FindAsync(reversalType, reversalId, cancellationToken) is not null)
+        {
+            return Result.Success();
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var original = await FindAsync(originalType, originalId, cancellationToken);
+        if (original is null)
+        {
+            // The refusal is recorded in a transaction of its own, so this one has to be closed first.
+            await transaction.RollbackAsync(cancellationToken);
+            return await RefuseAsync(message, tenantId, reversalType, reversalId, OriginalNotBooked, cancellationToken);
+        }
+
+        // The original's entry, the entry that reverses it, the entry that reverses that one: the links EntriesForSourceAsync shows.
+        var chain = new List<JournalEntry> { original };
+        while (await FindAsync($"{chain[^1].SourceType}.reversal", chain[^1].Id.Value, cancellationToken) is { } next)
+        {
+            if (chain.Count == LedgerService.MaxReversalChain)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return await RefuseAsync(message, tenantId, reversalType, reversalId, ChainTooLong, cancellationToken);
+            }
+
+            chain.Add(next);
+        }
+
+        var now = clock.UtcNow;
+        try
+        {
+            if (chain.Count % 2 == 0)
+            {
+                // Reversed by hand: the original does not count now. Undo that first, exactly as a hand reversal would, but never on a
+                // date before the hand reversal itself: until that date the original still counts, and the entry below alone takes it back.
+                var last = chain[^1];
+                var undone = last.Reverse(
+                    date > last.Date ? date : last.Date,
+                    now,
+                    PostingTexts.Reversal(language, last.Description, last.SourceEventId));
+                await AddMirroredAsync(undone, last, cancellationToken);
+                await outbox.PublishAsync(new JournalEntryPosted(undone.Id.Value, tenantId, tenant.UserId));
+
+                // Saved on its own: two concurrent deliveries take the keys of the two entries in the same order, so neither deadlocks.
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            var text = PostingTexts.Reversal(language, original.Description, original.SourceEventId);
+            var reversal = original.Reverse(date, now, text, reversalType, reversalId, linked: chain.Count == 1);
+            await AddMirroredAsync(reversal, original, cancellationToken);
+            await outbox.PublishAsync(new JournalEntryPosted(reversal.Id.Value, tenantId, tenant.UserId));
+
+            // The flush saves the entry, its lines and the envelopes, then commits this transaction.
+            await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+            return Result.Success();
+        }
+        catch (DbUpdateException exception) when (SourceTaken(exception))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+        }
+
+        // A concurrent delivery of the same event won: one booking, and both deliveries succeed. Otherwise somebody reversed a link of
+        // the chain by hand in between, so what was read above no longer holds; the retry reads the chain again.
+        return await FindAsync(reversalType, reversalId, cancellationToken) is not null
+            ? Result.Success()
+            : await RefuseAsync(message, tenantId, reversalType, reversalId, ReversalConflict, cancellationToken);
+    }
+
+    private Task<JournalEntry?> FindAsync(string sourceType, Guid sourceEventId, CancellationToken cancellationToken) =>
+        db.JournalEntries.AsNoTracking().FirstOrDefaultAsync(
+            entry => entry.SourceType == sourceType && entry.SourceEventId == sourceEventId,
+            cancellationToken);
+
+    /// <summary>Adds an entry with the stored lines of the one it reverses, debit and credit swapped.</summary>
+    private async Task AddMirroredAsync(JournalEntry reversal, JournalEntry reversed, CancellationToken cancellationToken)
+    {
+        var lines = await db.JournalLines.AsNoTracking()
+            .Where(line => line.EntryId == reversed.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+
+        db.JournalEntries.Add(reversal);
+        db.JournalLines.AddRange(lines.Select(line => JournalLineRow.From(
+            reversal.TenantId,
+            reversal.Id,
+            line.LineNo,
+            new JournalLine(new AccountCode(line.AccountCode), line.Debit, line.Credit, new Currency(line.Currency)).Mirror())));
+    }
+
+    private static readonly Error OriginalNotBooked = new(
+        "ledger.original_not_booked",
+        "The original record is not booked yet. Book the original record first, then retry this one.");
+
+    private static readonly Error ChainTooLong = new(
+        "ledger.reversal_chain_too_long",
+        "The entries of the original were reversed by hand too many times. Retrying will not help; leave it for the accountant.");
+
+    private static readonly Error ReversalConflict = new(
+        "ledger.reversal_conflict",
+        "Another entry for the original was made at the same moment. Retry this one.");
 
     /// <summary>The lines of the entry an opening movement was posted with; none while it is not posted.</summary>
     private async Task<IReadOnlyList<JournalLine>> OpeningLinesAsync(Guid? movementId, CancellationToken cancellationToken)

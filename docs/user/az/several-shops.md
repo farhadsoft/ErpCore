@@ -23,16 +23,16 @@ Bağlanan yer silinmir: **Aktiv deyil** xanasını işarələyin.
 
 ## 2. Məhsulu mədaxil edin
 
-Məhsulun gəldiyi anbara **Mədaxil** keçirin ([anbar sənədləri](stock-documents.md)).
+Məhsulun gəldiyi anbara **Mədaxil** təsdiqləyin ([anbar sənədləri](stock-documents.md)).
 
 ## 3. Məhsulu mağazaya göndərin
 
 1. **Anbar > Anbarlar arası yerdəyişmə** bəndini açıb **Yarat** basın.
 2. **Haradan (anbar)** və **Haraya (anbar)** seçin.
 3. Məhsulları və miqdarları əlavə edin.
-4. **Keçir və bağla** basıb **Bəli** ilə cavab verin.
+4. **Təsdiqlə və bağla** basıb **Bəli** ilə cavab verin.
 
-Yerdəyişmə dərhal baş verir. Mağazanın məhsulu qəbul etdiyini təsdiqləməsi tələb olunmur. Keçirilmiş yerdəyişmə dəyişdirilmir və ləğv edilmir: məhsulu geri göndərmək üçün əks istiqamətdə yeni yerdəyişmə keçirin. Yerdəyişmə mühasibat yazılışı yaratmır.
+Yerdəyişmə dərhal baş verir. Mağazadan məhsulu qəbul etməsi barədə ayrıca cavab tələb olunmur. Təsdiqlənmiş yerdəyişmə dəyişdirilmir və ləğv edilmir: məhsulu geri göndərmək üçün əks istiqamətdə yeni yerdəyişmə təsdiqləyin. Yerdəyişmə mühasibat yazılışı yaratmır.
 
 ## 4. Hər yerin qalığına baxın
 
@@ -48,11 +48,11 @@ Yerdəyişmə dərhal baş verir. Mağazanın məhsulu qəbul etdiyini təsdiql�
 
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** basın.
 2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbar özü dolmur: onu hər dəfə seçin. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
-3. Məhsulları əlavə edib **Keçir** basın ([satış sənədləri](sales-documents.md)).
+3. Məhsulları əlavə edib **Təsdiqlə** basın ([satış sənədləri](sales-documents.md)).
 
-Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, keçirmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).
+Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, təsdiqləmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).
 
-**Satış** rolundakı istifadəçi ödənişi qeyd edə bilmir. Onu **Administrator** və ya **Mühasib** qeyd edir ([ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək)).
+Ödənişi **Administrator**, **Mühasib** və ya **Satış** rolundakı istifadəçi qeyd edir. Nağd və kart üçün pulu qəbul edən mağazanın **Kassa**sını seçin ([ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək)).
 
 Bir mağazanın qaimələrini görmək üçün **Satış sənədləri**ndə **Anbar** filtrindən istifadə edin.
 
@@ -61,9 +61,9 @@ Bir mağazanın qaimələrini görmək üçün **Satış sənədləri**ndə **An
 1. **Anbar > İnventarizasiya** bəndini açıb **Yarat** basın.
 2. Mağazanı seçin. Sonra dəyişdirilmir.
 3. Hər məhsul üçün sətir əlavə edib **Faktiki miqdar** daxil edin.
-4. **Keçir** basıb təsdiqləyin.
+4. **Təsdiqlə** basın və sualda **Bəli** seçin.
 
-Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalığı düzəldilir; qalanları olduğu kimi qalır. Keçirdikdən sonra **Uçot üzrə** miqdar və **Fərq** görünür ([inventarizasiya](stocktaking.md)). Hər fərq jurnala yazılır ([müxabirləşmələr arayışı](posting-reference.md)).
+Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalığı düzəldilir; qalanları olduğu kimi qalır. Təsdiqlədikdən sonra **Uçot üzrə** miqdar və **Fərq** görünür ([inventarizasiya](stocktaking.md)). Hər fərq jurnala yazılır ([müxabirləşmələr arayışı](posting-reference.md)).
 
 ## 7. İşçilərə giriş verin
 
@@ -73,13 +73,13 @@ Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalı�
 |---|---|---|---|---|
 | Anbar əlavə etmək və dəyişmək | bəli | xeyr | xeyr | bəli |
 | Mədaxil, məxaric, yerdəyişmə | bəli | xeyr | xeyr | bəli |
-| İnventarizasiyanı saxlamaq və keçirmək | bəli | xeyr | xeyr | bəli |
+| İnventarizasiyanı saxlamaq və təsdiqləmək | bəli | xeyr | xeyr | bəli |
 | Anbar hərəkətləri, inventarizasiyaların və anbarların siyahısı | bəli | bəli | bəli | bəli |
 | Anbar qalıqları hesabatı | bəli | bəli | xeyr | xeyr |
 | Anbar ekranlarında məhsulun maya dəyərini görmək | bəli | bəli | xeyr | bəli |
-| Satış qaiməsi yaratmaq və keçirmək | bəli | bəli | bəli | xeyr |
-| Ödəniş qeyd etmək | bəli | bəli | xeyr | xeyr |
-| Kredit qaiməsi (qaytarma) | bəli | bəli | xeyr | xeyr |
+| Satış qaiməsi yaratmaq və təsdiqləmək | bəli | bəli | bəli | xeyr |
+| Ödəniş qeyd etmək | bəli | bəli | bəli | xeyr |
+| Kredit qaiməsi (qaytarma) | bəli | bəli | bəli | xeyr |
 
 Cədvəl dörd hazır rolu göstərir.
 
@@ -87,7 +87,7 @@ Cədvəl dörd hazır rolu göstərir.
 
 Rol bir mağazaya yox, bütün şirkətə aiddir. **Hər satıcı bütün mağazaları görür** və qaimədə istənilən anbarı seçə bilər. **Anbar** rolundakı istifadəçi istənilən yerdə məhsul yerdəyişməsi edə və saya bilər.
 
-Sonraya planlaşdırılıb, tətbiqdə hələ yoxdur: istifadəçini öz mağazası ilə məhdudlaşdırmaq, satıcının pul qəbul etməsi və mağazalar üzrə satış hesabatı.
+Sonraya planlaşdırılıb, tətbiqdə hələ yoxdur: istifadəçini öz mağazası ilə məhdudlaşdırmaq və mağazalar üzrə satış hesabatı.
 
 ## Əlaqəli səhifələr
 

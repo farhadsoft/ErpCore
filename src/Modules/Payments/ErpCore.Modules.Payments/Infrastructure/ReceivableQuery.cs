@@ -8,7 +8,7 @@ namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
 /// The balance of one invoice, or of every open invoice at a date. The invoices come from Sales through its query contract
-/// (architecture rule 3: no cross-schema join), the payments are this module's own rows, and the currency is the invoice's.
+/// (architecture rule 3: no cross-schema join), the payments and refunds are this module's own rows, and the currency is the invoice's.
 /// </summary>
 internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery invoices) : IReceivableQuery
 {
@@ -20,19 +20,39 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             return null;
         }
 
-        var paid = await db.Payments.AsNoTracking()
-            .Where(payment => payment.InvoiceId == invoiceId)
-            .SumAsync(payment => payment.Amount, cancellationToken);
+        var payments = db.Payments.AsNoTracking().Where(payment => payment.InvoiceId == invoiceId);
+        var received = await payments.SumAsync(payment => payment.Amount, cancellationToken);
+
+        // An undone payment and its undo cancel out in the sum, and neither is a document a refund has to wait for.
+        var lastPayment = await payments
+            .Where(payment => payment.ReversesPaymentId == null && !db.Payments.Any(undo => undo.ReversesPaymentId == payment.Id))
+            .MaxAsync(payment => (DateOnly?)payment.PaymentDate, cancellationToken);
+        var refunds = db.Refunds.AsNoTracking().Where(refund => refund.InvoiceId == invoiceId);
+        var givenBack = await refunds.SumAsync(refund => refund.Amount, cancellationToken);
+
+        // Until its undo's date a refund still counts, so another one dated earlier would give the same money back twice in a past report.
+        var lastRefundUndo = await refunds
+            .Where(refund => refund.ReversesRefundId != null)
+            .MaxAsync(refund => (DateOnly?)refund.RefundDate, cancellationToken);
+        var paid = received - givenBack;
 
         var gross = invoice.Gross;
         var outstanding = gross.Amount - invoice.Credited.Amount - paid;
+
+        // What the invoice owes the buyer, and never more than was paid: a second bound on money going out, should the credited total
+        // ever exceed the invoice.
+        var refundable = Math.Max(0m, Math.Min(-outstanding, paid));
         return new ReceivableInfo(
             invoice.InvoiceId,
             gross,
             invoice.Credited,
             new Money(paid, gross.Currency),
-            new Money(outstanding, gross.Currency));
+            new Money(outstanding, gross.Currency),
+            new Money(refundable, gross.Currency),
+            Later(Later(lastPayment, invoice.LatestCreditNoteDate), lastRefundUndo));
     }
+
+    private static DateOnly? Later(DateOnly? one, DateOnly? other) => one is null || other > one ? other : one;
 
     public async Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken)
     {
@@ -46,20 +66,26 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             .ToDictionary(group => group.Key, group => group.Sum(document => document.Gross));
 
         // The payment date is the allocation date: a payment names one invoice and is never reassigned, so the balance at a date is
-        // the payments dated on or before it.
+        // the payments dated on or before it. An undo is a negative row with a date of its own: before that date the payment counts.
         var payments = await db.Payments.AsNoTracking()
             .Where(payment => payment.PaymentDate <= asOf)
             .ToListAsync(cancellationToken);
         var paid = payments
             .GroupBy(payment => payment.InvoiceId)
             .ToDictionary(group => group.Key, group => group.Sum(payment => payment.Amount));
+        var refunds = await db.Refunds.AsNoTracking()
+            .Where(refund => refund.RefundDate <= asOf)
+            .ToListAsync(cancellationToken);
+        var givenBack = refunds
+            .GroupBy(refund => refund.InvoiceId)
+            .ToDictionary(group => group.Key, group => group.Sum(refund => refund.Amount));
 
         var items = new List<OpenReceivableItem>();
         foreach (var document in documents.Where(document => document.Kind == SalesDocumentKinds.Invoice))
         {
             var currency = new Currency(document.Currency);
             var creditedAmount = credited.GetValueOrDefault(document.Id);
-            var paidAmount = paid.GetValueOrDefault(document.Id);
+            var paidAmount = paid.GetValueOrDefault(document.Id) - givenBack.GetValueOrDefault(document.Id);
             var outstanding = document.Gross - creditedAmount - paidAmount;
             if (outstanding == 0m)
             {
@@ -82,6 +108,7 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
 
         return new ReceivablesAsOfReport(
             items,
-            [.. payments.Select(payment => new OpenPayment(payment.Id.Value, payment.InvoiceId, payment.Amount))]);
+            [.. payments.Select(payment => new OpenPayment(payment.Id.Value, payment.InvoiceId, payment.Amount))],
+            [.. refunds.Select(refund => new OpenRefund(refund.Id.Value, refund.InvoiceId, refund.Amount))]);
     }
 }

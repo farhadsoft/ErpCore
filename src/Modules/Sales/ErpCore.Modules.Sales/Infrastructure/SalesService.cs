@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
@@ -35,6 +36,7 @@ internal sealed class SalesService(
     IPriceListQuery priceLists,
     IVatPolicyQuery vatPolicies,
     ITenantProfileQuery profiles,
+    IClosingDateLock closingDate,
     IStockService stock,
     IStockQuery stockBalances,
     IWarehouseQuery warehouses,
@@ -42,7 +44,8 @@ internal sealed class SalesService(
     INumberSeriesService numbers,
     IDbContextOutbox<SalesDbContext> outbox,
     IIdempotencyRecorder idempotency,
-    IVatStatusReader vatStatuses) : ISalesService
+    IVatStatusReader vatStatuses,
+    IDataScope dataScope) : ISalesService
 {
     private static readonly Error TenantRequired = new("sales.tenant_required", "Sales documents live inside a company.");
 
@@ -84,6 +87,15 @@ internal sealed class SalesService(
 
         var take = Math.Clamp(filter.Limit, 1, filter.MaxLimit);
         var query = db.Orders.AsNoTracking();
+
+        // Before the customer search, the cursor and the page limit: a limited member counts only their shops' orders.
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var shops = scope.WarehouseIds.ToArray();
+            query = query.Where(order => order.WarehouseId != null && shops.Contains(order.WarehouseId.Value));
+        }
+
         switch (filter.Status)
         {
             case null:
@@ -171,7 +183,7 @@ internal sealed class SalesService(
     public async Task<Result<OrderView>> GetOrderAsync(Guid id, CancellationToken cancellationToken)
     {
         var order = await db.Orders.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == new SalesOrderId(id), cancellationToken);
-        if (order is null)
+        if (order is null || !await dataScope.SeesAsync(order.WarehouseId, cancellationToken))
         {
             return Result.Failure<OrderView>(OrderNotFound(id));
         }
@@ -185,6 +197,11 @@ internal sealed class SalesService(
         if (tenant.Current is not { } tenantId)
         {
             return Result.Failure<OrderView>(TenantRequired);
+        }
+
+        if (!await dataScope.SeesAsync(input.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<OrderView>(SalesScope.OutOfScope);
         }
 
         if (await CustomerAsync(input.CustomerId, cancellationToken) is { } invalid)
@@ -250,9 +267,15 @@ internal sealed class SalesService(
         var order = await db.Orders
             .FromSql($"SELECT * FROM sales.orders WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
-        if (order is null)
+        if (order is null || !await dataScope.SeesAsync(order.WarehouseId, cancellationToken))
         {
             return Result.Failure<OrderView>(OrderNotFound(id));
+        }
+
+        // Both ends of the change: the order is one of the member's, and so is the shop it is left in.
+        if (!await dataScope.SeesAsync(input.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<OrderView>(SalesScope.OutOfScope);
         }
 
         if (await CustomerAsync(input.CustomerId, cancellationToken) is { } invalid)
@@ -328,7 +351,7 @@ internal sealed class SalesService(
     public async Task<Result> DeleteOrderAsync(Guid id, CancellationToken cancellationToken)
     {
         var order = await db.Orders.FirstOrDefaultAsync(entity => entity.Id == new SalesOrderId(id), cancellationToken);
-        if (order is null)
+        if (order is null || !await dataScope.SeesAsync(order.WarehouseId, cancellationToken))
         {
             return Result.Failure(OrderNotFound(id));
         }
@@ -358,13 +381,15 @@ internal sealed class SalesService(
     {
         // One conversion at a time per order: the row lock is held to the commit, so a second caller waits here and then reads the
         // status the first one wrote. The invoice, its lines, the link and their audit rows share this transaction, so a failure at
-        // any step leaves no draft behind.
+        // any step leaves no draft behind. The company row is locked before the order's, as in every command that writes a dated
+        // document; CreateInvoiceAsync reads the closing date again on this transaction.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        _ = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
 
         var order = await db.Orders
             .FromSql($"SELECT * FROM sales.orders WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
-        if (order is null)
+        if (order is null || !await dataScope.SeesAsync(order.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceView>(OrderNotFound(id));
         }
@@ -436,7 +461,7 @@ internal sealed class SalesService(
         var order = await db.Orders
             .FromSql($"SELECT * FROM sales.orders WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
-        if (order is null)
+        if (order is null || !await dataScope.SeesAsync(order.WarehouseId, cancellationToken))
         {
             return Result.Failure<OrderView>(OrderNotFound(id));
         }
@@ -471,6 +496,15 @@ internal sealed class SalesService(
 
         var take = Math.Clamp(filter.Limit, 1, filter.MaxLimit);
         var query = db.Invoices.AsNoTracking();
+
+        // Before the customer search, the cursor and the page limit, as for orders.
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var shops = scope.WarehouseIds.ToArray();
+            query = query.Where(invoice => shops.Contains(invoice.WarehouseId));
+        }
+
         if (filter.Kind is { } kind)
         {
             var parsed = ParseKind(kind);
@@ -559,7 +593,7 @@ internal sealed class SalesService(
     public async Task<Result<InvoiceView>> GetInvoiceAsync(Guid id, CancellationToken cancellationToken)
     {
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == new InvoiceId(id), cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceView>(InvoiceNotFound(id));
         }
@@ -591,7 +625,7 @@ internal sealed class SalesService(
     public async Task<Result<InvoiceAvailabilityView>> InvoiceAvailabilityAsync(Guid id, CancellationToken cancellationToken)
     {
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == new InvoiceId(id), cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceAvailabilityView>(InvoiceNotFound(id));
         }
@@ -645,6 +679,11 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(TenantRequired);
         }
 
+        if (!await dataScope.SeesAsync(input.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<InvoiceView>(SalesScope.OutOfScope);
+        }
+
         var priced = await PriceAsync(input, cancellationToken);
         if (priced.IsFailure)
         {
@@ -668,7 +707,12 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(CommentTooLong);
         }
 
-        if (ClosedPeriod.Refusal(input.IssueDate, profile.ClosedUntil, "/issueDate") is { } closed)
+        // The closing date holds until the draft commits: on the conversion's transaction, else on one of its own.
+        await using var owned = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var closing = await closingDate.LockAsync(db.Database.CurrentTransaction!.GetDbTransaction(), cancellationToken);
+        if (ClosedPeriod.Refusal(input.IssueDate, closing, "/issueDate") is { } closed)
         {
             return Result.Failure<InvoiceView>(closed);
         }
@@ -711,6 +755,11 @@ internal sealed class SalesService(
         var view = await WithPriceListAsync(View(invoice.Value, rows), cancellationToken);
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
+        if (owned is not null)
+        {
+            await owned.CommitAsync(cancellationToken);
+        }
+
         return Result.Success(view);
     }
 
@@ -719,6 +768,12 @@ internal sealed class SalesService(
         if (tenant.Current is null)
         {
             return Result.Failure<InvoicePreview>(TenantRequired);
+        }
+
+        // A preview may come before the warehouse is chosen; one that names another shop is refused as the write would be.
+        if (input.WarehouseId != Guid.Empty && !await dataScope.SeesAsync(input.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<InvoicePreview>(SalesScope.OutOfScope);
         }
 
         // The same pricing as create, so a preview cannot drift from the draft and the posting; only the party checks are skipped.
@@ -737,14 +792,21 @@ internal sealed class SalesService(
     public async Task<Result<InvoiceView>> UpdateInvoiceAsync(Guid id, InvoiceInput input, CancellationToken cancellationToken)
     {
         // Locked before the lines change and inside this command's transaction, the same order a posting takes header and lines, so
-        // a draft edit that races a post queues behind it; the post's status then reaches this change as a conflict.
+        // a draft edit that races a post queues behind it; the post's status then reaches this change as a conflict. The company row
+        // comes before the invoice's, as in the posting.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
         var invoice = await db.Invoices
             .FromSql($"SELECT * FROM sales.invoices WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceView>(InvoiceNotFound(id));
+        }
+
+        if (!await dataScope.SeesAsync(input.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<InvoiceView>(SalesScope.OutOfScope);
         }
 
         if (!invoice.IsDraft)
@@ -781,8 +843,7 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(unlisted);
         }
 
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
-        if (ClosedPeriod.Refusal(input.IssueDate, profile?.ClosedUntil, "/issueDate") is { } closed)
+        if (ClosedPeriod.Refusal(input.IssueDate, closing, "/issueDate") is { } closed)
         {
             return Result.Failure<InvoiceView>(closed);
         }
@@ -869,7 +930,7 @@ internal sealed class SalesService(
 
         var corrected = await db.Invoices.AsNoTracking()
             .FirstOrDefaultAsync(entity => entity.Id == new InvoiceId(invoiceId), cancellationToken);
-        if (corrected is null)
+        if (corrected is null || !await dataScope.SeesAsync(corrected.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceView>(InvoiceNotFound(invoiceId));
         }
@@ -894,7 +955,9 @@ internal sealed class SalesService(
         }
 
         // With no date sent the note takes the corrected invoice's date (GH #786): when that day is closed, the caller names another.
-        if (ClosedPeriod.Refusal(input.IssueDate ?? corrected.IssueDate, profile.ClosedUntil, "/issueDate") is { } closed)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+        if (ClosedPeriod.Refusal(input.IssueDate ?? corrected.IssueDate, closing, "/issueDate") is { } closed)
         {
             return Result.Failure<InvoiceView>(closed);
         }
@@ -1004,6 +1067,7 @@ internal sealed class SalesService(
         var view = View(note.Value, rows);
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return Result.Success(view);
     }
 
@@ -1015,7 +1079,7 @@ internal sealed class SalesService(
         var invoice = await db.Invoices
             .FromSql($"SELECT * FROM sales.invoices WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
-        if (invoice is null)
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceView>(InvoiceNotFound(id));
         }
@@ -1097,11 +1161,16 @@ internal sealed class SalesService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var dbTransaction = transaction.GetDbTransaction();
 
+        // The company row first: a closing waits for this posting, or this posting sees its date.
+        var closing = await closingDate.LockAsync(dbTransaction, cancellationToken);
+
         // The row lock serialises two postings of the same draft: the second one sees "posted" and stops at the status check.
         var invoice = await db.Invoices
             .FromSql($"SELECT * FROM sales.invoices WHERE id = {invoiceId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
-        if (invoice is null)
+
+        // Asked again under the lock: the draft's warehouse may have changed since the route read it.
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
         {
             return Result.Failure<InvoiceView>(InvoiceNotFound(invoiceId));
         }
@@ -1135,8 +1204,8 @@ internal sealed class SalesService(
                 $"The issue date {invoice.IssueDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
         }
 
-        // Checked again under the row lock (GH #786): the period may have been closed since the draft was saved.
-        if (ClosedPeriod.Refusal(invoice.IssueDate, profile.ClosedUntil) is { } closed)
+        // Checked again under the locks (GH #786): the period may have been closed since the draft was saved.
+        if (ClosedPeriod.Refusal(invoice.IssueDate, closing) is { } closed)
         {
             // A credit-note draft cannot be changed, so its refusal says what to do instead.
             return Refuse(invoice, invoice.Kind == InvoiceKind.CreditNote
@@ -1385,7 +1454,9 @@ internal sealed class SalesService(
             {
                 var movement = posted.Value.Movements[index];
                 goods[index].SetUnitCost(movement.UnitCost);
-                cost += Math.Abs(movement.TotalCost.Amount);
+                // Signed, never the absolute value: a movement's cost is signed like its quantity, and below a negative average an
+                // issue raises the stock value, so the document's cost is negative.
+                cost += invoice.Kind == InvoiceKind.CreditNote ? movement.TotalCost.Amount : -movement.TotalCost.Amount;
             }
 
             movements = posted.Value.Events;

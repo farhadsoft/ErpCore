@@ -204,7 +204,7 @@ describe('InvoiceForm', () => {
     expect(totals()).toContain('24')
   })
 
-  it('posts only after the confirmation, with an Idempotency-Key, and Keçir və bağla returns to the journal', async () => {
+  it('posts only after the confirmation, with an Idempotency-Key, and Təsdiqlə və bağla returns to the journal', async () => {
     const { calls } = stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, stored()),
       'POST /api/sales/invoices/i-1/post': () => json(200, {}),
@@ -213,7 +213,7 @@ describe('InvoiceForm', () => {
     wrap(<InvoiceForm id="i-1" onClose={onClose} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir və bağla' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə və bağla' }))
     expect(calls.some((c) => c.path.endsWith('/post'))).toBe(false)
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
 
@@ -233,7 +233,7 @@ describe('InvoiceForm', () => {
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '3' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
     await waitFor(() => expect(calls.some((c) => c.path.endsWith('/post'))).toBe(true))
     const put = calls.find((c) => c.method === 'PUT')!
@@ -274,7 +274,7 @@ describe('InvoiceForm', () => {
     const onClose = vi.fn()
     wrap(<InvoiceForm id="i-1" onClose={onClose} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
     expect((await screen.findByRole('alertdialog', { name: 'Xəta' })).textContent).toContain('Stok çatmır')
     expect(onClose).not.toHaveBeenCalled()
@@ -295,7 +295,7 @@ describe('InvoiceForm', () => {
     })
     wrap(<InvoiceForm id="i-1" onClose={vi.fn()} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
 
     expect((await screen.findByRole('alertdialog', { name: 'Xəta' })).textContent).toContain(
@@ -310,14 +310,14 @@ describe('InvoiceForm', () => {
     expect((screen.getByRole('textbox', { name: 'Miqdar 1' }) as HTMLInputElement).disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Yadda saxla' }).getAttribute('aria-disabled')).toBe('true')
     expect(screen.queryByRole('button', { name: /Sətri sil/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Çap: Faktura' }).getAttribute('aria-disabled')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Çap: Qaimə' }).getAttribute('aria-disabled')).toBeNull()
   })
 
-  it('keeps Çap: Faktura as "Əvvəlcə keçirin" on a draft', async () => {
+  it('keeps Çap: Qaimə as "Əvvəlcə təsdiqləyin" on a draft', async () => {
     stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
-    const print = screen.getByRole('button', { name: 'Çap: Faktura' })
+    const print = screen.getByRole('button', { name: 'Çap: Qaimə' })
     expect(print.getAttribute('aria-disabled')).toBe('true')
   })
 
@@ -376,7 +376,7 @@ describe('InvoiceForm safeguards', () => {
     wrap(<InvoiceForm id={null} onClose={() => undefined} />)
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '4' } })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
 
     const box = screen.getByRole('alertdialog', { name: 'Xəta' })
     for (const name of ['Müştəri', 'Anbar', 'Məhsul (sətir 1)', 'Qiymət (sətir 1)']) expect(box.textContent).toContain(name)
@@ -391,9 +391,9 @@ describe('InvoiceForm safeguards', () => {
     await chooseWarehouse()
     fillNew()
     await dated()
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
 
-    const box = screen.getByRole('alertdialog', { name: 'Sənəd keçirilsin?' })
+    const box = screen.getByRole('alertdialog', { name: 'Sənəd təsdiqlənsin?' })
     expect(screen.queryByRole('button', { name: 'Yadda saxla' })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(within(box).getByRole('button', { name: 'Xeyr' })))
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
@@ -434,7 +434,7 @@ describe('InvoiceForm safeguards', () => {
     })
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
-    fireEvent.click(screen.getByRole('button', { name: 'Keçir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
 
     const box = await screen.findByRole('alertdialog', { name: 'Xəta' })

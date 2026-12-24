@@ -18,6 +18,9 @@ import { ProblemError } from '../metadata/api'
 import { PendingField } from '../documents/PendingField'
 import { useAsked } from '../documents/useAsked'
 import { PostConfirm } from '../journal/PostConfirm'
+import { usePhone } from '../components/usePhone'
+import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { normalizeDecimal } from '../metadata/fields'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
@@ -146,6 +149,9 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       : (warehouses.find((warehouse) => warehouse.id === draft.warehouseId)?.name ?? '')
   const changed = snapshot(draft) !== saved
   useUnsavedChanges(changed && !readOnly)
+  // Who counted is chosen until the count is posted (ERPCO-548).
+  const employee = useEmployeeChoice(!readOnly)
+  const phone = usePhone()
 
   // A count carries no product names, so they are looked up; a posted one shows each code and unit too.
   const [attempt, setAttempt] = useState(0)
@@ -284,13 +290,17 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       return
     }
     try {
-      const posted = await postCount(target.id)
+      const posted = await postCount(target.id, employee.employeeId)
       // The parent may keep this form on screen after closing it; nothing may stay busy either way.
       if (!close) setCount(posted)
       setBusy(false)
       if (close) onClose()
       return
     } catch (cause) {
+      if (employee.refused(cause)) {
+        setBusy(false)
+        return
+      }
       // An answer under 500 says nothing was posted; no answer, or a server fault, leaves the outcome unknown.
       const answered =
         cause instanceof ForbiddenError || (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
@@ -357,6 +367,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
         {!readOnly && (
           <>
             <span className="document-primary">
+              {phone && <EmployeeBar choice={employee} warehouseId={draft.warehouseId} />}
               <FormButton
                 text={intl.formatMessage(message('form.action.postClose'))}
                 shortcut="postClose"
@@ -377,6 +388,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
         </span>
       </div>
 
+      {!readOnly && <EmployeeDialogs choice={employee} warehouseId={draft.warehouseId} place={warehouseName || undefined} />}
       {confirm === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setConfirm(null)} />}
       {(confirm === 'post' || confirm === 'postClose') && (
         <PostConfirm
@@ -387,6 +399,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
               intl.formatMessage(message('form.field.warehouse')),
               warehouseName,
             ],
+            [intl.formatMessage(message('employee.label')), employee.name],
           ]}
           lines={postedLines()}
           pending={unread ? { failed: failedAttempt === attempt, onRetry: () => setAttempt(attempt + 1) } : undefined}
@@ -448,6 +461,13 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
               }}
             />
           </label>
+          {!phone && !readOnly && <EmployeeSelect choice={employee} warehouseId={draft.warehouseId} />}
+          {readOnly && count?.employeeName && (
+            <label>
+              {intl.formatMessage(message('employee.label'))}
+              <input type="text" readOnly value={count.employeeName} />
+            </label>
+          )}
         </div>
 
         <div className="line-panel">

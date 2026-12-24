@@ -10,6 +10,7 @@ export const COLUMNS = [
   ['order', 'journal.column.order'],
   ['status', 'journal.column.status'],
   ['comment', 'journal.column.comment'],
+  ['employee', 'journal.column.employee'],
   ['responsible', 'journal.column.responsible'],
 ] as const satisfies ReadonlyArray<readonly [string, MessageKey]>
 

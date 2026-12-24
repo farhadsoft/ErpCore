@@ -75,6 +75,8 @@ public sealed class ListExportTests(PostgresFixture postgres, GoldenCompany gold
             $"/api/payments/payments/export?invoiceId={golden.Data.Invoice}&format=csv",
             Ct));
         var payment = Assert.Single(payments.Skip(1));
+        Assert.Equal("Id,Kind,Invoice id,Payment date,Method", string.Join(',', payments[0].Split(',')[..5]));
+        Assert.Contains($",payment,{golden.Data.Invoice},", payment, StringComparison.Ordinal);
         Assert.Contains(",2026-02-05,", payment, StringComparison.Ordinal);
         Assert.Contains(",30.00,", payment, StringComparison.Ordinal);
     }

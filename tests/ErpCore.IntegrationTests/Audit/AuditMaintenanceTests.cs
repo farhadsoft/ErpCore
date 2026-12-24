@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.SharedKernel;
 using Npgsql;
@@ -367,7 +368,7 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
     [Fact]
     public async Task Erasure_and_purge_never_touch_accounting_records()
     {
-        // A company that sold to the subject, through the API: a numbered invoice, a payment, a credit note, the ledger entries the
+        // A company that sold to the subject, through the API: a numbered invoice, a payment, a credit note, a refund, the ledger entries the
         // handlers posted and the series that numbered them. Each step is tracked, so no posting lands between the two snapshots.
         await using var sales = new SalesHarness(postgres, "audit-accounting");
         await sales.InitializeAsync();
@@ -393,6 +394,13 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
         Assert.Equal(HttpStatusCode.Created, draftNote.StatusCode);
         var note = (await draftNote.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         await sales.TrackedAsync(() => sales.PostAndReadAsync(note));
+        HttpResponseMessage? refund = null;
+        await sales.TrackedAsync(async () => refund = await BffHarness.PostJsonAsync(
+            sales.Client,
+            "/api/payments/refunds",
+            new { invoiceId = invoice, amount = "10.00", method = "bank", refundDate = "2026-11-28" },
+            new Dictionary<string, string> { ["Idempotency-Key"] = "erasure-refund" }));
+        Assert.Equal(HttpStatusCode.Created, refund!.StatusCode);
 
         await using var owner = await OwnerAsync();
         var before = await AccountingAsync(owner, tenant);
@@ -527,12 +535,13 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
         return counts;
     }
 
-    /// <summary>Every accounting table of a company: posted documents, payments, the journal and the series that numbered them.</summary>
+    /// <summary>Every accounting table of a company: posted documents, payments, refunds, the journal and the series that numbered them.</summary>
     private static readonly string[] AccountingTables =
     [
         "sales.invoices",
         "sales.invoice_lines",
         "payments.payments",
+        "payments.refunds",
         "ledger.journal_entries",
         "ledger.journal_lines",
         "numbering.number_series",

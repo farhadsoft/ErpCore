@@ -5,6 +5,7 @@ import { ProblemText } from '../components/ProblemText'
 import { Banner } from '../components/states'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormButton } from '../documents/DocumentChrome'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { DocumentDialog } from '../documents/DocumentDialog'
 import { StockMovementsTable } from '../documents/MovementsDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
@@ -36,6 +37,8 @@ export function useOpeningCancel(document: StockDocument, onChange: (document: S
   const [error, setError] = useState<Said | null>(null)
   // The places, in the document's lines, of the products that have moved since.
   const [moved, setMoved] = useState<number[]>([])
+  // Who takes it back is named in the question, as on a posting (ERPCO-548).
+  const employee = useEmployeeChoice(asking)
 
   async function cancel() {
     if (sending.current) return
@@ -44,11 +47,14 @@ export function useOpeningCancel(document: StockDocument, onChange: (document: S
     setError(null)
     setMoved([])
     setBusy(true)
+    const { employeeId } = employee
     try {
-      onChange(await keys.run('cancel', (key) => cancelOpeningStock(document.id, key)))
+      onChange(await keys.run(`cancel:${employeeId ?? ''}`, (key) => cancelOpeningStock(document.id, key, employeeId)))
     } catch (cause) {
       const code = cause instanceof ProblemError ? cause.code : undefined
-      if (code === 'inventory.opening_cancel_moved' && cause instanceof ProblemError) {
+      if (employee.refused(cause)) {
+        // The list asks for another name; the button then asks the question again (ERPCO-548).
+      } else if (code === 'inventory.opening_cancel_moved' && cause instanceof ProblemError) {
         setMoved(
           Object.keys(cause.errors).flatMap((pointer) => {
             const found = /^\/lines\/(\d+)\//.exec(pointer)
@@ -74,7 +80,7 @@ export function useOpeningCancel(document: StockDocument, onChange: (document: S
     setBusy(false)
   }
 
-  return { asking, setAsking, busy, error, moved, cancel }
+  return { asking, setAsking, busy, error, moved, cancel, employee }
 }
 
 export type OpeningCancel = ReturnType<typeof useOpeningCancel>
@@ -209,6 +215,7 @@ export function CancelQuestion({
         [text('confirm.detail.document'), title],
         [text('journal.column.date'), date],
         [text('form.field.warehouse'), warehouse],
+        [text('employee.label'), cancelling.employee.name],
         [text('journal.column.lines'), document.lines.length],
         [text('confirm.detail.amount'), amount],
       ]}

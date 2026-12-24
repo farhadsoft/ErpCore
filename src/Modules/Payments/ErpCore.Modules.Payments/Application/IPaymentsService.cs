@@ -3,7 +3,20 @@ using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Payments.Application;
 
-/// <summary>What a payment looks like to its own endpoints; amounts stay decimal until the wire layer turns them into strings.</summary>
+/// <summary>The two kinds of row the payment list holds; a client reads a row without a kind (an old replayed answer) as a payment.</summary>
+internal static class PaymentKinds
+{
+    public const string Payment = "payment";
+
+    public const string Refund = "refund";
+}
+
+/// <summary>
+/// What a payment or a refund looks like to its own endpoints; amounts stay decimal until the wire layer turns them into strings. A
+/// refund carries its refund date in <see cref="PaymentDate"/> and a NEGATIVE amount, so a reader that adds the column gets the net money.
+/// An undone row names its undo in <see cref="ReversedById"/>; the undo keeps the kind, names the row in <see cref="ReversesId"/>, has the
+/// opposite sign and says why. The last three are optional because an answer stored before them is still replayed.
+/// </summary>
 internal sealed record PaymentView(
     Guid Id,
     Guid InvoiceId,
@@ -12,21 +25,50 @@ internal sealed record PaymentView(
     decimal Amount,
     string Currency,
     DateTimeOffset CreatedAt,
-    Guid? CreatedBy);
+    Guid? CreatedBy,
+    string Kind,
+    Guid? WarehouseId,
+    Guid? ReversesId = null,
+    Guid? ReversedById = null,
+    string? Reason = null);
 
-/// <summary>The body of a payment: which invoice, when, how, and how much.</summary>
-internal sealed record PaymentInput(Guid InvoiceId, DateOnly PaymentDate, string Method, decimal Amount);
+/// <summary>The body of a payment: which invoice, when, how, how much, and the till when the request names one.</summary>
+internal sealed record PaymentInput(Guid InvoiceId, DateOnly PaymentDate, string Method, decimal Amount, Guid? WarehouseId = null);
+
+/// <summary>
+/// The body of a refund. The date stays as the request sent it, because whether one may be sent at all depends on the method: cash is
+/// given back with the company's today, written by the server.
+/// </summary>
+internal sealed record RefundInput(Guid InvoiceId, string? RefundDate, string Method, decimal Amount, Guid? WarehouseId = null);
+
+/// <summary>The body of an undo, as the request sent it: the service owns the rules for the date and the reason.</summary>
+internal sealed record ReversalInput(Guid Id, string? Date, string? Reason);
 
 internal interface IPaymentsService
 {
     Task<Result<PaymentView>> RecordAsync(PaymentInput input, CancellationToken cancellationToken);
 
-    /// <summary>The payments, newest payment date first; <paramref name="from"/> and <paramref name="to"/> bound the payment date, inclusive.</summary>
+    /// <summary>Gives money back to the buyer of an invoice that owes them, up to what it owes and what was paid.</summary>
+    Task<Result<PaymentView>> RecordRefundAsync(RefundInput input, CancellationToken cancellationToken);
+
+    /// <summary>Takes a wrongly recorded payment back with a second row, unless money was given back that would then have no cover.</summary>
+    Task<Result<PaymentView>> ReverseAsync(ReversalInput input, CancellationToken cancellationToken);
+
+    /// <summary>Takes a wrongly recorded refund back with a second row; the buyer is owed the money again.</summary>
+    Task<Result<PaymentView>> ReverseRefundAsync(ReversalInput input, CancellationToken cancellationToken);
+
+    /// <summary>The payments and refunds, newest date first; <paramref name="from"/> and <paramref name="to"/> bound that date, inclusive.</summary>
     Task<Result<IReadOnlyList<PaymentView>>> ListAsync(
         Guid? invoiceId,
         CancellationToken cancellationToken,
         DateOnly? from = null,
         DateOnly? to = null);
+
+    /// <summary>
+    /// The money recorded for one date (yyyy-MM-dd, the company's today when null), of one till or, without
+    /// <paramref name="warehouseId"/>, of the whole company.
+    /// </summary>
+    Task<Result<DayTotals>> DayTotalsAsync(string? date, Guid? warehouseId, CancellationToken cancellationToken);
 
     Task<Result<ReceivableInfo>> ReceivableAsync(Guid invoiceId, CancellationToken cancellationToken);
 }

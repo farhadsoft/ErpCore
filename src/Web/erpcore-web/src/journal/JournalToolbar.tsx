@@ -20,6 +20,7 @@ export type JournalActions = {
   open?: JournalAction
   post?: JournalAction
   markDeleted?: JournalAction
+  reverse?: JournalAction
   print?: JournalAction
 }
 
@@ -31,6 +32,7 @@ const ORDER: ReadonlyArray<readonly [ActionName, MessageKey]> = [
   ['open', 'journal.action.open'],
   ['post', 'journal.action.post'],
   ['markDeleted', 'journal.action.markDeleted'],
+  ['reverse', 'journal.action.reverse'],
   ['print', 'journal.action.print'],
 ]
 

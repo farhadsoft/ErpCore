@@ -13,7 +13,7 @@ Every endpoint, permission, request/response field and error code was **read fro
 - **Tenant isolation (RLS):** every request sees only the rows of the token's/cookie's company. A foreign id answers `404` (it does not confirm existence).
 - **Amounts and quantities:** every money and quantity field is a **decimal string** in JSON (`"100.00"`), never a JSON number. Sending a number is refused with `400`: sales answers `sales.amount_format`; payments and inventory refuse the body before any error code is assigned. Dates are `yyyy-MM-dd`.
 - **Error format:** RFC 7807 Problem Details; the machine-readable code travels in the `code` extension, field errors in `errors`.
-- **Repeatability:** the `Idempotency-Key` header is wired on **exactly 11 `POST` routes** once opening stock (parts 1 and 2) is merged; 9 on `main` before (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`, `POST /api/inventory/opening-stock`, `POST /api/inventory/opening-stock/{id}/cancel`. A repeat with the same key replays the first answer with `Idempotent-Replay: true` for 24 hours. Other `POST` routes (such as `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) do not attach this filter.
+- **Repeatability:** the `Idempotency-Key` header is wired on **exactly 14 `POST` routes** on `main` (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/payments/payments/{id}/reverse`, `POST /api/payments/refunds`, `POST /api/payments/refunds/{id}/reverse`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`, `POST /api/inventory/opening-stock`, `POST /api/inventory/opening-stock/{id}/cancel`. A repeat with the same key replays the first answer with `Idempotent-Replay: true` for 24 hours. Other `POST` routes (such as `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) do not attach this filter.
 - **Numbering:** document numbers come only from the **Numbering** module (gapless series); a number is never derived from an ID. Numbering has no separate HTTP endpoint — it is called internally during posting (`NumberSeriesServiceTests`).
 
 ---
@@ -44,7 +44,7 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 | `GET /api/sales/price-lists` | `sales.write` | — | `200` `[{id, name, isDefault, currency}]` | Lists the price lists a sales document may use, the default first. The cost list (Maya) is never one of them |
 | `GET /api/sales/price-lists/{id}/prices` | `sales.write` | — (`on` required, `yyyy-MM-dd`; `productId` repeated, 1–100 times) | `200` `{currency, prices: [{productId, unitPrice, validFrom}]}` | The price of each product on that date: the latest `validFrom` not after `on`. A product without a price is left out |
 
-**Roles:** `sales.read` — Admin, Accountant, Sales. `sales.write`/`sales.post`/`sales.send` — Admin, Accountant, Sales. `sales.credit` and `sales.credit_price` (lowering a price with no goods back) — Admin, Accountant only (not in the Sales role).
+**Roles:** `sales.read` — Admin, Accountant, Sales. `sales.write`/`sales.post`/`sales.send` — Admin, Accountant, Sales. `sales.credit` — Admin, Accountant, Sales. `sales.credit_price` (lowering a price with no goods back) — Admin, Accountant only (not in the Sales role).
 
 ### Request bodies (fields)
 
@@ -92,26 +92,34 @@ Source: `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/PaymentsEndpoin
 | Method + path | Permission | Request body | Success response | Result |
 |---|---|---|---|---|
 | `POST /api/payments/payments` | `payments.write` | `PaymentBody` | `201` payment object | Records a payment against a posted invoice |
+| `POST /api/payments/refunds` | `payments.refund` | `RefundBody`, `Idempotency-Key` header required | `201` refund object | Gives back what the buyer is owed after a credit note, never more |
+| `POST /api/payments/payments/{id}/reverse` | `payments.reverse` | `PaymentReversalBody` | `201` payment object | Undoes a payment recorded by mistake: a second row with the opposite amount; the payment itself stays |
+| `POST /api/payments/refunds/{id}/reverse` | `payments.reverse` | `PaymentReversalBody`, `Idempotency-Key` header required | `201` refund object | Undoes a refund recorded by mistake: a second row with the opposite amount; the refund itself stays |
 | `GET /api/payments/payments` | `payments.read` | — (`invoiceId`, `from`, `to` query, all optional) | `200` payment array | The company's (or one invoice's) payments, newest first |
+| `GET /api/payments/day-totals` | `payments.read` | — (`date`, `warehouseId` query, both optional) | `200` day total object | The money recorded for one date, by method, by person and till, and row by row |
 | `GET /api/payments/receivables/{invoiceId}` | `payments.read` | — | `200` receivable object | Reads what one invoice still owes |
 
-**Roles:** `payments.read` — Admin, Accountant, Sales. `payments.write` — Admin, Accountant (not in the Sales role).
+**Roles:** `payments.read` — Admin, Accountant, Sales. `payments.write` and `payments.refund` — Admin, Accountant, Sales. `payments.reverse` — Admin, Accountant.
 
 ### Request / response
 
-- **`PaymentBody`**: `invoiceId` (Guid, required), `paymentDate` (string `yyyy-MM-dd`, required), `method` (string, required), `amount` (decimal string, required).
-- **Payment response**: `id`, `invoiceId`, `paymentDate`, `method`, `amount`, `currency`, `createdAt`, `createdBy`.
-- **Receivable response** (`receivables`): `invoiceId`, `gross`, `credited`, `paid`, `outstanding`, `currency` — all decimal strings.
+- **`PaymentBody`**: `invoiceId` (Guid, required), `paymentDate` (string `yyyy-MM-dd`, required), `method` (string, required), `amount` (decimal string, required), `warehouseId` (Guid, optional: the till, for `cash` and `card` only). `method` is `cash`, `card` or `bank`.
+- **`RefundBody`**: `invoiceId`, `method`, `amount` as above, `refundDate` (required for `card` and `bank`, not allowed for `cash`), `warehouseId` (optional).
+- **`PaymentReversalBody`**: `date` (`yyyy-MM-dd`, required; not before the date of the payment or refund it takes back, and not after the company's today, or after that row's own date when it is later), `reason` (required, 1–500 characters on one line, stored trimmed).
+- **Payment response**: `id`, `invoiceId`, `paymentDate`, `method`, `amount`, `currency`, `createdAt`, `createdBy`, `kind` (`payment` or `refund`; a refund's `amount` is negative), `warehouseId`, `reversesId` (on an undo: the payment or refund it takes back; its `kind` is the same and its `amount` the opposite), `reversedById` (on a payment or refund: its undo), `reason` (of the undo).
+- **Receivable response** (`receivables`): `invoiceId`, `gross`, `credited`, `paid`, `outstanding`, `currency`, `refundable`, `latestDocumentDate` — the amounts are decimal strings.
+- **Day total response** (`day-totals`): `date`, `currency`; `cash`, `card` and `bank`, each `{in, back, undone: {count, amount}, result}` with `result` = `in` − `back` + `undone.amount`; `people` (one entry per `createdBy` and `warehouseId` with the same three); `rows` of that date and `otherDate` (entered during that day, dated another; in no total), each `{kind, id, invoiceId, warehouseId, date, method, amount, createdAt, createdBy, reversesId}`. An undo is in `undone` on its own date, never in `in` or `back`. Without `date` it is the company's today; a date that is unreadable or outside 2000–2100 is `400 payments.date_invalid`. A `warehouseId` keeps the rows of that till; rows without a till show only without it.
 
 ### Error codes (PaymentsProblems)
 
-- `404`: `payments.invoice_not_found`.
-- `409`: `payments.exceeds_outstanding` (the payment is more than the remaining debt).
-- `400`: `payments.date_future` (a date after the company's today), `payments.amount_format`, etc.
+- `404`: `payments.invoice_not_found`, `payments.payment_not_found`, `payments.refund_not_found`.
+- `409`: `payments.reverse_date_early` (the undo is dated before its record, or a payment's undo before the last undo of a refund of the invoice), `payments.exceeds_outstanding` (the payment is more than the remaining debt), `payments.already_reversed` (a payment or refund is undone once), `payments.undo_refund_first` (without this payment, more would have been given back than was paid).
+- `422`: `payments.not_reversible` (an undo cannot be undone).
+- `400`: `payments.date_future` (a date after the company's today), `payments.amount_format`, `payments.key_required`, `payments.date_invalid`, `payments.reverse_date_future`, `payments.reason_invalid`, `identity.period_closed` (a payment, a refund or an undo of either dated on or before the day the company's books are closed until; the answer has `closedUntil`), etc.
 
 ### Tests
 
-`PaymentsFlowTests`, `IdempotencyTests`, `ReceivableLockTests`, `PaymentAppendOnlyTests`.
+`PaymentsFlowTests`, `IdempotencyTests`, `ReceivableLockTests`, `PaymentAppendOnlyTests`, `RefundTests`, `PaymentUndoTests`, `PaymentUndoDatabaseTests`, `RefundUndoTests`, `RefundUndoDatabaseTests`, `DayTotalsTests`.
 
 ---
 
@@ -193,7 +201,7 @@ Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`
 | `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `offset`, `limit` query) | `200` account card | One page of the lines of one account with running balance, and the totals of the whole period (`limit` 1-500, default 100) |
 | `GET /api/ledger/entries` | `ledger.read` | — (`sourceType`, `sourceId` query) | `200` `{items}` | The entry one sales document posted, then its reversals, oldest first; `sourceType` is `sales.invoice` or `sales.credit_note`, anything else is `400` |
 | `GET /api/ledger/entries/{id}` | `ledger.read` | — | `200` entry object | Reads one journal entry |
-| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry object | Reverses an entry with a storno entry. An opening stock entry is refused (`ledger.opening_not_reversible`): cancel the document instead |
+| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry object | Reverses an entry with a storno entry. An opening stock entry is refused (`ledger.opening_not_reversible`): cancel the document instead. An entry of a payment or a refund, or of an undo of either, is refused too (`ledger.reverse_payment_instead`) |
 | `GET /api/ledger/posting-failures` | `ledger.read` | — (`unresolved` query, default true) | `200` `PostingFailureView[]` | The postings the ledger refused |
 | `POST /api/ledger/posting-failures/{id}/retry` | `ledger.manage` | — | `200` `PostingFailureView` | Re-posts after the chart was fixed |
 
@@ -213,7 +221,7 @@ Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`
 ### Error codes (LedgerProblems)
 
 - `404`: `ledger.account_unknown`, `ledger.entry_not_found`, `ledger.posting_failure_not_found`.
-- `409`: `ledger.already_reversed` (an entry is corrected once), `ledger.opening_not_reversible` (an opening stock entry; cancel the document), `ledger.code_taken`, `ledger.write_contended` (another request mapped the same account role at the same moment; try again).
+- `409`: `ledger.already_reversed` (an entry is corrected once), `ledger.opening_not_reversible` (an opening stock entry; cancel the document), `ledger.code_taken`, `ledger.write_contended` (another request mapped the same account role at the same moment; try again), `ledger.reverse_payment_instead` (the entry belongs to a payment or a refund; they are undone with `POST /api/payments/payments/{id}/reverse` and `POST /api/payments/refunds/{id}/reverse`).
 - `400`: `ledger.request_invalid`, etc.
 
 ### Tests

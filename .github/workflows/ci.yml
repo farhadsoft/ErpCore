@@ -131,6 +131,9 @@ jobs:
             done < <(grep -oE '\]\([^)#]+' "$file" 2>/dev/null | sed 's/^](//' || true)
           done < <(printf '%s\n' "$files")
           echo "Checked; $broken unresolved link(s) reported as warnings."
+      # Unlike the link check this one fails the run; pages still waiting for English pictures are listed and only warned about.
+      - name: English pages link English pictures only
+        run: scripts/check-docs-en-pictures.sh
   # .NET runs as one build and parallel test jobs on separate runners: a 2-core runner gains nothing from more processes,
   # more runners do. The test jobs download the build and compile nothing.
   dotnet-build:

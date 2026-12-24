@@ -62,7 +62,7 @@ function Shop({ onChoice, freeText }: { onChoice: (id: string, left?: boolean) =
           if (id) onChoice(id, left)
         }}
       />
-      <button type="button">Keçir</button>
+      <button type="button">Təsdiqlə</button>
     </form>
   )
 }
@@ -76,7 +76,7 @@ async function type(text: string, answered = true) {
   return field
 }
 
-const leave = () => act(() => screen.getByRole('button', { name: 'Keçir' }).focus())
+const leave = () => act(() => screen.getByRole('button', { name: 'Təsdiqlə' }).focus())
 
 describe('text typed in a reference field and not clicked in the list (GH #913)', () => {
   afterEach(cleanup)

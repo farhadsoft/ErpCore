@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { OffToolbar } from '../components/OffToolbar'
 import { SoonButton } from '../components/Soon'
@@ -19,6 +20,8 @@ type Props = {
   marked: boolean
   off: InvoiceOff
   createItems: CreateItem[]
+  /** What stands above the post button on a phone: the employee of the document (ERPCO-548). */
+  above?: ReactNode
   onPostClose: () => void
   onPost: () => void
   onSave: () => void
@@ -89,6 +92,7 @@ export function InvoiceToolbar(props: Props) {
             </>
           ) : (
             <>
+              {props.above}
               {!marked && postClose}
               {save}
             </>

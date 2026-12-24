@@ -5,6 +5,7 @@ using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Numbering.Contracts;
@@ -31,13 +32,14 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 /// A stock document (<see cref="StockDocumentService"/>) and a count also take a number here; a posting through
 /// <see cref="IStockService"/> (Sales) has neither a header nor a number of its own.
 /// </summary>
-internal sealed class StockPostingService(
+internal sealed partial class StockPostingService(
     InventoryDbContext db,
     DbContextOptions<InventoryDbContext> options,
     ITenantContext tenant,
     IClock clock,
     IProductQuery products,
     ITenantProfileQuery profiles,
+    IClosingDateLock closingDate,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     INumberSeriesService numbers) : IStockService
@@ -76,11 +78,12 @@ internal sealed class StockPostingService(
             return Result.Failure<StockPostingResult>(company.Error!);
         }
 
-        var (tenantId, currency, timeZone, closedUntil) = company.Value;
+        var (tenantId, currency, timeZone) = company.Value;
         if (transaction is not null)
         {
-            return Unnumbered(await PostOnCallerAsync(
-                posting, transaction, numbering: null, asOf: null, tenantId, currency, timeZone, closedUntil, cancellationToken));
+            // Before the posting's savepoint, whose rollback would release the row (see PostOnCallerAsync).
+            var closed = await closingDate.LockAsync(transaction, cancellationToken);
+            return Unnumbered(await PostOnCallerAsync(posting, transaction, numbering: null, asOf: null, tenantId, currency, timeZone, closed, cancellationToken));
         }
 
         if (await ValidateAsync(posting, cancellationToken) is { } invalid)
@@ -91,8 +94,9 @@ internal sealed class StockPostingService(
         await using var ownedTransaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            var closing = await closingDate.LockAsync(ownedTransaction.GetDbTransaction(), cancellationToken);
             var posted = Unnumbered(
-                await ExecuteAsync(posting, count: null, numbering: null, asOf: null, tenantId, currency, timeZone, closedUntil, cancellationToken));
+                await ExecuteAsync(posting, count: null, numbering: null, asOf: null, tenantId, currency, timeZone, closing, cancellationToken));
             if (posted.IsFailure)
             {
                 // Disposing the transaction rolls back the locks and the partially counted balances; what this attempt tracked must not
@@ -137,40 +141,45 @@ internal sealed class StockPostingService(
         CancellationToken cancellationToken)
     {
         var company = await CompanyAsync(cancellationToken);
-        return company.IsFailure
-            ? Result.Failure<PostedStock>(company.Error!)
-            : await PostOnCallerAsync(
-                posting,
-                transaction,
-                new DocumentNumbering(documentId.Value, series),
-                asOf,
-                company.Value.Tenant,
-                company.Value.Currency,
-                company.Value.TimeZone,
-                company.Value.ClosedUntil,
-                cancellationToken);
+        if (company.IsFailure)
+        {
+            return Result.Failure<PostedStock>(company.Error!);
+        }
+
+        // The first lock of the document's transaction, and before the posting's savepoint.
+        var closing = await closingDate.LockAsync(transaction, cancellationToken);
+        return await PostOnCallerAsync(
+            posting,
+            transaction,
+            new DocumentNumbering(documentId.Value, series),
+            asOf,
+            company.Value.Tenant,
+            company.Value.Currency,
+            company.Value.TimeZone,
+            closing,
+            cancellationToken);
     }
 
     /// <summary>
-    /// The company a posting runs in, its base currency, its time zone and its closed period; a posting needs them, and the user who
-    /// caused it.
+    /// The company a posting runs in, its base currency, and its time zone; a posting needs them, and the user who caused it. The closed period
+    /// is not here: each path reads it under <see cref="IClosingDateLock"/>, on the transaction it posts in.
     /// </summary>
-    private async Task<Result<(TenantId Tenant, Currency Currency, string TimeZone, DateOnly? ClosedUntil)>> CompanyAsync(CancellationToken cancellationToken)
+    internal async Task<Result<(TenantId Tenant, Currency Currency, string TimeZone)>> CompanyAsync(CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
-            return Result.Failure<(TenantId, Currency, string, DateOnly?)>(TenantRequired);
+            return Result.Failure<(TenantId, Currency, string)>(TenantRequired);
         }
 
         // A movement names the user who caused it, and the event carries them to the ledger (Q21 as amended).
         if (tenant.UserId is null)
         {
-            return Result.Failure<(TenantId, Currency, string, DateOnly?)>(ActorRequired);
+            return Result.Failure<(TenantId, Currency, string)>(ActorRequired);
         }
 
         return await profiles.GetCurrentAsync(cancellationToken) is { } profile
-            ? Result.Success((tenantId, profile.BaseCurrency, profile.TimeZone, profile.ClosedUntil))
-            : Result.Failure<(TenantId, Currency, string, DateOnly?)>(TenantRequired);
+            ? Result.Success((tenantId, profile.BaseCurrency, profile.TimeZone))
+            : Result.Failure<(TenantId, Currency, string)>(TenantRequired);
     }
 
     private static Result<StockPostingResult> Unnumbered(Result<PostedStock> posted) =>
@@ -184,11 +193,14 @@ internal sealed class StockPostingService(
     /// when the posting ends. The scope's context never learns the caller's connection or transaction, so the caller may end either one
     /// whenever it likes, and nothing a refused posting tracked outlives it. The caller's connection already carries the company.
     ///
-    /// The zero-row balance placeholders and the <c>FOR UPDATE</c> locks run before <c>SaveChanges</c>, outside EF's own savepoint, and
+    /// The statement that creates empty balances and locks them all runs before <c>SaveChanges</c>, outside EF's own savepoint, and
     /// PostgreSQL aborts the whole transaction on any failed statement. So the whole posting, validation included, runs under a savepoint
     /// of its own: a refused <see cref="Result"/>, a lock timeout, a cancellation at release, or any other in-posting fault rolls back to
     /// it, which leaves the caller's transaction usable, keeps the caller's earlier work and leaves no placeholder behind. A refusal is
     /// returned and an exception is rethrown as the original fault.
+    ///
+    /// The one statement before the savepoint is the callers' lock of the company row: a wait there that times out or is cancelled aborts
+    /// the caller's transaction. Sales, the only caller from outside, already holds that lock, so it does not wait again.
     /// </summary>
     private async Task<Result<PostedStock>> PostOnCallerAsync(
         StockPosting posting,
@@ -198,7 +210,7 @@ internal sealed class StockPostingService(
         TenantId tenantId,
         Currency currency,
         string timeZone,
-        DateOnly? closedUntil,
+        LockedClosingDate closing,
         CancellationToken cancellationToken)
     {
         var connection = transaction.Connection
@@ -216,10 +228,10 @@ internal sealed class StockPostingService(
             await joinedTransaction.CreateSavepointAsync(PostingSavepoint, CancellationToken.None);
             savepointCreated = true;
 
-            var onCaller = new StockPostingService(joined, options, tenant, clock, products, profiles, outbox, idempotency, numbers);
+            var onCaller = new StockPostingService(joined, options, tenant, clock, products, profiles, closingDate, outbox, idempotency, numbers);
             var posted = await onCaller.ValidateAsync(posting, cancellationToken) is { } invalid
                 ? Result.Failure<PostedStock>(invalid)
-                : await onCaller.ExecuteAsync(posting, count: null, numbering, asOf, tenantId, currency, timeZone, closedUntil, cancellationToken);
+                : await onCaller.ExecuteAsync(posting, count: null, numbering, asOf, tenantId, currency, timeZone, closing, cancellationToken);
 
             if (posted.IsFailure)
             {
@@ -271,7 +283,7 @@ internal sealed class StockPostingService(
         StockCount count,
         Currency currency,
         string timeZone,
-        DateOnly? closedUntil,
+        LockedClosingDate closing,
         CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -298,7 +310,7 @@ internal sealed class StockPostingService(
             [],
             $"inventory:count:{count.Id.Value}");
         var numbering = new DocumentNumbering(DocumentId: null, StockDocumentSeries.Count);
-        return await ExecuteAsync(posting, count, numbering, asOf: null, tenantId, currency, timeZone, closedUntil, cancellationToken);
+        return await ExecuteAsync(posting, count, numbering, asOf: null, tenantId, currency, timeZone, closing, cancellationToken);
     }
 
     /// <summary>
@@ -308,7 +320,10 @@ internal sealed class StockPostingService(
     /// any of the products has moved in the warehouse since.
     /// The movements carry no source key, so nothing a caller posted earlier can stand in the way. Nothing is saved here.
     /// </summary>
-    internal async Task<Result<StockPostingResult>> ReverseOpeningAsync(StockDocument document, CancellationToken cancellationToken)
+    internal async Task<Result<StockPostingResult>> ReverseOpeningAsync(
+        StockDocument document,
+        LockedClosingDate closing,
+        CancellationToken cancellationToken)
     {
         var company = await CompanyAsync(cancellationToken);
         if (company.IsFailure)
@@ -321,11 +336,11 @@ internal sealed class StockPostingService(
             throw new InvalidOperationException("Opening stock is cancelled inside the caller's transaction.");
         }
 
-        var (tenantId, currency, _, closedUntil) = company.Value;
+        var (tenantId, currency, _) = company.Value;
 
         // The cancel writes its movements and journal entries on the document's date (GH #786), so a document dated in the closed
         // period stays as it is.
-        if (ClosedPeriod.Refusal(document.DocumentDate, closedUntil) is { } closed)
+        if (ClosedPeriod.Refusal(document.DocumentDate, closing) is { } closed)
         {
             return Result.Failure<StockPostingResult>(closed);
         }
@@ -413,7 +428,7 @@ internal sealed class StockPostingService(
         TenantId tenantId,
         Currency currency,
         string timeZone,
-        DateOnly? closedUntil,
+        LockedClosingDate closing,
         CancellationToken cancellationToken)
     {
         if (posting.SourceKey is { } sourceKey)
@@ -479,7 +494,7 @@ internal sealed class StockPostingService(
 
         // Every posting and count by its document date (GH #786), chosen or not: after a change of time zone today can be a closed day.
         var field = asOf is not null ? "/asOf" : posting.DocumentDate is not null ? "/documentDate" : null;
-        if (ClosedPeriod.Refusal(documentDate, closedUntil, field) is { } closed)
+        if (ClosedPeriod.Refusal(documentDate, closing, field) is { } closed)
         {
             return Result.Failure<PostedStock>(closed);
         }
@@ -848,7 +863,11 @@ internal sealed class StockPostingService(
                 return Invalid("A quantity is greater than zero.", $"/lines/{index}/quantity");
             }
 
-            if (posting.Kind == StockMovementKinds.Receipt && line.UnitCost is null or < 0)
+            // A sales return comes back at the cost its invoice issued it at, which is negative below a negative average. Only Sales can
+            // use this key: the public routes refuse 'sales:'. Every other receipt needs a cost that is not negative.
+            if (posting.Kind == StockMovementKinds.Receipt
+                && (line.UnitCost is null
+                    || (line.UnitCost < 0 && posting.SourceKey?.StartsWith(MovementSources.SalesReturnKeyPrefix, StringComparison.Ordinal) != true)))
             {
                 return Invalid("A receipt needs a unit cost that is not negative.", $"/lines/{index}/unitCost");
             }
@@ -972,6 +991,7 @@ internal sealed class StockPostingService(
         var fields = new Dictionary<string, IReadOnlyList<string>>();
         var named = new List<Dictionary<string, object?>>();
         var labels = new List<string>();
+        var known = await products.GetManyAsync(moved, cancellationToken);
         foreach (var (productId, index) in lineProducts.Select((productId, index) => (productId, index)))
         {
             if (!moved.Contains(productId))
@@ -979,7 +999,7 @@ internal sealed class StockPostingService(
                 continue;
             }
 
-            var product = await products.GetAsync(productId, cancellationToken);
+            var product = known.GetValueOrDefault(productId);
             var label = product is null ? "this product" : $"{product.Code} {product.Name}";
             labels.Add(label);
             fields[$"/lines/{index}/productId"] = [$"{label} {perLine}"];
@@ -1018,29 +1038,37 @@ internal sealed class StockPostingService(
     }
 
     /// <summary>
-    /// A zero-row placeholder, then the row lock. The placeholder makes the product known in the warehouse without a second write path;
-    /// the <c>FOR UPDATE</c> holds the balance until this transaction ends, which is what makes the average and the negative-stock check
-    /// safe under two concurrent issues.
+    /// Creates the balances that are not there yet, with nothing in them, and locks all of them until this transaction ends, which is what
+    /// makes the average and the negative-stock check safe under two concurrent issues. One statement does both, pair by pair in the order
+    /// given: two postings that share products then wait for each other instead of deadlocking. A conflicting row is locked although
+    /// <c>WHERE false</c> keeps it as it is. The pairs must be distinct: PostgreSQL refuses to touch a row twice in one statement. The read comes after it, so it sees what the postings it waited for have committed.
     /// </summary>
     private async Task<Dictionary<(Guid Warehouse, Guid Product), StockBalance>> LockAsync(
         IReadOnlyList<(Guid Warehouse, Guid Product)> pairs,
         TenantId tenantId,
         CancellationToken cancellationToken)
     {
-        var balances = new Dictionary<(Guid Warehouse, Guid Product), StockBalance>(pairs.Count);
-        foreach (var (warehouse, product) in pairs)
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO inventory.stock_balances (id, tenant_id, warehouse_id, product_id, quantity, total_cost, last_unit_cost) VALUES ({Guid.CreateVersion7()}, {tenantId.Value}, {warehouse}, {product}, 0, 0, 0) ON CONFLICT (tenant_id, warehouse_id, product_id) DO NOTHING",
-                cancellationToken);
+        Guid[] ids = [.. pairs.Select(_ => Guid.CreateVersion7())];
+        Guid[] warehouses = [.. pairs.Select(pair => pair.Warehouse)];
+        Guid[] productIds = [.. pairs.Select(pair => pair.Product)];
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO inventory.stock_balances (id, tenant_id, warehouse_id, product_id, quantity, total_cost, last_unit_cost)
+            SELECT pair.id, {tenantId.Value}, pair.warehouse_id, pair.product_id, 0, 0, 0
+              FROM unnest({ids}, {warehouses}, {productIds}) WITH ORDINALITY AS pair (id, warehouse_id, product_id, place)
+             ORDER BY pair.place
+            ON CONFLICT (tenant_id, warehouse_id, product_id) DO UPDATE SET quantity = stock_balances.quantity WHERE false
+            """,
+            cancellationToken);
 
-            var balance = await db.Balances
-                .FromSql($"SELECT * FROM inventory.stock_balances WHERE warehouse_id = {warehouse} AND product_id = {product} FOR UPDATE")
-                .SingleAsync(cancellationToken);
-            balances[(warehouse, product)] = balance;
-        }
-
-        return balances;
+        var balances = await db.Balances
+            .FromSql(
+                $"""
+                SELECT * FROM inventory.stock_balances
+                 WHERE (warehouse_id, product_id) IN (SELECT * FROM unnest({warehouses}, {productIds}))
+                """)
+            .ToListAsync(cancellationToken);
+        return balances.ToDictionary(balance => (balance.WarehouseId.Value, balance.ProductId));
     }
 
     /// <summary>The negative-stock rule: refused when the issue would take the balance below zero, unless the company allows it.</summary>

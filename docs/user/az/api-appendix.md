@@ -2,7 +2,7 @@
 
 ## Məqsəd
 
-Bu səhifə [not-yet-on-screen.md](not-yet-on-screen.md) siyahısındakı, **bu gün yalnız API ilə işləyən** funksiyaların endpoint təfərrüatıdır: fakturanın göndərilməsi, sifarişin silinməsi, jurnal yazılışı üzrə əks yazılış, rədd edilmiş keçirmənin təkrarı, keçirmə rollarının hesablara bağlanması, üzvün sessiyalarının bitirilməsi, ştrixkodlar, məhsul və müştərilərin fayldan yüklənməsi, auditdən məlumat silinməsi və MCP. Bu funksiyaların SPA-da ekranı yoxdur; kliklənə bilən səhifələr deyil, HTTP sorğuları ilə işləyirlər. Aşağıdakı bəzi bölmələr artıq ekranı olan funksiyanın API-sini təsvir edir ([anbar](stocktaking.md), [tənzimləmələr](settings.md), [satış sənədləri](sales-documents.md), [hesabatlar](reports.md), [hesablar planı](chart-of-accounts.md), [audit jurnalı](audit-log.md), [axtarış](navigation.md), siyahıların yüklənməsi). Funksiyaların hazırkı vəziyyəti: [status.md](../../status.md).
+Bu səhifə [not-yet-on-screen.md](not-yet-on-screen.md) siyahısındakı, **bu gün yalnız API ilə işləyən** funksiyaların endpoint təfərrüatıdır: qaimənin göndərilməsi, sifarişin silinməsi, jurnal yazılışı üzrə əks yazılış, jurnala yazılmayan əməliyyatın təkrarı, yazılış rollarının hesablara bağlanması, üzvün sessiyalarının bitirilməsi, ştrixkodlar, məhsul və müştərilərin fayldan yüklənməsi, auditdən məlumat silinməsi və MCP. Bu funksiyaların SPA-da ekranı yoxdur; kliklənə bilən səhifələr deyil, HTTP sorğuları ilə işləyirlər. Aşağıdakı bəzi bölmələr artıq ekranı olan funksiyanın API-sini təsvir edir ([anbar](stocktaking.md), [tənzimləmələr](settings.md), [satış sənədləri](sales-documents.md), [hesabatlar](reports.md), [hesablar planı](chart-of-accounts.md), [audit jurnalı](audit-log.md), [axtarış](navigation.md), siyahıların yüklənməsi). Funksiyaların hazırkı vəziyyəti: [status.md](../../status.md).
 
 Bütün endpoint-lər, icazələr, sorğu/cavab sahələri və xəta kodları **mənbə kodundan oxunub** (`src/Modules/*/Endpoints/*.cs`); heç nə uydurulmayıb. Nümunə payload-lardakı şirkət, şəxs, GUID və məbləğlər uydurmadır; heç bir token və ya sirr göstərilmir.
 
@@ -13,12 +13,12 @@ Bütün endpoint-lər, icazələr, sorğu/cavab sahələri və xəta kodları **
 - **Kirələrin izolyasiyası (RLS):** hər sorğu yalnız tokenin/cookie-nin şirkətinin sətirlərini görür. Başqa şirkətin ID-si `404` qaytarır (mövcudluğunu təsdiqləmir).
 - **Məbləğ və miqdar:** bütün pul və miqdar sahələri JSON-da **onluq kəsr sətri**dir (`"100.00"`), JSON rəqəmi deyil. Rəqəm göndərilsə sorğu `400` ilə rədd edilir: satışda kod `sales.amount_format`-dır; ödənişlərdə və anbarda gövdə xəta kodu təyin edilməzdən əvvəl rədd edilir. Tarixlər `yyyy-MM-dd`.
 - **Xəta formatı:** RFC 7807 Problem Details; maşınla oxunan kod `code` genişlənməsində, sahə xətaları `errors`-də.
-- **Təkrarlanabilirlik:** `Idempotency-Key` header-i `main`-də dəqiq **11 `POST` marşrutunda** dəstəklənir (ilkin qalıq, 1-ci və 2-ci hissə birləşdirildikdən sonra; ondan əvvəl `main`-də 9) (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`, `POST /api/inventory/opening-stock`, `POST /api/inventory/opening-stock/{id}/cancel`. Eyni açarla təkrar sorğu ilk cavabı `Idempotent-Replay: true` header-i ilə 24 saat ərzində qaytarır. Digər `POST` marşrutları (məsələn `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) bu filtri qoşmur.
-- **Nömrələmə:** sənəd nömrələri yalnız **Numbering** modulundan gəlir (boşluqsuz seriyalar); nömrə heç vaxt ID-dən törədilmir. Numbering-in ayrıca HTTP endpoint-i yoxdur — keçirmə zamanı daxili çağırılır (`NumberSeriesServiceTests`).
+- **Təkrarlanabilirlik:** `Idempotency-Key` header-i `main`-də dəqiq **14 `POST` marşrutunda** dəstəklənir (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/payments/payments/{id}/reverse`, `POST /api/payments/refunds`, `POST /api/payments/refunds/{id}/reverse`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`, `POST /api/inventory/opening-stock`, `POST /api/inventory/opening-stock/{id}/cancel`. Eyni açarla təkrar sorğu ilk cavabı `Idempotent-Replay: true` header-i ilə 24 saat ərzində qaytarır. Digər `POST` marşrutları (məsələn `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) bu filtri qoşmur.
+- **Nömrələmə:** sənəd nömrələri yalnız **Numbering** modulundan gəlir (boşluqsuz seriyalar); nömrə heç vaxt ID-dən törədilmir. Numbering-in ayrıca HTTP endpoint-i yoxdur — təsdiqləmə zamanı daxili çağırılır (`NumberSeriesServiceTests`).
 
 ---
 
-## 1. Satış sifarişləri və fakturalar (`/api/sales`)
+## 1. Satış sifarişləri və qaimələr (`/api/sales`)
 
 Mənbə: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `SalesWire.cs`, `SalesProblems.cs`. Bütün məbləğ/miqdar sahələri onluq sətrdir.
 
@@ -31,51 +31,51 @@ Mənbə: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, 
 | `POST /api/sales/orders` | `sales.write` | `OrderBody` | `201` `OrderResponse` | Qaralama sifariş yaradır |
 | `PUT /api/sales/orders/{id}` | `sales.write` | `OrderBody` | `200` `OrderResponse` | Qaralama sifarişi dəyişir |
 | `DELETE /api/sales/orders/{id}` | `sales.write` | — | `204` | Qaralama sifarişi silir |
-| `POST /api/sales/orders/{id}/invoice` | `sales.write` | `InvoiceOrderBody` | `201` `InvoiceResponse` | Sifarişi qaralama fakturaya çevirir |
-| `GET /api/sales/invoices` | `sales.read` | — (`kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId`, `correctsInvoiceId`, `limit`, `cursor`) | `200` `InvoiceResponse[]` | Faktura və kredit-notları yenidən köhnəyə siyahılayır; `cursor` "bu ID-dən köhnə" deməkdir |
-| `GET /api/sales/invoices/{id}` | `sales.read` | — | `200` `InvoiceResponse` | Bir faktura/kredit-not oxuyur |
-| `GET /api/sales/invoices/{id}/pdf` | `sales.read` | — | `200` `application/pdf` (fayl) | Keçirilmiş sənədin PDF-ini yükləyir |
-| `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Qaralamanı `QARALAMA` su nişanı ilə, nömrəsiz PDF kimi göstərir; keçirilmiş sənəd `409` qaytarır, saxlanandan sonra ƏDV statusu dəyişmiş faktura qaralaması da (`sales.vat_status_changed`: açıb yenidən saxlayın) |
-| `POST /api/sales/invoices` | `sales.write` | `InvoiceBody` | `201` `InvoiceResponse` | Qaralama faktura yaradır |
-| `PUT /api/sales/invoices/{id}` | `sales.write` | `InvoiceBody` | `200` `InvoiceResponse` | Qaralama fakturanı dəyişir |
-| `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` (+ `kind: "price"` üçün `sales.credit_price`) | `CreditNoteBody` | `201` `InvoiceResponse` | Keçirilmiş faktura üçün kredit-not yaradır (mal qaytarması və ya qiymət dəyişikliyi) |
-| `POST /api/sales/invoices/{id}/send` | `sales.send` | boş və ya `{}` (`to` qadağandır) | `202 Accepted` | Keçirilmiş sənədi alıcıya e-poçtla göndərir |
+| `POST /api/sales/orders/{id}/invoice` | `sales.write` | `InvoiceOrderBody` | `201` `InvoiceResponse` | Sifarişi qaralama qaiməyə çevirir |
+| `GET /api/sales/invoices` | `sales.read` | — (`kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId`, `correctsInvoiceId`, `limit`, `cursor`) | `200` `InvoiceResponse[]` | Qaimə və kredit-notları yenidən köhnəyə siyahılayır; `cursor` "bu ID-dən köhnə" deməkdir |
+| `GET /api/sales/invoices/{id}` | `sales.read` | — | `200` `InvoiceResponse` | Bir qaimə/kredit-not oxuyur |
+| `GET /api/sales/invoices/{id}/pdf` | `sales.read` | — | `200` `application/pdf` (fayl) | Təsdiqlənmiş sənədin PDF-ini yükləyir |
+| `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Qaralamanı `QARALAMA` su nişanı ilə, nömrəsiz PDF kimi göstərir; təsdiqlənmiş sənəd `409` qaytarır, saxlanandan sonra ƏDV statusu dəyişmiş qaimə qaralaması da (`sales.vat_status_changed`: açıb yenidən saxlayın) |
+| `POST /api/sales/invoices` | `sales.write` | `InvoiceBody` | `201` `InvoiceResponse` | Qaralama qaimə yaradır |
+| `PUT /api/sales/invoices/{id}` | `sales.write` | `InvoiceBody` | `200` `InvoiceResponse` | Qaralama qaiməni dəyişir |
+| `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` (+ `kind: "price"` üçün `sales.credit_price`) | `CreditNoteBody` | `201` `InvoiceResponse` | Təsdiqlənmiş qaimə üçün kredit-not yaradır (mal qaytarması və ya qiymət dəyişikliyi) |
+| `POST /api/sales/invoices/{id}/send` | `sales.send` | boş və ya `{}` (`to` qadağandır) | `202 Accepted` | Təsdiqlənmiş sənədi alıcıya e-poçtla göndərir |
 | `POST /api/sales/invoices/{id}/post` | `sales.post` (+ kredit-not üçün `sales.credit`, qiymət kredit-notu üçün həm də `sales.credit_price`) | opsional `{employeeId?}` | `200` `InvoiceResponse` | Sənədi nömrələyir, anbarı hərəkət etdirir, ledger hadisəsi yayınlayır |
 | `GET /api/sales/price-lists` | `sales.write` | — | `200` `[{id, name, isDefault, currency}]` | Satış sənədində istifadə oluna bilən qiymət siyahılarını göstərir, əvvəl əsas siyahı. Maya dəyəri siyahısı (Maya) heç vaxt bura düşmür |
 | `GET /api/sales/price-lists/{id}/prices` | `sales.write` | — (`on` məcburi, `yyyy-MM-dd`; `productId` təkrarlanır, 1–100 dəfə) | `200` `{currency, prices: [{productId, unitPrice, validFrom}]}` | Hər məhsulun həmin tarixdəki qiyməti: `on` tarixindən gec olmayan ən son `validFrom`. Qiyməti olmayan məhsul cavabda olmur |
 
-**Rollar:** `sales.read` — Administrator, Mühasib, Satış. `sales.write`/`sales.post`/`sales.send` — Administrator, Mühasib, Satış. `sales.credit` və `sales.credit_price` (mal qaytarılmadan qiymətin azaldılması) — yalnız Administrator, Mühasib (Satış rolunda yoxdur).
+**Rollar:** `sales.read` — Administrator, Mühasib, Satış. `sales.write`/`sales.post`/`sales.send` — Administrator, Mühasib, Satış. `sales.credit` — Administrator, Mühasib, Satış. `sales.credit_price` (mal qaytarılmadan qiymətin azaldılması) — yalnız Administrator, Mühasib (Satış rolunda yoxdur).
 
 ### Sorğu gövdələri (sahələr)
 
 - **`OrderBody`**: `customerId` (Guid, məcburi), `orderDate` (string `yyyy-MM-dd`, məcburi), `lines[]` (məcburi), `version` (int, opsional — optimistic concurrency), `warehouseId` (Guid, opsional), `comment` (string, opsional), `priceListId` (Guid, opsional); `PUT`-də göndərilməyən sahə silinir.
   - **`OrderLineBody`**: `productId` (Guid), `quantity` (onluq sətr), `unitPrice` (onluq sətr), `discountPercent` (onluq sətr, opsional).
-- **`InvoiceOrderBody`**: `issueDate` (string, məcburi), `saleDate` (string, opsional), `warehouseId` (Guid, opsional; göndərilməsə faktura sifarişin anbarını götürür).
+- **`InvoiceOrderBody`**: `issueDate` (string, məcburi), `saleDate` (string, opsional), `warehouseId` (Guid, opsional; göndərilməsə qaimə sifarişin anbarını götürür).
 - **`InvoiceBody`**: `customerId` (Guid), `issueDate` (string, məcburi), `saleDate` (string, opsional), `warehouseId` (Guid, məcburi), `lines[]`, `exemptionBasis` (string, opsional — ƏDV azadolması), `dueDate` (string, opsional), `version` (int, opsional), `comment` (string, opsional), `priceListId` (Guid, opsional; `PUT`-də göndərilməsə silinir). Siyahı yalnız yadda saxlanılır: qiymətlər `lines[]`-dəkilərdir.
   - **`InvoiceLineBody`**: `productId`, `quantity`, `unitPrice`, `discountPercent` (onluq sətirlər).
 - **`CreditNoteBody`**: `issueDate` (string, opsional), `lines[]`.
-  - **`CreditLineBody`**: `invoiceLineId` (Guid — hansı faktura sətri), `quantity` (onluq sətr — yalnız qaytarma), `newUnitPrice` (onluq sətr — yalnız qiymət dəyişikliyi).
+  - **`CreditLineBody`**: `invoiceLineId` (Guid — hansı qaimə sətri), `quantity` (onluq sətr — yalnız qaytarma), `newUnitPrice` (onluq sətr — yalnız qiymət dəyişikliyi).
 - `CreditNoteBody`-də `kind` də var: `"return"` (susmaya görə) və ya `"price"`. Yalnız mal sətri qaytarıla bilər. Yeni qiymət cari qiymətdən aşağı olmalıdır. Kredit-not qaralaması dəyişdirilmir.
 - Kredit-not xətaları: `400` `sales.credit_kind_invalid`, `sales.credit_not_goods`, `sales.credit_price_invalid`, `sales.lines_invalid`; `409` `sales.credit_stale`, `sales.credit_zero`, `sales.credit_note_fixed`.
 
 ### Cavab gövdələri
 
-- **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, fakturalanıbsa), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`, `customerName`, `markedForDeletion`, `warehouseId`, `comment`, `createdBy`, `priceListId`, `priceListName`.
-- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, keçiriləndən sonra), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`, `customerName`, `markedForDeletion`, `creditKind`, `comment`, `createdBy`, `priceListId`, `priceListName` (kredit-notda hər ikisi boşdur), `employeeId` və `employeeName` (keçirməni edən işçi və o vaxtkı adı; qaralamada və bu sahədən əvvəl keçirilmiş sənəddə boşdur). Hər sətir: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`, `newUnitPrice`. Keçirilmiş qaimə üçün `GET /api/sales/invoices/{id}` hər sətirdə `creditableQuantity` və `currentUnitPrice` sahələrini də doldurur (yalnız keçirilmiş kredit qaimələrinə görə). Qalan hallarda, o cümlədən `…/post` cavabında, qaralamada və kredit qaiməsində, hər ikisi `null`-dur. `cost` və sətirlərin `unitCost` sahəsi `inventory.cost.read` tələb edir: bu icazə olmadan `cost` verilmir, `unitCost` isə `null` olur.
+- **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, qaimə yazılıbsa), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`, `customerName`, `markedForDeletion`, `warehouseId`, `comment`, `createdBy`, `priceListId`, `priceListName`.
+- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, təsdiqlənəndən sonra), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`, `customerName`, `markedForDeletion`, `creditKind`, `comment`, `createdBy`, `priceListId`, `priceListName` (kredit-notda hər ikisi boşdur), `employeeId` və `employeeName` (təsdiqləməni edən işçi və o vaxtkı adı; qaralamada və bu sahədən əvvəl təsdiqlənmiş sənəddə boşdur). Hər sətir: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`, `newUnitPrice`. Təsdiqlənmiş qaimə üçün `GET /api/sales/invoices/{id}` hər sətirdə `creditableQuantity` və `currentUnitPrice` sahələrini də doldurur (yalnız təsdiqlənmiş kredit qaimələrinə görə). Qalan hallarda, o cümlədən `…/post` cavabında, qaralamada və kredit qaiməsində, hər ikisi `null`-dur. `cost` və sətirlərin `unitCost` sahəsi `inventory.cost.read` tələb edir: bu icazə olmadan `cost` verilmir, `unitCost` isə `null` olur.
 
 ### Xəta kodları (SalesProblems)
 
 - `404`: `sales.order_not_found`, `sales.invoice_not_found`, `sales.price_list_not_found`.
 - `409`: `sales.invoice_posted`, `sales.order_invoiced`, `sales.order_already_invoiced`, `sales.stale_version`, `sales.write_contended`, `sales.vat_status_changed`, `sales.invoice_not_posted`, `inventory.insufficient_stock`, `inventory.already_posted`, `sales.exemption_basis_missing`, `sales.issue_date_out_of_order`, `sales.sale_date_out_of_range`, `sales.seller_tax_id_missing`, `sales.base_currency_invalid`, `sales.document_marked`, `sales.price_list_currency`.
-- `403`: `sales.credit_required` (kredit-not keçirmək üçün `sales.credit` lazımdır), `sales.credit_price_required` (qiymət kredit-notunu yaratmaq və ya keçirmək üçün `sales.credit_price` lazımdır), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (göndərmə üçün hər iki e-poçt təsdiqlənməlidir).
-- `429`: `sales.send_rate_limited` (faktura başına gündə 3 göndərmə, şirkət üzrə saatlıq limit və instance üzrə günlük limit).
+- `403`: `sales.credit_required` (kredit-not təsdiqləmək üçün `sales.credit` lazımdır), `sales.credit_price_required` (qiymət kredit-notunu yaratmaq və ya təsdiqləmək üçün `sales.credit_price` lazımdır), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (göndərmə üçün hər iki e-poçt təsdiqlənməlidir).
+- `429`: `sales.send_rate_limited` (qaimə başına gündə 3 göndərmə, şirkət üzrə saatlıq limit və instance üzrə günlük limit).
 - `400`: `sales.line_unit_stale` (qaralama saxlanandan sonra məhsulun vahidi dəyişib), `sales.request_invalid`, `sales.amount_format`, `sales.price_list_unknown`, `sales.price_lookup_invalid`, `sales.credit_note_period_closed` və s. (giriş xətası).
 - `500`: `sales.document_integrity`.
-- Göndərmədə gövdədə `to` sahəsi olsa: `sales.recipient_override_forbidden` (400) — sənəd yalnız fakturadakı alıcı ünvanına gedir.
+- Göndərmədə gövdədə `to` sahəsi olsa: `sales.recipient_override_forbidden` (400) — sənəd yalnız qaimədəki alıcı ünvanına gedir.
 
 ### PDF — Satış sənədləri ekranında Çap
 
-`GET /api/sales/invoices/{id}/pdf` keçirilmiş faktura/kredit-notun PDF-ini qaytarır (ilk yükləmə sənədi və SHA-256 hash-ını saxlayır, sonrakılar həmin baytları hash yoxlanışı ilə verir). Ekranda bu, [Satış sənədləri](sales-documents.md)ndəki **Çap** düyməsidir. Ünvanı daxil olmuş tabda birbaşa açmaq da olar. Bearer tokenli API sorğusu (`curl`) və ya sessiya cookie-li `fetch` GET də işləyir.
+`GET /api/sales/invoices/{id}/pdf` təsdiqlənmiş qaimə/kredit-notun PDF-ini qaytarır (ilk yükləmə sənədi və SHA-256 hash-ını saxlayır, sonrakılar həmin baytları hash yoxlanışı ilə verir). Ekranda bu, [Satış sənədləri](sales-documents.md)ndəki **Çap** düyməsidir. Ünvanı daxil olmuş tabda birbaşa açmaq da olar. Bearer tokenli API sorğusu (`curl`) və ya sessiya cookie-li `fetch` GET də işləyir.
 
 ### Testlər
 
@@ -91,27 +91,35 @@ Mənbə: `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/PaymentsEndpoi
 
 | Metod + yol | İcazə | Sorğu gövdəsi | Uğurlu cavab | Nəticə |
 |---|---|---|---|---|
-| `POST /api/payments/payments` | `payments.write` | `PaymentBody` | `201` ödəniş obyekti | Keçirilmiş fakturaya ödəniş qeyd edir |
-| `GET /api/payments/payments` | `payments.read` | — (`invoiceId`, `from`, `to` query, hamısı opsional) | `200` ödəniş massivi | Şirkətin (və ya bir fakturanın) ödənişləri, yenidən köhnəyə |
-| `GET /api/payments/receivables/{invoiceId}` | `payments.read` | — | `200` debitor obyekti | Bir fakturanın ödənilməli qalığını oxuyur |
+| `POST /api/payments/payments` | `payments.write` | `PaymentBody` | `201` ödəniş obyekti | Təsdiqlənmiş qaiməyə ödəniş qeyd edir |
+| `POST /api/payments/refunds` | `payments.refund` | `RefundBody`, `Idempotency-Key` başlığı məcburidir | `201` qaytarma obyekti | Kredit qaiməsindən sonra alıcıya çatası pulu qaytarır, ondan çoxunu yox |
+| `POST /api/payments/payments/{id}/reverse` | `payments.reverse` | `PaymentReversalBody` | `201` ödəniş obyekti | Səhvən qeyd edilmiş ödənişi geri alır: əks məbləğli ikinci sətir yaranır, ödənişin özü qalır |
+| `POST /api/payments/refunds/{id}/reverse` | `payments.reverse` | `PaymentReversalBody`, `Idempotency-Key` başlığı məcburidir | `201` qaytarma obyekti | Səhvən qeyd edilmiş qaytarmanı geri alır: əks məbləğli ikinci sətir yaranır, qaytarmanın özü qalır |
+| `GET /api/payments/payments` | `payments.read` | — (`invoiceId`, `from`, `to` query, hamısı opsional) | `200` ödəniş massivi | Şirkətin (və ya bir qaimənin) ödənişləri, yenidən köhnəyə |
+| `GET /api/payments/day-totals` | `payments.read` | — (`date`, `warehouseId` query, hər ikisi opsional) | `200` günün yekunu obyekti | Bir tarix üçün qeyd edilmiş pul: üsul üzrə, şəxs və kassa üzrə, sətir-sətir |
+| `GET /api/payments/receivables/{invoiceId}` | `payments.read` | — | `200` debitor obyekti | Bir qaimənin ödənilməli qalığını oxuyur |
 
-**Rollar:** `payments.read` — Administrator, Mühasib, Satış. `payments.write` — Administrator, Mühasib (Satış rolunda yoxdur).
+**Rollar:** `payments.read` — Administrator, Mühasib, Satış. `payments.write` və `payments.refund` — Administrator, Mühasib, Satış. `payments.reverse` — Administrator, Mühasib.
 
 ### Sorğu / cavab
 
-- **`PaymentBody`**: `invoiceId` (Guid, məcburi), `paymentDate` (string `yyyy-MM-dd`, məcburi), `method` (string, məcburi), `amount` (onluq sətr, məcburi).
-- **Ödəniş cavabı**: `id`, `invoiceId`, `paymentDate`, `method`, `amount`, `currency`, `createdAt`, `createdBy`.
-- **Debitor cavabı** (`receivables`): `invoiceId`, `gross`, `credited`, `paid`, `outstanding`, `currency` — hamısı onluq sətr.
+- **`PaymentBody`**: `invoiceId` (Guid, məcburi), `paymentDate` (string `yyyy-MM-dd`, məcburi), `method` (string, məcburi), `amount` (onluq sətr, məcburi), `warehouseId` (Guid, opsional: kassa, yalnız `cash` və `card` üçün). `method`: `cash`, `card` və ya `bank`.
+- **`RefundBody`**: `invoiceId`, `method`, `amount` yuxarıdakı kimi, `refundDate` (`card` və `bank` üçün məcburi, `cash` üçün olmaz), `warehouseId` (opsional).
+- **`PaymentReversalBody`**: `date` (`yyyy-MM-dd`, məcburi; geri alınan ödənişin və ya qaytarmanın tarixindən əvvəl olmaz, şirkətin bu günündən, həmin sətrin öz tarixi daha gecdirsə, o tarixdən sonra olmaz), `reason` (məcburi, bir sətirdə 1–500 simvol, kənar boşluqlar silinir).
+- **Ödəniş cavabı**: `id`, `invoiceId`, `paymentDate`, `method`, `amount`, `currency`, `createdAt`, `createdBy`, `kind` (`payment` və ya `refund`; `refund` üçün `amount` mənfidir), `warehouseId`, `reversesId` (geri alma sətrində: hansı ödənişi və ya qaytarmanı geri aldığı; `kind` eynidir, `amount` isə əks işarəlidir), `reversedById` (ödənişdə və ya qaytarmada: onu geri alan sətir), `reason` (geri almanın səbəbi).
+- **Debitor cavabı** (`receivables`): `invoiceId`, `gross`, `credited`, `paid`, `outstanding`, `currency`, `refundable`, `latestDocumentDate` — məbləğlər onluq sətrdir.
+- **Günün yekunu cavabı** (`day-totals`): `date`, `currency`; `cash`, `card` və `bank`, hər biri `{in, back, undone: {count, amount}, result}`, burada `result` = `in` − `back` + `undone.amount`; `people` (hər `createdBy` və `warehouseId` üçün bir qeyd, eyni üç üsulla); həmin tarixin sətirləri `rows` və `otherDate` (həmin gün daxil edilib, tarixi başqadır; heç bir yekuna düşmür), hər sətir `{kind, id, invoiceId, warehouseId, date, method, amount, createdAt, createdBy, reversesId}`. Geri alma öz tarixində `undone`-dadır, heç vaxt `in` və ya `back`-də deyil. `date` olmadan şirkətin bu günü götürülür; oxunmayan və ya 2000–2100 aralığından kənar tarix `400 payments.date_invalid` qaytarır. `warehouseId` yalnız həmin kassanın sətirlərini saxlayır; kassası olmayan sətirlər yalnız onsuz görünür.
 
 ### Xəta kodları (PaymentsProblems)
 
-- `404`: `payments.invoice_not_found`.
-- `409`: `payments.exceeds_outstanding` (ödəniş ödənilməli qalıqdan çoxdur).
-- `400`: `payments.date_future` (şirkətin bu gündən sonrakı tarix), `payments.amount_format` və s.
+- `404`: `payments.invoice_not_found`, `payments.payment_not_found`, `payments.refund_not_found`.
+- `409`: `payments.reverse_date_early` (geri alma öz qeydindən, ödənişin geri alınması isə həm də qaimənin son geri alınmış qaytarmasının geri alma tarixindən əvvələ yazıla bilməz), `payments.exceeds_outstanding` (ödəniş ödənilməli qalıqdan çoxdur), `payments.already_reversed` (ödəniş və ya qaytarma yalnız bir dəfə geri alınır), `payments.undo_refund_first` (bu ödəniş olmasa, alıcıya ödədiyindən çox pul qaytarılmış olar).
+- `422`: `payments.not_reversible` (geri alma özü geri alınmır).
+- `400`: `payments.date_future` (şirkətin bu gündən sonrakı tarix), `payments.amount_format`, `payments.key_required`, `payments.date_invalid`, `payments.reverse_date_future`, `payments.reason_invalid`, `identity.period_closed` (ödənişin, qaytarmanın və ya onların geri alınmasının tarixi şirkətin dövrü bağladığı günə qədərdir və ya həmin gündür; cavabda `closedUntil` var) və s.
 
 ### Testlər
 
-`PaymentsFlowTests`, `IdempotencyTests`, `ReceivableLockTests`, `PaymentAppendOnlyTests`.
+`PaymentsFlowTests`, `IdempotencyTests`, `ReceivableLockTests`, `PaymentAppendOnlyTests`, `RefundTests`, `PaymentUndoTests`, `PaymentUndoDatabaseTests`, `RefundUndoTests`, `RefundUndoDatabaseTests`, `DayTotalsTests`.
 
 ---
 
@@ -139,33 +147,33 @@ Mənbə: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEnd
 | `GET /api/inventory/settings/warehouse-code` | `inventory.read` | — | `200` `SeriesFormat` | Yeni anbarların kodu necə görünür; şirkət öz qaydasını yazana qədər `A-001`-dən başlayır |
 | `PUT /api/inventory/settings/warehouse-code` | `inventory.settings.manage` | `SeriesFormatInput` | `200` `SeriesFormat` | Bu qaydanı dəyişir; mövcud kodlar olduğu kimi qalır |
 | `GET /api/inventory/settings/warehouse-code/preview` | `inventory.read` | — | `200` `{next}` | Qayda üzrə növbəti kod; heç nəyi rezerv etmir |
-| `GET /api/inventory/documents` | `inventory.read` | — (`kind`, `warehouseId`, `from`, `to`, `limit`, `cursor` query) | `200` `{items, nextCursor}` | Keçirilmiş mədaxil, məxaric, yerdəyişmə və ilkin qalıq sənədləri (`kind=opening`): ən yeni sənəd tarixi əvvəldə; `limit` 1-200, susmaya görə 50 |
+| `GET /api/inventory/documents` | `inventory.read` | — (`kind`, `warehouseId`, `from`, `to`, `limit`, `cursor` query) | `200` `{items, nextCursor}` | Təsdiqlənmiş mədaxil, məxaric, yerdəyişmə və ilkin qalıq sənədləri (`kind=opening`): ən yeni sənəd tarixi əvvəldə; `limit` 1-200, susmaya görə 50 |
 | `GET /api/inventory/documents/{id}` | `inventory.read` | — | `200` document with `lines` | Bir mədaxil, məxaric, yerdəyişmə və ya ilkin qalıq sənədi: sətirləri, miqdarları və maya dəyəri ilə |
 | `GET /api/inventory/counts` | `inventory.read` | — (`status`, `warehouseId`, `from`, `to`, `limit`, `cursor` query) | `200` `CountSummaryResponse[]` | Saymaların siyahısı, ən yenisi əvvəldə (`limit` olmadan ən çox 500). `limit` (1-500) verildikdə səhifələnir: cavabın `Next-Cursor` başlığı. |
 | `GET /api/inventory/counts/{id}` | `inventory.read` | — | `200` `CountResponse` | Bir sayma, sətirləri və fərqləri ilə |
 | `POST /api/inventory/counts` | `inventory.write` | `CountBody` | `201` `CountResponse` | Sayma başlayır |
 | `PUT /api/inventory/counts/{id}/lines` | `inventory.write` | `CountLineBody[]` | `200` `CountResponse` | Qaralama saymanın sətirlərini əvəz edir |
-| `POST /api/inventory/counts/{id}/post` | `inventory.write` | opsional `{employeeId?}` | `200` `CountResponse` | İnventarizasiyanı keçirir (hər sıfırdan fərqli fərq üçün bir `count_adjustment`); xidmət məhsulu olan sətir `400 inventory.product_not_stocked` qaytarır və heç nə keçirilmir |
+| `POST /api/inventory/counts/{id}/post` | `inventory.write` | opsional `{employeeId?}` | `200` `CountResponse` | İnventarizasiyanı təsdiqləyir (hər sıfırdan fərqli fərq üçün bir `count_adjustment`); xidmət məhsulu olan sətir `400 inventory.product_not_stocked` qaytarır və heç nə təsdiqlənmir |
 
 **Rollar:** `inventory.opening` — yalnız Administrator. `inventory.read` — Administrator, Mühasib, Satış, Anbar. `inventory.write` — Administrator, Anbar (Mühasib/Satışda yoxdur). `inventory.settings.manage` — Administrator, Mühasib. `inventory.cost.read` — Administrator, Mühasib, Anbar (maya dəyərini görmək). Bu icazə olmadan aşağıdakı anbar cavablarında `unitCost`, `totalCost`, `averageCost` və `hasZeroCost` sahələri verilmir, `warnings` boş olur və hərəkətlərin ixracında `Unit cost`, `Total cost`, `Currency` sütunları olmur.
 
 ### Sorğu / cavab
 
 - **`WarehouseInput`**: `code` (string), `name` (string), `isActive` (bool). **`WarehouseDto`**: `id`, `code`, `name`, `isActive`, `version`.
-- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, yalnız transfer), `lines[]`, `documentDate` (`yyyy-MM-dd`, opsional, yalnız receipt üçün: verilməsə, bu gün), `sourceKey` (string, opsional — təkrar keçirmənin qarşısını alır), `employeeId` (Guid?, opsional — işi görən işçi; verilməsə daxil olmuş istifadəçinin öz işçi qeydi götürülür).
+- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, yalnız transfer), `lines[]`, `documentDate` (`yyyy-MM-dd`, opsional, yalnız receipt üçün: verilməsə, bu gün), `sourceKey` (string, opsional — təkrar təsdiqləmənin qarşısını alır), `employeeId` (Guid?, opsional — işi görən işçi; verilməsə daxil olmuş istifadəçinin öz işçi qeydi götürülür).
   - **`PostingLineBody`**: `productId` (Guid), `quantity` (onluq sətr), `unitCost` (onluq sətr, opsional — receipt üçün lazımdır).
 - **`OpeningStockBody`**: `warehouseId` (Guid), `asOf` (`yyyy-MM-dd`, məcburi, 2000-01-01-dən şirkətin bugünkü tarixinə qədər), `lines[]` (`unitCost` məcburi, hər ikisi sıfırdan böyük, 4 onluqdan çox olmaz, məhsul bir dəfə, ən çox 500 sətr), `sourceKey` (opsional), `employeeId` (Guid?, opsional). Ləğv edilmiş sənəddə `cancelledAt`, `cancelledBy`, `cancelledEmployeeId`, `cancelledEmployeeName`, `reversalDocumentId` və `reversalLines` də olur.
 - **`InventorySettingsInput`**: `allowNegativeStock` (bool).
 - **`CountBody`**: `warehouseId` (Guid), `lines[]`. **`CountLineBody`**: `productId` (Guid), `countedQuantity` (onluq sətr).
 - **`PostingResponse`**: `documentId`, `movements[]`, `number`, `documentDate`, `status`, `warnings[]` (`unit_cost_zero`, `issue_cost_zero`), `employeeId`, `employeeName`. Jurnaldakı və öz səhifəsindəki anbar sənədində də `employeeId` və `employeeName` var. **`MovementResponse`**: `id`, `documentId`, `lineNo`, `kind`, `warehouseId`, `productId`, `quantity`, `unitCost`, `totalCost` (`{amount, currency}`), `occurredAt`, `documentDate`.
 - **`BalanceResponse`**: `quantity`, `totalCost`, `averageCost`, `currency`.
-- **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `number`, `documentDate`, `employeeId`, `employeeName` (sayma keçiriləndə yazılır), `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`, `difference`).
-- **Keçirmədə işçi** (qaimə, kredit-not, mədaxil, məxaric, transfer, ilkin qalıq və onun ləğvi, inventarizasiya): opsional `employeeId` heç nə yazılmamışdan əvvəl yoxlanılır. `400` `identity.employee_unknown` (şirkətdə belə işçi yoxdur), `409` `identity.employee_inactive` (işçi deaktiv edilib). Hər iki halda heç nə keçirilmir və nömrə götürülmür.
+- **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `number`, `documentDate`, `employeeId`, `employeeName` (sayma təsdiqlənəndə yazılır), `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`, `difference`).
+- **Təsdiqləmədə işçi** (qaimə, kredit-not, mədaxil, məxaric, transfer, ilkin qalıq və onun ləğvi, inventarizasiya): opsional `employeeId` heç nə yazılmamışdan əvvəl yoxlanılır. `400` `identity.employee_unknown` (şirkətdə belə işçi yoxdur), `409` `identity.employee_inactive` (işçi deaktiv edilib). Hər iki halda heç nə təsdiqlənmir və nömrə götürülmür.
 
 ### Xəta kodları (InventoryProblems)
 
 - `404`: `inventory.not_found`, `inventory.warehouse_not_found`, `inventory.product_not_found`.
-- `409`: `inventory.already_posted` (eyni `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.counted_since` (tarixi mallardan birinin keçirilmiş inventarizasiya günü və ya ondan əvvəl olan mədaxil), `inventory.warehouse_stale`, `inventory.write_contended`, `inventory.opening_stock_moved`, `inventory.opening_chart_unready`, `inventory.opening_cancel_moved`, `inventory.cancel_already_cancelled`, `inventory.cancel_not_opening`, `numbering.series_busy`, `numbering.format_stale`, `catalog.code_series_exhausted`.
+- `409`: `inventory.already_posted` (eyni `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.counted_since` (tarixi mallardan birinin təsdiqlənmiş inventarizasiya günü və ya ondan əvvəl olan mədaxil), `inventory.warehouse_stale`, `inventory.write_contended`, `inventory.opening_stock_moved`, `inventory.opening_chart_unready`, `inventory.opening_cancel_moved`, `inventory.cancel_already_cancelled`, `inventory.cancel_not_opening`, `numbering.series_busy`, `numbering.format_stale`, `catalog.code_series_exhausted`.
 - `422`: `inventory.source_key_reserved` (`sales:` və ya `inventory:` ilə başlayan `sourceKey`; onlardan yalnız satış sənədləri və inventarizasiya istifadə edir); `numbering.prefix_invalid`, `numbering.digits_invalid`, `numbering.start_invalid`, `numbering.code_series_disabled` (anbar kodları).
 - `400`: `inventory.date_in_future` (mədaxilin tarixi bu gündən sonradır), `inventory.date_before_floor` (2000-01-01-dən əvvəldir), `inventory.opening_country_unsupported` (Azərbaycan və Ukrayna xaricindəki şirkət), çatışmayan və ya diapazondan kənar `asOf`, `inventory.posting_invalid` (miqdar/maya sətr formatı), `numbering.format_incomplete` (anbar kodu qaydasında çatışmayan sahə) və s. `countedQuantity` sıfırdan kiçik olan inventarizasiya həm yaradılanda, həm sətirlər əvəz ediləndə rədd edilir; `errors` `/lines/{i}/countedQuantity` sahəsini göstərir. Sıfıra icazə var (PR #314).
 - `413`: 4096 baytdan böyük kod qaydası (`PUT /settings/warehouse-code`).
@@ -187,15 +195,15 @@ Mənbə: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs
 | `GET /api/ledger/accounts` | `ledger.read` | — | `200` `AccountView[]` | Hesablar planı |
 | `POST /api/ledger/accounts` | `ledger.manage` | `AccountBody` | `201` `AccountView` | Plana hesab əlavə edir |
 | `PUT /api/ledger/accounts/{code}` | `ledger.manage` | `AccountUpdateBody` | `200` `AccountView` | Hesabı adlandırır/deaktiv edir (kod dəyişmir) |
-| `GET /api/ledger/roles` | `ledger.read` | — | `200` `RoleView[]` | Keçirmə rollarının hesab uyğunluğu |
+| `GET /api/ledger/roles` | `ledger.read` | — | `200` `RoleView[]` | Yazılış rollarının hesab uyğunluğu |
 | `PUT /api/ledger/roles/{role}` | `ledger.manage` | `RoleBody` | `200` `RoleView` | Rolu şirkətin aktiv hesabına bağlayır |
 | `GET /api/ledger/trial-balance` | `ledger.read` | — (`from`, `to` query) | `200` trial balance obyekti | Jurnalı hesab üzrə cəmləyir |
 | `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `offset`, `limit` query) | `200` hesab kartı | Bir hesabın sətirlərinin bir səhifəsi, cari qalıqla, və bütün dövrün yekunları (`limit` 1-500, susmaya görə 100) |
 | `GET /api/ledger/entries` | `ledger.read` | — (`sourceType`, `sourceId` query) | `200` `{items}` | Bir satış sənədinin yazılışı və onun əks yazılışları, köhnədən yeniyə; `sourceType` `sales.invoice` və ya `sales.credit_note` olmalıdır, əks halda `400` |
 | `GET /api/ledger/entries/{id}` | `ledger.read` | — | `200` entry obyekti | Bir jurnal yazılışını oxuyur |
-| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry obyekti | Əks yazılış yaradır. İlkin qalıq yazılışı rədd edilir (`ledger.opening_not_reversible`): əvəzinə sənədi ləğv edin |
+| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry obyekti | Əks yazılış yaradır. İlkin qalıq yazılışı rədd edilir (`ledger.opening_not_reversible`): əvəzinə sənədi ləğv edin. Ödənişin, qaytarmanın və ya onların geri alınmasının yazılışı da rədd edilir (`ledger.reverse_payment_instead`) |
 | `GET /api/ledger/posting-failures` | `ledger.read` | — (`unresolved` query, default true) | `200` `PostingFailureView[]` | Rədd edilmiş postinglər |
-| `POST /api/ledger/posting-failures/{id}/retry` | `ledger.manage` | — | `200` `PostingFailureView` | Plan düzəldiləndən sonra yenidən keçirir |
+| `POST /api/ledger/posting-failures/{id}/retry` | `ledger.manage` | — | `200` `PostingFailureView` | Plan düzəldiləndən sonra yenidən jurnala yazır |
 
 **Rollar:** `ledger.read`/`ledger.manage` — Administrator, Mühasib (Satış/Anbarda yoxdur).
 
@@ -213,7 +221,7 @@ Mənbə: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs
 ### Xəta kodları (LedgerProblems)
 
 - `404`: `ledger.account_unknown`, `ledger.entry_not_found`, `ledger.posting_failure_not_found`.
-- `409`: `ledger.already_reversed` (bir yazı yalnız bir dəfə düzəldilir), `ledger.opening_not_reversible` (ilkin qalıq yazısı; əvəzinə sənədi ləğv edin), `ledger.code_taken`, `ledger.write_contended` (başqa sorğu eyni anda eyni hesab rolunu bağladı; yenidən cəhd edin).
+- `409`: `ledger.already_reversed` (bir yazı yalnız bir dəfə düzəldilir), `ledger.opening_not_reversible` (ilkin qalıq yazısı; əvəzinə sənədi ləğv edin), `ledger.code_taken`, `ledger.write_contended` (başqa sorğu eyni anda eyni hesab rolunu bağladı; yenidən cəhd edin), `ledger.reverse_payment_instead` (yazılış ödənişə və ya qaytarmaya aiddir; onlar `POST /api/payments/payments/{id}/reverse` və `POST /api/payments/refunds/{id}/reverse` ilə geri alınır).
 - `400`: `ledger.request_invalid` və s.
 
 ### Testlər
@@ -237,7 +245,7 @@ Mənbə: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/CompanyEndpoin
 | `PUT /api/identity/company/session-lifetime` | `identity.company.manage` | `{"hours": 1..720}` | `204` | Müddəti təyin edir; bu şirkətin sessiyaları dərhal ona uyğunlaşır (GH #6) |
 | `GET /api/identity/company/calendar` | `.RequireAuthorization()` (hər üzv) | — | `200` `{timeZone, today, closedUntil}` | Şirkətin saat qurşağı və həmin qurşaqda bu günün tarixi; formalar və hesabatlar bu tarixdən başlayır. `closedUntil` sonuncu bağlı gündür, yoxdursa `null` |
 | `PUT /api/identity/company/time-zone` | `identity.company.manage` | `{"timeZone": …}` | `204` | Şirkətin saat qurşağını qapalı siyahıdan təyin edir; boş və ya naməlum dəyər `400` `identity.time_zone_invalid` qaytarır |
-| `PUT /api/identity/company/closed-until` | `identity.company.manage` | `{"closedUntil": "yyyy-MM-dd" \| null}` | `204` | Sonuncu bağlı günü təyin edir, `null` isə dövrü açır; bu gündən əvvəl olmayan gün və ya göndərilməyən dəyər `400` `identity.closed_until_invalid` qaytarır. Bağlı dövrə tarixlənən sənəd `400` `identity.period_closed` alır, cavabda `closedUntil` var (kredit-nota qaralamasının keçirilməsi: `400` `sales.credit_note_period_closed`) |
+| `PUT /api/identity/company/closed-until` | `identity.company.manage` | `{"closedUntil": "yyyy-MM-dd" \| null}` | `204` | Sonuncu bağlı günü təyin edir, `null` isə dövrü açır; bu gündən əvvəl olmayan gün və ya göndərilməyən dəyər `400` `identity.closed_until_invalid` qaytarır. Bağlı dövrə tarixlənən sənəd `400` `identity.period_closed` alır, cavabda `closedUntil` var (kredit-nota qaralamasının təsdiqlənməsi: `400` `sales.credit_note_period_closed`) |
 | `GET /api/identity/company/display-format` | `.RequireAuthorization()` (hər üzv) | — | `200` `{"format": …}` (yadda saxlanmayıbsa `null`) | Şirkətin rəqəm, pul, `%` və tarix formatı |
 | `PUT /api/identity/company/display-format` | `identity.formats.manage` | `{"format": {…}}` və ya `{"format": null}` | `204` | Saxlayır və ya silir |
 | `PUT /api/identity/company/legal` | `identity.company.manage` | `{iban, secondTaxId, legalForm, issueEQaime}` (`issueEQaime` məcburi) | `204` | Hüquqi rekvizitləri saxlayır |
@@ -403,7 +411,7 @@ Mənbə: `src/Modules/Parties/ErpCore.Modules.Parties/Endpoints/PartyEndpoints.c
 
 ## Axtarış (`/api/search`)
 
-`GET /api/search?q=` — daxil olmuş istənilən üzv. `customers` və `suppliers` (ad və ya VÖEN mətni ehtiva edir), `products` (kod və ya ad; `markedForDeletion` məhsulun silinməyə işarəli olub-olmadığını bildirir) və `documents` (nömrəli, keçirilmiş satış sənədləri, nömrəyə görə) qaytarır, hər növdən ən çox 5. `parties.read`, `catalog.read` və ya `sales.read` yoxdursa, həmin növ cavabda olmur. Xətalar: `400` `search.query_required`, `search.query_too_long` (100 simvoldan çox), `search.query_invalid` (idarəedici simvollar). Mənbə: `SearchEndpoints.cs`, `GlobalSearch.cs`; testlər `SearchTests.cs`.
+`GET /api/search?q=` — daxil olmuş istənilən üzv. `customers` və `suppliers` (ad və ya VÖEN mətni ehtiva edir), `products` (kod və ya ad; `markedForDeletion` məhsulun silinməyə işarəli olub-olmadığını bildirir) və `documents` (nömrəli, təsdiqlənmiş satış sənədləri, nömrəyə görə) qaytarır, hər növdən ən çox 5. `parties.read`, `catalog.read` və ya `sales.read` yoxdursa, həmin növ cavabda olmur. Xətalar: `400` `search.query_required`, `search.query_too_long` (100 simvoldan çox), `search.query_invalid` (idarəedici simvollar). Mənbə: `SearchEndpoints.cs`, `GlobalSearch.cs`; testlər `SearchTests.cs`.
 
 - **Uyğunluq:** registr nəzərə alınmır, mətnin kənar boşluqları atılır, `%`, `_` və `\` adi simvol kimi axtarılır. Boş mətn `search.query_required` qaytarır.
 - **Sıralama:** müştərilər və təchizatçılar ada görə, məhsullar koda görə, sənədlər ən son yaradılandan başlayaraq (buraxılış tarixinə görə yox).
@@ -433,7 +441,7 @@ Aşağıdakı hər marşrut bir siyahını fayl kimi yükləyir (PR #287). Siyah
 - `format` — `csv` (susmaya görə) və ya `xlsx`; başqa dəyər `400 reporting.format_invalid` verir.
 - `csv=excel-eu` — nöqtəli vergül ayırıcısı və onluq vergül.
 - 100 000 və daha çox sətir `413 reporting.export_too_large` verir; filtrləri daraldın.
-- Satış sifarişləri və fakturalarda hər sənəd bir sətirdir (sənəd sətirləri yoxdur). Son iki sütun `Comment` və `Responsible id`-dir (sənədi yaradanın istifadəçi identifikatoru; köhnə sənədlərdə boşdur).
+- Satış sifarişləri və qaimələrdə hər sənəd bir sətirdir (sənəd sətirləri yoxdur). Son iki sütun `Comment` və `Responsible id`-dir (sənədi yaradanın istifadəçi identifikatoru; köhnə sənədlərdə boşdur).
 - Qeyd (record) faylında `Id`, hər sahə üçün bir sütun (ingiliscə ad; pul sahəsi məbləğ və valyuta sütunudur), `Created at`, `Updated at` var. Müştəri, təchizatçı və məhsulların `group` sütununda qrupun adı yazılır.
 - `hideMarked=true` silinməyə işarəli qeydləri fayla salmır. Bu parametr olmadıqda hamısı fayla düşür.
 - ƏDV dərəcələri bu gün (şirkətin saat qurşağı üzrə) qüvvədə olan dərəcələrdir.
@@ -555,6 +563,6 @@ Yeni alət `McpToolPermissions` xəritəsində qeydiyyatsız ship oluna bilməz 
 
 - [not-yet-on-screen.md](not-yet-on-screen.md) — ekranı olmayan funksiyaların siyahısı
 - [status.md](../../status.md) — funksiyaların hazırkı vəziyyəti
-- [reports.md](reports.md) — hesabatlar ekranı (cədvəllər və CSV/XLSX yükləmə; faktura PDF-i Satış ekranındadır)
+- [reports.md](reports.md) — hesabatlar ekranı (cədvəllər və CSV/XLSX yükləmə; qaimə PDF-i Satış ekranındadır)
 - [invitations.md](invitations.md) — dəvət qəbulu (ekranı var)
 - [products.md](products.md), [partners.md](partners.md) — metadata record ekranları

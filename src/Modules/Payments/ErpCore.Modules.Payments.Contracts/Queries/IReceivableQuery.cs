@@ -8,22 +8,27 @@ public interface IReceivableQuery
     Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Every posted invoice issued on or before <paramref name="asOf"/> with its credit notes and payments up to that date, so the
-    /// balance is what it was then. The payments are dated by <c>payment_date</c>, the day the money is allocated.
+    /// Every posted invoice issued on or before <paramref name="asOf"/> with its credit notes, payments and refunds up to that
+    /// date, so the balance is what it was then. A payment is dated by <c>payment_date</c>, the day the money is allocated, and a refund
+    /// by <c>refund_date</c>.
     /// </summary>
     Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// The three parts of the balance, all in the company's base currency. <see cref="Outstanding"/> can go negative when a credit note
-/// lands after the payment: the customer then has a credit balance (the approved plan's −24.60).
+/// The three parts of the balance, all in the company's base currency. <see cref="Paid"/> is net: payments less what was given back.
+/// <see cref="Outstanding"/> can go negative when a credit note lands after the payment: the customer then has a credit balance (the
+/// approved plan's −24.60). <see cref="Refundable"/> is the most that may be given back now, never below zero, and
+/// <see cref="LatestDocumentDate"/> is the latest date among its payments, credit notes and undone refunds (the undo's date), or null when it has none.
 /// </summary>
 public sealed record ReceivableInfo(
     Guid InvoiceId,
     Money Gross,
     Money Credited,
     Money Paid,
-    Money Outstanding);
+    Money Outstanding,
+    Money Refundable,
+    DateOnly? LatestDocumentDate);
 
 /// <summary>
 /// One invoice's balance at a date, with the dates the report needs: the invoice is aged by <see cref="DueDate"/>, and its payments
@@ -43,10 +48,16 @@ public sealed record OpenReceivableItem(
     Money Outstanding);
 
 /// <summary>
-/// The open items of a date and the payments dated on or before it. The payments are what the reconciliation compares with the ledger,
-/// one by one, so a payment the ledger has not posted yet is pending rather than a difference.
+/// The open items of a date and the payments and refunds dated on or before it. Those are what the reconciliation compares with the
+/// ledger, one by one, so a payment or refund the ledger has not posted yet is pending rather than a difference.
 /// </summary>
-public sealed record ReceivablesAsOfReport(IReadOnlyList<OpenReceivableItem> Items, IReadOnlyList<OpenPayment> Payments);
+public sealed record ReceivablesAsOfReport(
+    IReadOnlyList<OpenReceivableItem> Items,
+    IReadOnlyList<OpenPayment> Payments,
+    IReadOnlyList<OpenRefund> Refunds);
 
 /// <summary>One payment in scope of a date: what its invoice's balance already took off.</summary>
 public sealed record OpenPayment(Guid Id, Guid InvoiceId, decimal Amount);
+
+/// <summary>One refund in scope of a date; the amount is positive, and its invoice's balance already added it back.</summary>
+public sealed record OpenRefund(Guid Id, Guid InvoiceId, decimal Amount);

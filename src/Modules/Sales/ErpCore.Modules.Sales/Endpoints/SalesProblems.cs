@@ -14,6 +14,7 @@ internal static class SalesProblems
     {
         var status = error.Code switch
         {
+            "access.out_of_scope" => StatusCodes.Status403Forbidden,
             "sales.order_not_found" or "sales.invoice_not_found" or "sales.price_list_not_found" => StatusCodes.Status404NotFound,
             "sales.document_integrity" => StatusCodes.Status500InternalServerError,
             "sales.invoice_posted"

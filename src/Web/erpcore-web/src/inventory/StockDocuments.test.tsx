@@ -102,7 +102,8 @@ describe('stock document journals (GH #772)', () => {
     await waitFor(() => expect(bodyRows()).toHaveLength(2))
     await waitFor(() => expect(cells(0)).toContain('Əsas anbar'))
     expect(api.lists()[0].searchParams.get('kind')).toBe('receipt')
-    expect(cells(0).slice(1)).toEqual(['MD-000012', '22.12.2026', 'Əsas anbar', '2', 'Təchizatçıdan'])
+    // No name on a document posted before it was recorded.
+    expect(cells(0).slice(1)).toEqual(['MD-000012', '22.12.2026', 'Əsas anbar', '2', '—', 'Təchizatçıdan'])
     expect(cells(1)[1]).toBe(`—${az['stockDoc.zeroCost']}`)
     // The note is beside the button, not part of its name.
     expect(screen.getByRole('button', { name: '—' })).toBeTruthy()

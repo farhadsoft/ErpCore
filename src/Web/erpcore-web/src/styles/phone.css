@@ -261,7 +261,7 @@
     min-height: 3em;
   }
 
-  /* The bar at the foot of a journal ("Yarat") and of a document form ("Keçir və bağla", "Yadda saxla"). */
+  /* The bar at the foot of a journal ("Yarat") and of a document form ("Təsdiqlə və bağla", "Yadda saxla"). */
   .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar .journal-button.primary),
   .records.product-card:has(.card-form .journal-button.primary),
   .records.document:has(.document-primary > button:not([aria-disabled='true'])) {
@@ -741,6 +741,17 @@
   .records.employees .journal-table[data-cards] tbody td[data-label]:not([data-card]) ~ td[data-label]:not([data-card])::before {
     content: ' · ';
     white-space: pre;
+  }
+
+  /* Goods states (plan 58): a lone "Yes" or "No" on a card says nothing without its column's name; a long name starts where a short one does. */
+  .journal .journal-table.stock-states-table[data-cards] tbody td[data-label]:not([data-card])::before {
+    content: attr(data-label) ': ';
+    color: var(--ink-3);
+    font-weight: 400;
+  }
+
+  .stock-states-table td button {
+    text-align: start;
   }
 
   .records.employees .journal-toolbar .journal-button {
@@ -1721,5 +1732,182 @@
   .report-page .report-parameters > label.account-pick select {
     inline-size: 100%;
     min-inline-size: 0;
+  }
+}
+
+/* Day total: the figures of one line are a card, the result beside its name and the other three in a row under it. */
+@media screen and (max-width: 600px) {
+  .journal-filters.day-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .day-filters .day-date .journal-button {
+    flex: none;
+    width: auto;
+    min-width: 44px;
+  }
+
+  .day-filters .day-date input {
+    flex: 1;
+  }
+
+  .journal-filters.day-filters > label {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .journal .day-figures[data-cards] :is(tbody, tfoot) tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .journal .day-figures[data-cards] tfoot tr,
+  .journal .day-figures[data-cards] tbody tr.day-subtotal {
+    background: var(--sunken);
+  }
+
+  .journal .day-figures[data-cards] :is(tbody, tfoot) tr > :is(th, td) {
+    display: block;
+    order: 1;
+    grid-column: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: start;
+  }
+
+  .journal .day-figures[data-cards] :is(tbody, tfoot) tr > :is(th[data-part='who'], td[data-part='till']) {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+
+  .journal .day-figures[data-cards] :is(tbody, tfoot) tr > th:is([scope='row']) {
+    order: 0;
+    grid-column: 1 / span 2;
+    align-self: end;
+  }
+
+  .journal .day-figures[data-cards] :is(tbody, tfoot) tr > td[data-figure]::before {
+    display: block;
+    content: attr(data-caption);
+    color: var(--ink-3);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .journal .day-figures[data-cards] :is(tbody, tfoot) tr > td[data-figure='result'] {
+    order: 0;
+    grid-column: 3;
+    justify-self: end;
+    text-align: end;
+    font-size: var(--text-15);
+    font-weight: 600;
+  }
+}
+
+@media screen and (max-width: 600px) {
+  /* The names above the post button (ERPCO-548): inside the pinned bar, on a line of their own. */
+  .document .list-toolbar .document-primary:has(> .employee-quick) {
+    flex-wrap: wrap;
+  }
+
+  .employee-quick {
+    display: flex;
+    flex-direction: column;
+    flex-basis: 100%;
+    gap: var(--space-1);
+    min-width: 0;
+    color: var(--ink-3);
+    font-size: var(--text-13);
+  }
+
+  .employee-names {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .employee-names > .employee-name {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    overflow: hidden;
+    padding-inline: var(--space-1);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .employee-names > .employee-all {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .employee-names > .employee-name[aria-pressed='true'] {
+    border-color: var(--primary-border);
+    background: var(--mark);
+    color: var(--on-primary);
+    font-weight: 600;
+  }
+
+  .employee-names > .employee-name[aria-pressed='true']::before {
+    content: '✓ ' / '';
+  }
+
+  /* On a low screen the chosen name is one button beside the post button. */
+  .employee-folded {
+    display: flex;
+    min-width: 0;
+  }
+
+  .employee-folded > button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    max-width: 9rem;
+    min-height: 44px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--field);
+    border-radius: var(--radius-1);
+    box-shadow: none;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 400;
+    font-size: var(--text-13);
+  }
+
+  .employee-folded strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The bar with names is taller: the last line and the "saved" message stay above it. */
+  .records.document:has(.employee-quick):has(.document-primary > button:not([aria-disabled='true'])) {
+    padding-block-end: 148px;
+  }
+
+  .document:has(.employee-quick) .toast {
+    inset-block-end: 156px;
+  }
+
+  /* The sheet of names comes from the foot of the screen, where the thumb is. */
+  .modal-overlay:has(> .modal.employee-sheet) {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal.employee-sheet {
+    width: 100%;
+    max-width: none;
+    max-height: 85%;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-2) var(--radius-2) 0 0;
   }
 }

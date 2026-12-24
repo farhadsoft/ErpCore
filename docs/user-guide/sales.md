@@ -43,7 +43,7 @@ Role needed: `sales.write` to create/edit a draft; `sales.post` to post; `sales.
 
 ### 3. Correct a posted invoice with a credit note (API)
 
-Role needed: `sales.credit` (`Admin` or `Accountant`) to create; both `sales.post` and `sales.credit` to post (`SalesEndpoints.cs`). Lowering a price with no goods back (a price credit note) also needs `sales.credit_price` (`Admin` or `Accountant`), both to create it and to post it; a return does not.
+Role needed: `sales.credit` (`Admin`, `Accountant` or `Sales`) to create; both `sales.post` and `sales.credit` to post (`SalesEndpoints.cs`). Lowering a price with no goods back (a price credit note) also needs `sales.credit_price` (`Admin` or `Accountant`), both to create it and to post it; a return does not.
 
 1. **Return of goods.** Call `POST /api/sales/invoices/{id}/credit-notes` with `{ "issueDate": "yyyy-MM-dd", "lines": [{ "invoiceLineId": "<guid>", "quantity": "1" }] }` and an optional `Idempotency-Key` header (`201 Created`, recorded in the create transaction in `SalesService.CreateCreditNoteAsync`). `kind` may be left out or be `"return"`. A line that is not goods answers `400 sales.credit_not_goods`.
 2. **Price change.** Send `{ "kind": "price", "lines": [{ "invoiceLineId": "<guid>", "newUnitPrice": "8.00" }] }` to the same address. It credits the difference on the quantity still left on the line. The new price must be zero or more, lower than the current price, with at most 4 decimals (`sales.credit_price_invalid`). Do not send `quantity`. No stock moves. The PDF shows the old price, the new price and the difference (PR #259).
@@ -142,7 +142,7 @@ Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft
 
 ### 10. Sales order to payment in the web app (UI)
 
-Merged in PR #260. Roles: `sales.write` for orders and invoices, `sales.post` to post, `payments.write` to record a payment (`Admin` or `Accountant`; `Sales` has only `payments.read`, `StarterRoles.cs`).
+Merged in PR #260. Roles: `sales.write` for orders and invoices, `sales.post` to post, `payments.write` to record a payment (`Admin`, `Accountant` or `Sales`, `StarterRoles.cs`).
 
 1. Open **Sales > Customer orders** and press **Create**. The form is titled "New order".
 2. Choose the customer and the date, add the lines, and press **Save**. The title becomes "Order of {date}". Amounts update while you type (`OrderForm.tsx`).
@@ -153,7 +153,7 @@ Merged in PR #260. Roles: `sales.write` for orders and invoices, `sales.post` to
 ### 11. Record a payment from a posted invoice (UI)
 
 1. Open the posted invoice. Press **Create based on** and choose **Payment receipt** (`src/Web/erpcore-web/src/documents/CreateFromMenu.tsx`, `PaymentDialog.tsx`).
-2. The window shows "Still to be paid". Check **Date**, **Method** (**Bank** or **Cash**) and **Amount** (filled with the open amount).
+2. The window shows "Still to be paid". Check **Date**, **Method** (**Cash**, **Card** or **Bank**; it starts at **Cash**), **Till** (cash and card, only with more than one active warehouse) and **Amount** (filled with the open amount).
 3. Press **Save**. Result: "Payment recorded."
 
 The menu item is off on a draft invoice and on a credit note. **Credit note** in the same menu opens the credit note form for a posted invoice (PR #289, below).

@@ -89,6 +89,7 @@ export function StockDocumentsJournal({
       : [{ label: 'journal.column.warehouse' as const, cell: (row: StockDocumentRow) => warehouseName(row.warehouseId) }]),
     // A phone card leaves the line count out: alone it is a number with no name (GH #1005).
     { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
+    { label: 'journal.column.employee', card: 'skip', cell: (row) => row.employeeName || missing },
     // Opening stock takes no comment.
     ...(kind === 'opening'
       ? []

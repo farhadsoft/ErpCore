@@ -164,6 +164,7 @@ public sealed class IdentityModule : IModule
         services.AddScoped<IEmployeeDirectory>(provider => provider.GetRequiredService<EmployeeService>());
         CompanyTime.EnsureAllKnown();
         services.AddScoped<ITenantProfileQuery, TenantProfileQuery>();
+        services.AddScoped<IClosingDateLock, ClosingDateLock>();
         services.AddScoped<ITenantDirectory, TenantDirectory>();
         services.AddScoped<ICompanyProfile, CompanyProfileService>();
         services.AddScoped<IDisplayFormat, DisplayFormatService>();

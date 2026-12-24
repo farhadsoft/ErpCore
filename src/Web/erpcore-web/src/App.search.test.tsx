@@ -6,6 +6,7 @@ import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
 import { resetUnsavedChanges } from './unsaved'
+import { isEmployeeList, OWN_EMPLOYEES } from './employees/testing'
 
 // This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
@@ -44,6 +45,7 @@ function stubApi() {
     vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), window.location.origin).pathname
       if (path === '/api/search') return json(200, hits)
+      if (isEmployeeList(path)) return json(200, OWN_EMPLOYEES)
       if (path === '/api/payments/receivables/i-7')
         return json(200, { invoiceId: 'i-7', gross: '236.00', credited: '0.00', paid: '0.00', outstanding: '236.00', currency: 'AZN' })
       if (path === '/api/sales/invoices/i-7') return json(200, stored({ id: 'i-7', status: 'posted', number: 'INV/2026/000007' }))

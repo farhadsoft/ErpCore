@@ -37,5 +37,5 @@ public sealed class SalesModule : IModule
             .ValidateOnStart();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").ScopeRefused().MapSales().MapSalesExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").MapSales().MapSalesExports();
 }

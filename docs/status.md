@@ -113,22 +113,22 @@ Bələdçi: [az/studio](user/az/studio.md) · [en](user/en/studio.md)
 
 Bələdçi: [az/dashboard](user/az/dashboard.md) · [en](user/en/dashboard.md)
 
-- [ ] Admin ilə daxil olunur: bu ayın satışı, ödənilməmiş fakturalar, anbar dəyəri görünür (PL demo seed: PLN, 23%).
+- [ ] Admin ilə daxil olunur: bu ayın satışı, ödənilməmiş qaimələr, anbar dəyəri görünür (PL demo seed: PLN, 23%).
 - [ ] Sales rolunda panel azaldılmış görünür (icazəyə görə).
 
 **Gözlənilən nəticə:** `/api/reporting/dashboard` məlumatları ledger ilə uzlaşır; rol məhdudiyyəti tətbiq olunur.
 **Sübut:** `ReportingReportTests` + `user/img/dashboard/01-admin.png`, `02-sales-role.png`.
 
-### 1.9 Hesabatlar (cədvəllər və CSV/XLSX yükləmə hazır; faktura PDF-i Satış sənədləri ekranındadır)
+### 1.9 Hesabatlar (cədvəllər və CSV/XLSX yükləmə hazır; qaimə PDF-i Satış sənədləri ekranındadır)
 
 Bələdçi: [az/reports](user/az/reports.md) · [en](user/en/reports.md)
 
-- [ ] Hesabatlar → Sales: From tarixi genişləndirilir (seed fakturaları 20 gün geriyə tarixlidir), cədvəl görünür; məhsula görə qruplaşdırma işləyir.
+- [ ] Hesabatlar → Sales: From tarixi genişləndirilir (seed qaimələri 20 gün geriyə tarixlidir), cədvəl görünür; məhsula görə qruplaşdırma işləyir.
 - [ ] Stock və Receivables (ageing) hesabatları açılır.
 
 **Gözlənilən nəticə:** üç hesabat cədvəli və uyğunlaşma bannerləri ledger ilə uzlaşır; səhv sorğu `reporting.request_invalid` verir.
 - **CSV/XLSX yükləmə — HAZIR (DONE):** export endpoint-ləri (`GET /api/reporting/{sales,stock,receivables}/export`, `ExportWriterTests`) `ReportsPage.tsx`-dəki adi `<a href="/api/reporting/{tab}/export?...">` linkləri ilə brauzerdə yüklənir, çünki service worker-in `navigateFallbackDenylist` siyahısı `/api` də daxil olmaqla bütün host yollarını şəbəkəyə buraxır (`src/Web/erpcore-web/src/hostPaths.ts`, `vite.config.ts` onu import edir). `hostPaths.test.ts` hər yolu pin edir, `scripts/smoke-image.sh` isə siyahını yığılmış `/sw.js`-dən oxuyub yoxlayır.
-- **Faktura PDF — EKRANDADIR (DONE; yeni ekranda):** **Satış > Satış sənədləri** jurnalında keçirilmiş sənədi seçib **Çap**, qaimə formasında isə **Çap: Faktura** basılır. Baytlar `apiFetch` ilə alınıb blob-dan saxlanılır, serverin `Content-Disposition` adı istifadə olunur (`sales/api.ts`, `download.ts`). `GET /api/sales/invoices/{id}/pdf` SHA-256 ilə təsdiqlənir (`InvoicePdfTests`). Qaralama çap edilmir. `user/img/reports/06-invoice-pdf.png` şəkli Playwright skriptinin birbaşa `fetch()` çağırışı ilə çəkilib; yeni ekranın şəkli yoxdur.
+- **Qaimə PDF — EKRANDADIR (DONE; yeni ekranda):** **Satış > Satış sənədləri** jurnalında təsdiqlənmiş sənədi seçib **Çap**, qaimə formasında isə **Çap: Qaimə** basılır. Baytlar `apiFetch` ilə alınıb blob-dan saxlanılır, serverin `Content-Disposition` adı istifadə olunur (`sales/api.ts`, `download.ts`). `GET /api/sales/invoices/{id}/pdf` SHA-256 ilə təsdiqlənir (`InvoicePdfTests`). Qaralama çap edilmir. `user/img/reports/06-invoice-pdf.png` şəkli Playwright skriptinin birbaşa `fetch()` çağırışı ilə çəkilib; yeni ekranın şəkli yoxdur.
 **Sübut:** `ReportingReportTests`, `ExportWriterTests`, `banner.test.ts`, `hostPaths.test.ts`, `sales/api.test.ts`, `journal/DocumentJournal.test.tsx` + `user/img/reports/01-sales.png` … `05-export-buttons.png` (5 hesabat şəkli; `06-invoice-pdf.png` API çıxışı nümunəsidir).
 
 ### 1.10 Satış sənədləri: jurnal və qaimə forması
@@ -136,20 +136,20 @@ Bələdçi: [az/reports](user/az/reports.md) · [en](user/en/reports.md)
 Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sales-documents.md) · [user-guide/sales](user-guide/sales.md)
 
 - [ ] **Satış > Satış sənədləri** açılır: qaimələr ən yenidən köhnəyə, hər dəfə 50 sətir; **Daha çox göstər** davamını əlavə edir. **Dövr** və **Filtr** nömrə, müştəri, anbar, məbləğ və statusa görə daraldır.
-- [ ] **Yarat**: müştəri, anbar, tarix və məhsul sətirləri doldurulur, **Yadda saxla** — məbləğləri server hesablayır; **Keçir** təsdiqdən sonra nömrə verir.
-- [ ] Keçirilmiş sənəddə **Çap** PDF-i yükləyir; qaralama çap edilmir.
-- [ ] **Satış > Qaytarmalar** kredit qaimələrini göstərir və çap edir; yeni kredit qaiməsi keçirilmiş fakturadan yaradılır (§1.11).
+- [ ] **Yarat**: müştəri, anbar, tarix və məhsul sətirləri doldurulur, **Yadda saxla** — məbləğləri server hesablayır; **Təsdiqlə** (sualda **Bəli**) nömrə verir.
+- [ ] Təsdiqlənmiş sənəddə **Çap** PDF-i yükləyir; qaralama çap edilmir.
+- [ ] **Satış > Qaytarmalar** kredit qaimələrini göstərir və çap edir; yeni kredit qaiməsi təsdiqlənmiş qaimədən yaradılır (§1.11).
 
-**Gözlənilən nəticə:** xəta səhifədə mətnlə göstərilir; keçirilmiş sənəd dəyişdirilmir. **Qismən:** fakturanı e-poçtla göndərmək yalnız API ilədir. Açıq pəncərələr yazdığınızı saxlayır: başqa bölməyə keçəndə heç nə soruşulmur; yadda saxlanmamış dəyişikliyi olan pəncərəni bağlayanda və şirkət dəyişəndə əvvəlcə soruşulur.
+**Gözlənilən nəticə:** xəta səhifədə mətnlə göstərilir; təsdiqlənmiş sənəd dəyişdirilmir. **Qismən:** qaiməni e-poçtla göndərmək yalnız API ilədir. Açıq pəncərələr yazdığınızı saxlayır: başqa bölməyə keçəndə heç nə soruşulmur; yadda saxlanmamış dəyişikliyi olan pəncərəni bağlayanda və şirkət dəyişəndə əvvəlcə soruşulur.
 **Sübut:** `journal/DocumentJournal.test.tsx` (23), `documents/InvoiceForm.test.tsx` (18), `sales/api.test.ts`, `InvoicePdfTests` (say: `it` bəndləri; bu yeniləmə üçün işlədilməyib; ekran şəkli yoxdur).
 
 ### 1.11 Sifariş, ödəniş, kredit qaiməsi, sənədin strukturu
 
-- [ ] **Satış > Müştəri sifarişləri** > **Yarat**: sifariş qaralaması (anbar və şərh istəyə bağlıdır), sonra **Əsasında yarat** ilə faktura.
-- [ ] Keçirilmiş fakturadan ödəniş qəbulu və kredit qaiməsi (mal qaytarılması və ya qiymət azalması) yaradılır. **Satış > Ödəniş qəbzləri** siyahısı görünür.
-- [ ] Sənəd formasında strukturu (sifariş → faktura → kredit qaimələri və ödənişlər, qalan məbləğ) və hərəkətləri açmaq olur.
+- [ ] **Satış > Müştəri sifarişləri** > **Yarat**: sifariş qaralaması (anbar və şərh istəyə bağlıdır), sonra **Əsasında yarat** ilə qaimə.
+- [ ] Təsdiqlənmiş qaimədən ödəniş qəbulu və kredit qaiməsi (mal qaytarılması və ya qiymət azalması) yaradılır. **Satış > Ödəniş qəbzləri** siyahısı görünür.
+- [ ] Sənəd formasında strukturu (sifariş → qaimə → kredit qaimələri və ödənişlər, qalan məbləğ) və hərəkətləri açmaq olur.
 
-**Gözlənilən nəticə:** xidmət sətri qaytarıla bilmir (`sales.credit_not_goods`); kredit qaiməsi qaralaması dəyişdirilmir. Keçirilmiş fakturanın şərhi dəyişdirilmir və silinmir, ora şəxsi məlumat yazmayın.
+**Gözlənilən nəticə:** xidmət sətri qaytarıla bilmir (`sales.credit_not_goods`); kredit qaiməsi qaralaması dəyişdirilmir. Təsdiqlənmiş qaimənin şərhi dəyişdirilmir və silinmir, ora şəxsi məlumat yazmayın.
 **Sübut:** `SalesOrders.test.tsx`, `DocumentActions.test.tsx`, `CreditNoteForm.test.tsx`, `DocumentStructure.test.tsx`, `OrderInvoiceTests`, `CreditNoteTests`, `PriceCreditNoteTests`, `PaymentsFlowTests`, `DocumentStructureTests`.
 
 ### 1.12 Anbar
@@ -157,7 +157,7 @@ Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sal
 - [ ] **Anbar** bölməsi: anbar yaratmaq/redaktə, mal qəbulu, mal çıxışı, anbarlararası köçürmə, inventarizasiya, mal hərəkətləri.
 - [ ] **Qalıqlar** hesabatı anbar və ya məhsul üzrə, bu gün üçün **Rezerv** və **Sərbəst** sütunları ilə.
 
-**Gözlənilən nəticə:** sərbəst qalıqdan çox istənəndə faktura qaralaması xəbərdarlıq edir, heç nə bloklanmır. Qəbul, çıxış və köçürmənin hər biri jurnalla açılır; keçirmədən sonra nömrə və tarix görünür, maya dəyəri 0 olan sətir üçün xəbərdarlıq çıxır. **Qismən:** qəbul, çıxış və köçürmənin qaralaması yoxdur. İnventarizasiyada xidmət məhsulu seçilə bilir, amma keçirmə rədd edilir (`inventory.product_not_stocked`). İnventarizasiya fərqi mühasibat jurnalına yazılır (artıq gəlirə, əskik xərcə); köçürmə yazılmır, bu imkandan əvvəlki sayımlar da yazılmır.
+**Gözlənilən nəticə:** sərbəst qalıqdan çox istənəndə qaimə qaralaması xəbərdarlıq edir, heç nə bloklanmır. Qəbul, çıxış və köçürmənin hər biri jurnalla açılır; təsdiqləmədən sonra nömrə və tarix görünür, maya dəyəri 0 olan sətir üçün xəbərdarlıq çıxır. **Qismən:** qəbul, çıxış və köçürmənin qaralaması yoxdur. İnventarizasiyada xidmət məhsulu seçilə bilir, amma təsdiqləmə rədd edilir (`inventory.product_not_stocked`). İnventarizasiya fərqi mühasibat jurnalına yazılır (artıq gəlirə, əskik xərcə); köçürmə yazılmır, bu imkandan əvvəlki sayımlar da yazılmır.
 **Sübut:** `inventory/inventory.test.tsx`, `inventory/posting.test.tsx`, `inventory/StockDocuments.test.tsx`, `pages/StockReport.test.tsx`, `StockPostingTests`, `CountPostingTests`, `ReservationTests`.
 
 ### 1.13 Şirkət ayarları
@@ -175,7 +175,7 @@ Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sal
 - [ ] **Hesabatlar > Hesab kartı** və **Jurnala yazılmayan əməliyyatlar** (yalnız oxumaq, `ledger.read`).
 - [ ] Yadda saxlanmış müştəri və ya təchizatçının kartı altında **Ünvanlar** və **Əlaqə şəxsləri** (yazmaq üçün `parties.write`).
 
-**Qismən:** uğursuz postlamanın təkrar cəhdi, storno və bütün yazılışların vahid siyahısı üçün ekran yoxdur. Hesablar planı şablonları mühasib tərəfindən təsdiqlənməyib.
+**Qismən:** jurnala yazılmayan əməliyyatın təkrar cəhdi, storno və bütün yazılışların vahid siyahısı üçün ekran yoxdur. Hesablar planı şablonları mühasib tərəfindən təsdiqlənməyib.
 **Sübut:** `trialBalance.test.tsx`, `chartOfAccounts.test.tsx`, `accountCard.test.tsx`, `postingFailures.test.tsx`, `PartyDetails.test.tsx`, `AuditLog.test.tsx`, `LedgerPostingTests`, `AuditListTests`.
 
 ### 1.15 İstifadəçilər və rollar
@@ -200,16 +200,16 @@ Bu funksiyalar backend-də hazırdır və testləri keçir, amma SPA-da kliklən
 
 | # | Sahə | Əsas endpoint-lər | Sübut (test adları) |
 |---|---|---|---|
-| 1 | Fakturanı e-poçtla göndərmək | `POST /api/sales/invoices/{id}/send` | `InvoiceSendTests` |
+| 1 | Qaiməni e-poçtla göndərmək | `POST /api/sales/invoices/{id}/send` | `InvoiceSendTests` |
 | 2 | Satış sifarişini silmək (yaratmaq və redaktə ekrandadır) | `/api/sales/orders` | `OrderInvoiceTests` |
 | 3 | Ştrixkodlar | `/api/catalog/*` | `BarcodesTests` |
-| 4 | Uğursuz postlamanın təkrar cəhdi, storno | `/api/ledger/*` | `LedgerPostingTests`, `JournalAppendOnlyTests` |
+| 4 | Jurnala yazılmayan əməliyyatın təkrar cəhdi, storno | `/api/ledger/*` | `LedgerPostingTests`, `JournalAppendOnlyTests` |
 | 5 | Mühasibat hesab rollarının təyini | `GET /api/ledger/roles`, `PUT /api/ledger/roles/{role}` | `LedgerPostingTests` |
 | 6 | Audit silmə/purge/şəbəkə məlumatı müddəti (yalnız skript) | `scripts/audit-maintenance.sh` | `AuditMaintenanceTests`, `AuditNetworkRetentionTests` |
 | 7 | MCP (bir alət: şirkətin rolları) | `/mcp` (bearer token + icazə) | `McpToolPermissionTests`, `McpToolRegistryTests` |
 | 8 | Məhsul və anbar kodu qaydası və növbəti kodun önizləməsi (saxlayanda kod hələ verilmir, əl ilə yazılır) | `GET`/`PUT /api/catalog/settings/product-code`, `/api/inventory/settings/warehouse-code`, hər birinin altında `/preview` | `CodeRuleEndpointsTests`, `CodeSeriesServiceTests` |
 
-Nömrələmə (`Numbering`) ayrıca ekran və ya HTTP endpoint istəmir: sənəd nömrələri postlama tranzaksiyasında daxili çağırılır (`NumberSeriesServiceTests`).
+Nömrələmə (`Numbering`) ayrıca ekran və ya HTTP endpoint istəmir: sənəd nömrələri təsdiqləmə tranzaksiyasında daxili çağırılır (`NumberSeriesServiceTests`).
 
 ---
 
@@ -234,7 +234,7 @@ Siyahı 2026-12-09 tarixində açıq tapşırıqlardan seçilib; vəziyyətlər 
 - Kredit notlarının iki növü (qiymət dəyişikliyi vs mal qaytarılması)
 - Şirkət bank hesabları/kassa → ledger hesabları; ödəniş birini seçir
 - ƏDV ödəyicisi bayrağı üçün effective-from tarixi
-- Hüquqi faktura sahələri və xarici sənəd nömrəsi (Contracts, 🔒)
+- Hüquqi qaimə sahələri və xarici sənəd nömrəsi (Contracts, 🔒)
 - Studio form layout redaktoru
 - Məhsulda reorder level (low-stock tile)
 
@@ -243,12 +243,12 @@ Siyahı 2026-12-09 tarixində açıq tapşırıqlardan seçilib; vəziyyətlər 
 - Bölüşdürülməmiş ödənişlər/avanslar (+ PL advance invoice)
 - ƏDV reyestri export-u (dərəcəyə görə cəmlər, alıcının VÖEN-i)
 - Şirkətin ƏDV dərəcəsi seçimi: [ADR-0009](adr/0009-company-configurable-vat-rates.md) — əsas hissə `main`-dədir: `catalog.vat_rate_settings` cədvəli, `VatRateSettings.Merge` oxu yolu və `GET /api/catalog/vat-rates`-də `isEnabled`/`isDefault`. Dəyişdirmə də `main`-dədir: `PUT /api/catalog/vat-rates/{code}`, `catalog.vat.manage` (yalnız Admin), son açıq dərəcə qaydası üçün `catalog.vat:` prefiksli şirkət kilidi (`pg_advisory_xact_lock`) və bağlı dərəcənin məhsulda rədd edilməsi. Ekranı da `main`-dədir (**Ayarlar**-da ƏDV tabı, `settings/VatTab.tsx`). ƏDV ödəyicisi bayrağı ayrı qərardır — dərəcəni bağlamaq "ödəyici deyiləm" demək deyil
-- Alış: kreditor borclar, təchizatçı fakturası, GR/IR
+- Alış: kreditor borclar, təchizatçı qaiməsi, GR/IR
 - Xarici valyutalı sənədlər; FIFO maya dəyəri
-- Faktura sətri mal/xidmət kodunu və GTIN-i snapshot etmir (posted sənədlər sürüşür)
-- İlk postlamadan əvvəl yaradılmış bir hesab chart importunu boğur
+- Qaimə sətri mal/xidmət kodunu və GTIN-i snapshot etmir (posted sənədlər sürüşür)
+- İlk təsdiqləmədən əvvəl yaradılmış bir hesab chart importunu boğur
 - Ledger refusal sətri itə bilər (`RefuseAsync` hər `DbUpdateException`-u udur)
-- Anbar transferləri ledgerə postlanmır (bilərəkdən)
+- Anbar transferləri jurnala yazılmır (bilərəkdən)
 
 **Web shell və UX:**
 - Format konfiqurasiyası açıqdır: P0 ([ADR-0012](adr/0012-presentation-is-configuration.md)), P1 (veb formatter və az/en/uk preset-ləri) və P2 (`identity.tenants.display_format`, `identity.formats.manage`, API) `main`-dədir; veb saxlanılan formatı yükləyir və Ayarlar ekranı var (§1.13); PDF və e-poçt (P4) qalır və ayrıca təsdiq tələb edir.
@@ -258,7 +258,7 @@ Siyahı 2026-12-09 tarixində açıq tapşırıqlardan seçilib; vəziyyətlər 
 - Dəvət e-poçtu tam az dilində; Şirkətə görə dəvət ömrü; Dəvət: refused-save sonrası state, tenant filter, ikinci şirkət link mesajı
 
 **Anbar bug-ları:**
-- Postlama/sayım inputları sərhədsizdir
+- Təsdiqləmə/sayım inputları sərhədsizdir
 
 **Hesabatlar:**
 - `unresolvedFailures` şirkət səviyyəsindədir, hesabatın özünə görə deyil; Statement timeout yoxdur; Həcm benchmark ölçülməyib
@@ -274,7 +274,7 @@ Menyuda göstərilməyən bəndlər (`navigation.ts`): **Alış** — alış sə
 ### 3.5 Yoxlama zamanı tapılan məhsul bug-ları (hər ikisi issue oldu və düzəldildi)
 
 1. **DÜZƏLDİLDİ (bağlı):** PWA service worker-in `navigateFallback`-i `/api` marşrutlarını SPA shell (`index.html`) ilə əvəz edirdi və CSV/XLSX export linklərini, eləcə də birbaşa `/api` PDF keçidlərini sındırırdı. İndi `src/Web/erpcore-web/src/hostPaths.ts` bütün host yollarını — `api`, `bff`, `connect`, `Account`, `signin-oidc`, `signout-callback-oidc`, `.well-known`, `health`, `alive`, `mcp`, `openapi` — tam seqment üzrə, böyük-kiçik hərf fərqinə baxmadan və `?` sərhədini nəzərə alaraq istisna edir; `vite.config.ts` həmin faylı import edir, `hostPaths.test.ts` onu pin edir, `scripts/smoke-image.sh` isə siyahını yığılmış `/sw.js`-dən oxuyub yoxlayır.
-2. **DÜZƏLDİLDİ:** `src/Web`-də faktura PDF düyməsi və ekranı yox idi. İndi **Satış** → **Qaimələr** siyahısı (`pages/InvoicesPage.tsx`, `sales/api.ts`) hər postlanmış sənədə **PDF** düyməsi qoyur və faylı blob-dan saxlayır (`download.ts`). Sonradan bu səhifəni sənəd jurnalı əvəz etdi, ən yenidən köhnəyə sıralama, yaratma və postlama əlavə olunub; göndərmə ekranı hələ yoxdur (§2, item 1).
+2. **DÜZƏLDİLDİ:** `src/Web`-də qaimə PDF düyməsi və ekranı yox idi. İndi **Satış** → **Qaimələr** siyahısı (`pages/InvoicesPage.tsx`, `sales/api.ts`) hər təsdiqlənmiş sənədə **PDF** düyməsi qoyur və faylı blob-dan saxlayır (`download.ts`). Sonradan bu səhifəni sənəd jurnalı əvəz etdi, ən yenidən köhnəyə sıralama, yaratma və təsdiqləmə əlavə olunub; göndərmə ekranı hələ yoxdur (§2, item 1).
 
 ---
 

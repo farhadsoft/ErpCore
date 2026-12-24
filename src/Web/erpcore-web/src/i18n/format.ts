@@ -249,9 +249,18 @@ export function formatDateTime(instant: string, format: DisplayFormat): string {
   const when = new Date(instant)
   if (!instant || Number.isNaN(when.getTime())) return instant
   const date = renderDate(String(when.getFullYear()).padStart(4, '0'), pad(when.getMonth() + 1), pad(when.getDate()), format.date.pattern)
-  if (date === null) return instant
+  return date === null ? instant : `${date} ${renderTime(when, format)}`
+}
+
+/** The time of day of an instant, as `formatDateTime` writes it, for a list whose rows share one date. */
+export function formatTime(instant: string, format: DisplayFormat): string {
+  const when = new Date(instant)
+  return !instant || Number.isNaN(when.getTime()) ? instant : renderTime(when, format)
+}
+
+function renderTime(when: Date, format: DisplayFormat): string {
   const minutes = pad(when.getMinutes())
-  if (format.date.hours === 24) return `${date} ${pad(when.getHours())}:${minutes}`
+  if (format.date.hours === 24) return `${pad(when.getHours())}:${minutes}`
   const hours = when.getHours() % 12 || 12
-  return `${date} ${hours}:${minutes}${NBSP}${when.getHours() < 12 ? 'AM' : 'PM'}`
+  return `${hours}:${minutes}${NBSP}${when.getHours() < 12 ? 'AM' : 'PM'}`
 }

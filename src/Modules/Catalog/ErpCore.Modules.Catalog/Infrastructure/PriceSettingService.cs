@@ -1,10 +1,13 @@
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Application;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Numbering.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace ErpCore.Modules.Catalog.Infrastructure;
@@ -20,7 +23,9 @@ internal sealed class PriceSettingService(
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
-    ICostAccess cost) : IPriceSettingService
+    ICostAccess cost,
+    INumberSeriesService numbers,
+    IEnumerable<IPriceDocumentDependants> dependants) : IPriceSettingService
 {
     private const int MaxLists = 20;
 
@@ -31,6 +36,12 @@ internal sealed class PriceSettingService(
     private static readonly Error NotFound = new("catalog.price_setting.not_found", "No price document has that id.");
 
     private static readonly Error NotDraft = new("catalog.price_setting.not_draft", "Only a draft can be changed or deleted.");
+
+    private static readonly Error NotPosted = new("catalog.price_setting.not_posted", "Only a posted document can be unposted.");
+
+    private static readonly Error CostForbidden = new(
+        "catalog.price_setting.cost_forbidden",
+        "A document with a cost list is posted or unposted only by someone who may read costs.");
 
     private static readonly Error Contended = new(
         "catalog.write_contended",
@@ -182,6 +193,288 @@ internal sealed class PriceSettingService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result.Success();
+    }
+
+    public async Task<Result<PriceSettingView>> PostAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<PriceSettingView>(new Error("catalog.tenant_required", "A price document is posted inside a company."));
+        }
+
+        // What opens another connection is read before the transaction; the price lock is never held while a request waits for one.
+        var hidden = await HiddenListIdsAsync(cancellationToken);
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+
+        // The company's price lock first, then the header row; after both the status is read again, so two posts of one draft are one
+        // post and one 409, and the setting below is read as it stands after any switch that was ahead of this request.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await PriceLock.TakeAsync(db, tenantId, cancellationToken);
+        var document = await LockedAsync(id, cancellationToken);
+        if (document is null)
+        {
+            return Result.Failure<PriceSettingView>(NotFound);
+        }
+
+        if (document.Status != PriceSettingStatus.Draft)
+        {
+            return Result.Failure<PriceSettingView>(NotDraft);
+        }
+
+        // One reading of the clock, after the waits, for the date rule, the number's year and the posting time: a post that queued
+        // across midnight belongs to the new day in all three.
+        var now = clock.UtcNow;
+        var utc = now.UtcDateTime;
+        var utcToday = new DateOnly(utc.Year, utc.Month, utc.Day);
+        var lists = await db.PriceSettingLists.Where(list => list.DocumentId == document.Id).OrderBy(list => list.Position).ToListAsync(cancellationToken);
+        var lines = await db.PriceSettingLines.Where(line => line.DocumentId == document.Id).OrderBy(line => line.RowNo).ToListAsync(cancellationToken);
+        var lineIds = lines.Select(line => line.Id).ToList();
+        var cells = await db.PriceSettingCells.Where(cell => lineIds.Contains(cell.LineId)).ToListAsync(cancellationToken);
+        if (lists.Any(list => hidden.Contains(list.PriceListId.Value)) || cells.Any(cell => hidden.Contains(cell.PriceListId.Value)))
+        {
+            return Result.Failure<PriceSettingView>(CostForbidden);
+        }
+
+        if (lists.Count == 0 || !cells.Any(cell => Writes(document, cell)))
+        {
+            return Result.Failure<PriceSettingView>(Invalid("/", "A document needs at least one price list and one price to be posted."));
+        }
+
+        var checkedLists = await CheckListsAsync(lists, profile, cancellationToken);
+        if (checkedLists is not null)
+        {
+            return Result.Failure<PriceSettingView>(checkedLists);
+        }
+
+        var productIds = lines.Select(line => line.ProductId).ToList();
+        var products = (await db.Products.AsNoTracking().Where(product => productIds.Contains(product.Id)).ToListAsync(cancellationToken))
+            .ToDictionary(product => product.Id);
+        var cellsByLine = cells.ToLookup(cell => cell.LineId);
+        var position = lists.ToDictionary(list => list.PriceListId, list => list.Position);
+        var written = new List<(PriceSettingLine Line, PriceSettingCell Cell)>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!products.TryGetValue(lines[i].ProductId, out var product) || product.DeletionMarked)
+            {
+                return Result.Failure<PriceSettingView>(Invalid($"/lines/{i}/productId", "The product no longer exists or is marked for deletion."));
+            }
+
+            var j = 0;
+            foreach (var cell in cellsByLine[lines[i].Id].Where(cell => cell.NewUnitPrice is not null).OrderBy(cell => position.GetValueOrDefault(cell.PriceListId)))
+            {
+                var price = cell.NewUnitPrice!.Value;
+                if (price < 0 || price > PriceValue.Max || decimal.Round(price, 4) != price)
+                {
+                    return Result.Failure<PriceSettingView>(Invalid(
+                        $"/lines/{i}/cells/{j}/newUnitPrice",
+                        "A price is from 0 to 99999999999999.9999 with at most 4 decimals."));
+                }
+
+                if (Writes(document, cell))
+                {
+                    written.Add((lines[i], cell));
+                }
+
+                j++;
+            }
+        }
+
+        // The date rule is the UTC day, as on the card; the setting is read here, after the lock.
+        if (document.DocumentDate < utcToday)
+        {
+            var allowed = (await db.PriceSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken))?.AllowPastDates ?? false;
+            if (!allowed)
+            {
+                return Result.Failure<PriceSettingView>(new Error(
+                    "catalog.price_date_past",
+                    "A price cannot start before today unless the company allows past dates.",
+                    new Dictionary<string, IReadOnlyList<string>> { ["/documentDate"] = ["A price cannot start before today unless the company allows past dates."] }));
+            }
+        }
+
+        // Cells and their previous values are written while the header is still a draft: the child guards refuse them afterwards.
+        var listIds = written.Select(pair => pair.Cell.PriceListId).Distinct().ToList();
+        var writtenProducts = written.Select(pair => pair.Line.ProductId).Distinct().ToList();
+        var existing = (await db.PriceListItems
+                .Where(item => listIds.Contains(item.PriceListId) && writtenProducts.Contains(item.ProductId) && item.ValidFrom == document.DocumentDate)
+                .ToListAsync(cancellationToken))
+            .ToDictionary(item => (item.PriceListId, item.ProductId));
+        foreach (var (line, cell) in written)
+        {
+            var price = cell.NewUnitPrice!.Value;
+            if (existing.TryGetValue((cell.PriceListId, line.ProductId), out var item))
+            {
+                cell.RememberPrevious(item.UnitPrice, item.SourceDocumentId);
+                item.SetPriceFromDocument(price, document.Id);
+            }
+            else
+            {
+                db.PriceListItems.Add(PriceListItem.Create(tenantId, cell.PriceListId, line.ProductId, price, document.DocumentDate, document.Id));
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        // The number comes last: a post refused above burns none.
+        var number = await TakeNumberAsync(utc.Year, cancellationToken);
+        if (number.IsFailure)
+        {
+            return Result.Failure<PriceSettingView>(number.Error!);
+        }
+
+        document.Post(number.Value, now, tenant.UserId);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await GetAsync(id, cancellationToken);
+    }
+
+    public async Task<Result<PriceSettingView>> UnpostAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<PriceSettingView>(new Error("catalog.tenant_required", "A price document is unposted inside a company."));
+        }
+
+        var hidden = await HiddenListIdsAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await PriceLock.TakeAsync(db, tenantId, cancellationToken);
+        var document = await LockedAsync(id, cancellationToken);
+        if (document is null)
+        {
+            return Result.Failure<PriceSettingView>(NotFound);
+        }
+
+        if (document.Status != PriceSettingStatus.Posted)
+        {
+            return Result.Failure<PriceSettingView>(NotPosted);
+        }
+
+        var lines = await db.PriceSettingLines.AsNoTracking().Where(line => line.DocumentId == document.Id).OrderBy(line => line.RowNo).ToListAsync(cancellationToken);
+        var lineIds = lines.Select(line => line.Id).ToList();
+        var cells = await db.PriceSettingCells.AsNoTracking().Where(cell => lineIds.Contains(cell.LineId)).ToListAsync(cancellationToken);
+        if (cells.Any(cell => hidden.Contains(cell.PriceListId.Value)))
+        {
+            return Result.Failure<PriceSettingView>(CostForbidden);
+        }
+
+        var written = new List<(int Row, PriceSettingLine Line, PriceSettingCell Cell)>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            written.AddRange(cells.Where(cell => cell.LineId == lines[i].Id && Writes(document, cell)).Select(cell => (i, lines[i], cell)));
+        }
+
+        var listIds = written.Select(pair => pair.Cell.PriceListId).Distinct().ToList();
+        var writtenProducts = written.Select(pair => pair.Line.ProductId).Distinct().ToList();
+        var rows = (await db.PriceListItems
+                .Where(item => listIds.Contains(item.PriceListId) && writtenProducts.Contains(item.ProductId) && item.ValidFrom == document.DocumentDate)
+                .ToListAsync(cancellationToken))
+            .ToDictionary(item => (item.PriceListId, item.ProductId));
+
+        // A row another document or the card has replaced since is not this document's to take back: nothing is undone at all.
+        var replaced = new List<(int Row, PriceSettingCell Cell, PriceSettingDocumentId? By, bool Gone)>();
+        foreach (var (row, line, cell) in written)
+        {
+            if (!rows.TryGetValue((cell.PriceListId, line.ProductId), out var item))
+            {
+                replaced.Add((row, cell, null, true));
+            }
+            else if (item.SourceDocumentId != document.Id)
+            {
+                replaced.Add((row, cell, item.SourceDocumentId, false));
+            }
+        }
+
+        if (replaced.Count > 0)
+        {
+            var byIds = replaced.Where(r => r.By is not null).Select(r => r.By!.Value).Distinct().ToList();
+            var numbersById = await db.PriceSettingDocuments.AsNoTracking()
+                .Where(other => byIds.Contains(other.Id))
+                .ToDictionaryAsync(other => other.Id, other => other.Number, cancellationToken);
+            var fields = new Dictionary<string, IReadOnlyList<string>>();
+            foreach (var (row, cell, by, gone) in replaced)
+            {
+                var name = gone
+                    ? "the row was removed"
+                    : by is { } other ? $"replaced by document {numbersById.GetValueOrDefault(other) ?? other.Value.ToString()}" : "replaced by a price set on the product card";
+                fields[$"/lines/{row}/cells/{cell.PriceListId.Value}"] = [name];
+            }
+
+            return Result.Failure<PriceSettingView>(new Error(
+                "catalog.price_setting.price_changed_later",
+                $"{replaced.Count} price(s) of this document were replaced afterwards; nothing was undone.",
+                fields));
+        }
+
+        var total = 0;
+        var named = new List<string>();
+        foreach (var answerer in dependants)
+        {
+            // At most ten are named over all answerers; each one is still asked, because the total needs its answer.
+            var answer = await answerer.PostedAsync(document.Id.Value, 10 - named.Count, cancellationToken);
+            total += answer.Total;
+            named.AddRange(answer.Items.Select(item => $"{item.Kind} {item.Number}, {item.Date:dd.MM.yyyy}"));
+        }
+
+        if (total > 0)
+        {
+            return Result.Failure<PriceSettingView>(new Error(
+                "catalog.price_setting.in_use",
+                $"{total} posted document(s) stand on this document's prices.",
+                new Dictionary<string, IReadOnlyList<string>> { ["/documents"] = named }));
+        }
+
+        foreach (var (_, line, cell) in written)
+        {
+            var item = rows[(cell.PriceListId, line.ProductId)];
+            if (cell.HadPreviousRow)
+            {
+                item.Restore(cell.PreviousUnitPrice!.Value, cell.PreviousSourceDocumentId);
+            }
+            else
+            {
+                db.PriceListItems.Remove(item);
+            }
+        }
+
+        document.Unpost(clock.UtcNow, tenant.UserId);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await GetAsync(id, cancellationToken);
+    }
+
+    /// <summary>A cell writes a price when it holds one, and a zero only when the document does not switch zero prices off.</summary>
+    private static bool Writes(PriceSettingDocument document, PriceSettingCell cell) =>
+        cell.NewUnitPrice is { } price && (price != 0 || !document.ZeroPricesOff);
+
+    private async Task<Error?> CheckListsAsync(List<PriceSettingList> lists, TenantProfile? profile, CancellationToken cancellationToken)
+    {
+        var ids = lists.Select(list => list.PriceListId).ToList();
+        var found = await db.PriceLists.AsNoTracking().Where(list => ids.Contains(list.Id)).ToDictionaryAsync(list => list.Id, cancellationToken);
+        for (var i = 0; i < lists.Count; i++)
+        {
+            if (!found.TryGetValue(lists[i].PriceListId, out var list))
+            {
+                return Invalid($"/priceListIds/{i}", "No price list has that id.");
+            }
+
+            if (profile is not null && !string.Equals(list.Currency, profile.BaseCurrency.Code, StringComparison.Ordinal))
+            {
+                return Invalid($"/priceListIds/{i}", "A price list is in the company's base currency to take a price document.");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The next PRS number of the posting day's UTC year, on this context's open transaction; the year's first post creates the series.</summary>
+    private async Task<Result<string>> TakeNumberAsync(int year, CancellationToken cancellationToken)
+    {
+        var transaction = db.Database.CurrentTransaction?.GetDbTransaction()
+            ?? throw new InvalidOperationException("A number is taken inside the posting's transaction.");
+        var ensured = await numbers.EnsureAsync("PRS", "PRS", year, transaction, cancellationToken);
+        return ensured.IsFailure
+            ? Result.Failure<string>(ensured.Error!)
+            : await numbers.NextAsync("PRS", year, transaction, cancellationToken);
     }
 
     public async Task<Result<PriceSettingsView>> GetSettingsAsync(CancellationToken cancellationToken)

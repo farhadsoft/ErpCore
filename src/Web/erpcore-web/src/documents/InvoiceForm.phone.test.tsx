@@ -63,11 +63,11 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     stubApi()
     open(null)
 
-    expect(inBar()).toEqual(['Keçir və bağla', 'Yadda saxla', 'Daha çox ▾', 'Bağla'])
+    expect(inBar()).toEqual(['Təsdiqlə və bağla', 'Yadda saxla', 'Daha çox ▾', 'Bağla'])
     const menu = await more()
     expect(items(menu)).toEqual([
-      { name: 'Keçir', reason: null, off: false },
-      { name: 'Çap: Faktura', reason: az['journal.reason.postFirst'], off: true },
+      { name: 'Təsdiqlə', reason: null, off: false },
+      { name: 'Çap: Qaimə', reason: az['journal.reason.postFirst'], off: true },
       { name: 'Önizləmə (PDF)', reason: az['structure.saveFirst'], off: true },
       { name: 'Əsasında yarat', reason: az['journal.reason.postFirst'], off: true },
       { name: 'Sənəd strukturu', reason: 'Əvvəlcə sənədi yadda saxlayın.', off: true },
@@ -86,7 +86,7 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     await screen.findByRole('toolbar')
 
     const menu = await more()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Keçir' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Təsdiqlə' }))
     expect(await screen.findByRole('alertdialog')).toBeTruthy()
   })
 
@@ -124,7 +124,7 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     expect(inBar()).toEqual(['Yadda saxla', 'Daha çox ▾', 'Bağla'])
     const menu = await more()
     expect(items(menu).map((item) => item.name)).toEqual([
-      'Çap: Faktura',
+      'Çap: Qaimə',
       'Önizləmə (PDF)',
       'Əsasında yarat',
       'Sənəd strukturu',
@@ -198,10 +198,10 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     stubApi()
     open(null)
     const all = [
-      'Keçir və bağla',
+      'Təsdiqlə və bağla',
       'Yadda saxla',
-      'Keçir',
-      'Çap: Faktura',
+      'Təsdiqlə',
+      'Çap: Qaimə',
       'Önizləmə (PDF)',
       'Silinməyə işarələ',
       'Əsasında yarat ▾',
@@ -212,7 +212,7 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     expect(inBar()).toEqual(all)
 
     window.resize(true)
-    expect(inBar()).toEqual(['Keçir və bağla', 'Yadda saxla', 'Daha çox ▾', 'Bağla'])
+    expect(inBar()).toEqual(['Təsdiqlə və bağla', 'Yadda saxla', 'Daha çox ▾', 'Bağla'])
     window.resize(false)
     expect(inBar()).toEqual(all)
   })

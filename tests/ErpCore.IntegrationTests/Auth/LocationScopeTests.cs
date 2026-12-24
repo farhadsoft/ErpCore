@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Authorization;
-using ErpCore.IntegrationTests.Sales;
 using Microsoft.Extensions.DependencyInjection;
 using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
 
@@ -21,9 +20,6 @@ public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyn
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static readonly string[] SalesRole = ["Sales"];
-
-    /// <summary>One row per Filtered route of <see cref="LocationScopeTable"/>.</summary>
-    public static TheoryData<string> FilteredRoutes() => new(LocationScopeTable.Keys(LocationScopeTable.Filtered));
 
     public ValueTask InitializeAsync()
     {
@@ -75,35 +71,6 @@ public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyn
 
         using var after = await InitializeMcpAsync(bearer);
         await AssertProblemAsync(HttpStatusCode.Forbidden, DataScopeMiddleware.OutOfScopeCode, after);
-    }
-
-    [Theory]
-    [MemberData(nameof(FilteredRoutes))]
-    public async Task A_filtered_route_shows_a_limited_member_nothing_of_another_shop(string route)
-    {
-        // A new Filtered route needs its own check here.
-        Assert.Equal("GET /search/", route);
-        var company = SalesHarness.OnHost(_harness, "scope-search");
-        await company.InitializeAsync();
-        var own = await company.CreateWarehouseAsync("SHOPA");
-        var other = await company.CreateWarehouseAsync("SHOPB");
-        var customer = await company.CreateCustomerAsync("Kappa Trade", "1111111111");
-        var product = await company.CreateProductAsync("KAP-1");
-        await company.ReceiveAsync(other, product, 5m, 10m);
-        var invoice = await company.DraftAsync(customer, other, product, 1m, 20m);
-        var number = (await company.PostAndReadAsync(invoice)).GetProperty("number").GetString()!;
-        var seller = await MemberAsync(_harness, company.Client, "Sales");
-
-        var before = await SearchAsync(seller.Browser, number);
-        Assert.Equal(invoice, Assert.Single(before.GetProperty("documents").EnumerateArray()).GetProperty("id").GetGuid());
-
-        await RestrictAsync(_harness, seller.Email, own);
-
-        // No document at all yet: filtering documents to the member's own shops comes with the sales filter.
-        Assert.False((await SearchAsync(seller.Browser, number)).TryGetProperty("documents", out _));
-        Assert.Single((await SearchAsync(seller.Browser, "Kappa")).GetProperty("customers").EnumerateArray());
-        Assert.Single((await SearchAsync(seller.Browser, "KAP-1")).GetProperty("products").EnumerateArray());
-        Assert.Single((await SearchAsync(company.Client, number)).GetProperty("documents").EnumerateArray());
     }
 
     [Fact]

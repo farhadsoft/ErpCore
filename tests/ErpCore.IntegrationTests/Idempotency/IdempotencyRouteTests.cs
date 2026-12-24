@@ -34,6 +34,32 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { invoiceId = invoice, amount = "100.00", method = "bank", paymentDate = IdempotentRoutes.Today },
                 () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}'")));
         },
+        // Inside the undo's transaction, after the receivable lock: the payment is already taken back.
+        ["payment-undos"] = async world =>
+        {
+            var payment = await world.PaymentAsync(undone: true);
+            return ("payment-undos", new RouteCall(
+                $"/api/payments/payments/{payment}/reverse",
+                new { date = IdempotentRoutes.Today, reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}'")));
+        },
+        // Inside the refund's transaction, after the receivable lock: the company owes the buyer 24.60.
+        ["refunds"] = async world =>
+        {
+            var invoice = await world.OwedInvoiceAsync();
+            return ("refunds", new RouteCall(
+                "/api/payments/refunds",
+                new { invoiceId = invoice, amount = "30.00", method = "bank", refundDate = IdempotentRoutes.Today },
+                () => world.CountAsync($"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["refund-undos"] = async world =>
+        {
+            var refund = await world.RefundAsync(undone: true);
+            return ("refund-undos", new RouteCall(
+                $"/api/payments/refunds/{refund}/reverse",
+                new { date = IdempotentRoutes.Today, reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{world.Tenant}'")));
+        },
         ["orders"] = async world =>
         {
             var product = await world.ProductAsync();
@@ -106,6 +132,18 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
             return ("opening-stock", new RouteCall(
                 "/api/inventory/opening-stock",
                 new { warehouseId = warehouse, asOf = "2026-01-01", lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } },
+                world.MovementsAsync));
+        },
+
+        // The same refusal for a file, found under the balance locks.
+        ["opening-stock-file"] = async world =>
+        {
+            await world.ProductAsync();
+            await world.MoveToAzerbaijanAsync();
+            await world.StockAsync();
+            return ("opening-stock-file", new RouteCall(
+                "/api/inventory/opening-stock/import/apply?asOf=2026-01-01",
+                RouteWorld.OpeningFile,
                 world.MovementsAsync));
         },
 
@@ -227,6 +265,11 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
         {
             // An earlier check (the company's country) would refuse too, before the transaction this case is about.
             Assert.Contains("inventory.opening_stock_moved", body, StringComparison.Ordinal);
+        }
+
+        if (refusal == "opening-stock-file")
+        {
+            Assert.Contains("inventory.opening_row_moved", body, StringComparison.Ordinal);
         }
 
         if (refusal == "opening-stock-cancel")

@@ -4,7 +4,7 @@ namespace ErpCore.Modules.Catalog.Application;
 
 /// <summary>
 /// The price-setting document, draft side (GH #775 PR B1): create, read, change and delete a draft, the journal, and the company's
-/// back-dating switch. Posting and unposting come with PR B2. Prices travel as decimal strings with at most four decimals.
+/// back-dating switch. Posting and unposting are PR B2. Prices travel as decimal strings with at most four decimals.
 /// </summary>
 internal interface IPriceSettingService
 {
@@ -17,6 +17,12 @@ internal interface IPriceSettingService
     Task<Result<PriceSettingView>> UpdateAsync(Guid id, PriceSettingInput input, CancellationToken cancellationToken);
 
     Task<Result> DeleteAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Posts a draft: writes its prices into the lists, takes the number, and freezes the document (GH #775 PR B2).</summary>
+    Task<Result<PriceSettingView>> PostAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Unposts a posted document: puts back what it replaced, or removes what it added, unless a later price replaced one of its rows.</summary>
+    Task<Result<PriceSettingView>> UnpostAsync(Guid id, CancellationToken cancellationToken);
 
     Task<Result<PriceSettingsView>> GetSettingsAsync(CancellationToken cancellationToken);
 

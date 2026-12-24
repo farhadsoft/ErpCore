@@ -26,5 +26,5 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<IReceivableQuery, ReceivableQuery>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").ScopeRefused().MapPayments().MapPaymentsExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports();
 }

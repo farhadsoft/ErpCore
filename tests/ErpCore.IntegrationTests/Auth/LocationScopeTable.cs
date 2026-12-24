@@ -28,6 +28,8 @@ internal static class LocationScopeTable
         "GET PUT /inventory/settings",
         "GET PUT /inventory/settings/warehouse-code",
         "GET /inventory/settings/warehouse-code/preview",
+        "POST /inventory/states",
+        "PUT /inventory/states/{id:guid}",
         "POST /inventory/warehouses",
         "PUT /inventory/warehouses/{id:guid}",
         "GET POST /ledger/accounts",
@@ -49,7 +51,7 @@ internal static class LocationScopeTable
         "GET /reporting/stock",
         "GET /reporting/stock/export",
 
-        // Refused until their filter lands (sales and money in the next part of GH #620, stock documents after it).
+        // Stock documents: refused until their filter lands, in the next part of GH #620.
         "GET POST /inventory/counts",
         "GET /inventory/counts/export",
         "GET /inventory/counts/{id:guid}",
@@ -62,11 +64,32 @@ internal static class LocationScopeTable
         "GET /inventory/movements/export",
         "POST /inventory/opening-stock",
         "POST /inventory/opening-stock/{id:guid}/cancel",
+        "POST /inventory/opening-stock/import",
+        "POST /inventory/opening-stock/import/apply",
+        "GET /inventory/opening-stock/import/template",
         "POST /inventory/receipts",
         "POST /inventory/transfers",
+        "GET /payments/day-totals",
+    ];
+
+    /// <summary>Open by a named decision: stock of any warehouse, and warehouse names as transfer destinations.</summary>
+    public static readonly string[] Open =
+    [
+        "GET /inventory/balances",
+        "GET /inventory/stock",
+        "GET /inventory/warehouses",
+        "GET /inventory/warehouses/export",
+    ];
+
+    /// <summary>The handler applies the scope. <see cref="LocationScopeTests"/> has a two-shop check for each.</summary>
+    public static readonly string[] Filtered =
+    [
         "GET POST /payments/payments",
         "GET /payments/payments/export",
+        "POST /payments/payments/{id:guid}/reverse",
         "GET /payments/receivables/{invoiceId:guid}",
+        "POST /payments/refunds",
+        "POST /payments/refunds/{id:guid}/reverse",
         "GET POST /sales/invoices",
         "GET /sales/invoices/export",
         "POST /sales/invoices/preview",
@@ -85,22 +108,6 @@ internal static class LocationScopeTable
         "POST /sales/orders/{id:guid}/invoice",
         "POST /sales/orders/{id:guid}/mark-for-deletion",
         "POST /sales/orders/{id:guid}/unmark-for-deletion",
-        "GET /sales/price-lists",
-        "GET /sales/price-lists/{id:guid}/prices",
-    ];
-
-    /// <summary>Open by a named decision: stock of any warehouse, and warehouse names as transfer destinations.</summary>
-    public static readonly string[] Open =
-    [
-        "GET /inventory/balances",
-        "GET /inventory/stock",
-        "GET /inventory/warehouses",
-        "GET /inventory/warehouses/export",
-    ];
-
-    /// <summary>The handler applies the scope. <see cref="LocationScopeTests"/> has a two-shop check for each.</summary>
-    public static readonly string[] Filtered =
-    [
         "GET /search/",
     ];
 
@@ -113,6 +120,8 @@ internal static class LocationScopeTable
         "GET /catalog/price-lists/{id:guid}/price",
         "GET POST /catalog/price-setting/documents",
         "DELETE GET PUT /catalog/price-setting/documents/{id:guid}",
+        "POST /catalog/price-setting/documents/{id:guid}/post",
+        "POST /catalog/price-setting/documents/{id:guid}/unpost",
         "GET PUT /catalog/price-settings",
         "GET POST /catalog/product-groups",
         "POST /catalog/product-groups/assign",
@@ -140,6 +149,7 @@ internal static class LocationScopeTable
         "POST /identity/employees/own",
         "GET /identity/me/tenants",
         "GET /identity/roles",
+        "GET /inventory/states",
         "GET /metadata/entities",
         "GET /metadata/entities/{name}",
         "GET POST /metadata/entities/{name}/overlay",
@@ -162,6 +172,8 @@ internal static class LocationScopeTable
         "POST /parties/{id:guid}/contacts",
         "DELETE PUT /parties/{id:guid}/contacts/{contactId:guid}",
         "POST /parties/{id:guid}/roles",
+        "GET /sales/price-lists",
+        "GET /sales/price-lists/{id:guid}/prices",
     ];
 
     /// <summary>The table as <c>METHOD /route</c> and class.</summary>

@@ -12,8 +12,8 @@ using Microsoft.AspNetCore.Routing;
 namespace ErpCore.Modules.Payments.Endpoints;
 
 /// <summary>
-/// The payment routes: record a payment against a posted invoice, read the payments of one invoice, and read what an invoice still
-/// owes. Every amount on the wire is a decimal string.
+/// The payment routes: record a payment against a posted invoice, give money back to its buyer, undo a wrong one of either, read the payments and refunds of one
+/// invoice, read what an invoice still owes, and add up the money of one day. Every amount on the wire is a decimal string.
 /// </summary>
 internal static class PaymentsEndpoints
 {
@@ -29,13 +29,77 @@ internal static class PaymentsEndpoints
                         "An amount is a decimal string and a payment date is yyyy-MM-dd."));
                 }
 
-                var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount), cancellationToken);
+                var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId), cancellationToken);
                 return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Write)
+            .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Records a payment against a posted invoice")
-            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken.");
+
+        group.MapPost("/payments/{id:guid}/reverse", async (
+                Guid id,
+                PaymentReversalBody body,
+                IPaymentsService payments,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await payments.ReverseAsync(new ReversalInput(id, body.Date, body.Reason), cancellationToken);
+                return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
+            })
+            .RequirePermission(PaymentsPermissions.Reverse)
+            .ScopeFiltered()
+            .Idempotent<PaymentView>("payments", Created)
+            .WithSummary("Undoes a payment that was recorded by mistake")
+            .WithDescription("Adds a second row with the opposite amount; the payment stays. `date` (yyyy-MM-dd) is not before the payment's and not after the company's today, or the payment's own date if that is later. `reason` is 1 to 500 characters on one line. Refused with 409 while money given back on the invoice would lose its cover. Money really returned to a buyer is a refund, not an undo.");
+
+        group.MapPost("/refunds", async (
+                RefundBody body,
+                HttpRequest request,
+                IPaymentsService payments,
+                CancellationToken cancellationToken) =>
+            {
+                if (KeyMissing(request) is { } refused)
+                {
+                    return refused;
+                }
+
+                if (!DecimalText.TryParseAmount(body.Amount, out var amount))
+                {
+                    return PaymentsProblems.Failure(new Error("payments.amount_format", "An amount is a decimal string."));
+                }
+
+                var result = await payments.RecordRefundAsync(
+                    new RefundInput(body.InvoiceId, body.RefundDate, body.Method, amount, body.WarehouseId),
+                    cancellationToken);
+                return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
+            })
+            .RequirePermission(PaymentsPermissions.Refund)
+            .ScopeFiltered()
+            .Idempotent<PaymentView>("payments", Created)
+            .WithSummary("Gives money back to the buyer of an invoice that owes them")
+            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. The answer is the row of the payment list: kind `refund`, amount negative.");
+
+        group.MapPost("/refunds/{id:guid}/reverse", async (
+                Guid id,
+                PaymentReversalBody body,
+                HttpRequest request,
+                IPaymentsService payments,
+                CancellationToken cancellationToken) =>
+            {
+                if (KeyMissing(request) is { } refused)
+                {
+                    return refused;
+                }
+
+                var result = await payments.ReverseRefundAsync(new ReversalInput(id, body.Date, body.Reason), cancellationToken);
+                return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
+            })
+            .RequirePermission(PaymentsPermissions.Reverse)
+            .ScopeFiltered()
+            .Idempotent<PaymentView>("payments", Created)
+            .WithSummary("Undoes a refund that was recorded by mistake")
+            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, so the buyer is owed the money again; the refund stays. `date` (yyyy-MM-dd) is not before the refund's and not after the company's today. `reason` is 1 to 500 characters on one line. The answer is the row of the payment list: kind `refund`, amount positive.");
 
         group.MapGet("/payments", async (
                 Guid? invoiceId,
@@ -50,8 +114,23 @@ internal static class PaymentsEndpoints
                     : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Read)
-            .WithSummary("Lists the payments of the company, newest first, optionally of one invoice")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the payment date.");
+            .ScopeFiltered()
+            .WithSummary("Lists the payments and refunds of the company, newest first, optionally of one invoice")
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment` or `refund`; the amount of a refund is negative. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of the same kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`.");
+
+        group.MapGet("/day-totals", async (
+                string? date,
+                Guid? warehouseId,
+                IPaymentsService payments,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await payments.DayTotalsAsync(date, warehouseId, cancellationToken);
+                return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
+            })
+            .RequirePermission(PaymentsPermissions.Read)
+            .ScopeRefused()
+            .WithSummary("Reads the money recorded for one date, by method and by person")
+            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
 
         group.MapGet("/receivables/{invoiceId:guid}", async (
                 Guid invoiceId,
@@ -68,17 +147,74 @@ internal static class PaymentsEndpoints
                         paid = DecimalText.Amount(result.Value.Paid.Amount),
                         outstanding = DecimalText.Amount(result.Value.Outstanding.Amount),
                         currency = result.Value.Gross.Currency.Code,
+                        refundable = DecimalText.Amount(result.Value.Refundable.Amount),
+                        latestDocumentDate = result.Value.LatestDocumentDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     })
                     : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Read)
-            .WithSummary("Reads what one invoice still owes");
+            .ScopeFiltered()
+            .WithSummary("Reads what one invoice still owes")
+            .WithDescription("`paid` is payments less refunds. `refundable` is the most that can be given back now; `latestDocumentDate` is the earliest date a refund by card or bank may carry.");
 
         return group;
     }
 
-    /// <summary>The answer to a recorded payment; the idempotency key stores exactly this, inside the payment's transaction.</summary>
+    /// <summary>
+    /// The refusal of a request without an idempotency key, or null. The filter lets such a request through, and money given back twice
+    /// cannot be taken back, so the refund routes ask for a key.
+    /// </summary>
+    private static IResult? KeyMissing(HttpRequest request) =>
+        string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header])
+            ? PaymentsProblems.Failure(new Error(
+                "payments.key_required",
+                $"A refund and its undo need an {IdempotencyErrors.Header} header, so a repeat is not recorded twice."))
+            : null;
+
+    /// <summary>The answer to a recorded payment, undo or refund; the idempotency key stores exactly this, inside the same transaction.</summary>
     private static IResult Created(PaymentView payment) => Results.Created($"/api/payments/{payment.Id}", Response(payment));
+
+    private static object Response(DayTotals day) => new
+    {
+        date = day.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        currency = day.Currency,
+        cash = Response(day.Totals.Cash),
+        card = Response(day.Totals.Card),
+        bank = Response(day.Totals.Bank),
+        people = day.People.Select(person => new
+        {
+            createdBy = person.CreatedBy,
+            warehouseId = person.WarehouseId,
+            cash = Response(person.Figures.Cash),
+            card = Response(person.Figures.Card),
+            bank = Response(person.Figures.Bank),
+        }),
+        rows = day.Rows.Select(DayRow),
+        otherDate = day.OtherDate.Select(DayRow),
+    };
+
+    private static object Response(MethodFigures figures) => new
+    {
+        @in = DecimalText.Amount(figures.In),
+        back = DecimalText.Amount(figures.Back),
+        undone = new { count = figures.Undone.Count, amount = DecimalText.Amount(figures.Undone.Amount) },
+        result = DecimalText.Amount(figures.Result),
+    };
+
+    /// <summary>A row of the day. It does not say whether it was undone later: that is a question for the payment list.</summary>
+    private static object DayRow(PaymentView row) => new
+    {
+        kind = row.Kind,
+        id = row.Id,
+        invoiceId = row.InvoiceId,
+        warehouseId = row.WarehouseId,
+        date = row.PaymentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        method = row.Method,
+        amount = DecimalText.Amount(row.Amount),
+        createdAt = row.CreatedAt,
+        createdBy = row.CreatedBy,
+        reversesId = row.ReversesId,
+    };
 
     private static object Response(PaymentView payment) => new
     {
@@ -90,27 +226,49 @@ internal static class PaymentsEndpoints
         currency = payment.Currency,
         createdAt = payment.CreatedAt,
         createdBy = payment.CreatedBy,
+        kind = payment.Kind,
+        warehouseId = payment.WarehouseId,
+        reversesId = payment.ReversesId,
+        reversedById = payment.ReversedById,
+        reason = payment.Reason,
     };
 }
 
 /// <summary>The body of a payment: the amount is a decimal string, as everywhere else on the wire.</summary>
-internal sealed record PaymentBody(Guid InvoiceId, string PaymentDate, string Method, string Amount);
+internal sealed record PaymentBody(Guid InvoiceId, string PaymentDate, string Method, string Amount, Guid? WarehouseId = null);
 
-/// <summary>Payments' RFC 7807 mapping: a missing invoice is 404, an overpayment is 409, everything else is the caller's input.</summary>
+/// <summary>The body of an undo; both fields are required, and the service says so with a code of its own for each.</summary>
+internal sealed record PaymentReversalBody(string? Date = null, string? Reason = null);
+
+/// <summary>The body of a refund: a positive amount as a decimal string, and a date for card and bank only.</summary>
+internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null);
+
+/// <summary>Payments' RFC 7807 mapping: a missing invoice, payment or refund is 404, what the invoice's state refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
     public static IResult Failure(Error error)
     {
         var status = error.Code switch
         {
-            "payments.invoice_not_found" => StatusCodes.Status404NotFound,
-            "payments.exceeds_outstanding" => StatusCodes.Status409Conflict,
+            DataScopeMiddleware.OutOfScopeCode => StatusCodes.Status403Forbidden,
+            "payments.invoice_not_found" or "payments.payment_not_found" or "payments.refund_not_found" => StatusCodes.Status404NotFound,
+            "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
+            "payments.exceeds_outstanding"
+                or "payments.exceeds_overpaid"
+                or "payments.refund_later_document"
+                or "payments.refund_date_early"
+                or "payments.reverse_date_early"
+                or "payments.already_reversed"
+                or "payments.undo_refund_first" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
 
-        return Results.Problem(
-            title: error.Message,
-            statusCode: status,
-            extensions: new Dictionary<string, object?>(error.Extensions ?? new Dictionary<string, object?>()) { ["code"] = error.Code });
+        var extensions = new Dictionary<string, object?>(error.Extensions ?? new Dictionary<string, object?>()) { ["code"] = error.Code };
+        if (error.Fields is { Count: > 0 } fields)
+        {
+            extensions["errors"] = fields;
+        }
+
+        return Results.Problem(statusCode: status, title: error.Message, extensions: extensions);
     }
 }
