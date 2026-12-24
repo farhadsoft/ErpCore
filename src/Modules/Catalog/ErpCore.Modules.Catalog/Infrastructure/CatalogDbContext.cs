@@ -81,7 +81,11 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
         modelBuilder.Entity<PriceList>(list =>
         {
-            list.ToTable("price_lists");
+            list.ToTable("price_lists", table =>
+            {
+                table.HasCheckConstraint("ck_price_lists_standard_kind", "standard_kind IN ('cost', 'sale', 'wholesale')");
+                table.HasCheckConstraint("ck_price_lists_cost_not_default", "NOT (is_default AND standard_kind IS NOT DISTINCT FROM 'cost')");
+            });
             list.HasKey(entity => entity.Id);
             list.Property(entity => entity.Name).HasMaxLength(100).IsRequired();
             list.Property(entity => entity.Currency).HasColumnType("character(3)").IsRequired();
@@ -90,6 +94,12 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
                 .IsUnique()
                 .HasFilter("is_default")
                 .HasDatabaseName("ux_price_lists_tenant_default");
+            // At most one list of each standard kind per company; the lists a company added itself have none.
+            list.Property(entity => entity.StandardKind).HasMaxLength(16);
+            list.HasIndex(entity => new { entity.TenantId, entity.StandardKind })
+                .IsUnique()
+                .HasFilter("standard_kind IS NOT NULL")
+                .HasDatabaseName("ux_price_lists_tenant_standard_kind");
         });
 
         modelBuilder.Entity<PriceListItem>(item =>

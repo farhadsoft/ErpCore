@@ -74,6 +74,17 @@ describe('the question before posting an invoice (GH #968)', () => {
     expect(said()).toContain('Yekun məbləğ133,33 ₼')
   })
 
+  it('promises a credit note only for an invoice: nothing is made from a credit note', async () => {
+    const invoice = await ask()
+    expect(invoice.said()).toContain('dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir.')
+    for (const creditKind of ['return', 'price'] as const) {
+      cleanup()
+      const { said } = await ask({ kind: 'credit_note', creditKind, correctsInvoiceId: 'i-0' })
+      expect(said()).toContain('Sənəd keçiriləcək və sonra dəyişdirilə bilməz.')
+      expect(said()).not.toContain('düzəliş')
+    }
+  })
+
   it('shows a returning credit note with its warehouse and total quantity', async () => {
     const { said, cells } = await ask({ kind: 'credit_note', creditKind: 'return', correctsInvoiceId: 'i-0' })
     await waitFor(() => expect(said()).toContain('AnbarƏsas anbar'))

@@ -21,7 +21,8 @@ internal interface IMemberAdmin
     /// Invites an address to the current company with the given roles. A user with a password gets the invitations page to accept on;
     /// somebody without one gets a link bound to this invitation that sets a password and accepts. A revoked invitation of the address is
     /// sent again on its own row, with the new roles. Errors: <c>identity.role_not_found</c>, <c>identity.invitation_pending</c> (an
-    /// invitation, expired or not, still waits for an answer: resend it), <c>identity.member_exists</c> (an active or disabled member).
+    /// invitation, expired or not, still waits for an answer: resend it), <c>identity.member_exists</c> (an active or disabled member),
+    /// and the location refusals of <see cref="SetScopeAsync"/>.
     /// </summary>
     Task<Result<Guid>> InviteAsync(InviteMemberRequest request, InvitationPages pages, CancellationToken cancellationToken);
 
@@ -32,6 +33,27 @@ internal interface IMemberAdmin
     /// administrator (<c>identity.last_admin</c>). Errors: <c>identity.member_not_found</c>, <c>identity.role_not_found</c>.
     /// </summary>
     Task<Result> SetRolesAsync(Guid membershipId, IReadOnlyList<string> roles, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The location limit in effect for one member (GH #620): a holder of every permission is never limited. Errors:
+    /// <c>identity.member_not_found</c>.
+    /// </summary>
+    Task<Result<MemberScope>> GetScopeAsync(Guid membershipId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Limits one member, invited members included, to the given warehouses, or lifts the limit. A limit with no warehouse leaves
+    /// the member with no location. Refuses your own membership (<c>identity.cannot_change_own_scope</c>), a member whose access
+    /// exceeds your own (<c>identity.cannot_manage_higher_member</c>), a revoked invitation (<c>identity.invitation_revoked</c>),
+    /// a member who holds every permission (<c>identity.member_has_full_access</c>), a warehouse the company does not have
+    /// (<c>identity.warehouse_not_found</c>) and, until limits are released, any limit
+    /// (<c>identity.location_scope_not_available</c>). Errors: <c>identity.member_not_found</c>.
+    /// </summary>
+    Task<Result> SetScopeAsync(
+        Guid membershipId,
+        bool restrictLocations,
+        IReadOnlyList<Guid> warehouseIds,
+        Guid actingUserId,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Disables one member of the current company. Refuses your own membership (<c>identity.cannot_disable_self</c>), a member whose
@@ -71,14 +93,29 @@ internal interface IMemberAdmin
 }
 
 /// <summary>A member or invitation of the company; <paramref name="ExpiresAt"/> is set for a pending invitation only.</summary>
-internal sealed record MemberSummary(Guid MembershipId, Guid UserId, string Email, string Status, IReadOnlyList<string> Roles, DateTimeOffset? ExpiresAt);
+internal sealed record MemberSummary(
+    Guid MembershipId,
+    Guid UserId,
+    string Email,
+    string Status,
+    IReadOnlyList<string> Roles,
+    DateTimeOffset? ExpiresAt,
+    bool RestrictLocations,
+    IReadOnlyList<Guid> WarehouseIds);
+
+/// <summary>The location limit in effect for a member; no warehouse under a limit means no location.</summary>
+internal sealed record MemberScope(bool RestrictLocations, IReadOnlyList<Guid> WarehouseIds);
 
 internal sealed record MemberName(Guid UserId, string Email);
 
 internal sealed record RoleSummary(Guid Id, string Name, IReadOnlyList<string> Permissions);
 
 
-internal sealed record InviteMemberRequest(string Email, IReadOnlyList<string> Roles);
+internal sealed record InviteMemberRequest(
+    string Email,
+    IReadOnlyList<string> Roles,
+    bool RestrictLocations = false,
+    IReadOnlyList<Guid>? WarehouseIds = null);
 
 /// <summary>
 /// Where an invitation leads: the page that sets the first password and accepts (for a user without a password) and the page that lists

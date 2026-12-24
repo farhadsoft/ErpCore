@@ -278,13 +278,22 @@ internal static class SalesEndpoints
         group.MapPost("/invoices/{id:guid}/credit-notes", async (
                 Guid id,
                 CreditNoteBody body,
+                HttpContext context,
                 ISalesService sales,
+                IAuthorizationService authorization,
                 CancellationToken cancellationToken) =>
             {
                 var parsed = Parse(body);
                 if (parsed.IsFailure)
                 {
                     return SalesProblems.Failure(parsed.Error!);
+                }
+
+                // The server refuses a new price on a return and a quantity on a price note, so the kind says which right is needed.
+                if (parsed.Value.Kind == CreditKind.Price
+                    && !await authorization.HasPermissionAsync(context.User, SalesPermissions.CreditPrice))
+                {
+                    return SalesProblems.Failure(CreditPriceRequired);
                 }
 
                 var result = await sales.CreateCreditNoteAsync(id, parsed.Value, cancellationToken);
@@ -353,6 +362,13 @@ internal static class SalesEndpoints
                         "Posting a credit note needs the credit permission; posting an invoice does not."));
                 }
 
+                // A draft cannot be changed, so its kind cannot change between this look and the posting.
+                if (invoice.Value.CreditKind == "price"
+                    && !await authorization.HasPermissionAsync(context.User, SalesPermissions.CreditPrice))
+                {
+                    return SalesProblems.Failure(CreditPriceRequired);
+                }
+
                 var result = await sales.PostAsync(id, cancellationToken);
                 return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
@@ -361,8 +377,37 @@ internal static class SalesEndpoints
             .WithSummary("Posts a draft invoice or credit note")
             .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction.");
 
+        group.MapGet("/price-lists", async (ISalesService sales, CancellationToken cancellationToken) =>
+                Results.Ok((await sales.ListPriceListsAsync(cancellationToken)).Select(SalesWire.Response)))
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Lists the price lists a sales document may use")
+            .WithDescription("The default list comes first. The caller needs the right to write sales documents, not the catalog's own.");
+
+        group.MapGet("/price-lists/{id:guid}/prices", async (
+                Guid id,
+                string? on,
+                Guid[]? productId,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                if (SalesWire.Date(on, "price date", "/on", out var date) is { } invalid)
+                {
+                    return SalesProblems.Failure(invalid);
+                }
+
+                var result = await sales.LookUpPricesAsync(id, productId ?? [], date, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Write)
+            .WithSummary("Reads the prices of up to 100 products in one price list on a date")
+            .WithDescription("`on` (yyyy-MM-dd) is required and `productId` is repeated, 1 to 100 times. Each price is the one with the latest `validFrom` not after `on`; a product without a price on that date is left out, never answered as zero.");
+
         return group;
     }
+
+    private static readonly Error CreditPriceRequired = new(
+        "sales.credit_price_required",
+        "Lowering a price on a posted invoice needs a separate permission. A return of goods does not.");
 
     private static async Task<IResult> MarkOrderAsync(ISalesService sales, Guid id, bool marked, CancellationToken cancellationToken)
     {
@@ -429,7 +474,7 @@ internal static class SalesEndpoints
             lines.Add(new OrderLineInput(line.ProductId, quantity, unitPrice, discount));
         }
 
-        return Result.Success(new OrderInput(body.CustomerId, orderDate, lines, body.Version, body.WarehouseId, body.Comment));
+        return Result.Success(new OrderInput(body.CustomerId, orderDate, lines, body.Version, body.WarehouseId, body.Comment, body.PriceListId));
     }
 
     private static Result<InvoiceInput> Parse(InvoiceBody body)
@@ -498,7 +543,8 @@ internal static class SalesEndpoints
             body.ExemptionBasis,
             dueDate,
             body.Version,
-            body.Comment));
+            body.Comment,
+            body.PriceListId));
     }
 
     private static Result<CreditNoteInput> Parse(CreditNoteBody body)

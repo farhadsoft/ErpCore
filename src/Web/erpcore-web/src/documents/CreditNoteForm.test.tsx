@@ -10,6 +10,11 @@ import { json, line, posted, stored, stubApi, wrap } from './testing'
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
 vi.mock('../download', async (original) => ({ ...(await original<typeof import('../download')>()), saveBlob: vi.fn() }))
 
+const permissions = vi.hoisted(() => ({ current: ['*'] }))
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-1', permissions: permissions.current } }),
+}))
+
 const goods = { ...line, productKind: 'goods' }
 const service = { ...line, id: 'l-2', lineNo: 2, productId: 'p-2', productName: 'Çatdırılma', productKind: 'service' }
 const invoice = posted({ lines: [goods, service] })
@@ -23,7 +28,10 @@ const note = stored({
   lines: [{ ...goods, id: 'cl-1', quantity: '1' }],
 })
 
-beforeEach(() => resetUnsavedChanges())
+beforeEach(() => {
+  permissions.current = ['*']
+  resetUnsavedChanges()
+})
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -214,6 +222,90 @@ describe('a credit note draft', () => {
     await screen.findByRole('heading', { name: az['form.title.creditDraft'] })
 
     expect(screen.getByText(/^Yeni qiymət: 7[.,]25$/)).toBeTruthy()
+  })
+})
+
+describe('without the right to lower a price (sales.credit_price)', () => {
+  beforeEach(() => {
+    permissions.current = ['sales.read', 'sales.write', 'sales.post', 'sales.credit', 'payments.write']
+  })
+
+  async function openInvoice(shown = invoice) {
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, shown) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə INV/2026/000001' })
+    fireEvent.click(screen.getByRole('button', { name: 'Əsasında yarat ▾' }))
+  }
+
+  async function openDraft(creditKind: 'return' | 'price') {
+    stubApi({ 'GET /api/sales/invoices/c-9': () => json(200, stored({ ...note, creditKind })) })
+    wrap(<InvoiceForm id="c-9" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: az['form.title.creditDraft'] })
+  }
+
+  const postButtons = () => [
+    screen.queryByRole('button', { name: az['form.action.postClose'] }),
+    screen.queryByRole('button', { name: az['journal.action.post'] }),
+  ]
+
+  it('offers no price reduction and sends a return', async () => {
+    const api = await openCreditNote({ [`POST ${CREATE}`]: () => json(201, note) })
+    expect(screen.queryByRole('radio')).toBeNull()
+    type('Qaytarılan miqdar 1', '1')
+
+    save()
+
+    await waitFor(() => expect(api.sent('POST', CREATE)).toHaveLength(1))
+    expect((api.sent('POST', CREATE)[0].body as { kind: string }).kind).toBe('return')
+  })
+
+  it('offers no credit note on an invoice of services only', async () => {
+    await openInvoice(posted({ lines: [service] }))
+
+    expect(screen.getByRole('menuitem', { name: az['payment.title'] })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: az['form.basedOn.creditNote'] })).toBeNull()
+  })
+
+  it('offers it on an invoice of services with the right', async () => {
+    permissions.current = ['sales.credit', 'sales.credit_price']
+
+    await openInvoice(posted({ lines: [service] }))
+
+    expect(screen.getByRole('menuitem', { name: az['form.basedOn.creditNote'] })).toBeTruthy()
+  })
+
+  it('does not offer to post a price credit note', async () => {
+    await openDraft('price')
+
+    expect(postButtons()).toEqual([null, null])
+    fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('still posts a return', async () => {
+    await openDraft('return')
+
+    expect(postButtons().every((button) => button !== null)).toBe(true)
+    fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true })
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+  })
+
+  it.each([
+    ['price', false],
+    ['return', true],
+  ] as const)('on a phone offers to post a %s credit note: %s', async (creditKind, offered) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    await openDraft(creditKind)
+
+    // The bar first: an open menu hides the buttons behind it from a role query.
+    expect(screen.queryByRole('button', { name: az['form.action.postClose'] }) !== null).toBe(offered)
+    fireEvent.click(screen.getByRole('button', { name: 'Daha çox ▾' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).queryByRole('menuitem', { name: az['journal.action.post'] }) !== null).toBe(offered)
   })
 })
 

@@ -15,8 +15,14 @@ public static class IdentityPermissions
     /// <summary>The company's display format: how its screens print numbers, money and dates.</summary>
     public const string FormatsManage = "identity.formats.manage";
 
+    /// <summary>See the company's employees: every role that posts needs it to choose one.</summary>
+    public const string EmployeesRead = "identity.employees.read";
+
+    /// <summary>Add, rename, link and deactivate employees. A user with the read right may create their own record once.</summary>
+    public const string EmployeesManage = "identity.employees.manage";
+
     /// <summary>Every permission of the module, for <c>AddPermissions</c>.</summary>
-    public static IReadOnlyList<string> All { get; } = [MembersRead, MembersManage, RolesRead, CompanyManage, FormatsManage];
+    public static IReadOnlyList<string> All { get; } = [MembersRead, MembersManage, RolesRead, CompanyManage, FormatsManage, EmployeesRead, EmployeesManage];
 }
 
 /// <summary>

@@ -8,13 +8,13 @@
 
 ## İlkin şərtlər
 
-- İcazələr: Satış tabı `reporting.sales`, Anbar tabı `reporting.stock`, Debitor borcları tabı `reporting.receivables`, yükləmə düymələri əlavə olaraq `reporting.export` tələb edir. Admin və Accountant-da hamısı var; Sales rolunda yalnız `reporting.sales` var (export yoxdur).
-- Faktura PDF endpoint-i (`GET /api/sales/invoices/{id}/pdf`) üçün `sales.read` icazəsi lazımdır. Onun düyməsi bu ekranda deyil, **Satış sənədləri**ndədir (aşağıda addım 6); `sales.read` həm Admin-də, həm Sales rolunda var.
+- İcazələr: Satış tabı `reporting.sales`, Anbar tabı `reporting.stock`, Debitor borcları tabı `reporting.receivables`, yükləmə düymələri əlavə olaraq `reporting.export` tələb edir. Administrator və Mühasibdə hamısı var; Satış rolunda yalnız `reporting.sales` var (ixrac yoxdur).
+- Faktura PDF endpoint-i (`GET /api/sales/invoices/{id}/pdf`) üçün `sales.read` icazəsi lazımdır. Onun düyməsi bu ekranda deyil, **Satış sənədləri**ndədir (aşağıda addım 6); `sales.read` həm Administratorda, həm Satış rolunda var.
 - Demo fakturaların tarixi demo məlumatların yaradıldığı gündən 2–75 gün əvvələ düşür: satış hesabatında "Başlanğıc" tarixini genişləndirmək lazım gələ bilər (şəkil 1-dəki kimi).
 
 ## Bütün hesabatlar
 
-Üç hesabat, **Dövriyyə-qalıq cədvəli** və **Hesab kartı** eyni quruluşdadır: parametrlər, sonra **Yarat** (Ctrl+Enter), **Çap** (brauzerin çap pəncərəsi) və hesabatda varsa **CSV** və **XLSX**. Cədvəlin üstündəki sətir rəqəmlərin nə vaxt yaradıldığını və neçə sətir olduğunu göstərir. Üç hesabatda rəqəmlərin nəyə aid olduğu da yazılır; Hesab kartında hesab göstərilir, dövr isə yox; Dövriyyə-qalıq cədvəlində heç biri göstərilmir.
+Üç hesabat, **Dövriyyə-qalıq cədvəli** və **Hesab kartı** eyni quruluşdadır: parametrlər, sonra **Yarat** (Ctrl+Enter), **Çap** (brauzerin çap pəncərəsi) və hesabatda varsa **CSV** və **XLSX**. Cədvəlin üstündəki sətir rəqəmlərin nə vaxt yaradıldığını və neçə sətir olduğunu göstərir. Üç hesabatda rəqəmlərin nəyə aid olduğu da yazılır; Hesab kartında dövr və hesab, Dövriyyə-qalıq cədvəlində dövr göstərilir.
 
 Çap olunan səhifədə başlıq, həmin sətir və cədvəl olur. Yuxarı panel, pəncərələr zolağı, yan menyu, hesabat tabları, parametrlər və düymələri, aşağıdakı sətir və yeniləmə bildirişi çap olunmur. Ekran tünd mövzuda olsa da, çap açıq mövzuda çıxır.
 
@@ -51,13 +51,13 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    ![](../img/reports/01-sales.png)
 
-2. **Məhsula görə qruplaşdırma.** "Qruplaşdırma" seçimində **Məhsul** seçin — sütunlar: Məhsul, **Məbləğ** (ƏDV-siz), **ƏDV**, **ƏDV daxil məbləğ**, **Miqdar**; sonunda "Cəmi" sətri:
+2. **Məhsula görə qruplaşdırma.** "Qruplaşdırma" seçimində **Məhsul** seçin — sütunlar: Məhsul, **ƏDV-siz məbləğ**, **ƏDV**, **ƏDV daxil məbləğ**, **Miqdar**; sonunda "Cəmi" sətri:
 
    **Vahidlər.** **Satış** və **Anbar** tablarında miqdar vahidi ilə birlikdə göstərilir. Müxtəlif vahidləri toplamalı olan cəmi, ara cəmi və ya satış sətrində miqdarın yerinə "—" yazılır. **CSV** və **XLSX** fayllarında vahid ayrıca **Unit** sütunundadır və ingiliscə yazılır (Piece, Kilogram). Orada qarışıq sətrin miqdar xanası boşdur. API-də belə miqdar `null` olur (`quantityText.ts`, `ReportTables.cs`, `ReportingWire.cs`).
 
    ![](../img/reports/02-sales-by-product.png)
 
-3. **Anbar hesabatı.** **Anbar** tabına keçin. Qalıqlar anbarlar üzrə göstərilir, hər anbarın altında onun məhsulları olur: hər sətirdə **Miqdar** və **Dəyər**, anbar sətrində anbarın ara cəmi, sonda **Cəmi** sətri. Məhsulları gizlətmək və ya açmaq üçün anbarın adına klikləyin. Mənfi rəqəm qırmızı rəngdədir. Bu günün hesabatında **Miqdar**dan sonra daha iki sütun var: **Rezervdə** (açıq sifarişlərin və onlardan yaradılmış qaralama qaimələrin tutduğu miqdar) və **Sərbəst** (miqdardan rezerv çıxılır; rezerv qalıqdan çoxdursa, mənfi olur). Anbarı olmayan sifarişlərin malları **Anbarsız** sətrindədir. Qalığı olmayan, amma rezerv edilmiş məhsul 0 miqdarla göstərilir. Keçmiş tarixdə bu sütunlar olmur, **Miqdar** göstəricisi söndürüləndə də gizlənir. **Yarat** hesabatı yenidən oxuyur.
+3. **Anbar hesabatı.** **Anbar** tabına keçin. Qalıqlar anbarlar üzrə göstərilir, hər anbarın altında onun məhsulları olur: hər sətirdə **Miqdar** və **Dəyər**, anbar sətrində anbarın ara cəmi, sonda **Cəmi** sətri. Məhsulları gizlətmək və ya açmaq üçün anbarın adına klikləyin. Mənfi rəqəm qırmızı rəngdədir. Bu günün hesabatında **Miqdar**dan sonra daha iki sütun var: **Rezervdə** (açıq sifarişlərin və onlardan yaradılmış qaralama qaimələrin tutduğu miqdar) və **Sərbəst** (miqdardan rezerv çıxılır; rezerv qalıqdan çoxdursa, mənfi olur). Anbarı olmayan sifarişlərin məhsulları **Anbarsız** sətrindədir. Qalığı olmayan, amma rezerv edilmiş məhsul 0 miqdarla göstərilir. Keçmiş tarixdə bu sütunlar olmur, **Miqdar** göstəricisi söndürüləndə də gizlənir. **Yarat** hesabatı yenidən oxuyur.
 
    ![](../img/reports/03-stock.png)
 
@@ -68,9 +68,9 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
    - **Göstəricilər**: Miqdar, Dəyər (ən azı biri açıq qalır);
    - **Göstərilsin**: **Detal sətirləri** (söndürülübsə yalnız qrup sətirləri), **Yekun cəm**, **Mənfi rəqəmlər qırmızı rəngdə**.
 
-   Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, üzləşdirmə isə bütün hesabata aiddir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar, vahid və dəyər sütunları, bu gün üçün isə rezervdə və sərbəst sütunları da olur.
+   Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, üzləşdirmə isə bütün hesabata aiddir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar, vahid və dəyər sütunları (dəyər: aşağıya bax), bu gün üçün isə rezervdə və sərbəst sütunları da olur.
 
-   **Dəyər** anbarın maya dəyəridir. Bu hesabat onu `reporting.stock` icazəsi olan hər kəsə göstərir, `inventory.cost.read` olmasa da.
+   **Dəyər** anbarın maya dəyəridir. Server onu yalnız `inventory.cost.read` ilə (və `reporting.stock` ilə) göstərir. Bu hüquq olmasa hər pul məbləği hesabatdan və onun CSV və XLSX fayllarından buraxılır: **Dəyər** sütunu, dəyər üzrə aralıq yekunlar və yekun, jurnalla müqayisə. Miqdarlar qalır, anbar sətirlərində və **Yekun** sətrində də, sorğu uğurla bitir. Veb boş və ya sıfır dəyər sütunu göstərmir, hesabatın parametrləri pəncərəsi isə **Miqdar** və **Dəyər** açarlarını təklif etmir (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 
 4. **Debitor borclar və yaşlanma.** **Debitor borcları** tabında filtrlər: **Tarixə** və məcburi olmayan **Müştəri**. Sütunlar: Müştəri, **Vaxtı çatmayıb**, **1-30**, **31-60**, **61-90**, **90+** (gecikmə günləri), **Kredit qalığı**, Cəmi:
 
@@ -91,7 +91,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 ## Gözlənilən nəticə
 
 - Hər tab öz cədvəlini və cəmi sətrini göstərir; cəmilər bütün dövrü əhatə edir, bir səhifəni yox.
-- **CSV/XLSX:** export endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri onluq dəqiqliklə ixrac edir və ekrandakı linklər faylı yükləyir: tətbiq onu alıb saxlayır (addım 5).
+- **CSV/XLSX:** ixrac endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri onluq dəqiqliklə ixrac edir və ekrandakı linklər faylı yükləyir: tətbiq onu alıb saxlayır (addım 5).
 - **Faktura PDF:** **Satış sənədləri**ndə **Çap** ilə, ya da `GET /api/sales/invoices/{id}/pdf` ilə — daxil olmuş sessiya və ya bearer token ilə.
 
 ### Uyğunlaşma (reconciliation) bannerləri
@@ -103,7 +103,7 @@ Serverin göndərdiyi vəziyyətə görə cədvəlin üstündə banner çıxa bi
 
 **Anbar** tabında filtrsiz hesabat anbarın dəyərini jurnalla belə müqayisə edir:
 - "Anbarın dəyəri jurnalla üst-üstə düşür: X AZN" — fərq yoxdur.
-- "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı sayımdandır. Sayımın nəticəsi artıq anbar qalığında var; jurnal bu fərqi hələ yazmır, mühasibinizə bildirin.
+- "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı inventarizasiyadandır. İnventarizasiyanın nəticəsi artıq anbar qalığında var; bu fərq jurnalda yoxdur, bu imkan əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar isə jurnala heç vaxt yazılmır: mühasibinizə bildirin.
 - "Anbar ilə jurnal arasında fərq: X AZN" — fərqin hamısının və ya bir hissəsinin səbəbi burada görünmür. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, mühasibinizə bildirin.
 
 Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.
@@ -111,10 +111,10 @@ Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.
 
 ## Dövriyyə-qalıq cədvəli
 
-PR #276 ilə əlavə olunub. `ledger.read` icazəsi lazımdır (Admin və Accountant rolları).
+PR #276 ilə əlavə olunub. `ledger.read` icazəsi lazımdır (Administrator və Mühasib rolları).
 
-1. **Hesabatlar > Dövriyyə-qalıq cədvəli** açın. Valyuta və sütunlar görünür: **Hesab**, **Debet**, **Kredit**, **Fərq (debet − kredit)**; **Cəmi** sətri debet və krediti toplayır.
-2. Lazımdırsa dövr seçin; susmaya görə bütün vaxtdır. Başlanğıc tarixi seçəndə ekran yazır: "Açılış qalığı daxil deyil: rəqəmlər yalnız seçilmiş dövrün yazılışlarıdır."
+1. **Hesabatlar > Dövriyyə-qalıq cədvəli** açın. Cari ay açılır. Hər hesab üçün **İlkin qalıq**, **Dövriyyə** və **Son qalıq** göstərilir, hər biri **Debet** və **Kredit** ilə; **Cəmi** sətri onları toplayır, tire boş deməkdir. Dövrdə yazılışı olmayan, amma qalığı olan hesab da göstərilir. Telefonda hər hesab ayrıca kartdır, yekunlar ekranın aşağısında qalır.
+2. Lazımdırsa başqa dövr seçin. İlkin qalıq başlanğıc tarixindən əvvəlki yazılışlardır; başlanğıc tarixi yoxdursa, ilkin qalıq yoxdur. Debet krediti, son qalıq isə ilkin qalıq + dövriyyəni tutanda cədvəlin üstündə **Cəmlər uyğundur** yazılır. **Cəmlər uyğun gəlmir** yazılırsa, bu rəqəmləri istifadə etməyin: dəstək xidmətinə bildirin. Hesabın koduna klikləsəniz, həmin dövr üçün hesab kartı açılır.
 3. Jurnala yazılmamış əməliyyatlar varsa, onların sayı xəbərdarlıq kimi göstərilir; rəqəmlər natamam ola bilər.
 
 Bu ekranda yükləmə düyməsi yoxdur.
@@ -123,11 +123,11 @@ Bu ekranda yükləmə düyməsi yoxdur.
 
 `ledger.read` icazəsi lazımdır. Jurnal hər dəfə bir hesab üzrə oxunur.
 
-1. **Hesabatlar > Hesab kartı** açın və **Hesab** seçin. Sətirlər ən köhnədən başlayaraq göstərilir: **Tarix**, **Təsvir**, **Debet**, **Kredit**, **Qalıq (debet − kredit)**.
-2. Lazımdırsa dövr seçin. Açılış qalığı daxil deyil.
+1. **Hesabatlar > Hesab kartı** açın və **Hesab** seçin. Cari ay açılır: **İlkin qalıq**, ən köhnədən başlayaraq sətirlər (**Tarix**, **Təsvir**, **Debet**, **Kredit**, **Qalıq debet**, **Qalıq kredit**), sonra **Dövriyyə** və **Son qalıq**.
+2. Lazımdırsa başqa dövr seçin. Başlanğıc tarixi yoxdursa, ilkin qalıq sətri olmur. Jurnala düşməyən yazılışlar varsa, xəbərdarlıq onların sayını göstərir.
 3. Bütün yazılışı hesabları ilə görmək üçün təsvirə klikləyin.
 
-Ekran ən çoxu 500 sətir göstərir və bu saya çatanda bunu bildirir. Qalanını görmək üçün daha qısa dövr seçin. Storno düyməsi və yükləmə yoxdur.
+Ekran bir dəfəyə 100 sətir göstərir; **Daha 100 sətir göstər** növbətiləri əlavə edir. **Dövriyyə** və **Son qalıq** həmişə bütün dövrə aiddir. **Çap** yalnız ekranda açılmış sətirləri çap edir və bunu yazır. Əks yazılış düyməsi və yükləmə yoxdur.
 
 ## Jurnala yazılmayan əməliyyatlar
 
@@ -145,7 +145,7 @@ Təkrar cəhd üçün hələ ekran yoxdur. Siyahıda sənədin nömrəsi yox, m�
 | `reporting.request_invalid` (400) | "Hesabat yüklənmədi: The period starts after it ends." | Başlanğıc tarixi Son tarixindən sonradır. |
 | `reporting.request_invalid` (400) | "Hesabat yüklənmədi: A date is yyyy-MM-dd." | Tarix formatı səhvdir (məsələn 2026-12-08). |
 | `reporting.request_invalid` (400) | "Hesabat yüklənmədi: A grouping is period, customer or product." | Qruplaşdırma dəyəri yanlışdır (API-də). |
-| 403 | "Bu hesabata baxmaq icazəniz yoxdur." | Tabın icazəsi yoxdur (Sales rolunda Anbar və Debitor borcları yoxdur). |
+| 403 | "Bu hesabata baxmaq icazəniz yoxdur." | Tabın icazəsi yoxdur (Satış rolunda Anbar və Debitor borcları yoxdur). |
 | 403 (yükləmə) | "Bunu ixrac etmək üçün icazəniz yoxdur." | `reporting.export` icazəsi yoxdur. |
 
 ## Əlaqəli səhifələr

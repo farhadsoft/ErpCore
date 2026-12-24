@@ -93,6 +93,12 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
 
     public decimal GrossAmount { get; private set; }
 
+    /// <summary>
+    /// Whether the company was a VAT payer for this document (GH #89): the status on the issue date when the draft was last saved, or
+    /// on a credit note the one of the invoice it corrects. A document of a non-payer carries no VAT; the database refuses one that does.
+    /// </summary>
+    public bool IsVatPayer { get; private set; }
+
     /// <summary>The cost of the goods this document moved; positive, and copied into the event the ledger posts from.</summary>
     public decimal CostAmount { get; private set; }
 
@@ -112,6 +118,12 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
     /// </summary>
     [PersonalData]
     public string? Comment { get; private set; }
+
+    /// <summary>
+    /// The price list the prices were filled from, copied from the order. It names the list only: the prices on the lines stay
+    /// what they are when the list changes. Null when none was chosen, and on a credit note, whose prices come from its invoice.
+    /// </summary>
+    public Guid? PriceListId { get; private set; }
 
     /// <summary>The user who created the document, taken from the session; null on documents created before it was recorded.</summary>
     public Guid? CreatedBy { get; private set; }
@@ -168,7 +180,9 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
         SalesOrderId? orderId = null,
         CreditKind? creditKind = null,
         Guid? createdBy = null,
-        string? comment = null)
+        string? comment = null,
+        Guid? priceListId = null,
+        bool isVatPayer = true)
     {
         if (customerId == Guid.Empty)
         {
@@ -202,6 +216,8 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
             Currency = currency.Code,
             Comment = DocumentComment.Normalize(comment),
             CreatedBy = createdBy,
+            PriceListId = priceListId,
+            IsVatPayer = isVatPayer,
             Version = 1,
         });
     }
@@ -219,6 +235,18 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
         VatAmount = totals.Vat;
         GrossAmount = totals.Gross;
         Version++;
+        return Result.Success();
+    }
+
+    /// <summary>The VAT status a draft edit was priced under. It does not move the version: the edit's other setters do.</summary>
+    public Result SetVatStatus(bool isVatPayer)
+    {
+        if (!IsDraft)
+        {
+            return Fail("sales.invoice_posted", "A posted invoice never changes; correct it with a credit note.");
+        }
+
+        IsVatPayer = isVatPayer;
         return Result.Success();
     }
 
@@ -273,6 +301,18 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
         }
 
         Comment = DocumentComment.Normalize(comment);
+        return Result.Success();
+    }
+
+    /// <summary>The price list of a draft. Like the comment, it is set within a draft edit whose other setters move the version.</summary>
+    public Result SetPriceList(Guid? priceListId)
+    {
+        if (!IsDraft)
+        {
+            return Fail("sales.invoice_posted", "A posted invoice never changes; correct it with a credit note.");
+        }
+
+        PriceListId = priceListId;
         return Result.Success();
     }
 

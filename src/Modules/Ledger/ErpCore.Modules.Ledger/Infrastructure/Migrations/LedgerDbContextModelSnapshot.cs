@@ -45,6 +45,10 @@ namespace ErpCore.Modules.Ledger.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<bool>("NameSettled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("name_settled");
+
                     b.Property<string>("ParentCode")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")

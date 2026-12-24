@@ -39,7 +39,7 @@ internal sealed class ResendConfirmationModel(IAccountService accounts, AuthRate
             return Page();
         }
 
-        await accounts.ResendConfirmationAsync(Email, links.For("/Account/ConfirmEmail"), HttpContext.RequestAborted);
+        await accounts.ResendConfirmationAsync(Email, links.For("/Account/ConfirmEmail"), HttpContext.Language(), HttpContext.RequestAborted);
         Sent = true;
         Message = HttpContext.T("If that address belongs to an account that still needs confirming, a new link is on its way.");
         return Page();

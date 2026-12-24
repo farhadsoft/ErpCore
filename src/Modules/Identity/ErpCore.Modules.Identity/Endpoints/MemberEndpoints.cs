@@ -20,17 +20,19 @@ internal static class MemberEndpoints
     {
         ArgumentNullException.ThrowIfNull(group);
 
-        group.MapGet("/members", ListAsync).RequirePermission(IdentityPermissions.MembersRead);
+        group.MapGet("/members", ListAsync).RequirePermission(IdentityPermissions.MembersRead).ScopeRefused();
 
         // The audit log names and filters its entries by user, so its reader gets the addresses without the member list (GH #320).
-        group.MapGet("/members/names", NamesAsync).RequirePermission(AuditPermissions.EntriesRead);
-        group.MapPost("/members/invitations", InviteAsync).RequirePermission(IdentityPermissions.MembersManage);
-        group.MapPut("/members/{membershipId:guid}/roles", SetRolesAsync).RequirePermission(IdentityPermissions.MembersManage);
-        group.MapPost("/members/{membershipId:guid}/disable", DisableAsync).RequirePermission(IdentityPermissions.MembersManage);
-        group.MapPost("/members/{membershipId:guid}/sessions/revoke", RevokeSessionsAsync).RequirePermission(IdentityPermissions.MembersManage);
-        group.MapPost("/members/{membershipId:guid}/invitation/resend", ResendAsync).RequirePermission(IdentityPermissions.MembersManage);
-        group.MapPost("/members/{membershipId:guid}/invitation/revoke", RevokeAsync).RequirePermission(IdentityPermissions.MembersManage);
-        group.MapGet("/roles", RolesAsync).RequirePermission(IdentityPermissions.RolesRead);
+        group.MapGet("/members/names", NamesAsync).RequirePermission(AuditPermissions.EntriesRead).ScopeRefused();
+        group.MapPost("/members/invitations", InviteAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapPut("/members/{membershipId:guid}/roles", SetRolesAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapGet("/members/{membershipId:guid}/scope", GetScopeAsync).RequirePermission(IdentityPermissions.MembersRead).ScopeRefused();
+        group.MapPut("/members/{membershipId:guid}/scope", SetScopeAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapPost("/members/{membershipId:guid}/disable", DisableAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapPost("/members/{membershipId:guid}/sessions/revoke", RevokeSessionsAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapPost("/members/{membershipId:guid}/invitation/resend", ResendAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapPost("/members/{membershipId:guid}/invitation/revoke", RevokeAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapGet("/roles", RolesAsync).RequirePermission(IdentityPermissions.RolesRead).ScopeNotLocationData("role names and their permissions");
 
         return group;
     }
@@ -48,7 +50,7 @@ internal static class MemberEndpoints
         [FromServices] PublicPages pages)
     {
         var result = await members.InviteAsync(
-            new InviteMemberRequest(body.Email ?? string.Empty, body.Roles ?? []),
+            new InviteMemberRequest(body.Email ?? string.Empty, body.Roles ?? [], body.RestrictLocations ?? false, body.WarehouseIds),
             pages.Invitation(),
             context.RequestAborted);
 
@@ -68,6 +70,31 @@ internal static class MemberEndpoints
 
         return ToResult(
             await members.SetRolesAsync(membershipId, body.Roles ?? [], actingUserId, context.RequestAborted),
+            _ => Results.NoContent());
+    }
+
+    private static async Task<IResult> GetScopeAsync(Guid membershipId, HttpContext context, [FromServices] IMemberAdmin members) =>
+        ToResult(await members.GetScopeAsync(membershipId, context.RequestAborted), scope => Results.Ok(scope));
+
+    private static async Task<IResult> SetScopeAsync(
+        Guid membershipId,
+        [FromBody] ScopeBody body,
+        HttpContext context,
+        [FromServices] IMemberAdmin members)
+    {
+        if (ActingUser(context) is not { } actingUserId)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "The token does not name a user");
+        }
+
+        // A body that does not say is not read as "lift the limit".
+        if (body.RestrictLocations is not { } restrictLocations)
+        {
+            return Failure(new SharedKernel.Error("identity.scope_invalid", "Say whether the member is limited to locations."));
+        }
+
+        return ToResult(
+            await members.SetScopeAsync(membershipId, restrictLocations, body.WarehouseIds ?? [], actingUserId, context.RequestAborted),
             _ => Results.NoContent());
     }
 
@@ -128,12 +155,12 @@ internal static class MemberEndpoints
             // A foreign id says nothing about whether it exists: 404, like a missing one.
             "identity.member_not_found" or "identity.invitation_not_found" => StatusCodes.Status404NotFound,
             "identity.member_exists" or "identity.invitation_pending" or "identity.invitation_not_pending" or "identity.invitation_revoked"
-                => StatusCodes.Status409Conflict,
+                or "identity.member_has_full_access" or "identity.location_scope_not_available" => StatusCodes.Status409Conflict,
 
             // Refused because of who the caller is, not because of the request: 403.
             "identity.cannot_grant_unheld_permission" or "identity.cannot_change_own_roles"
                 or "identity.cannot_disable_self" or "identity.cannot_revoke_own_sessions" or "identity.last_admin"
-                or "identity.cannot_manage_higher_member" => StatusCodes.Status403Forbidden,
+                or "identity.cannot_manage_higher_member" or "identity.cannot_change_own_scope" => StatusCodes.Status403Forbidden,
 
             // Too many invitation emails from this company, or to this address too soon.
             "identity.invitation_rate_limited" => StatusCodes.Status429TooManyRequests,
@@ -147,7 +174,13 @@ internal static class MemberEndpoints
             extensions: new Dictionary<string, object?> { ["code"] = error.Code });
     }
 
-    internal sealed record InviteBody(string? Email, IReadOnlyList<string>? Roles);
+    internal sealed record InviteBody(
+        string? Email,
+        IReadOnlyList<string>? Roles,
+        bool? RestrictLocations = null,
+        IReadOnlyList<Guid>? WarehouseIds = null);
+
+    internal sealed record ScopeBody(bool? RestrictLocations, IReadOnlyList<Guid>? WarehouseIds);
 
     internal sealed record RolesBody(IReadOnlyList<string>? Roles);
 }

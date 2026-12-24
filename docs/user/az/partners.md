@@ -1,16 +1,16 @@
-# Partnyorlar: müştərilər və təchizatçılar
+# Tərəfdaşlar: müştərilər və təchizatçılar
 
 ## Məqsəd
 
-Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya baxmaq. Şəkillər AZ demo şirkəti "Nümunə Ticarət MMC" (AZN, VÖEN 1234567891) üzərində, `admin@demo.example.com` (Admin) sessiyası ilə çəkilib; bütün partnyor məlumatları uydurmadır və demo məlumatlardan gəlir.
+Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya baxmaq. Şəkillər AZ demo şirkəti "Nümunə Ticarət MMC" (AZN, VÖEN 1234567891) üzərində, `admin@demo.example.com` (Administrator) sessiyası ilə çəkilib; bütün tərəfdaş məlumatları uydurmadır və demo məlumatlardan gəlir.
 
 **Dil qeydi:** forma, sahə adları, siyahının üstündəki düymələr və saxlamadan imtina mesajlarının çoxu **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Tərcüməsi olmayan server mesajları ingiliscədir.
 
 ## İlkin şərtlər
 
-- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Admin, Accountant və Sales rollarında hər ikisi var; Warehouse rolunda yalnız oxumaq var.
+- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib və Satış rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
 - Şirkət seçilmiş olmalıdır (yuxarı paneldəki şirkət menyusu).
-- AZ partnyoru üçün VÖEN **10 rəqəmdir**; PL üçün NIP (10 rəqəm, yoxlama rəqəmi ilə), UA üçün EDRPOU/РНОКПП, DE üçün USt-IdNr. yoxlanılır.
+- AZ tərəfdaşı üçün VÖEN **10 rəqəmdir**; PL üçün NIP (10 rəqəm, yoxlama rəqəmi ilə), UA üçün EDRPOU/РНОКПП, DE üçün USt-IdNr. yoxlanılır.
 
 ## Addımlar
 
@@ -30,34 +30,34 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
    ![](../img/partners/04-customer-saved.png)
 
-5. **Redaktə.** Seçmək üçün sətrə klikləyin; açmaq üçün iki dəfə basın və ya Enter. Kart açılır: başlıqda partnyorun adı, yanında rolu və kataloq. Məsələn telefonu dəyişib kartda qalmaq üçün **Yadda saxla** (Ctrl+S), siyahıya qayıtmaq üçün **Yadda saxla və bağla** (Ctrl+Enter) basın. **Bağla** (Esc) yadda saxlamadan qayıdır və nəsə dəyişmisinizsə, əvvəlcə soruşur:
+5. **Redaktə.** Seçmək üçün sətrə klikləyin; açmaq üçün iki dəfə basın və ya Enter. Kart açılır: başlıqda tərəfdaşın adı, yanında rolu və kataloq. Məsələn telefonu dəyişib kartda qalmaq üçün **Yadda saxla** (Ctrl+S), siyahıya qayıtmaq üçün **Yadda saxla və bağla** (Ctrl+Enter) basın. **Bağla** (Esc) yadda saxlamadan qayıdır və nəsə dəyişmisinizsə, əvvəlcə soruşur:
 
    ![](../img/partners/05-customer-edit.png)
 
-6. **Təchizatçılar.** **Alış > Təchizatçılar** bəndini açın. Təchizatçıda kredit limiti sahəsi yoxdur. Müştəri kartındakı **Təchizatçı kimi əlavə et** düyməsi həmin partnyoru təchizatçı da edir. Şəkildə demo təchizatçıları görünür:
+6. **Təchizatçılar.** **Alış > Təchizatçılar** bəndini açın. Təchizatçıda kredit limiti sahəsi yoxdur. Müştəri kartındakı **Təchizatçı kimi əlavə et** düyməsi həmin tərəfdaşı təchizatçı da edir. Şəkildə demo təchizatçıları görünür:
 
    ![](../img/partners/06-supplier-list.png)
 
-7. **Siyahının üstündəki düymələr.** **Yarat** (Ins) boş forma açır. **Kopyala** (F9) seçilmiş qeyddən doldurulmuş yeni forma açır (VÖEN-i ayrıca yazın). **Aç** (F2) seçilmiş qeydi açır. Partnyorlarda başqa əməliyyat yoxdur. `parties.write` icazəsi olmadıqda siyahıda **Yarat** və **Kopyala**, kartda isə **Kopyala** yoxdur.
-8. **Partnyoru arxivləmək.** Onu açın, **Aktiv** işarəsini götürün və "Yadda saxla" basın. Sətir siyahıda qalır və **Aktiv** sütunu boş olur; üstündən xətt çəkilmir və etiket almır. Bərpa etmək üçün **Aktiv**-i yenidən işarələyin. Yeni partnyor həmişə aktiv yaranır. Həm müştəri, həm təchizatçı olan şirkətin bir ümumi işarəsi var.
+7. **Siyahının üstündəki düymələr.** **Yarat** (Ins) boş forma açır. **Kopyala** (F9) seçilmiş qeyddən doldurulmuş yeni forma açır (VÖEN-i ayrıca yazın). **Aç** (F2) seçilmiş qeydi açır. Tərəfdaşlarda başqa əməliyyat yoxdur. `parties.write` icazəsi olmadıqda siyahıda **Yarat** və **Kopyala**, kartda isə **Kopyala** yoxdur.
+8. **Tərəfdaşı arxivləmək.** Onu açın, **Aktiv** işarəsini götürün və "Yadda saxla" basın. Sətir siyahıda qalır və **Aktiv** sütunu boş olur; üstündən xətt çəkilmir və etiket almır. Bərpa etmək üçün **Aktiv**-i yenidən işarələyin. Yeni tərəfdaş həmişə aktiv yaranır. Həm müştəri, həm təchizatçı olan şirkətin bir ümumi işarəsi var.
 
 Siyahıda hər səhifədə 25 qeyd göstərilir, səhifələmə "Əvvəlki" / "Növbəti" düymələri ilədir; başlıqlara klikləməklə sıralama dəyişir.
 
-## Partnyor kartı
+## Tərəfdaş kartı
 
-Adın yanında rol (**Müştəri** və ya **Təchizatçı**) və kataloq ("Kataloq: Müştərilər" və ya "Kataloq: Təchizatçılar") yazılır. Yeni partnyorda və nəsə yazdıqdan sonra **Dəyişikliklər yadda saxlanılmayıb** görünür. Kartın bir düymələr sırası var:
+Adın yanında rol (**Müştəri** və ya **Təchizatçı**) və kataloq ("Kataloq: Müştərilər" və ya "Kataloq: Təchizatçılar") yazılır. Yeni tərəfdaşda və nəsə yazdıqdan sonra **Dəyişikliklər yadda saxlanılmayıb** görünür. Kartın bir düymələr sırası var:
 
 - **Yadda saxla və bağla** (Ctrl+Enter): saxlayır və siyahıya qayıdır.
 - **Yadda saxla** (Ctrl+S): saxlayır və kartda qalır.
-- **Təchizatçı kimi əlavə et** və ya **Müştəri kimi əlavə et**: iki roldan yalnız biri olan saxlanmış partnyorda.
-- **Kopyala** (F9, saxlanmış partnyorda): bu qeyddən doldurulmuş yeni kart. VÖEN də köçürülür, saxlamazdan əvvəl onu dəyişin. Yadda saxlanmamış dəyişiklik varsa, əvvəlcə soruşulur.
+- **Təchizatçı kimi əlavə et** və ya **Müştəri kimi əlavə et**: iki roldan yalnız biri olan saxlanmış tərəfdaşda.
+- **Kopyala** (F9, saxlanmış tərəfdaşda): bu qeyddən doldurulmuş yeni kart. VÖEN də köçürülür, saxlamazdan əvvəl onu dəyişin. Yadda saxlanmamış dəyişiklik varsa, əvvəlcə soruşulur.
 - **Bağla** (Esc): siyahıya qayıdır; nəsə yazılıbsa, əvvəlcə soruşur.
 
 ## Ünvanlar və əlaqə şəxsləri
 
-Yadda saxlanmış müştərini və ya təchizatçını açın: formanın altında **Ünvanlar** və **Əlaqə şəxsləri** cədvəlləri var. Yeni partnyorda onlar qeyd yadda saxlanandan sonra görünür: kartda qalmaq üçün **Yadda saxla** basın və ya qeydi siyahıdan yenidən açın. O vaxta qədər kartda "Ünvan və əlaqədar şəxs əlavə etmək üçün əvvəlcə yadda saxlayın." yazılır. **Ünvanlar** cədvəlinin sütunları: **Növ**, **Ünvan**, **Şəhər** (poçt indeksi ilə), **Ölkə**, **Əsas**; **Əlaqə şəxsləri** cədvəlininki: **Ad**, **Vəzifə**, **E-poçt**, **Telefon**. Sətri seçmək üçün ona klikləyin və ya fokusu üzərinə gətirin. Hər sətir formanın **Yadda saxla** düyməsindən ayrı saxlanılır.
+Yadda saxlanmış müştərini və ya təchizatçını açın: formanın altında **Ünvanlar** və **Əlaqə şəxsləri** cədvəlləri var. Yeni tərəfdaşda onlar qeyd yadda saxlanandan sonra görünür: kartda qalmaq üçün **Yadda saxla** basın və ya qeydi siyahıdan yenidən açın. O vaxta qədər kartda "Ünvan və əlaqə şəxsi əlavə etmək üçün əvvəlcə yadda saxlayın." yazılır. **Ünvanlar** cədvəlinin sütunları: **Növ**, **Ünvan**, **Şəhər** (poçt indeksi ilə), **Ölkə**, **Əsas**; **Əlaqə şəxsləri** cədvəlininki: **Ad**, **Vəzifə**, **E-poçt**, **Telefon**. Sətri seçmək üçün ona klikləyin və ya fokusu üzərinə gətirin. Hər sətir formanın **Yadda saxla** düyməsindən ayrı saxlanılır.
 
-- **Ünvanlar** üzərində **Əlavə et** (Ins): **Növ** seçin (Hüquqi, Çatdırılma və ya Hesab-faktura), **Küçə və bina**, **Şəhər**, **Poçt indeksi** və **Ölkə kodu** (2 hərf, partnyorun ölkəsindən doldurulur) yazın və yadda saxlayın. **Ünvanın ikinci sətri** məcburi deyil. **Bu növün əsas ünvanı** eyni növün əvvəlki əsas ünvanını əvəz edir.
+- **Ünvanlar** üzərində **Əlavə et** (Ins): **Növ** seçin (Hüquqi, Çatdırılma və ya Hesab-faktura), **Küçə və bina**, **Şəhər**, **Poçt indeksi** və **Ölkə kodu** (2 hərf, tərəfdaşın ölkəsindən doldurulur) yazın və yadda saxlayın. **Ünvanın ikinci sətri** məcburi deyil. **Bu növün əsas ünvanı** eyni növün əvvəlki əsas ünvanını əvəz edir.
 - **Əlaqə şəxsləri** üzərində **Əlavə et** (Ins): **Ad** məcburidir; **Vəzifə**, **E-poçt** və **Telefon** məcburi deyil.
 - Hər cədvəlin üzərindəki **Dəyiş** (F2 və ya Enter) və **Sil** (Del) seçdiyiniz sətrə aiddir. **Sil** əvvəlcə soruşur. Yazılmış dəyərləri olan pəncərə bağlananda da soruşulur. Onlar boz olanda cədvəlin altındakı sətir səbəbi yazır: "Əvvəlcə sətri seçin", boş cədvəldə isə "Əvvəlcə ünvan əlavə edin" / "Əvvəlcə əlaqə şəxsi əlavə edin".
 
@@ -65,11 +65,11 @@ Dəyişiklik üçün `parties.write` icazəsi lazımdır. İcazə olmadıqda (m�
 
 ## Həm müştəri, həm təchizatçı
 
-Bir şirkət bir partnyor olaraq qalır. Yadda saxlanmış müştəridə kartın düymələr sırasındakı **Təchizatçı kimi əlavə et**, təchizatçıda isə **Müştəri kimi əlavə et** düyməsini basın. Rolu ekrandan silmək mümkün olmadığı üçün əvvəlcə təsdiq soruşulur. Bundan sonra partnyor hər iki siyahıda eyni ünvanlar, əlaqə şəxsləri və qrupla görünür. Formada yadda saxlamadığınız dəyişikliklər itir, ona görə əvvəlcə yadda saxlayın. Partnyorun hər iki rolu olanda düymə göstərilmir; düymə `parties.write` icazəsi tələb edir.
+Bir şirkət bir tərəfdaş olaraq qalır. Yadda saxlanmış müştəridə kartın düymələr sırasındakı **Təchizatçı kimi əlavə et**, təchizatçıda isə **Müştəri kimi əlavə et** düyməsini basın. Rolu ekrandan silmək mümkün olmadığı üçün əvvəlcə təsdiq soruşulur. Bundan sonra tərəfdaş hər iki siyahıda eyni ünvanlar, əlaqə şəxsləri və qrupla görünür. Formada yadda saxlamadığınız dəyişikliklər itir, ona görə əvvəlcə yadda saxlayın. Tərəfdaşın hər iki rolu olanda düymə göstərilmir; düymə `parties.write` icazəsi tələb edir.
 
-## Partnyor qrupları
+## Tərəfdaş qrupları
 
-Siyahının yanındakı **Qruplar** panelində müştəri və təchizatçılar üçün bir ümumi qrup ağacı görünür (ən çox 5 səviyyə). Qrup yaratmaq və dəyişmək üçün `parties.write` icazəsi lazımdır; icazə olmasa, qrup düymələri göstərilmir. **Hamısı** bütün siyahını, qrupsuzları da göstərir; qrupu basanda onun və alt qruplarının partnyorları görünür. Axtarış seçilmiş qrupun daxilində işləyir, **CSV** və **XLSX** də süzülmüş siyahını yükləyir. Bu fayllarda **Qrup** sütununda qrupun adı yazılır; qrupsuz partnyorda bu xana boş qalır. Ağacda yuxarı və aşağı ox düymələri ilə hərəkət etmək olar.
+Siyahının yanındakı **Qruplar** panelində müştəri və təchizatçılar üçün bir ümumi qrup ağacı görünür (ən çox 5 səviyyə). Qrup yaratmaq və dəyişmək üçün `parties.write` icazəsi lazımdır; icazə olmasa, qrup düymələri göstərilmir. **Hamısı** bütün siyahını, qrupsuzları da göstərir; qrupu basanda onun və alt qruplarının tərəfdaşları görünür. Axtarış seçilmiş qrupun daxilində işləyir, **CSV** və **XLSX** də süzülmüş siyahını yükləyir. Bu fayllarda **Qrup** sütununda qrupun adı yazılır; qrupsuz tərəfdaşda bu xana boş qalır. Ağacda yuxarı və aşağı ox düymələri ilə hərəkət etmək olar.
 
 Panelin yuxarısındakı düymələr işarə şəklindədir; adını görmək üçün üzərinə gətirin. **Hamısı** seçiləndə **Adını dəyiş**, **Köçür** və **Sil** boz olur: "Əvvəlcə qrup seçin".
 
@@ -78,7 +78,7 @@ Panelin yuxarısındakı düymələr işarə şəklindədir; adını görmək ü
 - **Köçür** seçilmiş qrupu başqa qrupun altına və ya **Ən yuxarı səviyyə**-yə köçürür. Alt qrupları, müştəri və təchizatçıları da onunla birlikdə köçür.
 - **Sil** boş qrupu silir. İçində alt qrup, müştəri və ya təchizatçı (aktiv olmayanlar da) olan qrup silinmir.
 
-Partnyoru qrupa daxil etmək üçün onu açın, **Qrup** seçin və **Yadda saxla** basın; **Qrupsuz** seçimi onu qrupdan çıxarır. Yeni partnyor baxdığınız qrupda yaradılır. Həm müştəri, həm təchizatçı olan şirkətin bir qrupu var.
+Tərəfdaşı qrupa daxil etmək üçün onu açın, **Qrup** seçin və **Yadda saxla** basın; **Qrupsuz** seçimi onu qrupdan çıxarır. Yeni tərəfdaş baxdığınız qrupda yaradılır. Həm müştəri, həm təchizatçı olan şirkətin bir qrupu var.
 
 Satış sifarişində və ya qaimədə müştəri seçiləndə sahənin yanındakı düymə ilə açılan seçim pəncərəsində də eyni ağac görünür: qrupu basın, sonra onun daxilində axtarın.
 
@@ -88,21 +88,21 @@ Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca server
 
 ## Siyahını yükləmək
 
-Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahısını cari sıralama ilə yükləyir. Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Admin və Accountant).
+Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahısını cari sıralama ilə yükləyir. Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Administrator və Mühasib).
 
 ## Gözlənilən nəticə
 
 - Müştəri və təchizatçı qeydləri siyahıda görünür, redaktə olunur.
 - VÖEN/NIP kimi vergi nömrələri ölkə qaydasına görə yoxlanılır; səhv nömrə saxlanılmır.
 - Eyni ölkədə eyni VÖEN ikinci dəfə yazıla bilməz (aşağıdakı xəta).
-- Qeydlər silinmir — partnyorlar deaktiv edilir ki, sənədlərdəki adlar qalsın.
+- Qeydlər silinmir — tərəfdaşlar deaktiv edilir ki, sənədlərdəki adlar qalsın.
 
 ## Tez-tez rast gəlinən xətalar
 
 | Kod | Ekrandakı mesaj | Səbəb və həll |
 |---|---|---|
 | `parties.tax_id_invalid` | "VÖEN bu ölkə üçün yararsızdır." | Vergi nömrəsi ölkə formatına uyğun deyil. AZ: 10 rəqəm. |
-| `parties.tax_id_taken` (409) | "Bu VÖEN ilə tərəfdaş artıq var; yenisini yaratmaq əvəzinə ona çatışmayan rolu əlavə edin." | Mövcud partnyoru açıb çatışmayan rolu əlavə edin: [Həm müştəri, həm təchizatçı](#həm-müştəri-həm-təchizatçı). |
+| `parties.tax_id_taken` (409) | "Bu VÖEN ilə tərəfdaş artıq var; yenisini yaratmaq əvəzinə ona çatışmayan rolu əlavə edin." | Mövcud tərəfdaşı açıb çatışmayan rolu əlavə edin: [Həm müştəri, həm təchizatçı](#həm-müştəri-həm-təchizatçı). |
 | `parties.group_not_empty` (409) | "Qrup boş deyil: əvvəlcə alt qruplarını, müştəri və təchizatçılarını köçürün." | Onları başqa yerə köçürün, sonra silin. |
 | `parties.group_cycle` (422) | "Qrupu özünün və ya alt qrupunun içinə köçürmək olmaz." | Başqa yer seçin. |
 | `parties.group_too_deep` (422) | "Qruplar ən çox 5 səviyyə ola bilər." | Qrupu daha yuxarı səviyyəyə qoyun. |
@@ -110,7 +110,7 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 | (forma) | sahələrin üstündə "Ad: doldurulmalıdır" (sahənin adı və "doldurulmalıdır") | Məcburi sahə boşdur. |
 | `metadata.record_invalid` (400) | "Bəzi dəyərlər yararsızdır; sahələri yoxlayıb yenidən saxlayın."; sahənin yanındakı mətn hansı qaydanın pozulduğunu seçdiyiniz dildə yazır | Dəyər sxemaya uyğun deyil. |
 | `metadata.record_stale` (409) | "Dəyişiklikləriniz saxlanılmadı.", altında "Qeyd yükləndikdən sonra dəyişib; yenidən yükləyib yenə saxlayın." | Qeydi başqası dəyişib: "Yenidən yüklə" düyməsi ilə təzələyib yenidən saxlayın. Nəsə yazmısınızsa, "Yenidən yüklə" əvvəlcə soruşur. |
-| 403 `metadata.forbidden` | "Bunun üçün icazəniz yoxdur; administratora müraciət edin." | `parties.write` icazəsi yoxdur (məsələn Warehouse rolu). |
+| 403 `metadata.forbidden` | "Bunun üçün icazəniz yoxdur; administratora müraciət edin." | `parties.write` icazəsi yoxdur (məsələn Anbar rolu). |
 | (forma, onluq) | "Rəqəmləri bir onluq ayırıcı ilə yazın (\".\" və ya \",\"); minlik ayırıcıları dəstəklənmir." | Kredit limiti məbləğində minlik ayırıcı işlətməyin. |
 
 **İmtinalar seçdiyiniz dildə (PR #436):** icazə olmayanda "Bunun üçün icazəniz yoxdur; administratora müraciət edin." yazılır. Səhv sahənin yanındakı mesaj da tərcümə olunur, məsələn "Ən çox 64 simvol."

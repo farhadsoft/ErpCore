@@ -70,7 +70,8 @@ internal sealed class SignUpModel(IAccountService accounts, AuthRateLimitChecks 
             new SignUpLinks(
                 links.For("/Account/ConfirmEmail"),
                 links.For("/Account/Login"),
-                links.For("/Account/ForgotPassword")),
+                links.For("/Account/ForgotPassword"),
+                HttpContext.Language()),
             HttpContext.RequestAborted);
 
         // A taken address answers like a new one: the account's owner is emailed instead of being announced here.

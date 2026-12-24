@@ -170,7 +170,7 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
             {link('reports', 'reports.receivables', text('nav.item.receivables'))}
           </article>
         )}
-        {data.stock && (
+        {data.stock?.value != null && (
           <article className="tile">
             <h3>{text('dashboard.stockValue')}</h3>
             <p className="kpi">{money(data.stock.value)}</p>

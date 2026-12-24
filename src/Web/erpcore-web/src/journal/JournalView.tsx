@@ -5,6 +5,7 @@ import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/sta
 import { message, type MessageKey } from '../i18n/locale'
 import { FilterRow } from './JournalFilters'
 import { JournalToolbar, type JournalActions } from './JournalToolbar'
+import { OffLines } from '../components/OffToolbar'
 import { Pager, type PagerProps } from './Pager'
 import { onRowKey } from './rowKeys'
 import { StatusLegend, StatusMark, type RowState } from './StatusMark'
@@ -52,6 +53,8 @@ type Props<Row> = {
   selection?: { key: string | null; onSelect: (row: Row) => void; onOpen: (row: Row) => void }
   /** A question or a note between the filters and the table. */
   notice?: ReactNode
+  /** Why this list lacks a button one might look for, said under its toolbar (GH #820). */
+  why?: MessageKey
   /** Why the last toolbar action failed. */
   actionError?: string | null
   /** A record marked inactive is greyed. */
@@ -67,8 +70,6 @@ type Props<Row> = {
   onClear?: () => void
   /** What an empty table says, where the journal has better words than the general ones. */
   empty?: { none: MessageKey; filtered: MessageKey; hint?: MessageKey }
-  /** What an empty table offers in place of "create the first one", where the journal has a better first step. */
-  emptyAction?: ReactNode
   /** A line under the table. */
   hint?: MessageKey
 }
@@ -93,6 +94,7 @@ export function JournalView<Row>({
   state,
   selection,
   notice,
+  why,
   actionError,
   inactive,
   loading,
@@ -103,7 +105,6 @@ export function JournalView<Row>({
   filtered = false,
   onClear,
   empty = { none: 'journal.empty.rows', filtered: 'journal.empty.rowsFiltered' },
-  emptyAction,
   hint,
 }: Props<Row>) {
   const intl = useIntl()
@@ -119,6 +120,7 @@ export function JournalView<Row>({
         <h2>{intl.formatMessage(message(title))}</h2>
       </div>
       <JournalToolbar actions={actions} selected={selected} columns={chooser} exports={exports} />
+      {why && <OffLines lines={[intl.formatMessage(message(why))]} />}
       <FilterRow
         count={error || loading ? undefined : intl.formatMessage(message(count), { n: seen })}
         onClear={filtered ? onClear : undefined}
@@ -238,8 +240,6 @@ export function JournalView<Row>({
             <button type="button" className="journal-button" onClick={onClear}>
               {intl.formatMessage(message('journal.empty.clear'))}
             </button>
-          ) : !filtered && emptyAction ? (
-            emptyAction
           ) : !filtered && actions.create?.kind === 'live' ? (
             <button type="button" className="journal-button primary state-create" disabled={actions.create.busy} onClick={actions.create.onClick}>
               {intl.formatMessage(message('state.empty.create'))}

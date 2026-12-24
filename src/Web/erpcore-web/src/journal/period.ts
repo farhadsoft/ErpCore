@@ -11,6 +11,8 @@ export type PeriodChoice =
 
 export const ALL_TIME: PeriodChoice = { kind: 'all' }
 
+export const THIS_MONTH: PeriodChoice = { kind: 'preset', preset: 'thisMonth' }
+
 /** The inclusive bounds of a choice; `null` leaves that side open. */
 export type PeriodRange = { from: string | null; to: string | null }
 

@@ -8,18 +8,18 @@
 
 | Tab | Baxmaq üçün | Yadda saxlamaq üçün | Saxlaya bilən başlanğıc rollar |
 |---|---|---|---|
-| **Şirkət** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Admin |
-| **Hüquqi rekvizitlər** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Admin |
-| **Formatlar** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.formats.manage` | Admin |
-| **Vergi** | `catalog.read` | `catalog.vat.manage` | Admin |
-| **Anbar ayarları** | `inventory.settings.manage` | `inventory.settings.manage` | Admin (Accountant rolunda icazə var, amma bu səhifəni açan menyu bəndi yoxdur) |
-| **Sessiyalar** | `identity.company.manage` | `identity.company.manage` | Admin |
+| **Şirkət** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Administrator |
+| **Hüquqi rekvizitlər** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Administrator |
+| **Formatlar** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.formats.manage` | Administrator |
+| **Vergi** | `catalog.read` | `catalog.vat.manage` | Administrator |
+| **Anbar tənzimləmələri** | `inventory.settings.manage` | `inventory.settings.manage` | Administrator (Mühasib rolunda icazə var, amma bu səhifəni açan menyu bəndi yoxdur) |
+| **Sessiyalar** | `identity.company.manage` | `identity.company.manage` | Administrator |
 
 ## Addımlar
 
-1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin (hər bənd yalnız müvafiq idarəetmə icazəsi olanda görünür). Səhifədə altıya qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar ayarları** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar ayarları və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
+1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin (hər bənd yalnız müvafiq idarəetmə icazəsi olanda görünür). Səhifədə altıya qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar tənzimləmələri** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar tənzimləmələri və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
 2. Bir tabın sahələrini dəyişin. "Yadda saxlanmamış dəyişikliklər var." görünür.
-3. Tabın yuxarısında **Yadda saxla** (və ya Ctrl+S) basın. **Dəyişiklikləri ləğv et** saxlanmış dəyərləri qaytarır. Hər tab ayrıca yadda saxlanır. Saxlanmamış dəyişikliklə parametrlər tabını dəyişsəniz və ya pəncərəni bağlasanız, əvvəlcə soruşulur; başqa ekrana keçəndə pəncərə qoyduğunuz kimi qalır.
+3. Tabın yuxarısında **Yadda saxla** (və ya Ctrl+S) basın. **Dəyişiklikləri ləğv et** saxlanmış dəyərləri qaytarır. Hər tab ayrıca yadda saxlanır. Yadda saxlanmamış dəyişikliklə parametrlər tabını dəyişsəniz və ya pəncərəni bağlasanız, əvvəlcə soruşulur; başqa ekrana keçəndə pəncərə qoyduğunuz kimi qalır.
 
 ### Şirkət
 
@@ -37,13 +37,17 @@ Hər istifadəçinin dilinə uyğun formatı və ya şirkət üçün vahid forma
 
 Qanuni ƏDV dərəcələrinin cədvəli (**Təklif olunur**, **Dərəcə**, **Ad**, **Kateqoriya**, **Əsas**). Şirkətin təklif etdiyi dərəcələri işarələyin və birini **Əsas** seçin. Əsas dərəcə həmişə təklif olunur. Dəyişən hər dərəcə ayrıca sorğu ilə saxlanır.
 
-### Anbar ayarları
+### Anbar tənzimləmələri
 
 **Qalıqlara nəzarət** başlığı altında bir seçim var: **Anbar qalığının mənfiyə düşməsinə icazə ver**. Altındakı izah: "Söndürülübsə, qalığı sıfırdan aşağı salacaq sənəd keçirilmir."
 
 ### Sessiyalar
 
 Bir sahə var: **Sessiyanın müddəti (saat)**. Daxil olma, istifadəçi nə qədər aktiv olsa da, bu qədər saatdan sonra başa çatır və istifadəçi yenidən daxil olur. Altındakı izah serverin qəbul etdiyi ən kiçik və ən böyük ədədi göstərir (hazırda 1 – 720). Bu hüdudlardan kənar ədəd və ya tam ədəd olmayan mətn serverin mesajı ilə rədd edilir, yazdığınız qalır. Dəyişiklik bu şirkətə daxil olmuş hər kəsə dərhal tətbiq olunur.
+
+### İşçilər
+
+**Tənzimləmələr > İşçilər** ayrıca ekrandır: şirkətdə işləyən şəxslər. **+ İşçi əlavə et** (Ins) **Ad**, **Mağaza və ya anbar** (və ya bütün mağazalar), **Proqrama girişi (istəyə görə)** (şəxsin öz hesabı; ortaq telefonun hesabı deyil) və **Aktiv** soruşur. Şəxs haqqında yalnız ad saxlanılır. İşçi silinmir: əvəzinə **Aktiv** işarəsini götürün. Sənədlər hələ işçi soruşmur.
 
 ## Gözlənilən nəticə
 
@@ -53,8 +57,8 @@ Sahə dəyişməyincə **Yadda saxla** və **Dəyişiklikləri ləğv et** aktiv
 
 | Mesaj | Səbəb və həll |
 |---|---|
-| "Bu ayarları dəyişməyə icazəniz yoxdur. Administratora müraciət edin." | Rolunuz bu tabı saxlaya bilmir. Forma bağlanır və saxlanmış dəyərlər yenidən göstərilir. |
-| "Bu ayarlara baxmağa icazəniz yoxdur. Administratora müraciət edin." | Rolunuz bu tabı aça bilmir. |
+| "Bu tənzimləmələri dəyişməyə icazəniz yoxdur. Administratora müraciət edin." | Rolunuz bu tabı saxlaya bilmir. Forma bağlanır və saxlanmış dəyərlər yenidən göstərilir. |
+| "Bu tənzimləmələrə baxmağa icazəniz yoxdur. Administratora müraciət edin." | Rolunuz bu tabı aça bilmir. |
 
 ## Əlaqəli səhifələr
 

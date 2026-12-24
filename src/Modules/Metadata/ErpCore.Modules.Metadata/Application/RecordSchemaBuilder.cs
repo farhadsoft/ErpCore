@@ -73,7 +73,13 @@ internal static class RecordSchemaBuilder
         var properties = new JsonObject();
         foreach (var field in Active(definition))
         {
-            properties[field["name"]!.GetValue<string>()] = Fragment(field);
+            var fragment = Fragment(field);
+            if (field["autoCode"]?.GetValue<bool>() == true)
+            {
+                fragment["autoCode"] = true;
+            }
+
+            properties[field["name"]!.GetValue<string>()] = fragment;
         }
 
         var required = Required(definition);

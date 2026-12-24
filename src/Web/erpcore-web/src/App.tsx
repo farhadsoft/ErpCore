@@ -36,15 +36,17 @@ import { PriceListsJournal, UnitsJournal, VatRatesJournal } from './journal/Cata
 import { MovementsJournal, PaymentsJournal } from './journal/RegisterJournals'
 import { SalesDocuments } from './documents/SalesDocuments'
 import { SalesOrders } from './documents/SalesOrders'
+import { StockLookup } from './inventory/StockLookup'
 import { StockCounts } from './inventory/StockCounts'
 import { StockDocuments } from './inventory/StockDocuments'
 import { Warehouses } from './inventory/Warehouses'
-import { AccountCard } from './ledger/AccountCard'
+import { AccountCard, type CardChoice } from './ledger/AccountCard'
 import { ChartOfAccounts } from './ledger/ChartOfAccounts'
 import { PostingFailures } from './ledger/PostingFailures'
 import { recordOpen } from './home/mostUsed'
 import { HomePage } from './pages/HomePage'
 import { TrialBalance } from './ledger/TrialBalance'
+import { Employees } from './employees/Employees'
 import { Members } from './members/Members'
 import { ReportsPage } from './pages/ReportsPage'
 import { StudioPage } from './pages/StudioPage'
@@ -202,7 +204,7 @@ function Shell() {
     if (all) go({ sectionId: null, itemId: null })
   }
 
-  const openItem = (nextSection: string, nextItem: string) => open(nextSection, nextItem)
+  const openItem = (nextSection: string, nextItem: string, recordId?: string) => open(nextSection, nextItem, recordId)
 
   // The screen of one open window. Studio is one window whatever entity it shows.
   function screenOf(open: OpenWindow) {
@@ -363,7 +365,7 @@ function content(
   id: string,
   dest: Destination,
   record: OpenWindow['record'],
-  onOpen: (sectionId: string, itemId: string) => void,
+  onOpen: (sectionId: string, itemId: string, recordId?: string) => void,
   userId?: string,
   tenantId?: string,
 ) {
@@ -373,10 +375,18 @@ function content(
       return <DashboardPage key={id} onOpen={onOpen} />
     case 'reports':
       return <ReportsPage key={id} initialTab={dest.tab} userId={userId} tenantId={tenantId} />
+    case 'stockLookup':
+      return <StockLookup key={id} />
     case 'trialBalance':
-      return <TrialBalance key={id} />
+      return (
+        <TrialBalance
+          key={id}
+          onOpenAccount={(code, period) => onOpen('reports', 'reports.accountCard', JSON.stringify({ code, period }))}
+        />
+      )
     case 'accountCard':
-      return <AccountCard key={id} />
+      // The trial balance opens the card on one of its accounts and on its own period.
+      return <AccountCard key={openedKey ?? id} initial={record ? (JSON.parse(record.id) as CardChoice) : undefined} />
     case 'postingFailures':
       return <PostingFailures key={id} />
     case 'sales':
@@ -409,6 +419,8 @@ function content(
       return null
     case 'audit':
       return <AuditLog key={id} />
+    case 'employees':
+      return <Employees key={id} />
     case 'members':
       return <Members key={id} userId={userId} />
     case 'accounts':

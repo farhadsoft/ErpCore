@@ -1,7 +1,7 @@
 namespace ErpCore.ArchitectureTests;
 
 /// <summary>
-/// The owner (migrations) connection string is read by the migrator alone, so a running host can do its work without it and a
+/// The owner (migrations) connection string is used by the migrator alone, so a running host can do its work without it and a
 /// deployment can keep it out of the app container (docs/self-hosting.md). A constant is copied into the caller's IL, so the rule
 /// reads the source, not the assemblies.
 /// </summary>
@@ -12,6 +12,8 @@ public sealed class OwnerConnectionTests
     [
         "Kernel/ErpCore.Infrastructure/Persistence/ConnectionStringNames.cs",
         "Kernel/ErpCore.Infrastructure/Persistence/DatabaseMigrator.cs",
+        // Reads only whether it is set, to refuse to start when it is.
+        "Kernel/ErpCore.Infrastructure/Persistence/RuntimeRoleCheck.cs",
     ];
 
     [Fact]

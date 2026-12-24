@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace ErpCore.Modules.Identity.Infrastructure;
@@ -37,7 +38,9 @@ internal sealed partial class AccountService(
     IOptions<SessionAuditOptions> sessionAudit,
     IServiceScopeFactory scopes,
     HostSessionRevoker sessions,
-    AuthRateLimits limits) : IAccountService
+    AuthRateLimits limits,
+    IEnumerable<ICompanyCreatedHandler> companyCreated,
+    ILogger<AccountService> logger) : IAccountService
 {
     private const int MaxCompanyNameLength = 200;
     private const int MaxTaxIdLength = 50;
@@ -97,15 +100,17 @@ internal sealed partial class AccountService(
             if (created.Error!.Code == "identity.email_taken")
             {
                 // The page answers exactly as it does for a new company; the account's owner gets the note instead.
-                await emailSender.SendAccountExistsAsync(emailAddress, links.SignIn, links.ResetPassword, cancellationToken);
+                await emailSender.SendAccountExistsAsync(emailAddress, links.SignIn, links.ResetPassword, links.Language, cancellationToken);
             }
 
             return Result.Failure<TenantId>(created.Error!);
         }
 
+        await NotifyCompanyCreatedAsync(tenantId);
+
         var user = created.Value;
         var code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        await emailSender.SendConfirmEmailAsync(emailAddress, Link(links.ConfirmEmail, user.Id, code), cancellationToken);
+        await emailSender.SendConfirmEmailAsync(emailAddress, Link(links.ConfirmEmail, user.Id, code), links.Language, cancellationToken);
 
         return Result.Success(tenantId);
     }
@@ -221,7 +226,7 @@ internal sealed partial class AccountService(
         return Result.Success();
     }
 
-    public async Task<Result> RequestPasswordResetAsync(string emailAddress, Uri resetPage, CancellationToken cancellationToken)
+    public async Task<Result> RequestPasswordResetAsync(string emailAddress, Uri resetPage, string? language, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(resetPage);
 
@@ -230,7 +235,7 @@ internal sealed partial class AccountService(
         if (user is { EmailConfirmed: true, Email: { } address })
         {
             var code = await userManager.GeneratePasswordResetTokenAsync(user);
-            await emailSender.SendResetPasswordAsync(address, Link(resetPage, user.Id, code), cancellationToken);
+            await emailSender.SendResetPasswordAsync(address, Link(resetPage, user.Id, code), language, cancellationToken);
         }
 
         return Result.Success();
@@ -295,7 +300,7 @@ internal sealed partial class AccountService(
         return Result.Success();
     }
 
-    public async Task<Result> ResendConfirmationAsync(string emailAddress, Uri confirmEmailPage, CancellationToken cancellationToken)
+    public async Task<Result> ResendConfirmationAsync(string emailAddress, Uri confirmEmailPage, string? language, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(confirmEmailPage);
 
@@ -303,7 +308,7 @@ internal sealed partial class AccountService(
         if (user is { EmailConfirmed: false, Email: { } address })
         {
             var code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-            await emailSender.SendConfirmEmailAsync(address, Link(confirmEmailPage, user.Id, code), cancellationToken);
+            await emailSender.SendConfirmEmailAsync(address, Link(confirmEmailPage, user.Id, code), language, cancellationToken);
         }
 
         return Result.Success();
@@ -585,6 +590,28 @@ internal sealed partial class AccountService(
             tenantContext.Current = previousTenant;
         }
     }
+
+    /// <summary>
+    /// Lets the other modules set up the committed company. A failure is logged and the sign-up goes on. The request's cancellation is
+    /// not passed on: the company exists now, whether or not the browser waits.
+    /// </summary>
+    private async Task NotifyCompanyCreatedAsync(TenantId company)
+    {
+        foreach (var handler in companyCreated)
+        {
+            try
+            {
+                await handler.HandleAsync(company, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                CompanyCreatedFailed(logger, exception, handler.GetType().Name, company.Value);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Handler} failed for the new company {Company}; the sign-up went on.")]
+    private static partial void CompanyCreatedFailed(ILogger logger, Exception exception, string handler, Guid company);
 
     /// <summary>The link that carries a one-time token, base64url so it survives a query string untouched.</summary>
     private static Uri Link(Uri page, Guid userId, string code) =>

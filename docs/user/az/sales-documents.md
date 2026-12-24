@@ -7,8 +7,8 @@ Qaimələri ekranda tapmaq, yaratmaq, keçirmək və çap etmək, kredit qaiməl
 ## İlkin şərtlər
 
 - Daxil olunmuş sessiya ([getting-started](getting-started.md)).
-- İcazələr: sənədlərə baxmaq üçün `sales.read`, yaratmaq və saxlamaq üçün `sales.write`, keçirmək üçün `sales.post`. Başlanğıc rollardan Admin, Accountant və Sales hər üçünə malikdir; Warehouse rolunda heç biri yoxdur.
-- Qaimə yaratmaq üçün: müştəri ([partnyorlar](partners.md)), məhsul ([məhsullar](products.md)) və anbar ([anbarlar](stocktaking.md)).
+- İcazələr: sənədlərə baxmaq üçün `sales.read`, yaratmaq və saxlamaq üçün `sales.write`, keçirmək üçün `sales.post`. Başlanğıc rollardan Administrator, Mühasib və Satış hər üçünə malikdir; Anbar rolunda heç biri yoxdur.
+- Qaimə yaratmaq üçün: müştəri ([tərəfdaşlar](partners.md)), məhsul ([məhsullar](products.md)) və anbar ([anbarlar](stocktaking.md)).
 
 ## Jurnal
 
@@ -32,9 +32,9 @@ Düymələrin altındakı sətir bəzilərinin niyə boz olduğunu yazır və on
 
 Alətlər panelinin altındakı sətir siyahını süzür. **Dövr** sənədin tarixinə görə məhdudlaşdırır: Hamısı, Bu ay, Keçən ay, Bu rüb, Bu il və ya Başlanğıc / Son. **Müştəri** bir müştərini seçir. **Vəziyyət** Keçirilib, Qaralama və ya Silinməyə işarələnib, **Anbar** bir anbar götürür, **Axtarış** isə nömrədə və müştəri və ya alıcı adında axtarır. **Təmizlə** hamısını ləğv edir.
 
-**Yükləmək.** Alətlər panelindəki **CSV** və **XLSX** siyahını seçdiyiniz dövr, müştəri, axtarış mətni, vəziyyət və anbarla yükləyir. **Müştəri sifarişləri** siyahısında (dövr, axtarış mətni, müştəri və vəziyyət) və **Ödəniş qəbzləri** siyahısında (dövr) da bu düymələr var. Sifariş və satış sənədi fayllarının sonunda iki sütun var: **Comment** (şərh) və **Responsible id** (sənədi yaradan istifadəçinin daxili identifikatoru; köhnə sənədlərdə boş qalır). Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Admin və Accountant).
+**Yükləmək.** Alətlər panelindəki **CSV** və **XLSX** siyahını seçdiyiniz dövr, müştəri, axtarış mətni, vəziyyət və anbarla yükləyir. **Müştəri sifarişləri** siyahısında (dövr, axtarış mətni, müştəri və vəziyyət) və **Ödəniş qəbzləri** siyahısında (dövr) da bu düymələr var. Sifariş və satış sənədi fayllarının sonunda iki sütun var: **Comment** (şərh) və **Responsible id** (sənədi yaradan istifadəçinin daxili identifikatoru; köhnə sənədlərdə boş qalır). Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Administrator və Mühasib).
 
-Saxlama və ya postlama gedərkən qaimə və sifariş sahələri kilidlənir. Qaimənin vərəqlərini dəyişmək olur.
+Saxlama və ya keçirmə gedərkən qaimə və sifariş sahələri kilidlənir. Qaimənin vərəqlərini dəyişmək olur.
 
 ## Qaimə yaratmaq
 
@@ -43,12 +43,12 @@ Saxlama və ya postlama gedərkən qaimə və sifariş sahələri kilidlənir. Q
 3. **Mallar** tabında hər sətir üçün **Məhsul** seçin, **Miqdar** (susmaya görə 1), **Qiymət** və lazım olsa **Endirim (%)** daxil edin. Onluq üçün vergül və ya nöqtə yazmaq olar. **Sətir əlavə et** (Ins) sətir əlavə edir, **Sətri sil** (Del) cari sətri silir. Sətirlər arasında ox düymələri ilə gəzin; F2 xananı redaktəyə açır, Esc sətrə qaytarır. Boş sətirlər nəzərə alınmır.
 4. Lazım olsa: **Əlavə** tabı — **Ödəniş tarixi** və **ƏDV azadolma əsası**; cədvəlin altında **Şərh** (1000 simvoladək; PDF-də çap edilmir).
 5. Məbləğ, ƏDV və yekun yazdıqca görünür; onları server hesablayır. Qaralamanı saxlamaq üçün **Yadda saxla** düyməsinə basın.
-6. **Keçir** və ya **Keçir və bağla** basın və "Bəli" ilə təsdiqləyin (Enter təsdiqləmir, Esc ləğv edir). Saxlanmamış dəyişikliklər əvvəlcə saxlanılır. Keçirilmiş sənəd nömrə alır və daha dəyişdirilmir; düzəliş kredit qaiməsi ilə edilir.
+6. **Keçir** və ya **Keçir və bağla** basın və "Bəli" ilə təsdiqləyin (Enter təsdiqləmir, Esc ləğv edir). Yadda saxlanmamış dəyişikliklər əvvəlcə saxlanılır. Keçirilmiş sənəd nömrə alır və daha dəyişdirilmir; düzəliş kredit qaiməsi ilə edilir.
 7. Keçirilmiş qaimədə **Çap: Faktura** PDF-i yükləyir.
 
 Telefonda **Keçir və bağla** və **Yadda saxla** (keçirilmiş qaimədə **Çap: Faktura** və ondan nəsə yaratmaq mümkündürsə, **Əsasında yarat**) ekranın aşağısında sabit durur. **Daha çox** və **Bağla** yuxarıya yaxın bir sıradadır. Bu səhifədə adı çəkilən qalan qaimə düymələri **Daha çox** menyusundadır; işləməyən düymənin altında səbəbi yazılır.
 
-**Bağla** (Esc) siyahıya qaytarır. **Yadda saxla** Ctrl+S, **Keçir və bağla** isə Ctrl+Enter ilə də işləyir; keçirmə həmişə təsdiq soruşur. Saxlanmamış dəyişiklik varsa, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Menyudan başqa bölmə və ya bənd açanda, yaxud **ErpCore** adına basanda heç nə soruşulmur: sənəd öz pəncərəsində qoyduğunuz kimi qalır. Həmin pəncərəni tabından bağlayanda eyni sual verilir.
+**Bağla** (Esc) siyahıya qaytarır. **Yadda saxla** Ctrl+S, **Keçir və bağla** isə Ctrl+Enter ilə də işləyir; keçirmə həmişə təsdiq soruşur. Yadda saxlanmamış dəyişiklik varsa, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Menyudan başqa bölmə və ya bənd açanda, yaxud **ErpCore** adına basanda heç nə soruşulmur: sənəd öz pəncərəsində qoyduğunuz kimi qalır. Həmin pəncərəni açıq pəncərələr zolağından bağlayanda eyni sual verilir.
 
 Keçirilmiş qaimədə **Hərəkətlər** onun mühasibat yazılışlarını və anbar hərəkətlərini göstərir. **Əsasında yarat** ilə ödəniş qeyd edilir (aşağıda; `payments.write` lazımdır). Orada həmçinin [kredit qaiməsi](#qaytarmalar-kredit-qaimələri) yaradılır (`sales.credit` lazımdır). Yalnız icazənizin yol verdiyi seçimlər təklif olunur; hər iki icazə yoxdursa, **Əsasında yarat** düyməsi olmur.
 
@@ -64,19 +64,19 @@ Sifariş və ya qaimədə 1000 simvoladək şərh ola bilər. Onu sifariş və y
 
 **Satış > Müştəri sifarişləri** bəndini açın.
 
-1. **Yarat** basın. Müştəri və tarix seçin, sətirləri əlavə edin və **Yadda saxla** basın. **Anbar** məcburi deyil: mallar həmin anbarda rezerv edilir (aşağıda). **Şərh** də məcburi deyil; sifarişdən yaradılan qaimə onu götürür.
+1. **Yarat** basın. Müştəri və tarix seçin, sətirləri əlavə edin və **Yadda saxla** basın. **Anbar** məcburi deyil: məhsullar həmin anbarda rezerv edilir (aşağıda). **Şərh** də məcburi deyil; sifarişdən yaradılan qaimə onu götürür.
 2. **Əsasında yarat** basıb **Satış qaiməsi** seçin. Sifarişin anbarı artıq seçilmiş olur; sifarişdə anbar yoxdursa, seçin. Tarixi seçin, sonra **Yarat** basın.
 3. Qaralama qaimə açılır. Sifariş **Qaimə yazılıb** statusu alır və daha dəyişdirilmir.
 
 Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmır.
 
-**Rezerv edilən mallar.** Açıq sifariş, həmçinin ondan yaradılmış qaralama qaimə, qaimə keçirilənə və ya sənəd silinməyə işarələnənə qədər mallarını rezerv edir. Xidmətlər rezerv edilmir. [Anbar hesabatı](reports.md) nəyin rezervdə, nəyin sərbəst olduğunu göstərir. Anbarı olmayan sifariş hesabatın **Anbarsız** sətrində sayılır. Rezerv başqa sənədin keçirilməsinə mane olmur: keçirilmə yalnız anbardakı qalığı yoxlayır.
+**Rezerv edilən məhsullar.** Açıq sifariş, həmçinin ondan yaradılmış qaralama qaimə, qaimə keçirilənə və ya sənəd silinməyə işarələnənə qədər məhsullarını rezerv edir. Xidmətlər rezerv edilmir. [Anbar hesabatı](reports.md) nəyin rezervdə, nəyin sərbəst olduğunu göstərir. Anbarı olmayan sifariş hesabatın **Anbarsız** sətrində sayılır. Rezerv başqa sənədin keçirilməsinə mane olmur: keçirilmə yalnız anbardakı qalığı yoxlayır.
 
-**Qalıq xəbərdarlığı.** Yadda saxlanmış qaralama qaimədə anbardakı sərbəst qalıqdan (qalıq minus başqa sənədlərin rezervi) çox mal tələb olunursa, həmin mallar başlığın üstündə sadalanır. Bu yalnız xəbərdarlıqdır, sənədi yadda saxlaya bilərsiniz. Anbardakı qalıq çatmırsa və şirkət mənfi qalığa icazə vermirsə, keçirmə rədd edilir. Yadda saxlanmamış dəyişiklik olduqda xəbərdarlıq gizlədilir; onu görmək üçün anbar qalıqlarına baxış icazəsi lazımdır.
+**Qalıq xəbərdarlığı.** Yadda saxlanmış qaralama qaimədə anbardakı sərbəst qalıqdan (qalıq minus başqa sənədlərin rezervi) çox məhsul tələb olunursa, həmin məhsullar başlığın üstündə sadalanır. Bu yalnız xəbərdarlıqdır, sənədi yadda saxlaya bilərsiniz. Anbardakı qalıq çatmırsa və şirkət mənfi qalığa icazə vermirsə, keçirmə rədd edilir. Yadda saxlanmamış dəyişiklik olduqda xəbərdarlıq gizlədilir; onu görmək üçün anbar qalıqlarına baxış icazəsi lazımdır.
 
 ## Ödəniş qeyd etmək
 
-`payments.write` icazəsi lazımdır (Admin və Accountant rolları).
+`payments.write` icazəsi lazımdır (Administrator və Mühasib rolları).
 
 1. Keçirilmiş qaiməni açın.
 2. **Əsasında yarat** basıb **Ödəniş qəbzi** seçin.
@@ -86,11 +86,11 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 
 ## Anbarda kifayət qədər qalıq yoxdur
 
-Anbardakından çox mal tələb edən postlama rədd edilir. Mesaj məhsulu adlandırır: "{name} ({code}): anbarda kifayət qədər yoxdur. Mövcud: {available}, tələb olunan: {requested}." Kodu olmayan məhsulda mötərizə yazılmır. Miqdarlar şirkətin ədəd formatı ilə göstərilir. Miqdarı azaldın və ya malı anbara mədaxil edin, sonra yenidən keçirin.
+Anbardakından çox məhsul tələb edən keçirmə rədd edilir. Mesaj məhsulu adlandırır: "{name} ({code}): anbarda kifayət qədər yoxdur. Mövcud: {available}, tələb olunan: {requested}." Kodu olmayan məhsulda mötərizə yazılmır. Miqdarlar şirkətin ədəd formatı ilə göstərilir. Miqdarı azaldın və ya məhsulu anbara mədaxil edin, sonra yenidən keçirin.
 
 ## Qaytarmalar (kredit qaimələri)
 
-**Satış > Qaytarmalar** kredit qaimələrinin siyahısıdır; birini açıb baxmaq və çap etmək olar. Ekranda yaratmaq PR #289 ilə əlavə olunub. `sales.credit` lazımdır; keçirmək üçün `sales.post` və `sales.credit` (Admin və Accountant rolları).
+**Satış > Qaytarmalar** kredit qaimələrinin siyahısıdır; birini açıb baxmaq və çap etmək olar. Ekranda yaratmaq PR #289 ilə əlavə olunub. `sales.credit` lazımdır; keçirmək üçün `sales.post` və `sales.credit` (Administrator və Mühasib rolları). Mal qaytarılmadan qiyməti azaltmaq üçün əlavə olaraq `sales.credit_price` lazımdır (Administrator və Mühasib). Bu icazə olmadan yalnız qaytarılan mala kredit qaiməsi yazılır, yalnız xidmətlərdən ibarət qaimədə isə kredit qaiməsi təklif olunmur.
 
 `sales.credit` icazəsi ilə **Qaytarmalar** siyahısındakı **Yarat** (Ins) **Qaytarma üçün qaiməni seçin** pəncərəsini açır: keçirilmiş qaiməni seçin, 1-ci addımdakı kredit qaiməsi forması açılır. Bu icazə olmadıqda siyahıda **Yarat** yoxdur.
 
@@ -105,7 +105,7 @@ Kredit qaiməsinin qaralaması dəyişdirilmir; lazım olsa, yenisini yaradın. 
 
 ## Sənəd strukturu
 
-Saxlanmış sifarişdə, qaimədə və ya kredit qaiməsində **Sənəd strukturu** düyməsini basın. Pəncərədə zəncir görünür: sifariş, ondan yaradılmış qaimə, onun kredit qaimələri və ödənişləri, məbləğləri ilə. Açdığınız sənəd "(bu sənəd)" ilə işarələnir. Keçirilmiş qaimə üçün **Qaimə üzrə yekun məbləğ**, **Kredit qaimələri**, **Ödənilib** və **Ödənilməli qalıq** da göstərilir. Qaralama kredit qaiməsi "hesablanmır" kimi qeyd olunur. Ödənişlərə girişiniz yoxdursa, sənədlər yenə görünür, amma ödənişlər və dörd yekun məbləğ gizlədilir və səbəbi yazılır. Bu funksiyadan əvvəl sifarişdən yaradılmış qaimədə sifariş saxlanmayıb: pəncərə həmin qaimədən və ya onun kredit qaiməsindən açılanda sifariş görünmür. Sifarişdən açılanda isə qaimə görünür.
+Saxlanmış sifarişdə, qaimədə və ya kredit qaiməsində **Sənəd strukturu** düyməsini basın. Pəncərədə zəncir görünür: sifariş, ondan yaradılmış qaimə, onun kredit qaimələri və ödənişləri, məbləğləri ilə. Açdığınız sənəd "(bu sənəd)" ilə işarələnir. Keçirilmiş qaimə üçün **Qaimə üzrə yekun məbləğ**, **Kredit qaimələri**, **Ödənilib** və **Ödənilməli qalıq** da göstərilir. Qaralama kredit qaiməsi "hesablanmır" kimi qeyd olunur. Ödənişlərə girişiniz yoxdursa, sənədlər yenə görünür, amma ödənişlər və dörd yekun məbləğ gizlədilir və səbəbi yazılır. Bu funksiyadan əvvəl sifarişdən yaradılmış qaimədə sifariş yadda saxlanmayıb: pəncərə həmin qaimədən və ya onun kredit qaiməsindən açılanda sifariş görünmür. Sifarişdən açılanda isə qaimə görünür.
 
 ## Qaralamaya PDF kimi baxış
 
@@ -123,7 +123,7 @@ Telefonda **Çap** faylı dərhal yükləmir: PDF ayrıca ekranda açılır, ke�
 | "Sənəd saxlanmadı: …" | Server saxlamadan imtina etdi, məsələn qaralamanı başqası dəyişib (`sales.stale_version`) | Səbəbi oxuyun; dəyişibsə, qaralamanı yenidən açın |
 | "Sənəd keçirilmədi: …" | Məsələn, anbarda kifayət qədər qalıq yoxdur və ya ƏDV azadolma əsası çatışmır | Səbəbdə adı çəkilən dəyəri düzəldin |
 | "Sənəd keçirilmədi: Verilmə tarixi bugünkü tarixdən sonradır." | Proqram bu cümləni iki halda göstərir: tarix şirkətin saat qurşağındakı bu gündən sonradır **və ya** həmin ilin son keçirilmiş qaiməsinin (kredit qaiməsi üçün: kredit qaiməsinin) tarixindən əvvəldir | Bu gün və ya daha əvvəlki, amma həmin son tarixdən əvvəl olmayan tarix yazın. O son tarix bu gündən sonradırsa (yeniləmədən əvvəl keçirilmiş qaimədə mümkündür), həmin günü gözləyin |
-| "Satış sənədlərinə girişiniz yoxdur." | Rolunuzda icazə yoxdur | Admin-ə müraciət edin |
+| "Satış sənədlərinə girişiniz yoxdur." | Rolunuzda icazə yoxdur | Administratora müraciət edin |
 
 ## Əlaqəli səhifələr
 

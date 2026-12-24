@@ -90,6 +90,9 @@ public sealed class DocumentMovementsTests(PostgresFixture postgres, SharedHost 
         Assert.Equal("sales.invoice.reversal", entries[1].GetProperty("sourceType").GetString());
         Assert.Equal(original, entries[1].GetProperty("reversesEntryId").GetGuid());
         Assert.Equal(Debit(entries[0], "200"), Credit(entries[1], "200"));
+        // The reversal says what it reverses, in the company's language (this company is Polish), and holds no internal id.
+        var originalText = entries[0].GetProperty("description").GetString()!;
+        Assert.Equal($"Reversal: {originalText}", entries[1].GetProperty("description").GetString());
     }
 
     [Fact]

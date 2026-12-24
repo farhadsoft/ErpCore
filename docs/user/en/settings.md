@@ -45,6 +45,10 @@ Under **Stock control** is one box: **Allow stock to go below zero**. The hint b
 
 One box, **Session lifetime (hours)**: a sign-in ends after this many hours, however active the person is, and they sign in again. The hint under it names the lowest and highest number the server accepts (1 to 720 today). A number outside them, or text that is not a whole number, is refused with the server's message and your entry stays. The change applies at once to everyone signed in to this company.
 
+### Employees
+
+**Settings > Employees** is its own screen: the people who work for the company. **+ Add employee** (Ins) asks for a **Name**, a **Shop or warehouse** (or all shops), an optional **Sign-in** (the person's own login; never a shared phone's) and **Active**. Only the name is kept about a person. An employee is not deleted: untick **Active** instead. Documents do not ask for an employee yet.
+
 ## Expected result
 
 **Save** and **Discard changes** are inactive until you change a field. The values stay after you reload the page. A new format changes how amounts and dates are shown.

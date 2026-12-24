@@ -4,7 +4,7 @@
     "en": "Azerbaijan: simplified chart of accounts",
     "az": "Azərbaycan: sadələşdirilmiş hesablar planı"
   },
-  "source": "Placeholder: simplified; codes follow the MF chart of accounts (order İ-38 of 18.04.2006, Annex 2; rules Q-15 of 2019). Replace with a complete chart before production use.",
+  "source": "Placeholder: simplified; codes and Azerbaijani names follow the Chart of Accounts in Ministry of Finance rules Q-15 of 09.12.2019. Replace with a complete chart before production use.",
   "accounts": [
     {
       "code": "205",
@@ -66,7 +66,23 @@
       "code": "701",
       "name": {
         "en": "Cost of sales",
-        "az": "Satışın maya dəyəri"
+        "az": "Satışın maya dəyəri üzrə xərclər"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "611",
+      "name": {
+        "en": "Other operating income",
+        "az": "Sair əməliyyat gəlirləri"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "731",
+      "name": {
+        "en": "Other operating expenses",
+        "az": "Sair əməliyyat xərcləri"
       },
       "type": "expense"
     }
@@ -81,6 +97,8 @@
     "inventory": "205",
     "grni": "531",
     "cash": "221",
-    "bank": "223"
+    "bank": "223",
+    "stock_count_gain": "611",
+    "stock_count_loss": "731"
   }
 }

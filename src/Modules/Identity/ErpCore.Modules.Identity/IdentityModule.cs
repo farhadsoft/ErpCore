@@ -131,6 +131,8 @@ public sealed class IdentityModule : IModule
             policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme).RequireAuthenticatedUser()));
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IMemberAdmin, MemberAdmin>();
+        // Not bound to configuration on purpose (GH #620): see LocationScopeRelease.
+        services.AddOptions<LocationScopeRelease>();
         services.AddScoped<HostSessionRevoker>();
         services.AddOptions<InvitationOptions>()
             .Bind(config.GetSection(InvitationOptions.Section))
@@ -157,8 +159,12 @@ public sealed class IdentityModule : IModule
                 $"{SessionAuditOptions.Section}:UnknownLoginDedupeSeconds must be between {SessionAuditOptions.MinimumRefreshDedupeSeconds} and {SessionAuditOptions.MaximumRefreshDedupeSeconds} seconds.")
             .ValidateOnStart();
         services.AddScoped<ITenantRoleQuery, TenantRoleQuery>();
+        services.AddScoped<EmployeeService>();
+        services.AddScoped<IEmployeeAdmin>(provider => provider.GetRequiredService<EmployeeService>());
+        services.AddScoped<IEmployeeDirectory>(provider => provider.GetRequiredService<EmployeeService>());
         CompanyTime.EnsureAllKnown();
         services.AddScoped<ITenantProfileQuery, TenantProfileQuery>();
+        services.AddScoped<ITenantDirectory, TenantDirectory>();
         services.AddScoped<ICompanyProfile, CompanyProfileService>();
         services.AddScoped<IDisplayFormat, DisplayFormatService>();
         services.AddScoped<IEmailConfirmationQuery, EmailConfirmationQuery>();
@@ -272,7 +278,7 @@ public sealed class IdentityModule : IModule
         ArgumentNullException.ThrowIfNull(app);
 
         app.MapConnectEndpoints();
-        app.MapGroup("/api/identity").MapTenants().MapMembers().MapCompany();
+        app.MapGroup("/api/identity").MapTenants().MapMembers().MapCompany().MapEmployees();
     }
 
     /// <summary>

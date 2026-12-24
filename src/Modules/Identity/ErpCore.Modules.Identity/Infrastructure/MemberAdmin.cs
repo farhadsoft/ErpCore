@@ -5,6 +5,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Domain;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -31,7 +32,9 @@ internal sealed partial class MemberAdmin(
     IOptions<InvitationOptions> invitations,
     IAuditSink audit,
     IHttpContextAccessor http,
-    HostSessionRevoker sessions) : IMemberAdmin
+    HostSessionRevoker sessions,
+    IWarehouseQuery warehouses,
+    IOptions<LocationScopeRelease> locationScope) : IMemberAdmin
 {
     public async Task<IReadOnlyList<MemberSummary>> ListAsync(CancellationToken cancellationToken)
     {
@@ -44,7 +47,9 @@ internal sealed partial class MemberAdmin(
                 select new { membership.Id, membership.UserId, user.Email, membership.Status, membership.ExpiresAt })
             .ToListAsync(cancellationToken);
 
-        var roleNames = await RolesByMembershipAsync(members.Select(member => member.Id).ToList(), cancellationToken);
+        var ids = members.Select(member => member.Id).ToList();
+        var roleNames = await RolesByMembershipAsync(ids, cancellationToken);
+        var scopes = await ScopesAsync(ids, cancellationToken);
 
         return
         [
@@ -54,7 +59,9 @@ internal sealed partial class MemberAdmin(
                 member.Email ?? string.Empty,
                 member.Status.ToString(),
                 roleNames.GetValueOrDefault(member.Id, []),
-                member.Status == MembershipStatus.Invited ? member.ExpiresAt : null)),
+                member.Status == MembershipStatus.Invited ? member.ExpiresAt : null,
+                scopes.ContainsKey(member.Id),
+                scopes.GetValueOrDefault(member.Id, []))),
         ];
     }
 
@@ -95,6 +102,13 @@ internal sealed partial class MemberAdmin(
             && await UngrantedAsync(roles.Select(role => role.Id).ToList(), tenant, actingUserId, cancellationToken) is { Count: > 0 } unheld)
         {
             return Result.Failure<Guid>(new Error("identity.cannot_grant_unheld_permission", $"You do not hold {string.Join(", ", unheld)} yourself."));
+        }
+
+        var shops = (request.WarehouseIds ?? []).Distinct().ToList();
+        var fullAccess = await GrantsAllAsync(roles.Select(role => role.Id).ToList(), tenant, cancellationToken);
+        if (await ScopeRefusalAsync(request.RestrictLocations, fullAccess, shops, cancellationToken) is { } refused)
+        {
+            return Result.Failure<Guid>(refused);
         }
 
         // The account, the membership and its roles are one unit of work: a failure after the user row would otherwise leave an
@@ -147,6 +161,11 @@ internal sealed partial class MemberAdmin(
         }
 
         db.MembershipRoles.AddRange(roles.Select(role => new MembershipRole(tenant, membership.Id, role.Id)));
+        if (request.RestrictLocations)
+        {
+            await WriteScopeAsync(tenant, membership.Id, restrictLocations: true, shops, cancellationToken);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
         await audit.WriteAsync([IdentityAuditEvents.Invitation("sent", membership, tenantContext.UserId, http.HttpContext, clock.UtcNow)], db, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -201,6 +220,76 @@ internal sealed partial class MemberAdmin(
 
         db.MembershipRoles.RemoveRange(db.MembershipRoles.Where(link => link.MembershipId == id));
         db.MembershipRoles.AddRange(wanted.Select(role => new MembershipRole(tenant, id, role.Id)));
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        await AccessCache.InvalidateAsync(cache, membership.UserId, tenant, cancellationToken);
+        return Result.Success();
+    }
+
+    public async Task<Result<MemberScope>> GetScopeAsync(Guid membershipId, CancellationToken cancellationToken)
+    {
+        var tenant = Current;
+        var id = new TenantMembershipId(membershipId);
+        if (!await db.Memberships.AnyAsync(m => m.Id == id && m.TenantId == tenant, cancellationToken))
+        {
+            return Result.Failure<MemberScope>(MemberNotFound);
+        }
+
+        var scopes = await ScopesAsync([id], cancellationToken);
+        return Result.Success(new MemberScope(scopes.ContainsKey(id), scopes.GetValueOrDefault(id, [])));
+    }
+
+    public async Task<Result> SetScopeAsync(
+        Guid membershipId,
+        bool restrictLocations,
+        IReadOnlyList<Guid> warehouseIds,
+        Guid actingUserId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(warehouseIds);
+
+        var tenant = Current;
+        var id = new TenantMembershipId(membershipId);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockCompanyAsync(tenant, cancellationToken);
+
+        var membership = await db.Memberships.SingleOrDefaultAsync(m => m.Id == id && m.TenantId == tenant, cancellationToken);
+        if (membership is null)
+        {
+            return Result.Failure(MemberNotFound);
+        }
+
+        if (membership.UserId == actingUserId)
+        {
+            return Result.Failure(new Error("identity.cannot_change_own_scope", "You cannot change your own locations."));
+        }
+
+        if (!await DominatesAsync(actingUserId, id, tenant, cancellationToken))
+        {
+            return Result.Failure(HigherMember);
+        }
+
+        // An invited member is accepted on purpose: a new seller can be limited before the first sign-in. A withdrawn
+        // invitation is nobody.
+        if (membership.Status == MembershipStatus.Revoked)
+        {
+            return Result.Failure(InvitationErrors.Revoked);
+        }
+
+        var roleIds = await db.MembershipRoles
+            .Where(link => link.MembershipId == id && link.TenantId == tenant)
+            .Select(link => link.RoleId)
+            .ToListAsync(cancellationToken);
+        var shops = warehouseIds.Distinct().ToList();
+        var fullAccess = await GrantsAllAsync(roleIds, tenant, cancellationToken);
+        if (await ScopeRefusalAsync(restrictLocations, fullAccess, shops, cancellationToken) is { } refused)
+        {
+            return Result.Failure(refused);
+        }
+
+        await WriteScopeAsync(tenant, id, restrictLocations, shops, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -423,8 +512,102 @@ internal sealed partial class MemberAdmin(
             return false;
         }
 
+        // The limit of the withdrawn invitation goes with its roles. Saved at once, so that a new limit for the same keys is an
+        // insert and not a change to a row being deleted.
+        if (await db.MembershipScopes.AnyAsync(s => s.MembershipId == membership.Id && s.TenantId == membership.TenantId, cancellationToken))
+        {
+            await WriteScopeAsync(membership.TenantId, membership.Id, restrictLocations: false, [], cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
         db.MembershipRoles.RemoveRange(db.MembershipRoles.Where(link => link.MembershipId == membership.Id));
         return true;
+    }
+
+    /// <summary>
+    /// Why a location limit cannot be given, or null. The order matters: a member who holds every permission is told that first,
+    /// and a warehouse the company does not have is refused whether or not a limit is switched on.
+    /// </summary>
+    private async Task<Error?> ScopeRefusalAsync(
+        bool restrictLocations,
+        bool fullAccess,
+        List<Guid> shops,
+        CancellationToken cancellationToken)
+    {
+        if (restrictLocations && fullAccess)
+        {
+            return new Error("identity.member_has_full_access", "A member with full access cannot be limited to locations.");
+        }
+
+        if (shops.Count > 0 && (await warehouses.GetNamesAsync(shops, cancellationToken)).Count != shops.Count)
+        {
+            return new Error("identity.warehouse_not_found", "One of the warehouses does not exist in this company.");
+        }
+
+        // Removed by the last part of GH #620, with LocationScopeRelease.
+        return restrictLocations && !locationScope.Value.Released
+            ? new Error("identity.location_scope_not_available", "Limiting a member to locations is not available yet.")
+            : null;
+    }
+
+    /// <summary>Replaces the member's location rows; tracked changes only, so each one is audited. The caller saves.</summary>
+    private async Task WriteScopeAsync(
+        TenantId tenant,
+        TenantMembershipId id,
+        bool restrictLocations,
+        IReadOnlyList<Guid> shops,
+        CancellationToken cancellationToken)
+    {
+        db.MembershipLocations.RemoveRange(
+            await db.MembershipLocations.Where(l => l.MembershipId == id && l.TenantId == tenant).ToListAsync(cancellationToken));
+        var scope = await db.MembershipScopes.SingleOrDefaultAsync(s => s.MembershipId == id && s.TenantId == tenant, cancellationToken);
+        if (!restrictLocations)
+        {
+            if (scope is not null)
+            {
+                db.MembershipScopes.Remove(scope);
+            }
+
+            return;
+        }
+
+        if (scope is null)
+        {
+            db.MembershipScopes.Add(new MembershipScope(tenant, id, restrictLocations: true));
+        }
+        else
+        {
+            scope.RestrictLocations = true;
+        }
+
+        db.MembershipLocations.AddRange(shops.Select(shop => new MembershipLocation(tenant, id, shop)));
+    }
+
+    /// <summary>
+    /// The limit in effect per member, only for those who have one, with their warehouses in order. A holder of every permission
+    /// is never limited, so a row they kept from before is left out.
+    /// </summary>
+    private async Task<Dictionary<TenantMembershipId, IReadOnlyList<Guid>>> ScopesAsync(
+        List<TenantMembershipId> memberships,
+        CancellationToken cancellationToken)
+    {
+        var tenant = Current;
+        var fullAccess =
+            from link in db.MembershipRoles
+            join granted in db.RolePermissions on link.RoleId equals granted.RoleId
+            where link.TenantId == tenant && granted.Permission == TenantAccess.AllPermissions
+            select link.MembershipId;
+        var limited = await db.MembershipScopes
+            .Where(s => s.TenantId == tenant && s.RestrictLocations && memberships.Contains(s.MembershipId) && !fullAccess.Contains(s.MembershipId))
+            .Select(s => s.MembershipId)
+            .ToListAsync(cancellationToken);
+        var locations = await db.MembershipLocations
+            .Where(l => l.TenantId == tenant && limited.Contains(l.MembershipId))
+            .ToListAsync(cancellationToken);
+
+        return limited.ToDictionary(
+            id => id,
+            id => (IReadOnlyList<Guid>) [.. locations.Where(l => l.MembershipId == id).Select(l => l.WarehouseId).Order()]);
     }
 
     /// <summary>

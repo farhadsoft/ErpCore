@@ -1,21 +1,13 @@
 import axe from 'axe-core'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import { AccountCard } from './AccountCard'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const CARD = '/api/ledger/accounts/211/entries'
-
-// The truncation test shrinks the limit: drawing 500 rows to read one warning took seconds (GH #809). The request still
-// asks for the real one, which the first test checks.
-const limit = vi.hoisted(() => ({ rows: 500 }))
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  get CARD_LIMIT() {
-    return limit.rows
-  },
-}))
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -32,7 +24,20 @@ const row = (extra: object = {}) => ({
   ...extra,
 })
 
-const card = (rows: object[]) => ({ code: '211', name: 'Alıcılar', currency: 'AZN', balance: '118.00', rows })
+const card = (rows: object[], extra: object = {}) => ({
+  code: '211',
+  name: 'Alıcılar',
+  currency: 'AZN',
+  openingBalance: '0.00',
+  totalDebit: '118.00',
+  totalCredit: '0.00',
+  balance: '118.00',
+  lineCount: rows.length,
+  offset: 0,
+  unresolvedPostingFailures: 0,
+  rows,
+  ...extra,
+})
 
 const entry = {
   id: 'e-1',
@@ -55,7 +60,7 @@ function stubApi(answer: (url: URL) => Response | undefined) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: '2026-12-23' }))
       const url = new URL(String(input), 'http://localhost')
       asked.push({ url, method: init?.method ?? 'GET' })
       const given = answer(url)
@@ -93,7 +98,6 @@ describe('account card (ERPCO-253)', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
-    limit.rows = 500
   })
 
   it('asks for no card until an account is chosen, then shows its lines as the server gives them', async () => {
@@ -105,8 +109,15 @@ describe('account card (ERPCO-253)', () => {
     await chooseAccount()
 
     const table = await screen.findByRole('table')
-    expect(cells(table, 'tbody')).toEqual([['01.12.2026', 'Qaimə INV-2026-000001', '118,00', '0,00', '118,00']])
-    expect(asked.at(-1)!.url.search).toBe('?limit=500')
+    expect(cells(table, 'tbody')).toEqual([
+      ['01.12.2026', az['trialBalance.opening'], '', '', '–', '–'],
+      ['01.12.2026', 'Qaimə INV-2026-000001', '118,00', '–', '118,00', '–'],
+    ])
+    expect(cells(table, 'tfoot')).toEqual([
+      [az['trialBalance.turnover'], '118,00', '0,00', '', ''],
+      [az['trialBalance.closing'], '', '', '118,00', '–'],
+    ])
+    expect(asked.at(-1)!.url.search).toBe('?from=2026-12-01&to=2026-12-31&limit=100')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -143,15 +154,78 @@ describe('account card (ERPCO-253)', () => {
     expect(asked.every((request) => request.method === 'GET')).toBe(true)
   })
 
-  it('says so when the server cut the card at its limit', async () => {
-    limit.rows = 3
-    stubApi((url) =>
-      url.pathname === CARD ? json(card(Array.from({ length: 3 }, (_, i) => row({ entryId: `e-${i}` })))) : undefined,
-    )
+  const pages = (second: object = {}) =>
+    stubApi((url) => {
+      if (url.pathname !== CARD) return undefined
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      const lines = [row({ entryId: `e-${offset}`, description: `Sətir ${offset + 1}` })]
+      return json(card(lines, { lineCount: 2, offset, ...(offset ? second : {}) }))
+    })
+
+  it('shows the lines a page at a time, with the totals of the whole period', async () => {
+    const asked = pages()
+    show()
+    await chooseAccount()
+    expect(await screen.findByText(az['accountCard.wholePeriod'], { exact: false })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Daha 1 sətir göstər' }))
+
+    expect(await screen.findByRole('button', { name: 'Sətir 2' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sətir 1' })).toBeTruthy()
+    expect(asked.at(-1)!.url.search).toBe('?from=2026-12-01&to=2026-12-31&offset=1&limit=100')
+    expect(screen.queryByText(az['accountCard.wholePeriod'], { exact: false })).toBeNull()
+  })
+
+  it('starts the card again when the journal moved between two pages', async () => {
+    const asked = pages({ balance: '200.00' })
     show()
     await chooseAccount()
 
-    expect((await screen.findByRole('alert')).textContent).toBe(az['accountCard.truncated'].replace('{n}', '3'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Daha 1 sətir göstər' }))
+
+    await waitFor(() =>
+      expect(asked.filter((request) => request.url.pathname === CARD && !request.url.searchParams.has('offset'))).toHaveLength(2),
+    )
+    expect(screen.queryByRole('button', { name: 'Sətir 2' })).toBeNull()
+    expect(await screen.findByText(az['accountCard.reread'])).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: az['reports.generate'] }))
+    expect(screen.queryByText(az['accountCard.reread'])).toBeNull()
+  })
+
+  it('drops a later page that arrives after the period was changed', async () => {
+    let answer: (response: Response) => void = () => {}
+    const asked = pages()
+    const served = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes('offset=1')
+          ? new Promise<Response>((resolve) => (answer = resolve))
+          : served(input, init),
+      ),
+    )
+    show()
+    await chooseAccount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Daha 1 sətir göstər' }))
+
+    fireEvent.click(screen.getByRole('button', { name: /^Dövr:/ }))
+    const dialog = screen.getByRole('dialog', { name: az['journal.period.dialog'] })
+    fireEvent.change(within(dialog).getByLabelText(az['journal.period.from']), { target: { value: '2026-11-01' } })
+    await waitFor(() => expect(asked.at(-1)!.url.searchParams.get('from')).toBe('2026-11-01'))
+    await screen.findByRole('button', { name: 'Sətir 1' })
+    await act(async () => answer(json(card([row({ description: 'Köhnə' })], { balance: '999.00', offset: 1 }))))
+
+    expect(screen.queryByRole('button', { name: 'Köhnə' })).toBeNull()
+    expect(screen.queryByText(az['accountCard.reread'])).toBeNull()
+  })
+
+  it('warns that documents failed to post', async () => {
+    stubApi((url) => (url.pathname === CARD ? json(card([row()], { unresolvedPostingFailures: 2 })) : undefined))
+    show()
+    await chooseAccount()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('2')
   })
 
   it('says the permission is missing', async () => {
@@ -184,5 +258,21 @@ describe('account card (ERPCO-253)', () => {
     const results = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })
 
     expect(results.violations).toEqual([])
+  })
+
+  // jsdom applies no media query: the roles and the class are read from the page, the rule from the stylesheet.
+  it('keeps its table meaning and a full-width account box for the phone form', async () => {
+    stubApi(() => undefined)
+    show()
+    await chooseAccount()
+
+    const table = await screen.findByRole('table')
+    for (const [tag, role] of [['thead, tbody, tfoot', 'rowgroup'], ['tr', 'row'], ['td', 'cell']]) {
+      for (const element of table.querySelectorAll(tag)) expect(element.getAttribute('role')).toBe(role)
+    }
+    expect(screen.getByRole('combobox').closest('label')!.className).toBe('account-pick')
+    const path = '../styles/phone.css'
+    const phone = readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+    expect(phone).toContain('.report-page .report-parameters > label.account-pick select')
   })
 })

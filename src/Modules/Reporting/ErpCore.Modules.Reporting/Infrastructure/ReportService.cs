@@ -24,8 +24,15 @@ internal sealed class ReportService(
     IPartyQuery parties,
     IProductQuery products,
     ITenantProfileQuery profiles,
-    IReservationQuery reservations) : IReportService
+    IReservationQuery reservations,
+    IClock clock) : IReportService
 {
+    /// <summary>
+    /// How long a count without a journal entry counts as still being posted. After it, the count is "not in the journal": it was
+    /// recorded before counts were posted, or its message was given up on without a recorded failure.
+    /// </summary>
+    internal static readonly TimeSpan CountPostingWindow = TimeSpan.FromMinutes(10);
+
     private static readonly Error MixedCurrency = new(
         "reporting.mixed_currency",
         "#18 keeps one base currency per company, so a report never adds two currencies together. One of the documents in this range is in another currency.");
@@ -112,10 +119,11 @@ internal sealed class ReportService(
         }
 
         var units = await products.GetUnitCodesAsync([.. source.Select(row => row.ProductId).Distinct()], cancellationToken);
-        var reconciliation = await StockReconciliationAsync(report, query.AsOf, cancellationToken);
-        return query.Grouping is { } grouping
-            ? Result.Success(await ByWarehouseAsync(query, grouping, report, source, ProductName, units, reconciliation, cancellationToken))
-            : Result.Success(ByProductOnly(query, report, source, ProductName, units, reconciliation));
+        var reconciliation = query.WithCost ? await StockReconciliationAsync(report, query.AsOf, cancellationToken) : null;
+        var view = query.Grouping is { } grouping
+            ? await ByWarehouseAsync(query, grouping, report, source, ProductName, units, reconciliation, cancellationToken)
+            : ByProductOnly(query, report, source, ProductName, units, reconciliation);
+        return Result.Success(query.WithCost ? view : view.WithoutCost());
     }
 
     private static StockReportView ByProductOnly(
@@ -124,7 +132,7 @@ internal sealed class ReportService(
         IReadOnlyList<Holding> source,
         Func<Guid, string> productName,
         IReadOnlyDictionary<Guid, string> units,
-        ReconciliationView reconciliation)
+        ReconciliationView? reconciliation)
     {
         var holdings = source
             .GroupBy(row => row.ProductId)
@@ -175,7 +183,7 @@ internal sealed class ReportService(
         IReadOnlyList<Holding> source,
         Func<Guid, string> productName,
         IReadOnlyDictionary<Guid, string> units,
-        ReconciliationView reconciliation,
+        ReconciliationView? reconciliation,
         CancellationToken cancellationToken)
     {
         var held = source.Where(row => row.Shown).ToList();
@@ -335,7 +343,7 @@ internal sealed class ReportService(
         if (query.IncludeStock)
         {
             var report = await stock.AsOfAsync(query.Today, cancellationToken);
-            stockValue = report.Value.Amount;
+            stockValue = query.IncludeStockValue ? report.Value.Amount : null;
 
             // "Low stock" without a reorder level in v0.1: a product that ever moved and now holds nothing.
             outOfStock = report.Rows
@@ -540,6 +548,16 @@ internal sealed class ReportService(
         var failed = await ledger.FailedSourceIdsAsync(LedgerSourceTypes.InventoryMovement, cancellationToken);
         var pending = report.PostableMovements.Count(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id));
 
+        // Counts have their own rule, because one from before counts were posted must not read as in flight forever. A refused one
+        // is neither: the failures banner shows it.
+        var unbooked = report.CountMovements
+            .Where(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id))
+            .ToList();
+        var since = clock.UtcNow - CountPostingWindow;
+        pending += unbooked.Count(movement => movement.OccurredAt > since);
+        var notPosted = report.NotPostedValue.Amount
+            + unbooked.Where(movement => movement.OccurredAt <= since).Sum(movement => movement.TotalCost);
+
         // The report's own figure: every movement counts, because a sales-driven issue is booked by its invoice's entry and a transfer
         // nets to zero. What the ledger has not booked yet is the pending count; what it never books is NotPostedToLedger.
         var turnover = await ledger.TurnoverAsync("inventory", null, asOf, cancellationToken);
@@ -552,7 +570,7 @@ internal sealed class ReportService(
             subLedger - ledgerBalance,
             pending,
             await ledger.UnresolvedFailureCountAsync(cancellationToken),
-            report.NotPostedValue.Amount,
+            notPosted,
             report.Value.Currency.Code,
             null);
     }

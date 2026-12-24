@@ -64,7 +64,8 @@ internal sealed class ApiFactory(
 
         _holdsHostStart = true;
         Set("ConnectionStrings__erpcore", postgres.AppConnectionString);
-        Set("ConnectionStrings__erpcore_migrations", postgres.MigrationsConnectionString);
+        // As shipped: outside Development the app refuses to start with the owner's string (GH #79).
+        Set("ConnectionStrings__erpcore_migrations", environment == "Development" ? postgres.MigrationsConnectionString : null);
         Set("Database__MigrateOnStartup", "false");
 
         // A test host has no pre-generated handler code (the image gets it from `codegen write`), so it compiles like Development

@@ -315,6 +315,28 @@ internal sealed class RecordService(
             : throw new InvalidOperationException($"Entity '{entity}' is bound to '{module}' but {serving.Count} record providers serve it.");
     }
 
+    /// <summary>
+    /// Writes the company's code rule into <paramref name="definition"/>, a copy the caller owns: with the rule on <c>code</c> may be left
+    /// out and carries <c>autoCode</c>, with the rule off it is required. The cached definition and the schema a save is checked against
+    /// know nothing of the rule; the module itself refuses an empty code it does not fill. False when the entity has no rule.
+    /// </summary>
+    public async Task<bool> ApplyCodeRuleAsync(string entity, JsonObject definition, CancellationToken cancellationToken)
+    {
+        if (Provider(entity) is not { } provider || await provider.CodeRuleAsync(cancellationToken) is not { } rule)
+        {
+            return false;
+        }
+
+        var code = definition["fields"]!.AsArray().OfType<JsonObject>().Single(field => field["name"]!.GetValue<string>() == "code");
+        code["required"] = !rule.Enabled;
+        if (rule.Enabled)
+        {
+            code["autoCode"] = true;
+        }
+
+        return true;
+    }
+
     /// <summary>Schema, money and reference checks, in that order: each message names the field the caller has to fix.</summary>
     internal async Task<Error?> ValidateAsync(RecordSchema schema, JsonObject data, CancellationToken cancellationToken)
     {

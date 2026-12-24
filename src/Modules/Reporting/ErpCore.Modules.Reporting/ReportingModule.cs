@@ -28,7 +28,7 @@ public sealed class ReportingModule : IModule
 
     public void MapEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapGroup("/api/reporting").MapReporting();
-        app.MapGroup("/api/search").MapSearch();
+        app.MapGroup("/api/reporting").ScopeRefused().MapReporting();
+        app.MapGroup("/api/search").ScopeFiltered().MapSearch();
     }
 }

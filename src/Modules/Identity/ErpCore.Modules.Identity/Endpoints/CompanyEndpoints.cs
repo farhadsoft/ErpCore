@@ -23,16 +23,16 @@ internal static class CompanyEndpoints
     {
         ArgumentNullException.ThrowIfNull(group);
 
-        group.MapGet("/company", GetAsync).RequireAuthorization();
-        group.MapPut("/company", UpdateAsync).RequirePermission(IdentityPermissions.CompanyManage);
-        group.MapPut("/company/legal", UpdateLegalDetailsAsync).RequirePermission(IdentityPermissions.CompanyManage);
-        group.MapPut("/company/logo", SetLogoAsync).RequirePermission(IdentityPermissions.CompanyManage);
-        group.MapGet("/company/session-lifetime", GetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage);
-        group.MapPut("/company/session-lifetime", SetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage);
-        group.MapGet("/company/calendar", GetCalendarAsync).RequireAuthorization();
-        group.MapPut("/company/time-zone", SetTimeZoneAsync).RequirePermission(IdentityPermissions.CompanyManage);
-        group.MapGet("/company/display-format", GetDisplayFormatAsync).RequireAuthorization();
-        group.MapPut("/company/display-format", SetDisplayFormatAsync).RequirePermission(IdentityPermissions.FormatsManage);
+        group.MapGet("/company", GetAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company", UpdateAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/legal", UpdateLegalDetailsAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/logo", SetLogoAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapGet("/company/session-lifetime", GetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/session-lifetime", SetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapGet("/company/calendar", GetCalendarAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/time-zone", SetTimeZoneAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapGet("/company/display-format", GetDisplayFormatAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/display-format", SetDisplayFormatAsync).RequirePermission(IdentityPermissions.FormatsManage).ScopeNotLocationData("the settings of the company as a whole");
 
         return group;
     }

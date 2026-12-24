@@ -75,33 +75,31 @@ internal static class BffEndpoints
         var subject = principal.FindFirst(ErpClaims.Subject)?.Value;
         var company = Guid.TryParse(principal.FindFirst(ErpClaims.TenantId)?.Value, out var tenant) ? tenant : (Guid?)null;
 
+        var granted = await AccessAsync(access, subject, company, context.RequestAborted);
+
         return Results.Ok(new
         {
             userId = subject,
             email = principal.FindFirst("email")?.Value ?? principal.Identity?.Name,
             tenantId = company,
-            permissions = await PermissionsAsync(access, subject, company, context.RequestAborted),
+            permissions = granted.IsActive ? granted.Permissions.Order(StringComparer.Ordinal).ToArray() : [],
+            restrictLocations = granted.IsActive && granted.Scope.IsRestricted,
+            warehouseIds = granted.IsActive ? granted.Scope.WarehouseIds.Order().ToArray() : [],
         });
     }
 
     /// <summary>
-    /// What the member may do in the session's company, read the way the permission policies read it. It only lets the app hide a
-    /// control: every route checks its own permission.
+    /// What the member may do in the session's company and where, read the way the permission policies read it. It only lets the app
+    /// hide a control: every route checks its own permission and scope.
     /// </summary>
-    private static async Task<IReadOnlyList<string>> PermissionsAsync(
+    private static async ValueTask<TenantAccess> AccessAsync(
         ITenantAccessResolver access,
         string? subject,
         Guid? company,
-        CancellationToken cancellationToken)
-    {
-        if (!Guid.TryParse(subject, out var userId) || company is not { } tenantId)
-        {
-            return [];
-        }
-
-        var granted = await access.GetAsync(userId, new TenantId(tenantId), cancellationToken);
-        return granted.IsActive ? [.. granted.Permissions.Order(StringComparer.Ordinal)] : [];
-    }
+        CancellationToken cancellationToken) =>
+        Guid.TryParse(subject, out var userId) && company is { } tenantId
+            ? await access.GetAsync(userId, new TenantId(tenantId), cancellationToken)
+            : TenantAccess.None;
 
     /// <summary>
     /// Switches the session to another company of the same user: the refresh token buys a new pair of tokens for that company, and

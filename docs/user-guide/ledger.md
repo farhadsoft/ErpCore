@@ -31,6 +31,16 @@ Role needed: `ledger.read` to read, `ledger.manage` to change (`Admin`, `Account
 2. Press **Create**, fill in **Code**, **Name**, **Type**, **Parent account**, press **Save**. Result: the account is listed.
 3. Click a code, change **Name** or clear **Active**, press **Save**. Result: the row changes.
 
+## Count differences for a company that already has a chart
+
+The two accounts come with the chart template only when the chart is first loaded. An existing company adds them once. `ledger.manage` is needed.
+
+1. **Settings > Chart of accounts**: add two accounts, of type revenue for the surplus and type expense for the shortage. Never pick an account that is used for stock, sales revenue or receivables: the reports would no longer reconcile. The server does not check this.
+2. `PUT /api/ledger/roles/stock_count_gain` and `PUT /api/ledger/roles/stock_count_loss` with `{ "accountCode": "…" }`. There is no screen for this.
+3. `GET /api/ledger/posting-failures?unresolved=true`, then `POST /api/ledger/posting-failures/{id}/retry` once for each count line. An entry takes the count's date.
+
+A count made after the update that stays in the "not in the journal" figure, with no failed posting listed, is for the administrator: look in the server log.
+
 ## How to test it in the UI
 
 1. Sign in as Admin and post a sales invoice.

@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Email;
 using ErpCore.Modules.Identity.Application;
 using System.Net;
 
@@ -58,15 +59,58 @@ public sealed class EmailTemplatesTests
         Assert.Contains(company, message.Text, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void The_confirmation_and_reset_messages_have_their_own_subjects_and_the_link()
-    {
-        var confirm = EmailTemplates.ConfirmEmail("a@example.com", Link);
-        var reset = EmailTemplates.ResetPassword("a@example.com", Link);
+    [Theory]
+    [InlineData("az", "ErpCore hesabınızı təsdiqləyin", "ErpCore-a xoş gəlmisiniz.",
+        "Hesabınızı aktivləşdirmək üçün e-poçt ünvanınızı təsdiqləyin", "Bu hesabı siz yaratmamısınızsa, bu məktubu nəzərə almayın.")]
+    [InlineData("en", "Confirm your ErpCore account", "Welcome to ErpCore.",
+        "Confirm your email address to activate your account", "If you did not create this account, ignore this message.")]
+    [InlineData(null, "Confirm your ErpCore account", "Welcome to ErpCore.",
+        "Confirm your email address to activate your account", "If you did not create this account, ignore this message.")]
+    public void The_account_confirmation_is_in_the_language_of_the_page(string? language, string subject, string intro, string action, string outro) =>
+        AssertOneLink(EmailTemplates.ConfirmEmail("a@example.com", Link, language), subject, intro, action, outro);
 
-        Assert.Equal("Confirm your ErpCore account", confirm.Subject);
-        Assert.Equal("Reset your ErpCore password", reset.Subject);
-        Assert.Contains(Link.AbsoluteUri, confirm.Text, StringComparison.Ordinal);
-        Assert.Contains(Link.AbsoluteUri, reset.Text, StringComparison.Ordinal);
+    [Theory]
+    [InlineData("az", "ErpCore şifrənizi bərpa edin", "Kimsə ErpCore hesabınızın şifrəsini bərpa etməyi istəyib.",
+        "Yeni şifrə seçin", "Bunu siz etməmisinizsə, bu məktubu nəzərə almayın: şifrəniz olduğu kimi qalır.")]
+    [InlineData("en", "Reset your ErpCore password", "Someone asked to reset the password of your ErpCore account.",
+        "Choose a new password", "If this was not you, ignore this message: your password stays as it is.")]
+    [InlineData(null, "Reset your ErpCore password", "Someone asked to reset the password of your ErpCore account.",
+        "Choose a new password", "If this was not you, ignore this message: your password stays as it is.")]
+    public void The_password_reset_is_in_the_language_of_the_page(string? language, string subject, string intro, string action, string outro) =>
+        AssertOneLink(EmailTemplates.ResetPassword("a@example.com", Link, language), subject, intro, action, outro);
+
+    [Theory]
+    [InlineData("az", "E-poçt ünvanınızla ErpCore hesabı yaratmağa cəhd edilib",
+        "ErpCore-da bu e-poçt ünvanı ilə qeydiyyatdan keçməyə cəhd edilib, amma bu ünvana aid hesab artıq var.",
+        "Daxil olun", "Şifrəni bərpa edin", "Bunu siz etməmisinizsə, bu məktubu nəzərə almaya bilərsiniz: heç nə dəyişməyib.")]
+    [InlineData("en", "Someone tried to create an ErpCore account with your email",
+        "A sign-up on ErpCore used this email address, but an account already exists for it.",
+        "Sign in", "Reset your password", "If this was not you, nothing has changed and you can ignore this message.")]
+    [InlineData(null, "Someone tried to create an ErpCore account with your email",
+        "A sign-up on ErpCore used this email address, but an account already exists for it.",
+        "Sign in", "Reset your password", "If this was not you, nothing has changed and you can ignore this message.")]
+    public void The_account_exists_message_is_in_the_language_of_the_page(
+        string? language, string subject, string intro, string signInWords, string resetWords, string outro)
+    {
+        var signIn = new Uri("https://erpcore.test/Account/Login");
+        var reset = new Uri("https://erpcore.test/Account/ForgotPassword");
+
+        var message = EmailTemplates.AccountExists("a@example.com", signIn, reset, language);
+
+        Assert.Equal(subject, message.Subject);
+        Assert.Equal($"{intro}\n\n{signInWords}: {signIn.AbsoluteUri}\n{resetWords}: {reset.AbsoluteUri}\n\n{outro}\n", message.Text);
+        Assert.Equal(
+            $"<p>{intro}</p><p><a href=\"{signIn.AbsoluteUri}\">{signInWords}</a></p>"
+            + $"<p><a href=\"{reset.AbsoluteUri}\">{resetWords}</a></p><p>{outro}</p>",
+            WebUtility.HtmlDecode(message.Html));
+    }
+
+    private static void AssertOneLink(EmailMessage message, string subject, string intro, string action, string outro)
+    {
+        Assert.Equal(subject, message.Subject);
+        Assert.Equal($"{intro}\n\n{action}: {Link.AbsoluteUri}\n\n{outro}\n", message.Text);
+        Assert.Equal(
+            $"<p>{intro}</p><p><a href=\"{Link.AbsoluteUri}\">{action}</a></p><p>{outro}</p>",
+            WebUtility.HtmlDecode(message.Html));
     }
 }

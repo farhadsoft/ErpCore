@@ -31,6 +31,7 @@ internal sealed class SalesService(
     IClock clock,
     IPartyQuery parties,
     IProductQuery products,
+    IPriceListQuery priceLists,
     IVatPolicyQuery vatPolicies,
     ITenantProfileQuery profiles,
     IStockService stock,
@@ -39,7 +40,8 @@ internal sealed class SalesService(
     ReservationQuery reservations,
     INumberSeriesService numbers,
     IDbContextOutbox<SalesDbContext> outbox,
-    IIdempotencyRecorder idempotency) : ISalesService
+    IIdempotencyRecorder idempotency,
+    IVatStatusReader vatStatuses) : ISalesService
 {
     private static readonly Error TenantRequired = new("sales.tenant_required", "Sales documents live inside a company.");
 
@@ -62,6 +64,10 @@ internal sealed class SalesService(
 
     /// <summary>The stable answer to a second conversion, whoever lost the race to the order row.</summary>
     private static readonly Error AlreadyInvoiced = new("sales.order_already_invoiced", "The order is already invoiced.");
+
+    private static readonly Error VatStatusChanged = new(
+        "sales.vat_status_changed",
+        "VAT status changed, open and save the document.");
 
     private static readonly Error CommentTooLong = new(
         "sales.comment_invalid",
@@ -126,8 +132,13 @@ internal sealed class SalesService(
         var orders = await query.OrderByDescending(order => order.Id).Take(take).ToListAsync(cancellationToken);
         var lines = await LinesOfAsync([.. orders.Select(order => order.Id)], cancellationToken);
         var names = await parties.GetNamesAsync([.. orders.Select(order => order.CustomerId).Distinct()], cancellationToken);
+        var listNames = await PriceListNamesAsync(orders.Select(order => order.PriceListId), cancellationToken);
         return Result.Success<IReadOnlyList<OrderView>>([.. orders.Select(order =>
-            OrderViewOf(order, lines) with { CustomerName = names.GetValueOrDefault(order.CustomerId) })]);
+            OrderViewOf(order, lines) with
+            {
+                CustomerName = names.GetValueOrDefault(order.CustomerId),
+                PriceListName = NameOf(listNames, order.PriceListId),
+            })]);
     }
 
     /// <summary>The trimmed search text, or null when there is nothing to search for.</summary>
@@ -196,6 +207,11 @@ internal sealed class SalesService(
             return Result.Failure<OrderView>(unknown);
         }
 
+        if (await PriceListAsync(input.PriceListId, cancellationToken) is { } unlisted)
+        {
+            return Result.Failure<OrderView>(unlisted);
+        }
+
         if (!DocumentComment.IsValid(input.Comment))
         {
             return Result.Failure<OrderView>(CommentTooLong);
@@ -209,7 +225,8 @@ internal sealed class SalesService(
             clock.UtcNow,
             input.WarehouseId,
             input.Comment,
-            tenant.UserId);
+            tenant.UserId,
+            input.PriceListId);
         if (order.IsFailure)
         {
             return Result.Failure<OrderView>(order.Error!);
@@ -257,12 +274,17 @@ internal sealed class SalesService(
             return Result.Failure<OrderView>(unknown);
         }
 
+        if (await PriceListAsync(input.PriceListId, cancellationToken) is { } unlisted)
+        {
+            return Result.Failure<OrderView>(unlisted);
+        }
+
         if (!DocumentComment.IsValid(input.Comment))
         {
             return Result.Failure<OrderView>(CommentTooLong);
         }
 
-        var changed = order.SetCustomer(input.CustomerId, input.OrderDate, input.WarehouseId, input.Comment);
+        var changed = order.SetCustomer(input.CustomerId, input.OrderDate, input.WarehouseId, input.Comment, input.PriceListId);
         if (changed.IsFailure)
         {
             return Result.Failure<OrderView>(changed.Error!);
@@ -373,8 +395,9 @@ internal sealed class SalesService(
                     line.Quantity,
                     line.UnitPrice,
                     line.DiscountPercent))],
-                // The order's comment travels to its invoice.
-                Comment: order.Comment),
+                // The order's comment and price list travel to its invoice, with the prices as they were typed: nothing is looked up again.
+                Comment: order.Comment,
+                PriceListId: order.PriceListId),
             order.Id,
             cancellationToken);
         if (invoice.IsFailure)
@@ -523,8 +546,13 @@ internal sealed class SalesService(
         var invoices = await query.OrderByDescending(invoice => invoice.Id).Take(take).ToListAsync(cancellationToken);
         var lines = await InvoiceLinesOfAsync([.. invoices.Select(invoice => invoice.Id)], cancellationToken);
         var names = await parties.GetNamesAsync([.. invoices.Select(invoice => invoice.CustomerId).Distinct()], cancellationToken);
+        var listNames = await PriceListNamesAsync(invoices.Select(invoice => invoice.PriceListId), cancellationToken);
         return Result.Success<IReadOnlyList<InvoiceView>>([.. invoices.Select(invoice =>
-            View(invoice, LinesOf(lines, invoice.Id)) with { CustomerName = names.GetValueOrDefault(invoice.CustomerId) })]);
+            View(invoice, LinesOf(lines, invoice.Id)) with
+            {
+                CustomerName = names.GetValueOrDefault(invoice.CustomerId),
+                PriceListName = NameOf(listNames, invoice.PriceListId),
+            })]);
     }
 
     public async Task<Result<InvoiceView>> GetInvoiceAsync(Guid id, CancellationToken cancellationToken)
@@ -539,7 +567,7 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        var view = View(invoice, lines);
+        var view = await WithPriceListAsync(View(invoice, lines), cancellationToken);
         if (invoice.Kind != InvoiceKind.Invoice || invoice.Status != InvoiceStatus.Posted)
         {
             return Result.Success(view);
@@ -628,6 +656,12 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(TenantRequired);
         }
 
+        // An order's list was checked when the order was saved, and is copied as it is.
+        if (orderId is null && await PriceListAsync(input.PriceListId, cancellationToken) is { } unlisted)
+        {
+            return Result.Failure<InvoiceView>(unlisted);
+        }
+
         if (!DocumentComment.IsValid(input.Comment))
         {
             return Result.Failure<InvoiceView>(CommentTooLong);
@@ -643,7 +677,9 @@ internal sealed class SalesService(
             profile.BaseCurrency,
             orderId: orderId,
             createdBy: tenant.UserId,
-            comment: input.Comment);
+            comment: input.Comment,
+            priceListId: input.PriceListId,
+            isVatPayer: priced.Value.IsVatPayer);
         if (invoice.IsFailure)
         {
             return Result.Failure<InvoiceView>(invoice.Error!);
@@ -666,7 +702,7 @@ internal sealed class SalesService(
         var lines = priced.Value.Lines;
         var rows = lines.Select((line, index) => InvoiceLine.Create(tenantId, invoice.Value.Id, index + 1, line)).ToList();
         await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
-        var view = View(invoice.Value, rows);
+        var view = await WithPriceListAsync(View(invoice.Value, rows), cancellationToken);
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
         return Result.Success(view);
@@ -734,6 +770,11 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(invalid);
         }
 
+        if (await PriceListAsync(input.PriceListId, cancellationToken) is { } unlisted)
+        {
+            return Result.Failure<InvoiceView>(unlisted);
+        }
+
         var dated = invoice.SetDates(input.IssueDate, input.SaleDate, input.DueDate);
         if (dated.IsFailure)
         {
@@ -757,6 +798,8 @@ internal sealed class SalesService(
         }
 
         invoice.SetComment(input.Comment);
+        invoice.SetPriceList(input.PriceListId);
+        invoice.SetVatStatus(priced.Value.IsVatPayer);
         invoice.SetExemptionBasis(input.ExemptionBasis);
         invoice.SetTotals(priced.Value.Totals);
 
@@ -773,7 +816,7 @@ internal sealed class SalesService(
             await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Result.Success(View(invoice, rows));
+            return Result.Success(await WithPriceListAsync(View(invoice, rows), cancellationToken));
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -927,7 +970,9 @@ internal sealed class SalesService(
             profile.BaseCurrency,
             corrected.Id.Value,
             creditKind: input.Kind,
-            createdBy: tenant.UserId);
+            createdBy: tenant.UserId,
+            // A correction keeps its invoice's treatment, whatever the status is today or on the note's own date (GH #89).
+            isVatPayer: corrected.IsVatPayer);
         if (note.IsFailure)
         {
             return Result.Failure<InvoiceView>(note.Error!);
@@ -978,7 +1023,7 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        return Result.Success(View(invoice, lines));
+        return Result.Success(await WithPriceListAsync(View(invoice, lines), cancellationToken));
     }
 
     public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, CancellationToken cancellationToken)
@@ -1098,10 +1143,41 @@ internal sealed class SalesService(
                 $"Documents in {profile.CountryCode} are in {countryCurrency}, and the company's is {profile.BaseCurrency.Code}."));
         }
 
+        // GH #89: an invoice is posted only under the VAT status it was priced under. The shared lock holds the status still until
+        // this posting commits. A credit note keeps its invoice's treatment and is never compared.
+        if (invoice.Kind == InvoiceKind.Invoice)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_xact_lock_shared(hashtext({VatStatusLock.Key(tenantId)}))",
+                cancellationToken);
+            if (invoice.IsVatPayer != await vatStatuses.IsPayerOnAsync(invoice.IssueDate, cancellationToken))
+            {
+                return Refuse(invoice, VatStatusChanged);
+            }
+        }
+
         var lines = await db.InvoiceLines
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
+        if (!invoice.IsVatPayer && lines.Exists(line => line.VatCategory != VatCategory.NotSubject))
+        {
+            return Refuse(invoice, VatStatusChanged);
+        }
+
+        // A draft keeps the unit its quantity was typed in. A product not yet used may have changed it since (GH #938). A credit note
+        // copies a posted invoice, whose products can no longer change.
+        if (invoice.Kind != InvoiceKind.CreditNote)
+        {
+            var units = await products.GetUnitCodesAsync([.. lines.Select(line => line.ProductId).Distinct()], cancellationToken);
+            var changed = lines.FirstOrDefault(line => units.TryGetValue(line.ProductId, out var unit) && unit != line.UnitCode);
+            if (changed is not null)
+            {
+                return Refuse(invoice, new Error(
+                    "sales.line_unit_stale",
+                    $"Line {changed.LineNo}: the product's unit changed after the draft was saved. Check the quantity and save the draft again."));
+            }
+        }
 
         // The second look at the rates: one that changed between drafting and posting is caught here, before a number is taken.
         var policy = await vatPolicies.GetAsync(invoice.IssueDate, cancellationToken);
@@ -1358,7 +1434,7 @@ internal sealed class SalesService(
 
         // Every refusal is behind this point: a keyed request's answer joins the transaction, so the posting, its number and the key
         // that remembers them commit together.
-        var view = View(invoice, lines);
+        var view = await WithPriceListAsync(View(invoice, lines), cancellationToken);
         await idempotency.RecordAsync(db, view);
 
         // The flush saves the invoice, its lines, the movements the stock service tracked, the key, the envelope and commits this
@@ -1442,7 +1518,7 @@ internal sealed class SalesService(
     }
 
     /// <summary>Prices an invoice's lines: the products first, so an unknown or inactive one is the error, then the VAT policy's rates.</summary>
-    private async Task<Result<(IReadOnlyList<LineDraft> Lines, InvoiceTotals Totals)>> PriceAsync(
+    private async Task<Result<(IReadOnlyList<LineDraft> Lines, InvoiceTotals Totals, bool IsVatPayer)>> PriceAsync(
         InvoiceInput input,
         CancellationToken cancellationToken,
         bool preview = false)
@@ -1450,21 +1526,21 @@ internal sealed class SalesService(
         // A preview prices without the parties: the customer and the warehouse change no amount, and create still checks both.
         if (!preview && await CustomerAsync(input.CustomerId, cancellationToken) is { } invalid)
         {
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(invalid);
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(invalid);
         }
 
         var policy = await vatPolicies.GetAsync(input.IssueDate, cancellationToken);
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         if (policy is null || profile is null)
         {
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(
                 new Error("sales.vat_policy_missing", "The company has no VAT policy on the document's date."));
         }
 
         var requested = input.Lines ?? [];
         if (requested.Count == 0)
         {
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(
                 new Error("sales.lines_invalid", "An invoice has at least one line."));
         }
 
@@ -1474,12 +1550,14 @@ internal sealed class SalesService(
             var product = await products.GetAsync(line.ProductId, cancellationToken);
             if (product is null || !product.IsActive)
             {
-                return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(ProductInvalid(index));
+                return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(ProductInvalid(index));
             }
 
             found.Add(product);
         }
 
+        // Read once per save: the same answer prices the lines and is stored on the document (GH #89).
+        var isVatPayer = await vatStatuses.IsPayerOnAsync(input.IssueDate, cancellationToken);
         var totals = VatCalculator.Calculate(
             [.. requested.Select((line, index) => new LineInput(
                 line.Quantity,
@@ -1487,22 +1565,23 @@ internal sealed class SalesService(
                 line.DiscountPercent ?? 0m,
                 found[index].VatRateCode))],
             policy,
-            profile.BaseCurrency);
+            profile.BaseCurrency,
+            isVatPayer);
         if (totals.IsFailure)
         {
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(totals.Error!);
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(totals.Error!);
         }
 
         if (!preview && found.Exists(product => product.Kind == ProductKinds.Goods) && input.WarehouseId == Guid.Empty)
         {
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(
                 new Error("sales.warehouse_invalid", "An invoice with goods names the warehouse they leave from."));
         }
 
         // ERPCO-312: a warehouse the draft names is one of this company's, checked when it is saved as an order's is.
         if (!preview && input.WarehouseId != Guid.Empty && await OrderWarehouseAsync(input.WarehouseId, cancellationToken) is { } unknown)
         {
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals)>(unknown);
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(unknown);
         }
 
         var lines = new List<LineDraft>(requested.Count);
@@ -1529,7 +1608,7 @@ internal sealed class SalesService(
                 money.Gross));
         }
 
-        return Result.Success<(IReadOnlyList<LineDraft>, InvoiceTotals)>((lines, totals.Value));
+        return Result.Success<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>((lines, totals.Value, isVatPayer));
     }
 
     /// <summary>An order takes the same products an invoice does: a marked or inactive one is refused when it is written.</summary>
@@ -1568,6 +1647,69 @@ internal sealed class SalesService(
                 "sales.warehouse_invalid",
                 "The warehouse is not a warehouse of this company.",
                 new Dictionary<string, IReadOnlyList<string>> { ["/warehouseId"] = ["The warehouse is not a warehouse of this company."] });
+    }
+
+    /// <summary>A document's price list is optional, but one it names is a list of this company, in the company's base currency.</summary>
+    private async Task<Error?> PriceListAsync(Guid? priceListId, CancellationToken cancellationToken)
+    {
+        if (priceListId is not { } id)
+        {
+            return null;
+        }
+
+        return await priceLists.FindAsync(id, cancellationToken) is { } list
+            ? await PriceListCurrencyAsync(list, cancellationToken)
+            : new Error(
+                "sales.price_list_unknown",
+                "The price list is not a price list of this company.",
+                new Dictionary<string, IReadOnlyList<string>> { ["/priceListId"] = ["The price list is not a price list of this company."] });
+    }
+
+    /// <summary>A document is in the company's base currency, so a list in another one has no price it could take.</summary>
+    private async Task<Error?> PriceListCurrencyAsync(PriceListInfo list, CancellationToken cancellationToken)
+    {
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return TenantRequired;
+        }
+
+        return list.Currency == profile.BaseCurrency.Code
+            ? null
+            : new Error(
+                "sales.price_list_currency",
+                $"The price list is in {list.Currency}, and the company's documents are in {profile.BaseCurrency.Code}.");
+    }
+
+    public Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken) =>
+        priceLists.ListAsync(cancellationToken);
+
+    public async Task<Result<PriceLookup>> LookUpPricesAsync(
+        Guid priceListId,
+        IReadOnlyList<Guid> productIds,
+        DateOnly on,
+        CancellationToken cancellationToken)
+    {
+        if (productIds.Count is 0 or > PriceLookup.MaxProducts)
+        {
+            var message = $"A price lookup names 1 to {PriceLookup.MaxProducts} products.";
+            return Result.Failure<PriceLookup>(new Error(
+                "sales.price_lookup_invalid",
+                message,
+                new Dictionary<string, IReadOnlyList<string>> { ["/productId"] = [message] }));
+        }
+
+        if (await priceLists.FindAsync(priceListId, cancellationToken) is not { } list)
+        {
+            return Result.Failure<PriceLookup>(new Error("sales.price_list_not_found", $"No price list has the id {priceListId}."));
+        }
+
+        if (await PriceListCurrencyAsync(list, cancellationToken) is { } foreign)
+        {
+            return Result.Failure<PriceLookup>(foreign);
+        }
+
+        var prices = await priceLists.PricesAsync(priceListId, productIds, on, cancellationToken);
+        return Result.Success(new PriceLookup(list.Currency, prices));
     }
 
     private async Task<Error?> CustomerAsync(Guid customerId, CancellationToken cancellationToken)
@@ -1647,8 +1789,29 @@ internal sealed class SalesService(
             lines.Add(line with { ProductName = product?.Name, UnitCode = product?.UnitCode });
         }
 
-        return view with { CustomerName = names.GetValueOrDefault(view.CustomerId), Lines = lines };
+        return view with
+        {
+            CustomerName = names.GetValueOrDefault(view.CustomerId),
+            Lines = lines,
+            PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken),
+        };
     }
+
+    /// <summary>The invoice with the name of its price list, which the catalog owns.</summary>
+    private async Task<InvoiceView> WithPriceListAsync(InvoiceView view, CancellationToken cancellationToken) =>
+        view with { PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken) };
+
+    private async Task<string?> PriceListNameAsync(Guid? id, CancellationToken cancellationToken) =>
+        id is { } list ? (await priceLists.FindAsync(list, cancellationToken))?.Name : null;
+
+    /// <summary>The names a journal page needs, from one read of the company's lists; no read when no row names a list.</summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> PriceListNamesAsync(IEnumerable<Guid?> ids, CancellationToken cancellationToken) =>
+        ids.Any(id => id is not null)
+            ? (await priceLists.ListAsync(cancellationToken)).ToDictionary(list => list.Id, list => list.Name)
+            : new Dictionary<Guid, string>();
+
+    private static string? NameOf(IReadOnlyDictionary<Guid, string> names, Guid? id) =>
+        id is { } list ? names.GetValueOrDefault(list) : null;
 
     private static OrderView OrderViewOf(SalesOrder order, Dictionary<Guid, List<SalesOrderLine>> lines) =>
         new(
@@ -1663,7 +1826,8 @@ internal sealed class SalesService(
             MarkedForDeletion: order.DeletionMarked,
             WarehouseId: order.WarehouseId,
             Comment: order.Comment,
-            CreatedBy: order.CreatedBy);
+            CreatedBy: order.CreatedBy,
+            PriceListId: order.PriceListId);
 
     private static OrderView OrderViewOf(SalesOrder order, IReadOnlyList<SalesOrderLine> lines) =>
         new(
@@ -1678,7 +1842,8 @@ internal sealed class SalesService(
             MarkedForDeletion: order.DeletionMarked,
             WarehouseId: order.WarehouseId,
             Comment: order.Comment,
-            CreatedBy: order.CreatedBy);
+            CreatedBy: order.CreatedBy,
+            PriceListId: order.PriceListId);
 
     private static InvoiceView View(Invoice invoice, IReadOnlyList<InvoiceLine> lines) =>
         new(
@@ -1734,7 +1899,8 @@ internal sealed class SalesService(
                 _ => null,
             },
             Comment: invoice.Comment,
-            CreatedBy: invoice.CreatedBy);
+            CreatedBy: invoice.CreatedBy,
+            PriceListId: invoice.PriceListId);
 
     private static string? Address(PartyAddressInfo? address) =>
         address is null ? null : JsonSerializer.Serialize(address);

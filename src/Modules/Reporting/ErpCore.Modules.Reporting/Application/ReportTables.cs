@@ -43,18 +43,23 @@ internal static class ReportTables
 
     /// <summary>
     /// The stock report as a table: a Warehouse column with a breakdown, and Reserved and Free columns when the report has them
-    /// (today), each in rows and in the total.
+    /// (today), each in rows and in the total. The Value column is there only when the report carries cost.
     /// </summary>
     public static ExportTable Stock(StockReportView view)
     {
         var breakdown = view.Grouping is not null;
         // A mixed-unit report has no reserved total, so the rows say too whether there are reservations.
         var reserved = view.TotalReserved is not null || view.Rows.Any(row => row.Reserved is not null);
+        var cost = view.TotalValue is not null;
         List<ExportColumn> columns = breakdown ? [new ExportColumn("Warehouse", ExportCellKind.Text)] : [];
         columns.Add(new ExportColumn("Product", ExportCellKind.Text));
         columns.Add(new ExportColumn("Quantity", ExportCellKind.Quantity));
         columns.Add(new ExportColumn("Unit", ExportCellKind.Text));
-        columns.Add(new ExportColumn("Value", ExportCellKind.Money));
+        if (cost)
+        {
+            columns.Add(new ExportColumn("Value", ExportCellKind.Money));
+        }
+
         if (reserved)
         {
             columns.Add(new ExportColumn("Reserved", ExportCellKind.Quantity));
@@ -67,7 +72,11 @@ internal static class ReportTables
             cells.Add(ExportCell.Of(row.ProductName));
             cells.Add(ExportCell.Quantity(row.Quantity));
             cells.Add(Unit(row.Unit));
-            cells.Add(ExportCell.Money(row.Value));
+            if (cost)
+            {
+                cells.Add(ExportCell.Money(row.Value!.Value));
+            }
+
             if (reserved)
             {
                 cells.Add(ExportCell.Quantity(row.Reserved ?? 0m));
@@ -85,7 +94,11 @@ internal static class ReportTables
 
         total.Add(Quantity(view.TotalQuantity));
         total.Add(Unit(view.TotalUnit));
-        total.Add(ExportCell.Money(view.TotalValue));
+        if (view.TotalValue is { } value)
+        {
+            total.Add(ExportCell.Money(value));
+        }
+
         if (reserved)
         {
             total.Add(Quantity(view.TotalReserved));

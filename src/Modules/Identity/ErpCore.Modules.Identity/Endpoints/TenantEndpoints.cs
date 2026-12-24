@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Application;
 using Microsoft.AspNetCore.Builder;
@@ -14,7 +15,7 @@ internal static class TenantEndpoints
     {
         ArgumentNullException.ThrowIfNull(group);
 
-        group.MapGet("/me/tenants", ListAsync).RequireAuthorization();
+        group.MapGet("/me/tenants", ListAsync).RequireAuthorization().ScopeNotLocationData("the companies of the user");
         return group;
     }
 

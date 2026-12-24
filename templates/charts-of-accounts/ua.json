@@ -132,6 +132,40 @@
       },
       "type": "expense",
       "parent": "90"
+    },
+    {
+      "code": "71",
+      "name": {
+        "en": "Other operating income",
+        "uk": "Інший операційний дохід"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "719",
+      "name": {
+        "en": "Other income from operating activities",
+        "uk": "Інші доходи від операційної діяльності"
+      },
+      "type": "revenue",
+      "parent": "71"
+    },
+    {
+      "code": "94",
+      "name": {
+        "en": "Other operating expenses",
+        "uk": "Інші витрати операційної діяльності"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "947",
+      "name": {
+        "en": "Shortages and losses from spoiled assets",
+        "uk": "Нестачі і втрати від псування цінностей"
+      },
+      "type": "expense",
+      "parent": "94"
     }
   ],
   "status": "draft – needs accountant review",
@@ -144,6 +178,8 @@
     "inventory": "281",
     "grni": "631",
     "cash": "301",
-    "bank": "311"
+    "bank": "311",
+    "stock_count_gain": "719",
+    "stock_count_loss": "947"
   }
 }

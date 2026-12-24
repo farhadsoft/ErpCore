@@ -5,14 +5,15 @@ using ErpCore.Modules.Ledger.Application;
 using ErpCore.Modules.Ledger.Domain;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace ErpCore.Modules.Ledger.Infrastructure;
 
 /// <summary>
-/// Brings a company its chart of accounts the first time it posts: the template of its country, embedded in this assembly, with the
-/// roles the posting rules resolve. It runs inside the posting transaction, so the chart appears with the entry that needed it and a
-/// rollback leaves the company without a chart — exactly as it was.
+/// Brings a company its chart of accounts with its first journal entry: the template of its country, embedded in this assembly, with
+/// the roles the posting rules resolve. Until a company has an entry, what the template has and the company lacks is added to what the
+/// company already made; nothing it made is changed. It runs inside the posting transaction, so the accounts appear with the entry
+/// that needed them and a rollback leaves the chart exactly as it was. An Azerbaijani company's accounts carry the Azerbaijani
+/// names; one created before they did is renamed once, at its next posting, where the name is still the template's English.
 /// </summary>
 internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant)
 {
@@ -25,6 +26,15 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
         ["DE"] = "de-skr03",
     };
 
+    /// <summary>
+    /// Tenant country → the language its accounts are named in. The other templates' names are not checked against an official list,
+    /// so those charts stay in English.
+    /// </summary>
+    private static readonly Dictionary<string, string> Languages = new(StringComparer.Ordinal)
+    {
+        ["AZ"] = "az",
+    };
+
     /// <summary>The chart as the rules see it: role → code, and the codes that are active accounts.</summary>
     public async Task<Result<Chart>> LoadAsync(string countryCode, CancellationToken cancellationToken)
     {
@@ -33,20 +43,19 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
             return Result.Failure<Chart>(new Error("ledger.tenant_required", "The ledger posts inside a company."));
         }
 
-        // Serialise the first posting of a company: two handlers that both see an empty chart would import it twice, and the loser
-        // cannot recover inside the aborted transaction its unique violation leaves behind. The lock is transaction-scoped,
-        // and the posting runs in a transaction.
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({tenantId.Value.ToString()}))",
-            cancellationToken);
+        // Two postings of a fresh company would both add the same accounts, and an account or role written by hand meanwhile would
+        // change what the merge has to add. The lock is transaction-scoped, and the posting runs in a transaction.
+        await db.LockChartAsync(tenantId, cancellationToken);
 
-        if (!await db.Accounts.AnyAsync(cancellationToken))
+        if (!await db.JournalEntries.AnyAsync(cancellationToken))
         {
-            if (await ImportAsync(tenantId, countryCode, cancellationToken) is { IsFailure: true } failure)
+            if (await MergeAsync(tenantId, countryCode, cancellationToken) is { IsFailure: true } failure)
             {
                 return Result.Failure<Chart>(failure.Error!);
             }
         }
+
+        await NameOnceAsync(countryCode, cancellationToken);
 
         var accounts = await db.Accounts.AsNoTracking()
             .Select(account => new { account.Code, account.IsActive })
@@ -57,48 +66,106 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
 
         return Result.Success(new Chart(
             roles.ToDictionary(role => role.Role, role => role.AccountCode, StringComparer.Ordinal),
-            accounts.Where(account => account.IsActive).Select(account => account.Code).ToHashSet(StringComparer.Ordinal)));
+            accounts.Where(account => account.IsActive).Select(account => account.Code).ToHashSet(StringComparer.Ordinal),
+            Language(countryCode)));
     }
 
-    private async Task<Result> ImportAsync(TenantId tenantId, string countryCode, CancellationToken cancellationToken)
+    /// <summary>
+    /// Adds the template accounts whose code the company has not got, and the template roles it has not mapped. A role is mapped only
+    /// to an account that clearly is the template's: one this merge added, or one with the template's type and one of its names.
+    /// </summary>
+    private async Task<Result> MergeAsync(TenantId tenantId, string countryCode, CancellationToken cancellationToken)
     {
+        var existing = await db.Accounts.AsNoTracking()
+            .Select(account => new { account.Code, account.Name, account.Type })
+            .ToDictionaryAsync(account => account.Code, StringComparer.Ordinal, cancellationToken);
         if (!Templates.TryGetValue(countryCode, out var file))
         {
-            return Result.Failure(new Error(
-                "ledger.no_chart_template",
-                $"No chart-of-accounts template exists for the country '{countryCode}'."));
+            // A chart the company made by hand is used as it is; without one there is nothing to post to.
+            return existing.Count > 0
+                ? Result.Success()
+                : Result.Failure(new Error(
+                    "ledger.no_chart_template",
+                    $"No chart-of-accounts template exists for the country '{countryCode}'."));
         }
 
-        var template = Template.Read(file);
-        foreach (var account in template.Accounts)
+        var mapped = await db.AccountRoles.AsNoTracking()
+            .Select(role => role.Role)
+            .ToListAsync(cancellationToken);
+
+        var template = Template.Read(file, Language(countryCode));
+        var added = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var account in template.Accounts.Where(account => !existing.ContainsKey(account.Code)))
         {
             db.Accounts.Add(Account.Create(tenantId, account.Code, account.Name, account.Type, account.Parent, isActive: true));
+            added.Add(account.Code);
         }
+
+        var clearlyTheTemplates = template.Accounts
+            .Where(account => added.Contains(account.Code)
+                || (existing.TryGetValue(account.Code, out var own)
+                    && string.Equals(own.Type, account.Type, StringComparison.Ordinal)
+                    && account.Names.Contains(own.Name, StringComparer.Ordinal)))
+            .Select(account => account.Code)
+            .ToHashSet(StringComparer.Ordinal);
 
         foreach (var (role, code) in template.Roles)
         {
+            // A rate role ("vat_output.19") wins over its general role, so it would silently undo a company's own general mapping.
+            var general = role.Split('.')[0];
+            if (mapped.Contains(role, StringComparer.Ordinal)
+                || mapped.Contains(general, StringComparer.Ordinal)
+                || !clearlyTheTemplates.Contains(code))
+            {
+                continue;
+            }
+
             db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
         }
 
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return Result.Success();
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            // Two postings of a fresh company raced: the other one imported the chart, and that chart is the one to use.
-            db.ChangeTracker.Clear();
-            return Result.Success();
-        }
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success();
     }
+
+    /// <summary>
+    /// Gives the template's local name, once, to each of its accounts not settled yet whose name is still the template's English.
+    /// The rows are tracked, so the audit trail shows the change, and the save is part of the posting's transaction.
+    /// </summary>
+    private async Task NameOnceAsync(string countryCode, CancellationToken cancellationToken)
+    {
+        if (!Languages.ContainsKey(countryCode) || !Templates.TryGetValue(countryCode, out var file))
+        {
+            return;
+        }
+
+        var template = Template.Read(file, Language(countryCode)).Accounts
+            .ToDictionary(account => account.Code, StringComparer.Ordinal);
+        var codes = template.Keys.ToList();
+        var unsettled = await db.Accounts
+            .Where(account => !account.NameSettled && codes.Contains(account.Code))
+            .ToListAsync(cancellationToken);
+        if (unsettled.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var account in unsettled)
+        {
+            account.Settle(template[account.Code].English, template[account.Code].Name);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>The language of a company's book, by its country; also the language of its new entry texts.</summary>
+    internal static string Language(string countryCode) => Languages.GetValueOrDefault(countryCode, "en");
 
     /// <summary>One embedded template, read as the JSON it is: the ledger needs the codes, the names and the role map.</summary>
     private sealed record Template(IReadOnlyList<TemplateAccount> Accounts, IReadOnlyDictionary<string, string> Roles)
     {
         private static readonly Assembly Assembly = typeof(Template).Assembly;
 
-        public static Template Read(string file)
+        public static Template Read(string file, string language)
         {
             using var stream = Assembly.GetManifestResourceStream($"charts/{file}.json")
                 ?? throw new InvalidOperationException($"Embedded resource 'charts/{file}.json' is missing from {Assembly.GetName().Name}.");
@@ -108,7 +175,9 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
             var accounts = root.GetProperty("accounts").EnumerateArray()
                 .Select(account => new TemplateAccount(
                     account.GetProperty("code").GetString()!,
+                    account.GetProperty("name").GetProperty(language).GetString()!,
                     account.GetProperty("name").GetProperty("en").GetString()!,
+                    [.. account.GetProperty("name").EnumerateObject().Select(name => name.Value.GetString()!)],
                     account.GetProperty("type").GetString()!,
                     account.TryGetProperty("parent", out var parent) ? parent.GetString() : null))
                 .ToList();
@@ -120,5 +189,8 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
         }
     }
 
-    private sealed record TemplateAccount(string Code, string Name, string Type, string? Parent);
+    /// <summary>
+    /// <c>Name</c> is what the account is created with, in the company's language; <c>Names</c> are all the template knows it by.
+    /// </summary>
+    private sealed record TemplateAccount(string Code, string Name, string English, IReadOnlyList<string> Names, string Type, string? Parent);
 }

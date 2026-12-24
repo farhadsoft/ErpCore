@@ -10,6 +10,10 @@ import { MovementsJournal, OrdersJournal, PaymentsJournal } from './RegisterJour
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
 vi.setConfig({ testTimeout: 15_000 })
 
+// The signed-in member; only the payment line asks about rights.
+const signedIn = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: signedIn }) }))
+
 vi.mock('../metadata/useRecordNames', () => ({
   useRecordNames: () => ({ 'p-1': 'Kağız A4' }),
   useRecordSummaries: () => ({ 'p-1': { name: 'Kağız A4', code: 'A4-80', unit: 'C62' } }),
@@ -349,7 +353,60 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     show(<PriceListsJournal />)
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
-    expect(cells(bodyRows()[0])).toEqual([`Pərakəndə${az['journal.default']}`, 'AZN'])
+    expect(cells(bodyRows()[0])).toEqual(['Pərakəndə', 'AZN'])
     expect(screen.getByRole('heading', { name: az['nav.item.priceLists'] })).toBeTruthy()
+  })
+})
+
+describe('lists that say why there is nothing to press (GH #820)', () => {
+  afterEach(() => {
+    cleanup()
+    signedIn.permissions = []
+    vi.unstubAllGlobals()
+  })
+
+  const words = az as Record<string, string>
+  const why = () => document.querySelector('.off-reasons')?.textContent
+
+  it('says that units of measure are a fixed list, and draws no empty toolbar', async () => {
+    stubApi(() => json([{ code: 'C62' }]))
+    show(<UnitsJournal />)
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(words['journal.why.units']).toBeTruthy()
+    expect(why()).toBe(words['journal.why.units'])
+    expect(screen.queryByRole('toolbar')).toBeNull()
+  })
+
+  it('says where a payment is recorded to a member who may record one', async () => {
+    stubApi(() => json([]))
+    signedIn.permissions = ['payments.write']
+    show(<PaymentsJournal />)
+
+    await screen.findByText(az['journal.empty.rows'])
+    expect(words['journal.why.payments']).toBeTruthy()
+    expect(why()).toBe(words['journal.why.payments'])
+  })
+
+  it('says nothing about recording a payment to a member who may not', async () => {
+    stubApi(() => json([]))
+    signedIn.permissions = ['payments.read']
+    show(<PaymentsJournal />)
+
+    await screen.findByText(az['journal.empty.rows'])
+    expect(why()).toBeUndefined()
+  })
+
+  it('says what makes a stock movement on an empty list, not on an empty period', async () => {
+    stubApi(() => json([]))
+    show(<MovementsJournal />)
+
+    await screen.findByText(az['journal.empty.rows'])
+    expect(words['journal.empty.movementsHint']).toBeTruthy()
+    expect(screen.getByText(words['journal.empty.movementsHint'])).toBeTruthy()
+
+    choosePeriod('2026-01-01', '2026-01-31')
+    await screen.findByText(az['journal.empty.rowsFiltered'])
+    expect(screen.queryByText(words['journal.empty.movementsHint'])).toBeNull()
   })
 })

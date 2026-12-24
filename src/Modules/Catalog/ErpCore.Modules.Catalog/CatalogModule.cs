@@ -3,11 +3,14 @@ using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Catalog.Endpoints;
 using ErpCore.Modules.Catalog.Infrastructure;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -28,14 +31,23 @@ public sealed class CatalogModule : IModule
         services.AddScoped<IVatPolicyQuery, VatPolicyQuery>();
         services.AddScoped<IVatRateSettingsService, VatRateSettingsService>();
         services.AddScoped<IProductQuery, ProductQuery>();
+        services.AddScoped<IPriceListQuery, PriceListQuery>();
+        services.AddScoped<StandardPriceTypes>();
+        services.AddSingleton<StandardPriceTypesRunner>();
+        services.AddSingleton<ICompanyCreatedHandler>(provider => provider.GetRequiredService<StandardPriceTypesRunner>());
+        services.AddHostedService<StandardPriceTypesStartup>();
+        // An edited price is logged without its list, so without the cost permission no price in the trail is shown.
+        services.AddSingleton(new AuditFieldMask(nameof(PriceListItem), [nameof(PriceListItem.UnitPrice)], InventoryPermissions.CostRead));
         services.AddScoped<IProductGroupService, ProductGroupService>();
         services.AddScoped<IProductCodes, ProductCodes>();
         services.AddScoped<IRecordProvider>(provider => new ProductRecordProvider(
             provider.GetRequiredService<CatalogDbContext>(),
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<IClock>(),
-            provider.GetRequiredService<ITenantProfileQuery>()));
+            provider.GetRequiredService<ITenantProfileQuery>(),
+            provider.GetRequiredService<IProductCodes>(),
+            provider.GetServices<IProductUsageQuery>()));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").MapCatalog().MapProductGroups().MapProductCodes().MapCatalogExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapProductGroups().MapProductCodes().MapCatalogExports();
 }

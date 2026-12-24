@@ -350,3 +350,35 @@ describe('MetadataForm, a choice of two left unmade', () => {
     expect(submitted).toEqual([{ kind: choice.toLowerCase() }])
   })
 })
+
+describe('a code the company\'s rule gives', () => {
+  const code: FieldDefinition = { name: 'code', type: 'string', required: false, autoCode: true, label: { en: 'Code' } }
+
+  afterEach(() => {
+    cleanup()
+    resetUnsavedChanges()
+  })
+
+  it('can be left out of a new record', () => {
+    const submitted: Record<string, unknown>[] = []
+    const { container } = render(<MetadataForm definition={definition([code])} onSubmit={(data) => submitted.push(data)} />)
+
+    expect(screen.getByLabelText('Code').hasAttribute('required')).toBe(false)
+    submit(container)
+
+    expect(submitted).toEqual([{}])
+  })
+
+  it('cannot be cleared on a record that has one', () => {
+    const submitted: Record<string, unknown>[] = []
+    const { container } = render(
+      <MetadataForm definition={definition([code])} initial={{ code: 'P-00001' }} onSubmit={(data) => submitted.push(data)} />,
+    )
+
+    fireEvent.change(screen.getByLabelText('Code *'), { target: { value: '' } })
+    submit(container)
+
+    expect(submitted).toEqual([])
+    expect(screen.getByRole('alert').textContent).toContain('Code')
+  })
+})

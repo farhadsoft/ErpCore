@@ -1,3 +1,4 @@
+using System.Data.Common;
 using ErpCore.Modules.Numbering.Contracts;
 using ErpCore.SharedKernel;
 
@@ -14,4 +15,9 @@ internal interface IWarehouseCodes
 
     /// <summary>The code the next warehouse would get today. It reserves nothing.</summary>
     Task<Result<string>> PreviewAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Takes the next code for a warehouse saved on <paramref name="day"/>, the company's date, inside the transaction that saves it.
+    /// </summary>
+    Task<Result<string>> AssignAsync(DateOnly day, DbTransaction transaction, CancellationToken cancellationToken);
 }

@@ -1,3 +1,4 @@
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.SharedKernel;
 using ErpCore.Modules.Sales.Domain;
 
@@ -51,6 +52,22 @@ internal interface ISalesService
 
     /// <summary>Numbers the document, moves the stock, snapshots the parties and publishes the event the ledger posts from.</summary>
     Task<Result<InvoiceView>> PostAsync(Guid invoiceId, CancellationToken cancellationToken);
+
+    /// <summary>The company's price lists, for the list a document names.</summary>
+    Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The prices of 1 to <see cref="PriceLookup.MaxProducts"/> products in one list on a date. A product the list has no price for on
+    /// that date is absent from the answer.
+    /// </summary>
+    Task<Result<PriceLookup>> LookUpPricesAsync(Guid priceListId, IReadOnlyList<Guid> productIds, DateOnly on, CancellationToken cancellationToken);
+}
+
+/// <summary>The prices found in one list, in its currency, keyed by product id.</summary>
+internal sealed record PriceLookup(string Currency, IReadOnlyDictionary<Guid, PriceListPrice> Prices)
+{
+    /// <summary>The ids travel in the address: 100 of them are about 4.7 KB, and Kestrel's request line holds 8 KB.</summary>
+    public const int MaxProducts = 100;
 }
 
 internal sealed record OrderInput(
@@ -59,7 +76,8 @@ internal sealed record OrderInput(
     IReadOnlyList<OrderLineInput>? Lines,
     int? Version = null,
     Guid? WarehouseId = null,
-    string? Comment = null);
+    string? Comment = null,
+    Guid? PriceListId = null);
 
 internal sealed record OrderLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
 
@@ -74,7 +92,8 @@ internal sealed record InvoiceInput(
     string? ExemptionBasis = null,
     DateOnly? DueDate = null,
     int? Version = null,
-    string? Comment = null);
+    string? Comment = null,
+    Guid? PriceListId = null);
 
 /// <summary>The money of an invoice body that was priced but not saved: the same lines and totals a created draft would store.</summary>
 internal sealed record InvoicePreview(string Currency, IReadOnlyList<LineDraft> Lines, InvoiceTotals Totals);
@@ -138,7 +157,9 @@ internal sealed record OrderView(
     bool MarkedForDeletion = false,
     Guid? WarehouseId = null,
     string? Comment = null,
-    Guid? CreatedBy = null);
+    Guid? CreatedBy = null,
+    Guid? PriceListId = null,
+    string? PriceListName = null);
 
 /// <summary>
 /// A draft invoice's stock check. <see cref="Short"/> is true when any line asks for more than is free; a posted invoice or a
@@ -201,7 +222,9 @@ internal sealed record InvoiceView(
     bool MarkedForDeletion = false,
     string? CreditKind = null,
     string? Comment = null,
-    Guid? CreatedBy = null);
+    Guid? CreatedBy = null,
+    Guid? PriceListId = null,
+    string? PriceListName = null);
 
 internal sealed record InvoiceLineView(
     Guid Id,

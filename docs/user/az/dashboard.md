@@ -8,13 +8,13 @@
 
 ## İlkin şərtlər
 
-- İcazə: `reporting.dashboard`. Admin, Accountant və Sales rollarında var.
-- Kartlar ayrıca icazələrə bağlıdır: satış kartları `reporting.sales`, debitor kartları `reporting.receivables`, anbar kartları `reporting.stock`. İcazəsi olmayan kart **heç göstərilmir** — server qərar verir.
+- İcazə: `reporting.dashboard`. Administrator, Mühasib və Satış rollarında var.
+- Kartlar ayrıca icazələrə bağlıdır: satış kartları `reporting.sales`, debitor kartları `reporting.receivables`, anbar kartları `reporting.stock` (anbar dəyəri kartına həm də `inventory.cost.read` lazımdır). İcazəsi olmayan kart **heç göstərilmir** — server qərar verir.
 - Məlumatlar seçilmiş şirkətə aiddir (yuxarı paneldəki şirkət menyusu).
 
 ## Addımlar
 
-1. **Hesabatlar > Göstəricilər** açın (**Ümumi baxış** qrupu). **Əsas** bölmə və funksiyaların siyahısıdır, rəqəm göstərmir ([naviqasiya](navigation.md)). Başlıq "Əsas göstəricilər"-dir. Yanında **Dövr** (bu ay və ondan əvvəlki 11 ay; keçmiş ay onun son gününə görə göstərilir), **Yenilə** və "<tarix> tarixinə · AZN" sətri ilə son yenilənmə vaxtı var. Admin sessiyasında bütün hissələr görünür:
+1. **Hesabatlar > Əsas göstəricilər** açın (**Ümumi baxış** qrupu). **Əsas** bölmə və funksiyaların siyahısıdır, rəqəm göstərmir ([naviqasiya](navigation.md)). Başlıq "Əsas göstəricilər"-dir. Yanında **Dövr** (bu ay və ondan əvvəlki 11 ay; keçmiş ay onun son gününə görə göstərilir), **Yenilə** və "<tarix> tarixinə · AZN" sətri ilə son yenilənmə vaxtı var. Administrator sessiyasında bütün hissələr görünür:
    - dörd kart: seçilmiş ayın və ondan əvvəlki ayın satışları (ƏDV-siz), gecikmiş hissəsi ilə "Açıq debitor borcları" və bitmiş məhsulların sayı ilə "Anbarın dəyəri" (hərəkət görmüş, indi qalığı olmayan məhsullar);
    - "Satış, son 12 ay": keçirilmiş sənədlərin ƏDV-siz sütunlu qrafiki, mənfi aylar fərqli rəngdə. "Cədvəl kimi göstər" eyni rəqəmləri cədvəldə verir. Telefonda qrafikin əvəzinə on iki sətir göstərilir: hər ay üçün zolaq və rəqəm;
    - "Diqqət tələb edir": keçirilməmiş qaralama fakturalar və jurnala yazılmamış əməliyyatlar, hər biri öz ekranına aparır;
@@ -22,14 +22,14 @@
 
    ![](../img/dashboard/01-admin.png)
 
-2. **Məhdud rol ilə müqayisə.** Demo şirkətinin `sales@demo.example.com` istifadəçisi (Sales rolu, ictimai demo şifrəsi `Demo!Passw0rd#1`) eyni paneli açır: `reporting.sales` və `reporting.dashboard` var, `reporting.receivables` və `reporting.stock` yoxdur — ona görə debitor və anbar kartları görünmür. Rolun oxuya bilmədiyi başqa hissələr də göstərilmir:
+2. **Məhdud rol ilə müqayisə.** Demo şirkətinin `sales@demo.example.com` istifadəçisi (Satış rolu, ictimai demo şifrəsi `Demo!Passw0rd#1`) eyni paneli açır: `reporting.sales` və `reporting.dashboard` var, `reporting.receivables` və `reporting.stock` yoxdur — ona görə debitor və anbar kartları görünmür. Rolun oxuya bilmədiyi başqa hissələr də göstərilmir:
 
    ![](../img/dashboard/02-sales-role.png)
 
 ## Gözlənilən nəticə
 
-- Admin hər şeyi görür; Sales debitor və anbar kartlarını görmür.
-- Anbar dəyəri kartı maya dəyəridir. Ona yalnız `reporting.stock` lazımdır, `inventory.cost.read` yox.
+- Administrator hər şeyi görür; Satış debitor və anbar kartlarını görmür.
+- Anbarın dəyəri kartı maya dəyəridir. Ona `reporting.stock` ilə yanaşı `inventory.cost.read` da lazımdır. Maya hüququ olmasa server anbar dəyərini göndərmir (`GET /api/reporting/dashboard`-da `stock.value` null olur), sorğu uğurla bitir və ana səhifədə **Anbarın dəyəri** kartı və həmin kartdakı "Bitmiş məhsullar" sayı görünmür (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 - Məbləğlər şirkətin valyutasında (demo: AZN) və iki ondalıqla göstərilir.
 - Kartlar və qrafik `/api/reporting/dashboard` sorğusundan gəlir; məlumat real vaxtda hesablanır.
 
@@ -37,8 +37,8 @@
 
 | Kod / mesaj | Məna | Həll |
 |---|---|---|
-| Menyuda "Göstəricilər" bəndi yoxdur | `reporting.dashboard` icazəsi yoxdur. | Admin-dən icazə istəyin. |
-| "Göstəricilər yüklənir…" | Məlumat hələ yüklənir. | Gözləyin; davam edərsə, səhifəni yeniləyin. |
+| Menyuda "Əsas göstəricilər" bəndi yoxdur | `reporting.dashboard` icazəsi yoxdur. | Administratordan icazə istəyin. |
+| "Əsas göstəricilər yüklənir…" | Məlumat hələ yüklənir. | Gözləyin; davam edərsə, səhifəni yeniləyin. |
 | Kartların bir qismi yoxdur | Bu, xəta deyil: rolun həmin kartın icazəsi yoxdur. | Rolun icazələrini yoxlayın. |
 
 Qeyd: panel rəqəmləri hesabatlarla eyni mənbədən gəlir; uyğunlaşma (reconciliation) bannerləri [reports](reports.md) səhifəsində izah olunur.

@@ -72,7 +72,7 @@ public sealed class TenantResolutionMiddleware(RequestDelegate next)
 
     private static readonly string[] RecoveryPaths = ["/bff/login", "/bff/logout", "/bff/tenant", "/connect", "/Account"];
 
-    private static async Task ProblemAsync(HttpContext context, int status, string title, string code)
+    internal static async Task ProblemAsync(HttpContext context, int status, string title, string code)
     {
         context.Response.StatusCode = status;
         await context.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext

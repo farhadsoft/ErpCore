@@ -59,6 +59,40 @@ public sealed class PaymentsFlowTests(PostgresFixture postgres) : IAsyncLifetime
             .GetProperty("outstanding").GetString());
     }
 
+    [Fact]
+    public async Task A_payment_dated_after_today_is_refused_and_records_nothing()
+    {
+        var (invoice, _) = await PostedInvoiceAsync(3m, 20.00m, receive: 10m);
+
+        var refused = await RecordAsync(invoice, "73.80", "bank", _sales.TodayPlus(1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("payments.date_future", await SalesHarness.CodeOf(refused));
+        Assert.Equal(
+            "73.80",
+            (await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/payments/receivables/{invoice}", Ct))
+            .GetProperty("outstanding").GetString());
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        Assert.Equal(0, await TestDatabase.CountAsync(
+            owner,
+            $"SELECT count(*) FROM payments.payments WHERE tenant_id = '{_sales.Tenant.Value}'",
+            Ct));
+        Assert.Equal(0, await TestDatabase.CountAsync(
+            owner,
+            $"SELECT count(*) FROM ledger.journal_entries WHERE tenant_id = '{_sales.Tenant.Value}' AND source_type = 'payments.payment'",
+            Ct));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task A_payment_dated_today_or_earlier_is_recorded(int days)
+    {
+        var (invoice, _) = await PostedInvoiceAsync(3m, 20.00m, receive: 10m);
+
+        Assert.Equal(HttpStatusCode.Created, (await RecordAsync(invoice, "10.00", "bank", _sales.TodayPlus(days))).StatusCode);
+    }
+
     [Theory]
     [InlineData("1,000")]
     [InlineData("1,5")]
@@ -122,10 +156,10 @@ public sealed class PaymentsFlowTests(PostgresFixture postgres) : IAsyncLifetime
         return (invoice, customer);
     }
 
-    private Task<HttpResponseMessage> RecordAsync(Guid invoice, string amount, string method) =>
+    private Task<HttpResponseMessage> RecordAsync(Guid invoice, string amount, string method, string paymentDate = "2026-11-28") =>
         _sales.Handler.PostJsonAsync(
             "/api/payments/payments",
-            new { invoiceId = invoice, amount, method, paymentDate = "2026-11-28" });
+            new { invoiceId = invoice, amount, method, paymentDate });
 
     /// <summary>The one entry a source produced, as account → debit minus credit; the tracked session ended once it existed.</summary>
     private async Task<Dictionary<string, decimal>> SingleEntryAsync(string sourceType, Guid? invoiceId)

@@ -32,6 +32,22 @@ internal interface IInventoryService
     Task<Result<StockCountView>> GetCountAsync(Guid id, CancellationToken cancellationToken);
 
     Task<Result<MovementList>> ListMovementsAsync(MovementFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The quantity on hand, reserved goods included, of 1 to <see cref="StockQuantityView.MaxProducts"/> products in one warehouse or in
+    /// all of them. Only quantities that are not zero, ordered by product and warehouse; an id the company does not have gives no row.
+    /// </summary>
+    Task<Result<IReadOnlyList<StockQuantityView>>> StockQuantitiesAsync(
+        IReadOnlyCollection<Guid> productIds,
+        Guid? warehouseId,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>How much of a product one warehouse holds. It has no cost, so the answer needs no cost permission.</summary>
+internal sealed record StockQuantityView(Guid ProductId, Guid WarehouseId, decimal Quantity)
+{
+    /// <summary>The most different products one request may ask for.</summary>
+    public const int MaxProducts = 100;
 }
 
 /// <summary>The body of a warehouse creation or change: <c>{"code":"MAIN","name":"Main","isActive":true}</c>.</summary>

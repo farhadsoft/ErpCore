@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -10,7 +11,12 @@ using Npgsql;
 namespace ErpCore.Modules.Catalog.Infrastructure;
 
 /// <summary>The catalog use cases over <see cref="CatalogDbContext"/>; see <see cref="ICatalogService"/>.</summary>
-internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant, IClock clock, ITenantProfileQuery profiles)
+internal sealed class CatalogService(
+    CatalogDbContext db,
+    ITenantContext tenant,
+    IClock clock,
+    ITenantProfileQuery profiles,
+    ICostAccess cost)
     : ICatalogService
 {
     private const string BarcodeUniqueIndex = "ux_product_barcodes_tenant_code";
@@ -109,9 +115,31 @@ internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant,
         return Result.Success();
     }
 
+    public async Task<Result<IReadOnlyList<BarcodeView>>> FindBarcodeAsync(string? code, CancellationToken cancellationToken)
+    {
+        var wanted = code?.Trim() ?? string.Empty;
+        if (wanted.Length == 0)
+        {
+            return Result.Failure<IReadOnlyList<BarcodeView>>(new Error("catalog.barcode_required", "Name the barcode to find (code)."));
+        }
+
+        // No stored code is longer or holds a NUL, which PostgreSQL refuses as text; the screen asks this for any typed text.
+        if (wanted.Length > Barcodes.MaxLength || wanted.Contains('\0'))
+        {
+            return Result.Success<IReadOnlyList<BarcodeView>>([]);
+        }
+
+        var found = await db.Barcodes
+            .AsNoTracking()
+            .Where(barcode => barcode.Code == wanted)
+            .Select(barcode => new BarcodeView(barcode.Id.Value, barcode.ProductId.Value, barcode.Code, barcode.Kind))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<BarcodeView>>(found);
+    }
+
     public async Task<Result<IReadOnlyList<PriceListView>>> ListPriceListsAsync(CancellationToken cancellationToken)
     {
-        var lists = await db.PriceLists
+        var lists = await (await VisibleListsAsync(cancellationToken))
             .AsNoTracking()
             .OrderByDescending(list => list.IsDefault)
             .ThenBy(list => EF.Functions.Collate(list.Name, "C"))
@@ -175,7 +203,8 @@ internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant,
             return Result.Failure<PriceItemView>(new Error("catalog.tenant_required", "A price is set inside a company."));
         }
 
-        if (!await db.PriceLists.AnyAsync(list => list.Id == new PriceListId(priceListId), cancellationToken))
+        var visible = await VisibleListsAsync(cancellationToken);
+        if (!await visible.AnyAsync(list => list.Id == new PriceListId(priceListId), cancellationToken))
         {
             return Result.Failure<PriceItemView>(NotFound);
         }
@@ -231,8 +260,10 @@ internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant,
     {
         var list = new PriceListId(priceListId);
         var product = new ProductId(productId);
+        var visible = await VisibleListsAsync(cancellationToken);
         var item = await db.PriceListItems
             .AsNoTracking()
+            .Where(entity => visible.Any(own => own.Id == entity.PriceListId))
             .Where(entity => entity.PriceListId == list && entity.ProductId == product && entity.ValidFrom <= on)
             .OrderByDescending(entity => entity.ValidFrom)
             .FirstOrDefaultAsync(cancellationToken);
@@ -241,6 +272,10 @@ internal sealed class CatalogService(CatalogDbContext db, ITenantContext tenant,
             ? Result.Failure<PriceItemView>(PriceNotFound)
             : Result.Success(View(item));
     }
+
+    /// <summary>The company's lists this caller may know about: without the cost permission the cost list does not exist.</summary>
+    private async Task<IQueryable<PriceList>> VisibleListsAsync(CancellationToken cancellationToken) =>
+        await cost.CanReadAsync(cancellationToken) ? db.PriceLists : db.PriceLists.WithoutCost();
 
     private async Task ClearDefaultAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {

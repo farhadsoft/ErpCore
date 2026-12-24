@@ -221,7 +221,7 @@ describe('App shell (GH #213 PR A)', () => {
     expect(screen.queryByRole('navigation', { name: 'Section menu' })).toBeNull()
   })
 
-  it('opens the figures from Hesabatlar > Göstəricilər', () => {
+  it('opens the figures from Hesabatlar > Əsas göstəricilər', () => {
     renderApp()
     fireEvent.click(screen.getByRole('button', { name: 'Hesabatlar' }))
 

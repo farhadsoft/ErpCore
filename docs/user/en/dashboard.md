@@ -9,7 +9,7 @@ See the company's state on one screen: the sales of a month and of the month bef
 ## Prerequisites
 
 - Permission: `reporting.dashboard`. Admin, Accountant and Sales have it.
-- The cards depend on separate permissions: the sales cards on `reporting.sales`, the receivables cards on `reporting.receivables`, the stock cards on `reporting.stock`. A card whose permission you lack is **not shown at all** — the server decides.
+- The cards depend on separate permissions: the sales cards on `reporting.sales`, the receivables cards on `reporting.receivables`, the stock cards on `reporting.stock` (and the stock value card also on `inventory.cost.read`). A card whose permission you lack is **not shown at all** — the server decides.
 - The data belongs to the selected company (the company menu in the top bar).
 
 ## Steps
@@ -29,7 +29,7 @@ See the company's state on one screen: the sales of a month and of the month bef
 ## Expected result
 
 - Admin sees everything; Sales does not see the receivables and stock cards.
-- The stock value card is a cost. It needs only `reporting.stock`, not `inventory.cost.read`.
+- The stock value card is a cost. It needs `inventory.cost.read` as well as `reporting.stock`. Without the cost right the server sends no stock value (`stock.value` is null in `GET /api/reporting/dashboard`), the request still succeeds, and the home page shows no **Stock value** card and no "Out of stock" count, which sits in that card (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042).
 - Amounts are shown in the company's currency (demo: AZN) with two decimal places.
 - The cards and the chart come from the `/api/reporting/dashboard` request; the data is computed in real time.
 

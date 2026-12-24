@@ -21,6 +21,8 @@ export interface FieldDefinition {
   name: string
   type: FieldType
   required?: boolean
+  /** Set by the server, never by a definition: a new record saved without this field gets the next code of the company's rule. */
+  autoCode?: boolean
   label: LocalizedText
   maxLength?: number
   precision?: number

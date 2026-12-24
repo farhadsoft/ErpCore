@@ -157,7 +157,7 @@ Bələdçi: [az/sales-documents](user/az/sales-documents.md) · [en](user/en/sal
 - [ ] **Anbar** bölməsi: anbar yaratmaq/redaktə, mal qəbulu, mal çıxışı, anbarlararası köçürmə, inventarizasiya, mal hərəkətləri.
 - [ ] **Qalıqlar** hesabatı anbar və ya məhsul üzrə, bu gün üçün **Rezerv** və **Sərbəst** sütunları ilə.
 
-**Gözlənilən nəticə:** sərbəst qalıqdan çox istənəndə faktura qaralaması xəbərdarlıq edir, heç nə bloklanmır. Qəbul, çıxış və köçürmənin hər biri jurnalla açılır; keçirmədən sonra nömrə və tarix görünür, maya dəyəri 0 olan sətir üçün xəbərdarlıq çıxır. **Qismən:** qəbul, çıxış və köçürmənin qaralaması yoxdur. İnventarizasiyada xidmət məhsulu seçilə bilir, amma keçirmə rədd edilir (`inventory.product_not_stocked`). Köçürmə və inventarizasiya fərqi mühasibat jurnalına yazılmır.
+**Gözlənilən nəticə:** sərbəst qalıqdan çox istənəndə faktura qaralaması xəbərdarlıq edir, heç nə bloklanmır. Qəbul, çıxış və köçürmənin hər biri jurnalla açılır; keçirmədən sonra nömrə və tarix görünür, maya dəyəri 0 olan sətir üçün xəbərdarlıq çıxır. **Qismən:** qəbul, çıxış və köçürmənin qaralaması yoxdur. İnventarizasiyada xidmət məhsulu seçilə bilir, amma keçirmə rədd edilir (`inventory.product_not_stocked`). İnventarizasiya fərqi mühasibat jurnalına yazılır (artıq gəlirə, əskik xərcə); köçürmə yazılmır, bu imkandan əvvəlki sayımlar da yazılmır.
 **Sübut:** `inventory/inventory.test.tsx`, `inventory/posting.test.tsx`, `inventory/StockDocuments.test.tsx`, `pages/StockReport.test.tsx`, `StockPostingTests`, `CountPostingTests`, `ReservationTests`.
 
 ### 1.13 Şirkət ayarları
@@ -248,7 +248,7 @@ Siyahı 2026-12-09 tarixində açıq tapşırıqlardan seçilib; vəziyyətlər 
 - Faktura sətri mal/xidmət kodunu və GTIN-i snapshot etmir (posted sənədlər sürüşür)
 - İlk postlamadan əvvəl yaradılmış bir hesab chart importunu boğur
 - Ledger refusal sətri itə bilər (`RefuseAsync` hər `DbUpdateException`-u udur)
-- Anbar transferləri və sayım düzəlişləri ledgerə postlanmır
+- Anbar transferləri ledgerə postlanmır (bilərəkdən)
 
 **Web shell və UX:**
 - Format konfiqurasiyası açıqdır: P0 ([ADR-0012](adr/0012-presentation-is-configuration.md)), P1 (veb formatter və az/en/uk preset-ləri) və P2 (`identity.tenants.display_format`, `identity.formats.manage`, API) `main`-dədir; veb saxlanılan formatı yükləyir və Ayarlar ekranı var (§1.13); PDF və e-poçt (P4) qalır və ayrıca təsdiq tələb edir.

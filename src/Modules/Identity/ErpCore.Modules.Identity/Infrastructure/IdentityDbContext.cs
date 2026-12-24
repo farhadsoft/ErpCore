@@ -19,6 +19,9 @@ namespace ErpCore.Modules.Identity.Infrastructure;
 internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options)
     : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
+    /// <summary>One employee record per user and company; a lost race shows up as a violation of this index.</summary>
+    public const string EmployeeUserIndex = "ix_employees_tenant_id_user_id";
+
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
     public DbSet<TenantMembership> Memberships => Set<TenantMembership>();
@@ -28,6 +31,11 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
 
     public DbSet<MembershipRole> MembershipRoles => Set<MembershipRole>();
+
+    public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<MembershipScope> MembershipScopes => Set<MembershipScope>();
+
+    public DbSet<MembershipLocation> MembershipLocations => Set<MembershipLocation>();
 
     /// <summary>The Data Protection key ring, so cookies and email tokens survive a restart and every instance shares them.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -118,6 +126,16 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
             entity.HasOne<Role>().WithMany().HasForeignKey(e => e.RoleId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        builder.Entity<Employee>(entity =>
+        {
+            entity.ToTable("employees");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(Employee.MaxNameLength);
+            entity.HasIndex(e => new { e.TenantId, e.UserId }).IsUnique().HasDatabaseName(EmployeeUserIndex);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<DataProtectionKey>(entity =>
         {
             entity.ToTable("data_protection_keys");
@@ -141,6 +159,20 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
             entity.HasKey(e => new { e.MembershipId, e.RoleId });
             entity.HasOne<TenantMembership>().WithMany().HasForeignKey(e => e.MembershipId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<Role>().WithMany().HasForeignKey(e => e.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<MembershipScope>(entity =>
+        {
+            entity.ToTable("membership_scopes");
+            entity.HasKey(e => e.MembershipId);
+            entity.HasOne<TenantMembership>().WithOne().HasForeignKey<MembershipScope>(e => e.MembershipId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<MembershipLocation>(entity =>
+        {
+            entity.ToTable("membership_locations");
+            entity.HasKey(e => new { e.MembershipId, e.WarehouseId });
+            entity.HasOne<MembershipScope>().WithMany().HasForeignKey(e => e.MembershipId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // The policies (RlsSql) filter on exactly this column name; the context does not derive from ModuleDbContext, which sets it.

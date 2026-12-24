@@ -55,6 +55,7 @@ internal static class InventoryExportEndpoints
                     "inventory.warehouses", table, result.Value.Count, format, csv, new { }, audit.RecordAsync, cancellationToken);
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeOpen("warehouse names are needed as a transfer destination")
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the warehouse list as CSV or XLSX");
 
@@ -145,6 +146,7 @@ internal static class InventoryExportEndpoints
                     cancellationToken);
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock movements, newest first, as CSV or XLSX")
             .WithDescription("The movement list's filters (productId, warehouseId, from, to, sourceType with sourceId), without paging: "
@@ -205,6 +207,7 @@ internal static class InventoryExportEndpoints
                     cancellationToken);
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock counts, newest first, as CSV or XLSX")
             .WithDescription("The count list's filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date.");

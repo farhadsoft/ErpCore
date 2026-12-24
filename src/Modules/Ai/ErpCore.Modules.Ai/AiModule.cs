@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Contracts.V1;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Persistence;
@@ -41,5 +42,5 @@ public sealed class AiModule : IModule
         services.TryAddSingleton<ProposalLimiter>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/ai").MapAi();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/ai").ScopeRefused().MapAi();
 }

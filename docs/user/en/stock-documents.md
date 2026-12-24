@@ -81,7 +81,7 @@ Creating, saving and posting a count is described in [warehouses and stocktaking
 - After **Post** the badge says **Posted**, the form says "A posted count cannot be changed.", and **Save**, **Post** and **Post and close** are gone. A count has no **Create** button on its form: close it and press **Create** in the list.
 - While saving or posting, the toolbar says "Posting… please wait."
 - If posting gets no clear answer, the screen reads the count again. If it was posted, it is shown as posted. If you still see an error, open **Warehouse > Stocktaking** and check the status of the count before you try again.
-- A count writes no journal entry.
+- A count writes a journal entry for each line with a difference ([posting reference](posting-reference.md#stock-count)).
 - Only active warehouses are offered.
 
 ![](../img/stock-documents/06-count.png)

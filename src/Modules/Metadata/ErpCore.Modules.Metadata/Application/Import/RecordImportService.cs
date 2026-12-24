@@ -118,7 +118,7 @@ internal sealed partial class RecordImportService(
         Progress progress,
         CancellationToken cancellationToken)
     {
-        var schema = await schemas.GetAsync(profile.Entity, cancellationToken);
+        var schema = await schemas.GetForImportAsync(profile, cancellationToken);
         if (schema.IsFailure)
         {
             return Result.Failure<IReadOnlyList<CheckedRow>>(schema.Error!);

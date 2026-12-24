@@ -23,6 +23,9 @@ public static class AuthorizationSetup
         services.Replace(ServiceDescriptor.Singleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>());
         // Appended, not TryAdd: another feature may already have registered a handler, and ours must run too.
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<IDataScope, RequestDataScope>();
         return services;
     }
 

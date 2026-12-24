@@ -38,6 +38,12 @@ internal sealed class SalesOrder : ITenantOwned
     [PersonalData]
     public string? Comment { get; private set; }
 
+    /// <summary>
+    /// The price list the order's prices were filled from, and the one its invoice takes over. It names the list only: the typed
+    /// prices stay what they are when the list changes. Null when none was chosen.
+    /// </summary>
+    public Guid? PriceListId { get; private set; }
+
     /// <summary>The user who created the order, taken from the session; null on orders created before it was recorded.</summary>
     public Guid? CreatedBy { get; private set; }
 
@@ -63,7 +69,8 @@ internal sealed class SalesOrder : ITenantOwned
         DateTimeOffset now,
         Guid? warehouseId = null,
         string? comment = null,
-        Guid? createdBy = null)
+        Guid? createdBy = null,
+        Guid? priceListId = null)
     {
         if (customerId == Guid.Empty)
         {
@@ -79,6 +86,7 @@ internal sealed class SalesOrder : ITenantOwned
             WarehouseId = warehouseId,
             Comment = DocumentComment.Normalize(comment),
             CreatedBy = createdBy,
+            PriceListId = priceListId,
             Status = SalesOrderStatus.Draft,
             Version = 1,
             CreatedAt = now,
@@ -86,7 +94,12 @@ internal sealed class SalesOrder : ITenantOwned
         });
     }
 
-    public Result SetCustomer(Guid customerId, DateOnly orderDate, Guid? warehouseId = null, string? comment = null)
+    public Result SetCustomer(
+        Guid customerId,
+        DateOnly orderDate,
+        Guid? warehouseId = null,
+        string? comment = null,
+        Guid? priceListId = null)
     {
         if (!IsDraft)
         {
@@ -97,6 +110,7 @@ internal sealed class SalesOrder : ITenantOwned
         OrderDate = orderDate;
         WarehouseId = warehouseId;
         Comment = DocumentComment.Normalize(comment);
+        PriceListId = priceListId;
         Version++;
         return Result.Success();
     }

@@ -33,7 +33,7 @@ internal sealed class StockCount : ITenantOwned
     /// <summary>The number of the count (series IV), taken when it is posted; a count posted before numbers existed has none.</summary>
     public string? Number { get; private set; }
 
-    /// <summary>The UTC date the count was posted; it never changes once the number is set.</summary>
+    /// <summary>The company's date the count was posted (UTC for a company with no zone of its own); it never changes once the number is set.</summary>
     public DateOnly? DocumentDate { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }

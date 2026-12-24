@@ -11,7 +11,10 @@ public sealed record TenantAccess(bool IsActive, IReadOnlyCollection<string> Per
     public const string AllPermissions = "*";
 
     /// <summary>No membership, or a disabled one.</summary>
-    public static TenantAccess None { get; } = new(false, []);
+    public static TenantAccess None { get; } = new(false, []) { Scope = DataScope.None };
+
+    /// <summary>The locations the member is limited to; <c>*</c> is never limited.</summary>
+    public DataScope Scope { get; init; } = DataScope.All;
 
     public bool Has(string permission) =>
         IsActive && (Permissions.Contains(AllPermissions, StringComparer.Ordinal) || Permissions.Contains(permission, StringComparer.Ordinal));

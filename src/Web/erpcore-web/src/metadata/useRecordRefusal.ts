@@ -15,15 +15,19 @@ const FIELD_CODES: ReadonlySet<string> = new Set([
   'catalog.code_invalid',
   'catalog.name_invalid',
   'catalog.unit_invalid',
+  'catalog.unit_in_use',
   'catalog.vat_rate_invalid',
   'catalog.vat_rate_disabled',
   'catalog.code_taken',
   'parties.tax_id_invalid',
   'parties.tax_id_taken',
+  'numbering.code_series_disabled',
+  'numbering.series_busy',
+  'catalog.code_series_exhausted',
 ])
 
 /**
- * A refusal on the record page in the app language, found by the problem's stable `code`; a 403 is found by its code too
+ * A refusal on the record page, or on the picker's new record, in the app language, found by the problem's stable `code`; a 403 is found by its code too
  * A code with no `record.refusal.*` message, or a failure with no code at all, reads as the server worded it. The messages
  * beside the inputs of `metadata.record_invalid` are worded by each broken rule; a rule this bundle does not know keeps the server's.
  */

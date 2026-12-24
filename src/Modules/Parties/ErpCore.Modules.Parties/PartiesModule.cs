@@ -43,5 +43,5 @@ public sealed class PartiesModule : IModule
             customer: false));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/parties").MapPartyGroups().MapParties();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/parties").ScopeNotLocationData("customers and suppliers are shared by every location; no balance or document is read here").MapPartyGroups().MapParties();
 }

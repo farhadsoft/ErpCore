@@ -161,6 +161,11 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("gross_amount");
 
+                    b.Property<bool>("IsVatPayer")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_vat_payer");
+
                     b.Property<DateOnly>("IssueDate")
                         .HasColumnType("date")
                         .HasColumnName("issue_date");
@@ -188,6 +193,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("PostedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("posted_at");
+
+                    b.Property<Guid?>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
 
                     b.Property<DateOnly?>("RetentionUntil")
                         .HasColumnType("date")
@@ -261,6 +270,8 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_invoices_credit_kind", "credit_kind IS NULL OR (kind = 'credit_note' AND credit_kind IN ('return', 'price'))");
 
                             t.HasCheckConstraint("ck_invoices_marked_is_draft", "NOT (deletion_marked AND status <> 'draft')");
+
+                            t.HasCheckConstraint("ck_invoices_non_payer_has_no_vat", "is_vat_payer OR vat_amount = 0");
                         });
                 });
 
@@ -505,6 +516,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                     b.Property<DateOnly>("OrderDate")
                         .HasColumnType("date")
                         .HasColumnName("order_date");
+
+                    b.Property<Guid?>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
 
                     b.Property<string>("Status")
                         .IsRequired()

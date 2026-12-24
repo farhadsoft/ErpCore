@@ -96,6 +96,10 @@ jobs:
           if [ "$docs$web$dotnet$docker" = "falsefalsefalsefalse" ]; then everything; exit 0; fi
 
           printf 'docs=%s\nweb=%s\ndotnet=%s\ndocker=%s\n' "$docs" "$web" "$dotnet" "$docker" >> "$GITHUB_OUTPUT"
+      # Here because `changes` is required and runs on every pull request: a broken backup or restore cannot merge.
+      - name: Test backup and restore
+        run: scripts/test-backup-restore.sh
+        timeout-minutes: 5
   # The only job a docs-only push runs. Seconds, not minutes; a link that does not resolve is a warning, never a red run.
   docs:
     needs: changes

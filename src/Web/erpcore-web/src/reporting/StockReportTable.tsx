@@ -17,10 +17,14 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const byWarehouse = report.groupBy === 'warehouse'
 
+  // Without the right to see costs the server sends no value: the quantity is then the only figure, whatever was remembered.
+  const showValue = settings.value && report.totalValue != null
+  const showQuantity = settings.quantity || report.totalValue == null
+
   // The figures of open orders are quantities, so they go with that indicator; a past date has none.
   // A mixed-unit report has no reserved total, so the rows say too whether there are reservations.
   const reservations =
-    settings.quantity && (report.totalReserved != null || report.rows.some((row) => row.reserved != null))
+    showQuantity && (report.totalReserved != null || report.rows.some((row) => row.reserved != null))
   const warehouseName = (id: string | null, name: string) => (id === null ? t('reports.stock.noWarehouse') : name)
 
   const rows = new Map<string, StockRow[]>()
@@ -59,17 +63,17 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
     quantity !== null && unit ? `${t('reports.column.quantity')}, ${unitName(intl, unit)}` : t('reports.column.quantity')
   const figures = (
     line: { quantity: string | null; unit: string | null; reserved: string | null; free: string | null },
-    value: string,
+    value: string | null,
   ) => (
     <>
-      {settings.quantity && count(line.quantity, line.unit, quantityLabel(line.quantity, line.unit))}
+      {showQuantity && count(line.quantity, line.unit, quantityLabel(line.quantity, line.unit))}
       {reservations && (
         <>
           {count(line.reserved, line.unit, t('reports.column.reserved'))}
           {count(line.free, line.unit, t('reports.column.free'))}
         </>
       )}
-      {settings.value && figure(value, amount(value, format), { 'data-card': 'aside' })}
+      {showValue && value != null && figure(value, amount(value, format), { 'data-card': 'aside' })}
     </>
   )
 
@@ -80,14 +84,14 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
           <th role="columnheader" data-card="title">
             {t(byWarehouse ? 'reports.stock.column.warehouseProduct' : 'reports.stock.column.productWarehouse')}
           </th>
-          {settings.quantity && <th role="columnheader">{t('reports.column.quantity')}</th>}
+          {showQuantity && <th role="columnheader">{t('reports.column.quantity')}</th>}
           {reservations && (
             <>
               <th role="columnheader">{t('reports.column.reserved')}</th>
               <th role="columnheader">{t('reports.column.free')}</th>
             </>
           )}
-          {settings.value && (
+          {showValue && (
             <th role="columnheader" data-card="aside">
               {t('reports.column.value')}
             </th>

@@ -111,6 +111,32 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
             StringComparison.Ordinal);
     }
 
+    /// <summary>GH #912: each message is written in the language of the page that asked for it.</summary>
+    [Theory]
+    [InlineData("az", "ErpCore hesabınızı təsdiqləyin", "E-poçt ünvanınızla ErpCore hesabı yaratmağa cəhd edilib", "ErpCore şifrənizi bərpa edin")]
+    [InlineData("en", "Confirm your ErpCore account", "Someone tried to create an ErpCore account with your email", "Reset your ErpCore password")]
+    public async Task The_account_emails_are_in_the_language_of_the_page(string language, string confirm, string exists, string reset)
+    {
+        _harness.Client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
+        var email = $"user-{Guid.NewGuid():N}@example.com";
+
+        await PostAsync("/Account/SignUp", SignUp(email, BffHarness.Password));
+        Assert.Equal(confirm, LastSubject(email));
+
+        await PostAsync("/Account/SignUp", SignUp(email, BffHarness.Password));
+        Assert.Equal(exists, LastSubject(email));
+
+        await PostAsync("/Account/ResendConfirmation", new() { ["Email"] = email });
+        Assert.Equal(confirm, LastSubject(email));
+
+        var link = BffHarness.Link(_harness.Emails.Messages.Last(message => message.To == email).Text);
+        await TextAsync(await _harness.Client.GetAsync(link.PathAndQuery, Ct));
+        await PostAsync("/Account/ForgotPassword", new() { ["Email"] = email });
+        Assert.Equal(reset, LastSubject(email));
+    }
+
+    private string LastSubject(string email) => _harness.Emails.Messages.Last(message => message.To == email).Subject;
+
     /// <summary>A server with sign-up switched off says so in the reader's language, on the page and to a posted form.</summary>
     [Fact]
     public async Task A_closed_sign_up_is_in_Azerbaijani()

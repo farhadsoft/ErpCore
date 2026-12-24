@@ -2,6 +2,43 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.3] - 2026-12-24
+
+### Changed
+
+- **ErpCore no longer starts with a database login that is too powerful.** The app stops with one line when the database owner's login
+  (`ConnectionStrings__erpcore_migrations`) is set on it, or when it signs in as a superuser, a role that bypasses row-level security, or the owner of the ledger tables. The shipped compose file needs no change. If you run your own setup with one
+  container that migrates itself, split it: first run the image with `--migrate` and both connection strings, then run the app with
+  `ConnectionStrings__erpcore` only, as `erpcore_app` ([self-hosting](docs/self-hosting.md#database-roles-and-connection-strings)).
+- A connection string that cannot be read now stops the start with one line that names the setting, without the database driver's message.
+- **The stock value needs "see cost" (`inventory.cost.read`).** Without it, the stock report and its CSV and XLSX files show quantities but no value, total value or comparison with the journal, and **Home** has no **Stock value** card. A custom role that must keep seeing the value needs the permission. API: in `GET /api/reporting/stock` `value`, `totalValue` and `reconciliation` can be null, and in `GET /api/reporting/dashboard` `stock.value`.
+- **A payment cannot be dated after the company's today.** The API answers `400 payments.date_future` and records nothing. An integration that enters payments ahead of their date must wait for the day. Payments already stored keep their date.
+- **A credit note that only lowers a price needs `sales.credit_price`** as well as `sales.credit` (`403 sales.credit_price_required`), on create and on post. Returned goods are unchanged. Admin and the starter Accountant role have it; a custom role has it only after you add it.
+- **Stock count differences reach the journal.** Posting a count writes one entry per line with a difference: a surplus as income, a shortage as expense, at average cost, on the count's date. **Counts posted before this change are never booked.** A company that already has a chart of accounts does not get the two new accounts and roles by itself: add two accounts, set both roles by API and retry the listed failures (see the ledger guide). Do not use a count to enter opening stock: the surplus is booked as income.
+- **A used product keeps its unit.** Once a product has a stock movement, a stock count line (also a draft), a line of an open sales order or a line of a posted invoice, the server refuses a change of its unit (`catalog.unit_in_use`); create a new product instead. An invoice draft saved before a unit change does not post until it is saved again (`sales.line_unit_stale`).
+- **An account added before the first posting no longer stops the standard chart.** Until a company has a journal entry, each posting adds the template accounts it is missing and maps only the roles that clearly point at them. Nothing the company made is changed.
+- **Azerbaijani account names and journal texts.** A new company in Azerbaijan gets the standard accounts under their Azerbaijani names, and a new journal entry is described in Azerbaijani (for example **Satış qaiməsi**, **Mal mədaxili**). A company that has the English names has its accounts renamed once, at its next posting, where the name is still the standard English one; a chosen name is kept. Entries already posted are not changed. Other countries are unchanged. **Upgrade:** a new ledger migration adds `ledger.accounts.name_settled`.
+- **A product or warehouse saved without a code gets one** from the company's code rule (`P-00001`, `A-001`). A typed code is kept. With the rule switched off the answer is `422 numbering.code_series_disabled`. A file import still needs a code in every row. The web form of a product may be left blank; a saved product cannot lose its code; the warehouse form still asks for one.
+- **The refusals of an automatic code read in the app language** (az, en, uk, pl; az, uk and pl without a native read).
+- **The account emails follow the page's language:** the sign-up confirmation, the password reset and the "an account already exists" note are Azerbaijani when the person used the Azerbaijani page, English otherwise.
+- **Trial balance with opening and closing balances; the account card loads in pages of 100 lines.** CSV and XLSX come later.
+- **Groundwork for companies that are not VAT payers (part 1 of 3).** An invoice stores the VAT status it was priced under, and posting refuses a draft priced under another status (`409 sales.vat_status_changed`). No company can record a status yet, so nothing changes for anyone. **Upgrade:** a new sales migration.
+- **Groundwork for limiting a member to some shops or warehouses (server part 1; nothing to set yet).** No one can be limited in this version: saving a limit answers `409 identity.location_scope_not_available`, so nobody's access changes. A new migration adds `identity.membership_scopes` and `identity.membership_locations`.
+- Azerbaijani app texts use one word per thing (text only).
+- **Every company has the standard price types**: **Maya** (cost), **Satış** (the default where the company has no default list) and **Topdan** (wholesale) are made at sign-up, and for an existing company at the next start of the server. A list that already has one of these names is taken over with its prices. A default list named Maya stays an ordinary list: rename or empty it first if it holds cost prices. Any other list named Maya, or spelled differently (such as "maya"), stays visible to everyone who reads price lists: rename or empty it too. Without `inventory.cost.read` Maya does not exist on any catalog route or export (404), and the audit log shows `***` for every price. No sales order or invoice can use Maya. Adding a price list needs the new permission `catalog.prices.post` (Admin only by default); a custom role with `catalog.write` loses that until it is given. The button that made the standard lists is gone. One additive migration, `AddStandardPriceKind`.
+- **Price list on sales orders and invoices, server part**: `GET /api/sales/price-lists` and `GET /api/sales/price-lists/{id}/prices` (up to 100 products on a date), both with `sales.write`. An order and an invoice keep an optional `priceListId` and answer with `priceListName`. The screens do not use it yet. Migration `AddDocumentPriceList`.
+- **Lists with no button say why**: the units list says it is a fixed list, payment receipts say a payment is recorded from a posted invoice, an empty stock movements list names the documents that make a movement. Web only.
+
+### Added
+
+- **Employees:** **Settings > Employees** keeps the company's own list of employees (name, shop or warehouse, sign-in, active). An employee is deactivated, never deleted. API: `GET`, `POST` and `PUT /api/identity/employees`, `POST /api/identity/employees/own`. New permissions `identity.employees.read` (Admin, Accountant, Sales, Warehouse) and `identity.employees.manage` (Admin), also granted to existing companies. No document asks for an employee yet. **Upgrade:** new migrations add the table `identity.employees`.
+- **Stock balances without the stock report:** a member who may read stock and the catalog but has no stock report, such as a seller, finds **Stock balances** under Sales and Warehouse: one search by name, code or barcode shows each product's quantity per warehouse, without cost or price.
+- **API: stock of a list of products and a product by its barcode:** `GET /api/inventory/stock` (up to 100 products per warehouse, no cost) and `GET /api/catalog/barcodes?code=`. No new permission.
+
+### Documentation
+
+- New guides: first week, before you enter real data, price credit notes, database login (az, en).
+
 ## [0.1.2] - 2026-12-24
 
 ### Added

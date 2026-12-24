@@ -2,13 +2,13 @@
 
 ## Məqsəd
 
-Metadata təriflərini dəyişmək: mövcud sahəni yenidən adlandırmaq, gizlətmək, arxivləşdirmək və yeni xüsusi sahə əlavə etmək — hər dəyişiklik əvvəlcə **preview** olunur, sonra tətbiq edilir və versiya tarixçəsindən geri qaytarıla bilir. Şəkillər demo şirkəti "Nümunə Ticarət MMC" üzərində, Admin sessiyası ilə çəkilib; nümunə sahə **"Endirim %"** (`x_endirim`).
+Metadata təriflərini dəyişmək: mövcud sahəni yenidən adlandırmaq, gizlətmək, arxivləşdirmək və yeni xüsusi sahə əlavə etmək — hər dəyişiklik əvvəlcə **preview** olunur, sonra tətbiq edilir və versiya tarixçəsindən geri qaytarıla bilir. Şəkillər demo şirkəti "Nümunə Ticarət MMC" üzərində, Administrator sessiyası ilə çəkilib; nümunə sahə **"Endirim %"** (`x_endirim`).
 
 **Dil qeydi:** Studio seçilmiş interfeys dilinə uyğun dəyişir; bu səhifə Azərbaycan dilindəki yazıları verir.
 
 ## İlkin şərtlər
 
-- İcazə: Studio-nu açmaq və işlətmək (o cümlədən overlay və versiya tarixçəsini oxumaq) `metadata.definitions.manage` tələb edir (`StudioPage.tsx:157-176` `/overlay` və `/versions` endpoint-lərini çağırır, hər ikisi `EntityDefinitionEndpoints.cs:50-73`-də bu icazə ilə qorunur; yalnız Admin-də var, Accountant, Sales, Warehouse rollarında yoxdur). `metadata.definitions.read` yalnız qeyd ekranlarının (Partnyorlar, Məhsullar) effektiv varlıq tərifini və JSON sxemini oxuması üçündür, Studio-nu açmağa kifayət etmir.
+- İcazə: Studio-nu açmaq və işlətmək (o cümlədən overlay və versiya tarixçəsini oxumaq) `metadata.definitions.manage` tələb edir (`StudioPage.tsx:157-176` `/overlay` və `/versions` endpoint-lərini çağırır, hər ikisi `EntityDefinitionEndpoints.cs:50-73`-də bu icazə ilə qorunur; yalnız Administratorda var, Mühasib, Satış, Anbar rollarında yoxdur). `metadata.definitions.read` yalnız qeyd ekranlarının (Tərəfdaşlar, Məhsullar) effektiv varlıq tərifini və JSON sxemini oxuması üçündür, Studio-nu açmağa kifayət etmir.
 - Studio səhifəsinin yuxarısındakı **Obyekt** siyahısı ilə hansı varlıq üzərində işlədiyinizi seçin: Müştəri, Təchizatçı, Məhsul.
 - AI modulunun metadata dəyişiklikləri də eyni qaydadan keçir: sxemaya uyğun olmayan patch tətbiq edilmir. PR #214-dən bəri assistent yalnız patch **təklif edir** — heç nə yazmır; tətbiq etmək sizin əməliyyatınızdır və Studio-da oxuduğunuz versiya ilə aparılır. Sahələr cədvəlinin yanındakı **AI-dan soruş** panelində dəyişikliyi öz sözlərinizlə istəyirsiniz (PR #326). Yuxarı paneldəki **AI köməkçi** düyməsi Studio-nu bu paneldə açır. Operator model provayderini konfiqurasiya edənə qədər panel söndürülüdür və bunu yazır ([bələdçi](../../ai-configurator.md)); əl ilə redaktəyə təsir etmir. Panel işlək olanda: cavab yalnız önbaxışda göstərilir (izah, xəbərdarlıqlar və tətbiq edilmədiyi barədə qeydlə), **Dəyişikliyi tətbiq et** basmayınca heç nə dəyişmir. Mətn qutusuna müştəri məlumatı yapışdırmayın: mətniniz AI provayderinə göndərilir.
 
@@ -48,7 +48,7 @@ Metadata təriflərini dəyişmək: mövcud sahəni yenidən adlandırmaq, gizl�
 
    Geri qaytarmaq məlumatı silmir: arxivlənmiş/geri qaytarılmış sahələrin saxlanmış dəyərləri qeyddə qalır.
 
-**Saxlanmamış dəyişiklik.** Baxılmış, amma tətbiq edilməmiş dəyişiklik və ya yarımçıq giriş varsa, başqa ekrana keçəndə o, öz pəncərəsində qalır. Başqa obyekt seçsəniz və ya pəncərəni bağlasanız, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur (obyekt siyahısında PR #298-dən bəri).
+**Yadda saxlanmamış dəyişiklik.** Baxılmış, amma tətbiq edilməmiş dəyişiklik və ya yarımçıq giriş varsa, başqa ekrana keçəndə o, öz pəncərəsində qalır. Başqa obyekt seçsəniz və ya pəncərəni bağlasanız, "Dəyişikliklər yadda saxlanmayıb. Çıxmaq istəyirsiniz?" soruşulur (obyekt siyahısında PR #298-dən bəri).
 
 Yoxlamaq üçün: **Tənzimləmələr > Studio** açın, yeni sahə əlavə etmə blokunda sahə adı yazın, sonra **Obyekt** siyahısında başqa bəndi seçin. **Qal** yazdığınızı saxlayır; **Çıx** onu atır.
 
@@ -72,7 +72,7 @@ Yoxlamaq üçün: **Tənzimləmələr > Studio** açın, yeni sahə əlavə etm�
 
 **Şəxsi məlumat qaydası:** "Şəxsi" işarələnmiş sahə geri alına bilməz — üzərindəki izah deyir: "Şəxsi məlumat işarəsi geri götürülmür: sahədə belə məlumat olubsa, audit jurnalı onu gizlətməyə davam edir (GDPR)."
 
-**İcazə nümunəsi: Sales rolu.** `sales@demo.example.com` (Sales rolu, demo şirkəti) üçün menyuda Studio bəndi yoxdur, ona görə ekranı açmaq olmur.
+**İcazə nümunəsi: Satış rolu.** `sales@demo.example.com` (Satış rolu, demo şirkəti) üçün menyuda Studio bəndi yoxdur, ona görə ekranı açmaq olmur.
 
 ![](../img/permissions/01-sales-studio.png)
 

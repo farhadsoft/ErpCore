@@ -3,6 +3,10 @@ using ErpCore.SharedKernel;
 namespace ErpCore.Modules.Identity.Contracts;
 
 /// <summary>Account use cases behind the sign-up, login and recovery pages. Expected failures are <see cref="Error"/> codes, never exceptions.</summary>
+/// <remarks>
+/// A <c>language</c> is the code of the page the person used. The emails are Azerbaijani for <c>az</c> and English for any other value
+/// or none (GH #912).
+/// </remarks>
 public interface IAccountService
 {
     /// <summary>
@@ -31,7 +35,7 @@ public interface IAccountService
     /// Emails a password reset link to a confirmed account. Always succeeds: the caller shows the same answer whether the address
     /// exists, is unconfirmed or is unknown, so the page cannot be used to find out.
     /// </summary>
-    Task<Result> RequestPasswordResetAsync(string email, Uri resetPage, CancellationToken cancellationToken);
+    Task<Result> RequestPasswordResetAsync(string email, Uri resetPage, string? language, CancellationToken cancellationToken);
 
     /// <summary>Sets a new password from a reset link. Errors: <c>identity.invalid_token</c>, <c>identity.invalid_password</c>.</summary>
     Task<Result> ResetPasswordAsync(Guid userId, string? code, string newPassword, CancellationToken cancellationToken);
@@ -40,7 +44,7 @@ public interface IAccountService
     /// Emails a fresh confirmation link to an unconfirmed account. Always succeeds, for the same reason as
     /// <see cref="RequestPasswordResetAsync"/>.
     /// </summary>
-    Task<Result> ResendConfirmationAsync(string email, Uri confirmEmailPage, CancellationToken cancellationToken);
+    Task<Result> ResendConfirmationAsync(string email, Uri confirmEmailPage, string? language, CancellationToken cancellationToken);
 
     /// <summary>The invitations waiting for this user, in every company; an expired one is listed and marked, a revoked one is not.</summary>
     Task<IReadOnlyList<PendingInvitation>> ListInvitationsAsync(Guid userId, CancellationToken cancellationToken);

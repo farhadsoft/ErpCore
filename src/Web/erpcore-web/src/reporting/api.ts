@@ -68,7 +68,8 @@ export interface StockRow extends StockReservation {
   productName: string
   quantity: string
   unit: string | null
-  value: string
+  /** Null without the right to see costs, as are the other money figures of this report. */
+  value: string | null
 }
 
 /** The grouped stock report: every group's subtotal and the grand total are summed by the server, never here. */
@@ -78,15 +79,15 @@ export interface StockReport {
   groupBy: StockGrouping
   rows: StockRow[]
   /** A null id is the group of reservations without a warehouse. */
-  groups: (StockReservation & { id: string | null; name: string; quantity: string | null; unit: string | null; value: string })[]
+  groups: (StockReservation & { id: string | null; name: string; quantity: string | null; unit: string | null; value: string | null })[]
   /** Null where the rows are in different units, as are the reserved and free totals. */
   totalQuantity: string | null
   totalUnit: string | null
-  totalValue: string
+  totalValue: string | null
   totalReserved: string | null
   totalFree: string | null
   nextCursor: string | null
-  reconciliation: Reconciliation
+  reconciliation: Reconciliation | null
 }
 
 export interface ReceivablesReport {
@@ -121,7 +122,8 @@ export interface Dashboard {
   currency: string
   sales: { thisMonth: string | null; lastMonth: string | null; trend: { month: string; amount: string }[] } | null
   receivables: { open: string | null; overdue: string | null } | null
-  stock: { value: string; outOfStockProducts: number | null } | null
+  /** The value is null without the right to see costs. */
+  stock: { value: string | null; outOfStockProducts: number | null } | null
 }
 
 async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -264,7 +266,7 @@ export function activeReconciliation(
   tab: 'sales' | 'stock' | 'receivables',
   reports: {
     sales?: { reconciliation: Reconciliation } | null
-    stock?: { reconciliation: Reconciliation } | null
+    stock?: { reconciliation: Reconciliation | null } | null
     receivables?: { reconciliation: Reconciliation } | null
   },
 ): Reconciliation | null {

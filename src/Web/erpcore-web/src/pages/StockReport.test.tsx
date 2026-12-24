@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import en from '../locales/en.json'
 import { ReportsPage } from './ReportsPage'
 
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { permissions: ['*'] } }) }))
+const member = vi.hoisted(() => ({ permissions: ['*'] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: member }) }))
 
 /* The stock report grouped by warehouse and product, with its settings dialog. */
 
@@ -451,5 +452,54 @@ describe('the stock report with reservations', () => {
       en['reports.column.quantity'],
       en['reports.column.value'],
     ])
+  })
+})
+
+describe('Stock report without the right to see costs (GH #1036)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    member.permissions = ['*']
+  })
+
+  it('shows quantities only: no value column, no choice of it and no reconciliation', async () => {
+    member.permissions = ['reporting.stock']
+    // Remembered from the time the member could see the value alone.
+    localStorage.setItem('erpcore.reports.stock.t-1.u-1', JSON.stringify({ quantity: false, value: true }))
+    const line = { warehouseId: 'id-Main', warehouseName: 'Main', productId: 'id-Tea', productName: 'Tea', quantity: '5', unit: null, value: null }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today }))
+        if (!String(input).startsWith('/api/reporting/stock')) return new Response('[]')
+        return new Response(
+          JSON.stringify({
+            asOf: today,
+            currency: 'AZN',
+            groupBy: 'warehouse',
+            rows: [line],
+            groups: [{ id: 'id-Main', name: 'Main', quantity: '5', unit: null, value: null }],
+            totalQuantity: '5',
+            totalValue: null,
+            nextCursor: null,
+            reconciliation: null,
+          }),
+        )
+      }),
+    )
+    open()
+
+    expect(await lines()).toEqual([
+      ['Main', '5'],
+      ['Tea', '5'],
+      ['Total', '5'],
+    ])
+    expect(screen.queryByRole('columnheader', { name: en['reports.column.value'] })).toBeNull()
+    expect(screen.queryByText(/journal:|matches the journal/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: en['reports.stock.settings'] }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByRole('checkbox', { name: en['reports.column.value'] })).toBeNull()
   })
 })

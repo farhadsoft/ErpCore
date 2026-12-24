@@ -35,8 +35,8 @@ public sealed partial class AuditedWriteTests
             "ExecuteSql/FromSql: zero-row placeholder and row lock; the balance change itself is saved through EF",
         ["src/Modules/Sales/ErpCore.Modules.Sales/Infrastructure/SalesService.cs"] =
             "FromSql/ExecuteSql: SELECT … FOR UPDATE on a document being posted or edited and the advisory lock on the invoice a credit note corrects, locks, not writes",
-        ["src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/ChartProvisioner.cs"] =
-            "ExecuteSql: transaction-scoped advisory lock on the company's chart import, a lock, not a write",
+        ["src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/LedgerDbContext.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the company's chart, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/PaymentsService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the invoice being paid, a lock, not a write",
         ["src/Modules/Sales/ErpCore.Modules.Sales/Infrastructure/InvoiceDocuments.cs"] =
@@ -45,6 +45,8 @@ public sealed partial class AuditedWriteTests
             "ExecuteSql/SqlQuery: transaction-scoped advisory lock on the company's sends and the instance-wide count, neither a write",
         ["src/Modules/Catalog/ErpCore.Modules.Catalog/Infrastructure/VatRateSettingsService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the company's VAT rate settings, a lock, not a write",
+        ["src/Modules/Catalog/ErpCore.Modules.Catalog/Infrastructure/StandardPriceTypes.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the company's standard price types, a lock, not a write",
         ["src/Modules/Catalog/ErpCore.Modules.Catalog/Infrastructure/ProductGroupService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the company's product tree, a lock, not a write",
         ["src/Modules/Parties/ErpCore.Modules.Parties/Infrastructure/PartyGroupService.cs"] =

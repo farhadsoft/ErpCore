@@ -1374,19 +1374,6 @@ fieldset.form-body {
   font-size: var(--text-13);
 }
 
-/* A first step a journal offers above its rows. */
-.journal-offer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-/* In the middle of an empty journal the line stands under its button. */
-.state-empty .journal-offer {
-  flex-direction: column;
-}
-
 .popover {
   position: relative;
 }
@@ -3070,6 +3057,59 @@ fieldset.form-body {
   }
 }
 
+/* The books: trial balance and account card. */
+.report-page .report-paper table.books :is(th, td).amount {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.report-page .report-paper table.books thead th.books-group {
+  text-align: center;
+}
+
+.report-page .report-paper table.books tr.books-opening td {
+  font-weight: 600;
+}
+
+.report-page .report-paper table.books tr.books-more td {
+  text-align: start;
+}
+
+.report-page .report-paper table.books tfoot td.books-unequal {
+  color: var(--red-on-chrome);
+}
+
+.books-agree {
+  color: var(--green);
+  font-size: var(--text-13);
+}
+
+.books-disagree {
+  margin-block-end: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--red);
+  border-inline-start-width: 4px;
+  font-size: var(--text-13);
+}
+
+.books-disagree p {
+  margin: 0;
+}
+
+.books-print-note {
+  display: none;
+}
+
+@media print {
+  .books-print-note {
+    display: block;
+  }
+
+  .report-page .report-paper table.books tr.books-more {
+    display: none;
+  }
+}
+
 /* On paper a report is the report alone: no shell, no parameters. */
 @media print {
   .topbar,
@@ -3094,6 +3134,11 @@ fieldset.form-body {
   .report-page .report-paper :is(tr.total th, tr.total td, tfoot th, tfoot td) {
     print-color-adjust: exact;
   }
+}
+
+/* Employees: the name carries its "Inactive" tag on a phone only; the table has its own column. */
+.employees .employee-inactive {
+  display: none;
 }
 
 /* A failure's next step, and under it the code and trace id to quote to support (GH #814): small, grey and selectable. */

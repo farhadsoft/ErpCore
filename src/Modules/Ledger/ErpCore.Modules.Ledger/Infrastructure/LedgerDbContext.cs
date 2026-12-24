@@ -18,6 +18,14 @@ internal sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options)
 
     public DbSet<PostingFailure> PostingFailures => Set<PostingFailure>();
 
+    /// <summary>
+    /// The company's chart lock, held to the end of the current transaction. Everything that writes an account or a role takes it
+    /// before it reads: the posting that merges the template and the three chart writes of the API, so none of them decides on rows
+    /// another is about to change.
+    /// </summary>
+    public Task LockChartAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({tenantId.Value.ToString()}))", cancellationToken);
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Account>(account =>

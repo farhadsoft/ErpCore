@@ -1,7 +1,10 @@
 import { createIntl } from 'react-intl'
 import { describe, expect, it } from 'vitest'
 import { PRESETS } from '../i18n/presets'
+import az from '../locales/az.json'
 import en from '../locales/en.json'
+import pl from '../locales/pl.json'
+import uk from '../locales/uk.json'
 import { amount, reconciliationBanner, stockReconciliationLine, type Reconciliation } from './api'
 
 const intl = createIntl({ locale: 'en', messages: en })
@@ -51,7 +54,9 @@ describe('reconciliationBanner', () => {
   })
 
   it('explains the value the ledger never posts itself', () => {
-    expect(sentence(reconciliation({ notPostedToLedger: '-1.10' }))).toContain('transfers, count adjustments')
+    const text = sentence(reconciliation({ notPostedToLedger: '-1.10' }))
+    expect(text).toContain('from stock counts is not in the journal. Counts posted before this was added are never booked.')
+    expect(text).not.toContain('transfers')
   })
 
   it('stays silent when the not-posted value is zero at any wire scale', () => {
@@ -91,7 +96,7 @@ describe('stockReconciliationLine (GH #42)', () => {
     expect(stockLine(differs('705.00', '710.00', '-5.00', '-5.0000'))).toEqual({
       tone: 'calm',
       heading: 'The difference of \u22125.00 AZN comes from stock counts',
-      text: 'Stock 705.00 AZN, journal 710.00 AZN. Your count is already in the stock figures, so there is nothing to correct here. The journal does not record this difference yet: tell your accountant.',
+      text: 'Stock 705.00 AZN, journal 710.00 AZN. Your count is already in the stock figures, so there is nothing to correct here. The journal does not record this difference, and counts posted before this was added are never booked: tell your accountant.',
     })
   })
 
@@ -99,7 +104,7 @@ describe('stockReconciliationLine (GH #42)', () => {
     expect(stockLine(differs('705.00', '722.00', '-17.00', '-5.00'))).toEqual({
       tone: 'warn',
       heading: 'Stock and journal differ by \u221217.00 AZN',
-      text: 'Stock 705.00 AZN, journal 722.00 AZN. Stock counts account for \u22125.00 AZN, which the journal does not record yet. The cause of the remaining \u221212.00 AZN is not shown here. Open the report again in a few minutes; if it stays, tell your accountant.',
+      text: 'Stock 705.00 AZN, journal 722.00 AZN. Stock counts account for \u22125.00 AZN, which is not in the journal: counts posted before this was added are never booked. The cause of the remaining \u221212.00 AZN is not shown here. Open the report again in a few minutes; if it stays, tell your accountant.',
     })
   })
 
@@ -143,5 +148,21 @@ describe('amount', () => {
     expect(amount('-24.6', PRESETS.en)).toBe('\u221224.60')
     expect(amount('1234.5', PRESETS.az, 'AZN')).toBe('1\u00a0234,50\u00a0₼')
     expect(amount('9007199254740993.10', PRESETS.en)).toBe('9,007,199,254,740,993.10')
+  })
+})
+
+// GH #42: counts are posted now, so no text about an old count may promise that the journal will record it later.
+// "unexplained" is left out: its "yet" is about a sale still in flight.
+describe('texts about counts that are not in the journal', () => {
+  it.each([
+    ['en', 'yet', en],
+    ['az', 'hələ', az],
+    ['uk', 'ще', uk],
+    ['pl', 'jeszcze', pl],
+  ] as const)('%s does not say "%s"', (_, word, messages) => {
+    const whole = new RegExp(`(?<!\\p{L})${word}(?!\\p{L})`, 'iu')
+    for (const key of ['reports.banner.notPosted', 'reports.stock.ledger.counts', 'reports.stock.ledger.partly'] as const) {
+      expect(messages[key]).not.toMatch(whole)
+    }
   })
 })

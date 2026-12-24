@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
@@ -21,7 +22,8 @@ internal sealed class InventoryService(
     ITenantProfileQuery profiles,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
-    IProductQuery products) : IInventoryService
+    IProductQuery products,
+    IWarehouseCodes codes) : IInventoryService
 {
     private const string WarehouseCodeIndex = "ux_warehouses_tenant_code";
 
@@ -48,6 +50,11 @@ internal sealed class InventoryService(
             return Result.Failure<WarehouseDto>(TenantRequired);
         }
 
+        if (string.IsNullOrWhiteSpace(input.Code))
+        {
+            return await CreateWithNextCodeAsync(tenantId, input, cancellationToken);
+        }
+
         if (Problem(input) is { } invalid)
         {
             return Result.Failure<WarehouseDto>(invalid);
@@ -70,6 +77,23 @@ internal sealed class InventoryService(
         }
 
         return Result.Success(View(warehouse));
+    }
+
+    /// <summary>Nobody typed a code, so the company's rule gives it. The day is read first: the counter is locked until the commit.</summary>
+    private async Task<Result<WarehouseDto>> CreateWithNextCodeAsync(TenantId tenantId, WarehouseInput input, CancellationToken cancellationToken)
+    {
+        if (NameProblem(input) is { } invalid)
+        {
+            return Result.Failure<WarehouseDto>(invalid);
+        }
+
+        var day = await profiles.TodayAsync(clock, cancellationToken);
+        var saved = await db.AddWithGeneratedCodeAsync(
+            (transaction, token) => codes.AssignAsync(day, transaction, token),
+            code => Result.Success(Warehouse.Create(tenantId, code, input.Name!, input.IsActive, clock.UtcNow)),
+            Taken,
+            cancellationToken);
+        return saved.IsSuccess ? Result.Success(View(saved.Value)) : Result.Failure<WarehouseDto>(saved.Error!);
     }
 
     public async Task<Result<WarehouseDto>> UpdateWarehouseAsync(Guid id, WarehouseInput input, CancellationToken cancellationToken)
@@ -367,6 +391,40 @@ internal sealed class InventoryService(
         return Result.Success(await ViewAsync(count.Id, cancellationToken));
     }
 
+    public async Task<Result<IReadOnlyList<StockQuantityView>>> StockQuantitiesAsync(
+        IReadOnlyCollection<Guid> productIds,
+        Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        var wanted = productIds.Distinct().ToArray();
+        if (wanted.Length == 0)
+        {
+            return Result.Failure<IReadOnlyList<StockQuantityView>>(new Error(
+                "inventory.stock_products_required",
+                "Name at least one product (productId)."));
+        }
+
+        if (wanted.Length > StockQuantityView.MaxProducts)
+        {
+            return Result.Failure<IReadOnlyList<StockQuantityView>>(new Error(
+                "inventory.stock_too_many_products",
+                $"Ask for at most {StockQuantityView.MaxProducts} products at a time."));
+        }
+
+        var balances = db.Balances.AsNoTracking().Where(balance => wanted.Contains(balance.ProductId) && balance.Quantity != 0);
+        if (warehouseId is { } warehouse)
+        {
+            balances = balances.Where(balance => balance.WarehouseId == new WarehouseId(warehouse));
+        }
+
+        var rows = await balances
+            .OrderBy(balance => balance.ProductId)
+            .ThenBy(balance => balance.WarehouseId)
+            .Select(balance => new StockQuantityView(balance.ProductId, balance.WarehouseId.Value, balance.Quantity))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<StockQuantityView>>(rows);
+    }
+
     public async Task<Result<MovementList>> ListMovementsAsync(MovementFilter filter, CancellationToken cancellationToken)
     {
         var take = Math.Clamp(filter.Limit ?? 50, 1, filter.MaxLimit);
@@ -563,11 +621,13 @@ internal sealed class InventoryService(
     private static Error? Problem(WarehouseInput input)
     {
         var code = input.Code?.Trim() ?? string.Empty;
-        if (code.Length is 0 or > 32)
-        {
-            return Field("inventory.warehouse_invalid", "A warehouse code is 1 to 32 characters.", "/code");
-        }
+        return code.Length is 0 or > 32
+            ? Field("inventory.warehouse_invalid", "A warehouse code is 1 to 32 characters.", "/code")
+            : NameProblem(input);
+    }
 
+    private static Error? NameProblem(WarehouseInput input)
+    {
         var name = input.Name?.Trim() ?? string.Empty;
         return name.Length is 0 or > 200
             ? Field("inventory.warehouse_invalid", "A warehouse name is 1 to 200 characters.", "/name")

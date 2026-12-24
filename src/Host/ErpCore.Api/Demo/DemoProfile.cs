@@ -44,7 +44,6 @@ internal sealed record DemoProfile(
                 [new("Baltic Wholesale Sp. z o.o."), new("Mazury Furniture Sp. z o.o."), new("Green Valley Sp. z o.o."), new("Studio Orion Sp. z o.o.")],
                 ["Cable", "Bracket", "Power adapter", "Premium kit"], "Consulting hour",
                 ["Vistula Components Sp. z o.o.", "Tatra Packaging Sp. z o.o.", "Odra Metal Sp. z o.o."],
-                ["Retail", "Wholesale"],
                 "Showroom", "ul. Przykładowa 1", "00-001", "Warszawa", "+48 00 000 00")),
 
         // Ten digits: the Azerbaijani VÖEN has no checksum, and a document posted in AZ prints the seller's.
@@ -59,7 +58,6 @@ internal sealed record DemoProfile(
                 [new("Bakı Mətbəə MMC"), new("Qafqaz Tekstil MMC"), new("Abşeron Meyvə MMC"), new("Muğan Ticarət MMC")],
                 ["Kabel", "Mötərizə", "Adapter", "Premium dəst"], "Məsləhət saatı",
                 ["Kür Komponent MMC", "Xəzər Qablaşdırma MMC", "Şirvan Metal MMC"],
-                ["Pərakəndə", "Topdan"],
                 "Nümayiş salonu", "Nümunə küçəsi 1", "AZ1000", "Bakı", "+994 00 000 00")),
 
         // An 8-digit EDRPOU with its check digit, for the company and for both legal-entity customers.
@@ -74,7 +72,6 @@ internal sealed record DemoProfile(
                 [new("Карпати Опт ТОВ"), new("Слобожанщина Меблі ТОВ"), new("Зелена Долина ТОВ"), new("Студія Оріон ТОВ")],
                 ["Кабель", "Кронштейн", "Адаптер живлення", "Преміум-набір"], "Година консультації",
                 ["Дністер Компонент ТОВ", "Поділля Пакування ТОВ", "Полісся Метал ТОВ"],
-                ["Роздрібний", "Гуртовий"],
                 "Шоурум", "вул. Прикладна 1", "01001", "Київ", "+380 00 000 00")),
 
         // A German USt-IdNr is DE and nine digits with no checksum here; a document posted in DE prints the seller's, so the company has
@@ -90,7 +87,6 @@ internal sealed record DemoProfile(
                 [new("Elbe Großhandel GmbH"), new("Schwarzwald Möbel GmbH"), new("Grüne Aue GmbH"), new("Studio Orion GmbH")],
                 ["Kabel", "Halterung", "Netzteil", "Premium-Set"], "Beratungsstunde",
                 ["Weser Komponenten GmbH", "Alpen Verpackung GmbH", "Ruhr Metall GmbH"],
-                ["Einzelhandel", "Großhandel"],
                 "Ausstellungsraum", "Beispielstraße 1", "10115", "Berlin", "+49 00 000 00")),
     };
 
@@ -124,7 +120,6 @@ internal sealed record DemoExtras(
     IReadOnlyList<string> MoreGoods,
     string ServiceName,
     IReadOnlyList<string> Suppliers,
-    IReadOnlyList<string> PriceLists,
     string SecondWarehouse,
     string Street,
     string PostalCode,

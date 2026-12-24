@@ -10,10 +10,10 @@
 - **Qiymət siyahıları ekranda.** İki standart siyahını bir düymə ilə yaradın və ya özünüzünkünü əlavə edin.
 - **Qaimə və kredit qaiməsi PDF-ləri** yeni görünüşdədir. Şirkətin ölkəsinə görə Azərbaycan, Ukrayna, Polşa və ya alman dilində, qalan hallarda ingilis dilində çap olunur.
 - **Keçirmədən sonra xəbərdarlıq.** Maya dəyəri 0 ilə daxil olan və ya çıxan hər anbar sətri göstərilir.
-- **Açıq pəncərələr.** Hamısını bir siyahıda görün, saxlanmamış dəyişikliyi olanları tapın, hamısını birdən bağlayın.
+- **Açıq pəncərələr.** Hamısını bir siyahıda görün, yadda saxlanmamış dəyişikliyi olanları tapın, hamısını birdən bağlayın.
 - **Hesabatlarda vahidlər.** Anbar hesabatının və satış təhlilinin hər sətrində vahid göstərilir. CSV və XLSX fayllarında **Unit** sütunu var. Müxtəlif vahidləri toplamalı olan yekun boş qalır.
 - **Ödənilib, yoxsa borc qalır.** Keçirilmiş qaimədə **Tam ödənilib**, **Qismən ödənilib** və ya **Ödənilməyib** göstərilir. Bunun üçün `payments.read` icazəsi lazımdır.
-- **Məhsul və müştəriləri XLSX və ya CSV faylından yükləmək.** Yalnız API istifadəçiləri üçündür; ekranı yoxdur, qiymətlər yüklənmir. Əvvəlcə yoxlayır və yalnız `apply=true` ilə yadda saxlayır. Müvafiq yazının oxuma və yazma icazəsi lazımdır.
+- **Məhsul və müştəriləri XLSX və ya CSV faylından yükləmək.** Yalnız API istifadəçiləri üçündür; ekranı yoxdur, qiymətlər yüklənmir. Əvvəlcə yoxlayır və yalnız `apply=true` ilə yadda saxlayır. Müvafiq qeydin oxuma və yazma icazəsi lazımdır.
 - **Anbar sənədini keçirməzdən əvvəlki sual nəyin keçirildiyini göstərir.** Mədaxil, məxaric, yerdəyişmə və inventarizasiyada sual sətirləri, onların sayını və hər vahid üzrə ümumi miqdarı göstərir. Mədaxildə hər sətrin məbləği və ƏDV-siz ümumi maya dəyəri də görünür. Yenidən açılmış inventarizasiyada sual məhsulların oxunmasını gözləyir. Qısa ekranda yalnız sətirlər siyahısı sürüşür, yekunlar görünür qalır.
 - **Qaiməni və ya kredit qaiməsini keçirməzdən əvvəlki sual da belədir.** Anbarın adını deyir, sətirləri vahid və məbləğlə, sətirlərin sayını, hər vahid üzrə ümumi miqdarı və məbləği göstərir. **Qiymətin azaldılması** üzrə kredit qaiməsində hər sətrin yeni qiyməti göstərilir; anbar və ümumi miqdar olmur. Məbləğlərə ƏDV daxildir və sənəddəki kimi **Yekun məbləğ** adlanır.
 - **Düymənin niyə sönük olduğu yazılır.** Jurnal, sənəd, ünvan, əlaqə şəxsi və qrup düymələrinin altındakı sətir əvvəlcə nə etmək lazım olduğunu deyir. Sönük düyməni basanda səbəb onun yanında görünür.
@@ -37,7 +37,7 @@
 ## Maya dəyərini kim görür
 
 - Anbar maya dəyərləri üçün yeni "maya dəyərini görmək" icazəsi (`inventory.cost.read`) lazımdır. Administrator, Mühasib və Anbar rollarında bu icazə var. Satış rolunda yoxdur. Xüsusi rola yalnız siz əlavə edəndən sonra verilir.
-- İcazə olmadan anbar qalıqları, hərəkətlər, sənədlər və yükləmələr miqdarı göstərir, maya dəyərini yox. API qaimə və kredit qaiməsi cavablarında da malların maya dəyərini vermir.
+- İcazə olmadan anbar qalıqları, hərəkətlər, sənədlər və yükləmələr miqdarı göstərir, maya dəyərini yox. API qaimə və kredit qaiməsi cavablarında da məhsulların maya dəyərini vermir.
 - Üzvləri idarə edən, amma bu icazəsi olmayan üzv artıq Mühasib və ya Anbar rolu təyin edə bilməz. Bu rollardan biri olan üzvü dəyişə və ya onunla bağlı əməliyyat apara da bilməz.
 
 ## Düzəldilənlər
@@ -58,7 +58,7 @@
 
 ## Məlum məhdudiyyətlər
 
-- Maya dəyəri jurnal ekranlarında, anbar hesabatında, göstəricilərdəki anbar dəyərində və audit jurnalında onları açmağa icazəsi olan hər kəsə yenə görünür.
+- Maya dəyəri jurnal ekranlarında, anbar hesabatında, əsas göstəricilərdəki anbar dəyərində və audit jurnalında onları açmağa icazəsi olan hər kəsə yenə görünür.
 - 0.1.1-ə qayıtsanız: `ERPCORE_PORT`-da ünvan olanda onun bərpa skripti uğursuzluq bildirir. Tətbiq sağlam olsa da, `/health ... was not green after 180s` mesajı ilə dayanır və sətir saylarını tutuşdurmur. Məlumat artıq bərpa olunub: skripti yenidən işə salmayın. Həmin ünvanda `/health`-i yoxlayın və `counts.txt`-ni əl ilə tutuşdurun.
 - Tarixi şirkətin bu günündən sonra olan qaimə (yeniləmədən əvvəl mümkün idi) həmin seriyada yeni qaimələrin keçirilməsini o günə qədər dayandırır.
 - 0.1.1-ə qayıtdıqdan sonra yeniləmədən sonra verilmiş qaimə nömrələri yenidən verilir.
@@ -66,7 +66,7 @@
 
 ## Administrator üçün
 
-- Yeniləmə verilənlər bazasını özü dəyişir. Yeni ayar lazım deyil. Əvvəlcə ehtiyat nüsxə çıxarın ([Upgrading](../../self-hosting.md#upgrading), ingiliscə).
+- Yeniləmə verilənlər bazasını özü dəyişir. Yeni tənzimləmə lazım deyil. Əvvəlcə ehtiyat nüsxə çıxarın ([Upgrading](../../self-hosting.md#upgrading), ingiliscə).
 - Bərpa skripti daha sərtdir. Klon ehtiyat nüsxənin versiyasında deyilsə, dayanır, tətbiqi həmişə klondan yığır və `.env`, `certs`, `data/files`, `plugins` üzərinə heç vaxt yazmır. Yeni `--set-aside` açarı əvvəlcə onların adını dəyişir.
 
 ## API istifadəçiləri üçün

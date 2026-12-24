@@ -321,6 +321,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
           asOf={asOf}
           today={today}
           warehouses={warehouses}
+          seesCost={can(user, 'inventory.cost.read')}
           onCancel={() => setSettingsOpen(false)}
           onApply={(settings, date) => {
             saveStockSettings(settings)

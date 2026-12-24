@@ -57,10 +57,9 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             rows.Add(new StockAsOfRow(total.WarehouseId.Value, total.ProductId, total.Quantity, new Money(total.Value, currency)));
         }
 
-        // The kinds the ledger never posts itself: a transfer nets to zero inside one company, a count adjustment does not, and that
-        // remaining value is the difference a report explains instead of reporting as an error.
+        // The kind the ledger never posts itself: a transfer nets to zero inside one company.
         var notPosted = await movements
-            .Where(movement => movement.Kind == StockMovementKinds.Transfer || movement.Kind == StockMovementKinds.CountAdjustment)
+            .Where(movement => movement.Kind == StockMovementKinds.Transfer)
             .SumAsync(movement => movement.TotalCost, cancellationToken);
 
         // The movements the ledger's stock rule should have posted: a receipt or issue that did not come from a sales document and that
@@ -73,11 +72,18 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             .Select(movement => new { movement.Id, movement.TotalCost })
             .ToListAsync(cancellationToken);
 
+        // Counts are listed apart from the postable movements: one recorded before counts were posted has no entry and never will.
+        var counts = await movements
+            .Where(movement => movement.Kind == StockMovementKinds.CountAdjustment && movement.TotalCost != 0m)
+            .Select(movement => new { movement.Id, movement.TotalCost, movement.OccurredAt })
+            .ToListAsync(cancellationToken);
+
         return new StockAsOfReport(
             rows,
             new Money(rows.Sum(row => row.Value.Amount), currency),
             new Money(notPosted, currency),
-            [.. postable.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))]);
+            [.. postable.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))],
+            [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))]);
     }
 
     private async Task<Currency> BaseCurrencyAsync(CancellationToken cancellationToken) =>

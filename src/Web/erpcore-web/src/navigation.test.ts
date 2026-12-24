@@ -13,6 +13,7 @@ const REACHABLE = [
   'accounts',
   'audit',
   'dashboard',
+  'employees',
   'goodsIssue',
   'goodsReceipt',
   'goodsTransfer',
@@ -138,5 +139,36 @@ describe('the menu follows permissions', () => {
     expect(menuOf(visibleNavigation(stock)).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.receipt' })
     expect(menuOf(visibleNavigation(member('parties.read'))).landing).toEqual({ sectionId: 'sales', itemId: 'sales.customers' })
     expect(menuOf(visibleNavigation(member('payments.read', 'parties.read'))).landing).toEqual({ sectionId: 'sales', itemId: 'sales.receipts' })
+  })
+})
+
+/* GH #893: "Stock balances" is one menu word with two screens. The report needs `reporting.stock`; without it a member who
+ * reads stock and the catalog gets the look-up screen, under Sales and Warehouse only. */
+describe('stock balances', () => {
+  const stockItems = (user: SessionUser) =>
+    menuOf(visibleNavigation(user))
+      .items.filter((item) => item.label === 'nav.item.stockBalances')
+      .map((item) => [item.id, item.dest && key(item.dest)])
+
+  it('keeps the report for a member who has it, whatever else the member reads', () => {
+    for (const user of [member('reporting.stock', 'inventory.read', 'catalog.read'), member('*')]) {
+      expect(stockItems(user)).toEqual([
+        ['sales.stock', 'reports:stock'],
+        ['warehouse.stock', 'reports:stock'],
+        ['reports.stock', 'reports:stock'],
+      ])
+    }
+  })
+
+  it('opens the look-up screen for a member who reads stock and the catalog without the report', () => {
+    expect(stockItems(member('inventory.read', 'catalog.read'))).toEqual([
+      ['sales.stock', 'stockLookup'],
+      ['warehouse.stock', 'stockLookup'],
+    ])
+  })
+
+  it('shows no item to a member who lacks one of the two reads', () => {
+    expect(stockItems(member('inventory.read', 'sales.read'))).toEqual([])
+    expect(stockItems(member('catalog.read', 'sales.read'))).toEqual([])
   })
 })

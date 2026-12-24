@@ -126,14 +126,17 @@ internal sealed class JournalEntry : ITenantOwned
     public JournalEntry Reverse(DateOnly date) => Reverse(date, DateTimeOffset.UtcNow);
 
     /// <summary>The same, with the caller's clock so the journal's own timestamps are deterministic in a test.</summary>
-    public JournalEntry Reverse(DateOnly date, DateTimeOffset postedAt) =>
+    public JournalEntry Reverse(DateOnly date, DateTimeOffset postedAt) => Reverse(date, postedAt, $"Reversal of entry {Id.Value}");
+
+    /// <summary>The same, with the text the caller wrote (the ledger writes it in the company's language).</summary>
+    public JournalEntry Reverse(DateOnly date, DateTimeOffset postedAt, string description) =>
         new(
             JournalEntryId.New(),
             TenantId,
             date,
             [.. Lines.Select(line => line.Mirror())],
             Id,
-            $"Reversal of entry {Id.Value}",
+            description,
             $"{SourceType}.reversal",
             Id.Value,
             postedAt);

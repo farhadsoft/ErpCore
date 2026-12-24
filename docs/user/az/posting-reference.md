@@ -2,39 +2,41 @@
 
 ## Məqsəd
 
-Azərbaycandakı şirkətdə hər sənədin hansı jurnal yazılışını yaratdığı: hesablar, məbləğlər, tarix və storno. Səhifə kodun bu gün nə etdiyini təsvir edir. Bu, mühasibat məsləhəti deyil.
+Azərbaycandakı şirkətdə hər sənədin hansı jurnal yazılışını yaratdığı: hesablar, məbləğlər, tarix və əks yazılış. Səhifə kodun bu gün nə etdiyini təsvir edir. Bu, mühasibat məsləhəti deyil.
 
 Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "draft – needs accountant review" (mühasib yoxlamalıdır) kimi qeyd olunub (`templates/charts-of-accounts/az.json`). Hesablara güvənməzdən əvvəl onları yoxlayın.
 
 ## İlk sənəddən əvvəl
 
-- Plan şirkətin ilk yazılışında, şirkətin ölkəsinə görə yüklənir. **Bundan əvvəl hesab əlavə etməyin** ([hesablar planı](chart-of-accounts.md), GH #65).
-- Hesab adları ingiliscə saxlanılır, ona görə ekranlarda aşağıdakı ingiliscə adlar görünür.
+- Plan şirkətin ilk yazılışında, şirkətin ölkəsinə görə yüklənir. Əvvəl əlavə etdiyiniz hesablar saxlanılır ([hesablar planı](chart-of-accounts.md#hesab-əlavə-etmək)).
+- Hesab adları Maliyyə Nazirliyinin 09.12.2019 tarixli Q-15 qaydalarında olduğu kimi azərbaycanca saxlanılır, ona görə bütün ekranlarda azərbaycanca görünür. İngiliscə ad almış şirkətdə adlar növbəti postlamada bir dəfə dəyişdirilir; yeni postlama olana qədər ingiliscə qalır.
 - Yazılış şirkətin əsas valyutasında aparılır. Başqa valyutadakı sənəd rədd edilir.
 - Yazılış sənədlə eyni anda deyil, bir az sonra yaranır. Rədd edilən yazılış **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür. Sənəd keçirilmiş qalır. Səbəb aradan qaldırıldıqdan sonra təkrar cəhd yalnız API ilədir: `POST /api/ledger/posting-failures/{id}/retry`.
 
 ## Hesablar
 
-| Yazılış rolu | Hesab | Ekrandakı ad | Azərbaycan planındakı ad |
+| Yazılış rolu | Hesab | Ekrandakı ad | İngiliscə adı |
 |---|---|---|---|
-| `receivables` | 211 | Settlements with customers | Alıcılar və sifarişçilərin qısamüddətli debitor borcları |
-| `revenue_goods`, `revenue_services` | 601 | Sales revenue | Satış |
-| `vat_output` | 521 | Tax liabilities | Vergi öhdəlikləri |
-| `cogs` | 701 | Cost of sales | Satışın maya dəyəri |
-| `inventory` | 205 | Goods | Mallar |
-| `grni` (qəbul edilmiş, qaiməsi olmayan mal) | 531 | Short-term payables to suppliers and contractors | Malsatan və podratçılara qısamüddətli kreditor borcları |
-| `cash` | 221 | Cash | Kassa |
-| `bank` | 223 | Bank settlement accounts | Bank hesablaşma hesabları |
+| `receivables` | 211 | Alıcılar və sifarişçilərin qısamüddətli debitor borcları | Settlements with customers |
+| `revenue_goods`, `revenue_services` | 601 | Satış | Sales revenue |
+| `vat_output` | 521 | Vergi öhdəlikləri | Tax liabilities |
+| `cogs` | 701 | Satışın maya dəyəri üzrə xərclər | Cost of sales |
+| `inventory` | 205 | Mallar | Goods |
+| `stock_count_gain` | 611 | Sair əməliyyat gəlirləri | Other operating income |
+| `stock_count_loss` | 731 | Sair əməliyyat xərcləri | Other operating expenses |
+| `grni` (qəbul edilmiş, qaiməsi olmayan mal) | 531 | Malsatan və podratçılara qısamüddətli kreditor borcları | Short-term payables to suppliers and contractors |
+| `cash` | 221 | Kassa | Cash |
+| `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 
 Şirkət rolu başqa hesaba yönəldə bilər (`PUT /api/ledger/roles/{role}`, `ledger.manage` icazəsi). Artıq yaranmış yazılışlar dəyişmir.
 
 ## Satış qaiməsi
 
-Tarix: qaimənin **verilmə tarixi**. Təsvir: `Sales invoice {nömrə}`.
+Tarix: qaimənin **verilmə tarixi**. Təsvir (yeni yazılışlar): Azərbaycan şirkəti üçün `Satış qaiməsi {nömrə}`, digər ölkələrdə `Sales invoice {nömrə}`. Əvvəl keçirilmiş yazılışlar öz mətnini saxlayır.
 
 | Debet | Kredit | Məbləğ |
 |---|---|---|
-| 211 | | ƏDV daxil cəmi |
+| 211 | | Yekun məbləğ |
 | | 601 | Endirimdən sonra ƏDV-siz cəmi (mal və xidmət) |
 | | 521 | ƏDV. ƏDV sıfırdırsa sətir olmur |
 | 701 | | Buraxılan malın maya dəyəri (keçirilmə anındakı orta maya) |
@@ -46,11 +48,11 @@ Nümunə (uydurma rəqəmlər): 100 AZN qiymətlə 10 vahid, üstəgəl 18% ƏDV
 
 ## Kredit qaiməsi
 
-Tarix: kredit qaiməsinin **verilmə tarixi**. Təsvir: `Sales credit note {nömrə}`. Qaimə yazılışının tərəfləri dəyişdirilmiş formasıdır, yalnız qaytarılan (azaldılan) məbləğlər üçün.
+Tarix: kredit qaiməsinin **verilmə tarixi**. Təsvir: `Kredit qaiməsi {nömrə}` (Azərbaycan), `Sales credit note {nömrə}` (digər ölkələr). Qaimə yazılışının tərəfləri dəyişdirilmiş formasıdır, yalnız qaytarılan (azaldılan) məbləğlər üçün.
 
 | Debet | Kredit | Məbləğ |
 |---|---|---|
-| | 211 | ƏDV daxil azaldılan cəmi |
+| | 211 | Azaldılan yekun məbləğ |
 | 601 | | ƏDV-siz azaldılan cəmi |
 | 521 | | Azaldılan ƏDV. Sıfırdırsa sətir olmur |
 | 205 | | Qaytarılan mal, qaimədə buraxıldığı maya dəyəri ilə |
@@ -60,18 +62,18 @@ Qiymət dəyişikliyi üzrə kredit qaiməsi anbarı hərəkət etdirmir, ona g�
 
 ## Ödəniş
 
-Tarix: **ödəniş tarixi**. Təsvir: `Payment {ödənişin daxili identifikatoru}`.
+Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə nömrəsi} (nağd)` və ya `(bank)`, digər ölkələrdə `Payment, invoice {qaimə nömrəsi} (cash)` və ya `(bank)`. Qaimə nömrəsi oxuna bilmirsə, mətn onsuz yazılır: `Ödəniş (nağd)` / `Payment (cash)`. Ödənişin daxili identifikatoru artıq yazılmır.
 
 | Üsul | Debet | Kredit | Məbləğ |
 |---|---|---|---|
 | **Nağd** | 221 | 211 | Ödənilən məbləğ |
 | **Bank** | 223 | 211 | Ödənilən məbləğ |
 
-Ödəniş bir keçirilmiş satış qaiməsinə yazılır və qalıq borcdan çox ola bilməz. Ödənişi dəyişmək və ya ləğv etmək üçün ekran və ya API yoxdur.
+Ödəniş bir keçirilmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödənişi dəyişmək və ya ləğv etmək üçün ekran və ya API yoxdur.
 
 ## Əl ilə anbar mədaxili və məxarici
 
-Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: **keçirdiyiniz** gün, şirkətinizin saat qurşağı üzrə. Tarixi seçmək olmur. Təsvir: `Stock receipt` və ya `Stock issue`, hər sətir üçün ayrıca yazılış.
+Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: **keçirdiyiniz** gün, şirkətinizin saat qurşağı üzrə. Tarixi seçmək olmur. Təsvir: Azərbaycanda `Mal mədaxili` və ya `Mal məxarici`, digər ölkələrdə `Stock receipt` və ya `Stock issue`; hər sətir üçün ayrıca yazılış.
 
 | Sənəd | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -82,18 +84,33 @@ Maya dəyəri sıfır olan hərəkət yazılış yaratmır. Mədaxildə alış �
 
 Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrıca yazılış yaratmır: onların mayası həmin sənədin yazılışındadır.
 
-## Storno
+## İnventarizasiya
+
+**Anbar > İnventarizasiya**, inventarizasiya keçiriləndə. Fərqi olan hər sətir üçün bir yazılış. Tarix: inventarizasiyanın keçirildiyi gün, şirkətinizin saat qurşağı üzrə. Təsvir: Azərbaycanda `İnventarizasiya: artıq` və ya `İnventarizasiya: əskik`, digər ölkələrdə `Stock count surplus` və ya `Stock count shortage`.
+
+| Fərq | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| Artıq (anbarın dəyəri artır) | 205 | 611 | Fərqin dəyəri |
+| Əskik (anbarın dəyəri azalır) | 731 | 205 | Fərqin dəyəri |
+
+- Tərəf anbar **dəyərinin** dəyişməsinə görə seçilir. Mənfi qalığa icazə veriləndə inventarizasiya miqdarı azalda, dəyəri isə artıra bilər.
+- Maya dəyəri 0 olan sətir yazılış yaratmır.
+- İlkin qalığı daxil etmək üçün inventarizasiyadan istifadə etməyin: artıq qalan hissə gəlirə yazılır.
+- Bu imkan əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar jurnala heç vaxt yazılmır.
+- Hesablar planı artıq olan şirkətə iki yeni hesab əlavə olunmur. Administrator onları yaradıb iki rolu təyin edənə qədər hər inventarizasiya sətri **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür ([addımlar, ingiliscə](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). Başqa səbəbdən rədd edilən inventarizasiya da həmin siyahıda görünür.
+- Yeniləmədən sonra keçirilmiş inventarizasiya «jurnalda yoxdur» rəqəmində qalırsa və siyahıda heç nə yoxdursa, administratora deyin: səbəb server jurnalındadır (log).
+
+## Əks yazılış
 
 - Yalnız API ilə: `POST /api/ledger/entries/{id}/reverse`, gövdə `{ "date": "yyyy-MM-dd" }`, `ledger.manage` icazəsi.
-- **Verdiyiniz tarixlə** yeni yazılış yaranır: eyni hesablar və məbləğlər, debet və kredit yerləri dəyişmiş. Təsvir: `Reversal of entry {id}`. İlkin yazılış qalır.
-- Bir yazılış bir dəfə storno edilir. İkinci cəhd rədd edilir. Storno özü ayrıca yazılışdır və onu da storno etmək olar.
+- **Verdiyiniz tarixlə** yeni yazılış yaranır: eyni hesablar və məbləğlər, debet və kredit yerləri dəyişmiş. Təsvir: Azərbaycanda `Storno: {köhnə mətn}`, digər ölkələrdə `Reversal: {köhnə mətn}` (ən çoxu 200 simvol). Köhnə mətn yalnız daxili identifikator idisə (köhnə ödəniş yazılışı və ya köhnə əks yazılış), mətn sadəcə `Storno` / `Reversal` olur. İlkin yazılış qalır.
+- Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
 - Server tarixi ilkin yazılışın tarixi ilə tutuşdurmur.
 - **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi keçirilmiş, ödəniş qeydə alınmış qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
-- Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər biri ayrıca storno edilir.
+- Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər birinə ayrıca əks yazılış edilir.
 
 ## Yazılış yaratmayanlar
 
-- **İnventarizasiya.** Keçirilməsi anbar qalığını dəyişir, **yazılış yaratmır**. Bundan sonra 205 hesabı anbarın dəyərindən fərqlənir.
 - **Anbarlar arası yerdəyişmə.** Yazılış yoxdur.
 - **Müştəri sifarişləri** və keçirilməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
@@ -108,4 +125,4 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 
 ## Tərtibatçılar üçün
 
-Qaydalar: `src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs`. Storno: `Domain/JournalEntry.cs`, `Endpoints/LedgerEndpoints.cs`. Anbar hərəkəti növləri: `src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockPostingService.cs`.
+Qaydalar: `src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs`. Əks yazılış: `Domain/JournalEntry.cs`, `Endpoints/LedgerEndpoints.cs`. Anbar hərəkəti növləri: `src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockPostingService.cs`.

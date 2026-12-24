@@ -14,6 +14,7 @@ export type View =
   | 'orders'
   | 'payments'
   | 'movements'
+  | 'stockLookup'
   | 'goodsReceipt'
   | 'goodsIssue'
   | 'goodsTransfer'
@@ -24,6 +25,7 @@ export type View =
   | 'priceLists'
   | 'studio'
   | 'audit'
+  | 'employees'
   | 'members'
   | 'accounts'
   | 'settings'
@@ -62,6 +64,11 @@ export type NavItem = {
   requiresAll?: readonly string[]
   /** The item needs no permission. */
   open?: true
+  /**
+   * The screen the same item opens for a member who does not see it by the rule above but holds every one of these
+   * permissions: one menu word, a screen that fits what the member may read.
+   */
+  otherwise?: { dest: Destination; requiresAll: readonly string[] }
 }
 
 export type NavGroup = {
@@ -83,6 +90,17 @@ const salesReport: Destination = { view: 'reports', tab: 'sales' }
 const stockReport: Destination = { view: 'reports', tab: 'stock' }
 const receivablesReport: Destination = { view: 'reports', tab: 'receivables' }
 const warehouses: Destination = { view: 'warehouses' }
+
+/** Without the stock report, a member who reads stock and the catalog looks a product's quantities up (GH #893). */
+const stockLookup: NonNullable<NavItem['otherwise']> = {
+  dest: { view: 'stockLookup' },
+  requiresAll: ['inventory.read', 'catalog.read'],
+}
+
+/** "Stock balances" under Sales and Warehouse; the Reports section keeps the report alone. */
+function stockItem(id: string): NavItem {
+  return { ...item(id, 'nav.item.stockBalances', stockReport, 'reporting.stock'), otherwise: stockLookup }
+}
 
 /** A live item a member needs every one of `permissions` for (the form posts and also reads a list). */
 function itemAll(id: string, label: MessageKey, dest: Destination, ...permissions: readonly string[]): NavItem {
@@ -130,7 +148,7 @@ export const SECTIONS: readonly Section[] = [
         items: [
           item('sales.analysis', 'nav.item.salesAnalysis', salesReport, 'reporting.sales'),
           item('sales.receivables', 'nav.item.receivables', receivablesReport, 'reporting.receivables'),
-          item('sales.stock', 'nav.item.stockBalances', stockReport, 'reporting.stock'),
+          stockItem('sales.stock'),
         ],
       },
     ],
@@ -190,7 +208,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'warehouse.reports',
         label: 'nav.section.reports',
         items: [
-          item('warehouse.stock', 'nav.item.stockBalances', stockReport, 'reporting.stock'),
+          stockItem('warehouse.stock'),
           item('warehouse.movements', 'nav.item.stockMovements', { view: 'movements' }, 'inventory.read'),
         ],
       },
@@ -266,6 +284,7 @@ export const SECTIONS: readonly Section[] = [
           item('settings.company', 'nav.item.company', { view: 'settings', settingsTab: 'company' }, 'identity.company.manage'),
           item('settings.formats', 'nav.item.formats', { view: 'settings', settingsTab: 'formats' }, 'identity.formats.manage'),
           item('settings.users', 'nav.item.usersRoles', { view: 'members' }, 'identity.members.read'),
+          item('settings.employees', 'nav.item.employees', { view: 'employees' }, 'identity.employees.manage'),
           item('settings.audit', 'nav.item.audit', { view: 'audit' }, 'audit.entries.read'),
         ],
       },
@@ -320,11 +339,17 @@ export function visibleTo(user: SessionUser | null, candidate: NavItem): boolean
  * left with no item disappears. It is presentation only (R1): a hidden item is not a control, and the host checks every call.
  */
 export function visibleNavigation(user: SessionUser | null): readonly Section[] {
-  const shown = (candidate: NavItem) => candidate.dest !== undefined && (!menuFollowsPermissions() || visibleTo(user, candidate))
+  const shown = (candidate: NavItem): NavItem[] => {
+    if (candidate.dest === undefined) return []
+    if (!menuFollowsPermissions() || visibleTo(user, candidate)) return [candidate]
+    const { otherwise, ...rest } = candidate
+    if (!otherwise?.requiresAll.every((permission) => can(user, permission))) return []
+    return [{ ...rest, dest: otherwise.dest, requires: undefined, requiresAll: otherwise.requiresAll }]
+  }
   return SECTIONS.map((section) => ({
     ...section,
     groups: section.groups
-      .map((group) => ({ ...group, items: group.items.filter(shown) }))
+      .map((group) => ({ ...group, items: group.items.flatMap(shown) }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0)
 }

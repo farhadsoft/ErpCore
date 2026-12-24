@@ -25,7 +25,7 @@ One page for a new shop owner: from sign-up to the first posted invoice, the pay
 
 > **The app does not help yet:** after the first sign-in it opens in the language you have just picked at the foot of the account pages (same browser, within a day); if you picked none, in your browser's language (Azerbaijani or English, otherwise English). For Azerbaijani, press **AZ** at the top right.
 
-If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-hosting.md): the server needs a mail server.
+If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-hosting.md): the server needs a mail server. Before you enter real data, read [this page](before-real-data.md).
 
 ## 2. Company data
 
@@ -59,14 +59,12 @@ If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-
 
    ![Product](../img/first-day/06-product.png)
 
-4. To store the selling price, create a price list first: open **Sales > Price lists** and press **Create the standard price lists**. It creates **Satış** (the default) and **Topdan**.
-5. Open the product again. In the **Prices** block press **Add price**, type the price without VAT and press **Save**. Details: [set prices](set-prices.md).
+4. To store the selling price, open the saved product and in the **Prices** block press **Add price**.
+5. Choose the price list **Satış**, type the price without VAT and press **Save**. The lists **Maya** (cost), **Satış** and **Topdan** are there from the start. Details: [set prices](set-prices.md).
 
 > **The app does not help yet:** a sale does not take the price from the list. You type the price on the invoice too (step 8).
 
 ## 6. Opening stock: goods receipt
-
-**Before this step: do not add any account in the chart of accounts.** See [the warning below](#before-the-first-posting-do-not-add-accounts).
 
 1. Open **Warehouse > Goods receipt** and press **Create**. An empty receipt opens.
 2. Choose the **Warehouse**: type part of its name and click it in the list.
@@ -82,7 +80,7 @@ If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-
 
 The receipt has no draft. After posting it cannot be changed.
 
-> **The app does not help yet:** there is no opening-balance document. A goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. No screen clears it, because purchase invoices and supplier payments are not built. A stock count changes stock but writes nothing to the accounts. Tell your accountant before you enter real opening stock.
+> **The app does not help yet:** there is no opening-balance document. A goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. No screen clears it, because purchase invoices and supplier payments are not built. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
 
 ## 7. Customer
 
@@ -129,11 +127,7 @@ The receipt has no draft. After posting it cannot be changed.
 1. Open **Reports > Posting failures**. It should be empty. There is no retry screen for an entry listed there.
 2. Open **Reports > Trial balance** and press **Generate**. **Debit** and **Credit** totals must be equal. In this example both are 364.50.
 
-> **The app does not help yet:** the account names in the reports are in English, also in the Azerbaijani interface.
-
-## Before the first posting: do not add accounts
-
-A new company has an empty chart of accounts. The standard chart for your country is loaded by the first posting (step 6). If you add an account before that, the standard chart is not loaded and journal entries are not made. This is a known bug. See [chart of accounts](chart-of-accounts.md).
+The account names are those of the [chart of accounts](chart-of-accounts.md): for a company in Azerbaijan they are in Azerbaijani, also in the English interface.
 
 ## More
 

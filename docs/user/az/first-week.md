@@ -1,0 +1,147 @@
+# Mağazanın ilk həftəsi: 8–14 fevral
+
+Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış, ödəniş, qaytarma, say. Hər addım 23 dekabr 2026-da `main` (71eedd15f) üzərində sınaq stendində yoxlanıb. Şəkillər Azərbaycan dilindədir, Administrator kimi çəkilib. Bütün adlar və rəqəmlər uydurulub.
+
+> **Qaralama.** Azərbaycanca mətni ana dili daşıyıcısı yoxlamayıb. Şəkillərdəki 23.12.2026 tarixi onların çəkildiyi gündür.
+
+**Sınaq şirkətində işləyin, həqiqi şirkətdə yox.** Bu səhifə heç nəyin qanuna uyğunluğunu vəd etmir: vergi və uçot qaydalarına görə məsuliyyət şirkətin özündədir, sualınız varsa mühasibinizdən soruşun.
+
+**Bu səhifənin sonunda:** hələ ekranı olmayan günlər.
+
+## 8 fevral, bazar ertəsi: hazırlıq və mədaxil
+
+### Bazar ertəsindən əvvəl (bir dəfə)
+
+1. **Tənzimləmələr > Şirkət**, **Vergi**: **ƏDV-yə cəlb olunmayan** əsasdır. **Şirkət** bölməsində **VÖEN**-i yazın və yadda saxlayın. VÖEN olmadan satış keçirilmir.
+
+   ![1-ci addım](../img/first-week/0208-01-vergi.png)
+
+   ![1-ci addım](../img/first-week/0208-02-sirket-voen.png)
+
+2. **Anbar > Anbarlar**: **Mağaza 1** və **Mağaza 2** yaradın. **Kod** mütləqdir (M1, M2).
+
+   ![2-ci addım](../img/first-week/0208-03-anbar.png)
+
+   ![2-ci addım](../img/first-week/0208-04-anbarlar.png)
+
+3. **Satış > Qiymət siyahıları**: **Standart qiymət siyahılarını yarat**.
+
+   ![3-ci addım](../img/first-week/0208-05-qiymet-siyahilari.png)
+
+4. **Anbar > Məhsullar**: məhsulu yaradıb yadda saxlayın, sonra **Qiymət əlavə et**, **Satış** siyahısı. Çay 250 q = 10, Qəhvə 200 q = 15, Şəkər 1 kq = 8.
+
+   ![4-ci addım](../img/first-week/0208-06-mehsul.png)
+
+   ![4-ci addım](../img/first-week/0208-07-qiymet.png)
+
+5. **Alış > Təchizatçılar**: Nümunə Təchizatçı MMC. **Ölkə** mütləqdir.
+
+   ![5-ci addım](../img/first-week/0208-08-techizatci.png)
+
+6. **Satış > Müştərilər**: Pərakəndə alıcı. **Ölkə** mütləqdir.
+
+   ![6-ci addım](../img/first-week/0208-09-alici.png)
+
+7. **Tənzimləmələr > İstifadəçilər və rollar**: satıcını **Satış** rolu ilə dəvət edin. Satıcı dəvəti qəbul etməlidir. Satıcının **Satış** rolu ödəniş qəbzi və qaytarma yarada bilmir; bunları Administrator edir.
+
+   ![7-ci addım](../img/first-week/0208-10-devet.png)
+
+### 8 fevral: mədaxil
+
+1. **Anbar > Mədaxil > Yarat**. **Anbar**: Mağaza 1. Sətirlər (miqdar × maya dəyəri): Çay 20 × 6, Qəhvə 10 × 9, Şəkər 20 × 5. Məhsulu siyahıdan seçin.
+
+   ![1-ci addım](../img/first-week/0208-11-medaxil.png)
+
+2. **Qəsdən səhv:** Çayın miqdarını 0 edin, **Keçir və bağla**. Sənəd keçirilmir.
+
+   ![2-ci addım](../img/first-week/0208-12-medaxil-sehv.png)
+
+3. Miqdarı 20 edin, **Keçir və bağla**. Pəncərədə **Cəmi maya dəyəri** 310,00 ₼ olmalıdır. **Bəli**. Sənəd MD nömrəsi alır.
+
+   ![3-ci addım](../img/first-week/0208-13-medaxil-tesdiq.png)
+
+   ![3-ci addım](../img/first-week/0208-14-medaxil-kecirildi.png)
+
+4. **Anbar > Anbar qalıqları**, **Yarat**. Mağaza 1: Çay 20, Qəhvə 10, Şəkər 20.
+
+   ![4-ci addım](../img/first-week/0208-15-qaliqlar.png)
+
+## 9 fevral, çərşənbə axşamı: satış
+
+1. **Satış > Satış sənədləri > Yarat**. Pərakəndə alıcı, Mağaza 1. Çay 4 × 10, Qəhvə 2 × 15. **Qiymət**-i əllə yazın. Cəmi 70.
+
+   ![1-ci addım](../img/first-week/0209-01-satis.png)
+
+2. **Keçir**, **Bəli**. Sonra **Əsasında yarat > Ödəniş qəbzi**. **Üsul**: **Nağd** seçin (əvvəlcədən **Bank** durur). **Məbləğ** 70. **Yadda saxla**.
+
+   ![2-ci addım](../img/first-week/0209-02-odenis.png)
+
+   ![2-ci addım](../img/first-week/0209-03-odenis-alindi.png)
+
+Qalıqlar düz gəlsin deyə ikinci satışı da keçirin: Şəkər 5 × 8 (şəkli yoxdur). Kartla ödəniş hələ proqramda yoxdur, ona görə onu ödənişsiz qoyun.
+
+3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15, **Keçir**, **Bəli**. Anbarda 8 ədəd var, sənəd keçirilmir.
+
+   ![3-ci addım](../img/first-week/0209-04-anbarda-catmir.png)
+
+4. Sənədi bağlayın (qaralama kimi qalır). **Anbar qalıqları**: Çay 16, Qəhvə 8, Şəkər 15.
+
+   ![4-ci addım](../img/first-week/0209-05-qaliqlar.png)
+
+## 10 fevral, çərşənbə: satış və qaytarma
+
+1. Satış: Çay 2 × 10, keçirin, ödəniş **Nağd** 20. Sənədin altında **Tam ödənilib** yazılır.
+
+   ![1-ci addım](../img/first-week/0210-01-tam-odenilib.png)
+
+2. 9 fevralın 70 manatlıq qaiməsini açın: **Əsasında yarat > Qaytarma (kredit qaiməsi)**. Çay, **Qaytarılan miqdar** 1. **Yadda saxla**, **Keçir**, **Bəli**. Qaytarma KOR nömrəsi alır.
+
+   ![2-ci addım](../img/first-week/0210-02-qaytarma.png)
+
+   ![2-ci addım](../img/first-week/0210-03-kredit-qaimesi.png)
+
+3. 70 manatlıq qaimədə **Alıcıya qaytarılmalı: 10,00 ₼** görünür.
+
+   ![3-ci addım](../img/first-week/0210-04-qaytarilmali.png)
+
+4. **Anbar qalıqları**: Çay 15.
+
+   ![4-ci addım](../img/first-week/0210-05-qaliqlar.png)
+
+Pulun alıcıya qaytarılması və günün yekunu hələ proqramda yoxdur.
+
+## 13 fevral, şənbə: son satış və say
+
+1. Satış: Qəhvə 1 × 15, keçirin, ödəniş **Nağd** 15. **Tam ödənilib**.
+
+   ![1-ci addım](../img/first-week/0213-01-satis.png)
+
+2. **Anbar > İnventarizasiya > Yarat**, Mağaza 1. **Faktiki miqdar**: Çay 15, Qəhvə 7, Şəkər 14. **Qəsdən səhv:** Şəkərə -1 yazın, **Keçir**. Sənəd keçirilmir.
+
+   ![2-ci addım](../img/first-week/0213-02-say-sehv.png)
+
+3. 14 yazın, **Keçir**, **Bəli**. Şəkər: **Uçot üzrə** 15, **Fərq** −1. Çay və Qəhvə: **Fərq** 0.
+
+   ![3-ci addım](../img/first-week/0213-03-say.png)
+
+4. **Anbar qalıqları**: Şəkər 14. Ekranda qeyd çıxır: jurnal bu fərqi hələ yazmır, mühasibə bildirin.
+
+   ![4-ci addım](../img/first-week/0213-04-qaliqlar.png)
+
+Günün yekunu və kassa ekranları hələ proqramda yoxdur.
+
+## Hələ ekranı olmayan günlər
+
+23 dekabr 2026-da `main`-də bu günlərin addımları yoxdur, ona görə sınaqda onları keçin:
+
+- **11 fevral, təchizatçıya ödəniş:** **Kimə borcluyuq** və təchizatçıya ödəniş ekranları.
+- **12 fevral, xərc:** **Pul vəsaitləri** (xərc, kassa) və **Günün yekunu** ekranları.
+- **14 fevral, hesabatlar:** **Məhsul üzrə satış**, **Məhsul üzrə gəlir**, **Seçilmiş qiymətlə qalıq**.
+- Kartla ödəniş və pulun alıcıya qaytarılması da hələ yoxdur.
+
+Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-on-screen.md).
+
+## Bilmək vacibdir
+
+- Şəkillər Administrator ekranlarıdır.
+- Əllə daxil edilən satış sənədində qiymət siyahısından qiymət dolmur: sətirdə **Qiymət**-i əllə yazın ([Qiymətlərin təyin edilməsi](set-prices.md)).

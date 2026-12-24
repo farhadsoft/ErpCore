@@ -2,19 +2,19 @@
 
 ## Məqsəd
 
-Başqa bir şirkətdən gələn dəvəti qəbul etmək: ya ilk şifrənizi quraraq (yeni istifadəçi), ya da mövcud hesabınızla daxil olub qəbul edərək. Şəkillərdə "Az Demo Trading MMC" şirkətinə dəvət olunan uydurma `colleague@az-demo.example.com` (Sales rolu) və həmin şirkətə dəvət olunan `admin@demo.example.com` görünür.
+Başqa bir şirkətdən gələn dəvəti qəbul etmək: ya ilk şifrənizi quraraq (yeni istifadəçi), ya da mövcud hesabınızla daxil olub qəbul edərək. Şəkillərdə "Az Demo Trading MMC" şirkətinə dəvət olunan uydurma `colleague@az-demo.example.com` (Satış rolu) və həmin şirkətə dəvət olunan `admin@demo.example.com` görünür.
 
 **Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
-**Dəvət göndərmək:** bunu Admin **Tənzimləmələr > İstifadəçilər və rollar** ekranında edir: e-poçt ünvanını yazın, rolları işarələyin və **Dəvət et** düyməsini (və ya Ctrl+Enter) sıxın. Siyahını yuxarıda statusa görə süzmək və ya e-poçt üzrə axtarmaq olar. Siyahıda gözləyən hər dəvətin bitmə vaxtı (brauzerinizin saat qurşağında) və vaxtının bitib-bitmədiyi görünür. **Yenidən göndər** yeni bitmə vaxtı olan yeni keçid göndərir, əvvəlki keçid işləməz olur; **Ləğv et** təsdiqdən sonra dəvəti geri götürür. Gözləyən dəvəti olan ünvana təkrar dəvət rədd edilir və onun üçün **Yenidən göndər** düyməsi göstərilir. Göndərmə məhduddur: susmaya görə bir şirkət 24 saatda 50 ünvana məktub göndərə bilər, eyni ünvana isə 60 dəqiqədə bir dəfə (**Yenidən göndər** də daxil). Limit aşıldıqda sorğu rədd edilir (`429`, `identity.invitation_rate_limited`) və heç nə göndərilmir. Hər iki rəqəmi serverin operatoru dəyişə bilər. Dəvət məktubunun özü Azərbaycan dilindədir, bitmə vaxtı Bakı vaxtı ilə yazılır.
+**Dəvət göndərmək:** bunu Administrator **Tənzimləmələr > İstifadəçilər və rollar** ekranında edir: e-poçt ünvanını yazın, rolları işarələyin və **Dəvət et** düyməsini (və ya Ctrl+Enter) sıxın. Siyahını yuxarıda statusa görə süzmək və ya e-poçt üzrə axtarmaq olar. Siyahıda gözləyən hər dəvətin bitmə vaxtı (brauzerinizin saat qurşağında) və vaxtının bitib-bitmədiyi görünür. **Yenidən göndər** yeni bitmə vaxtı olan yeni keçid göndərir, əvvəlki keçid işləməz olur; **Ləğv et** təsdiqdən sonra dəvəti geri götürür. Gözləyən dəvəti olan ünvana təkrar dəvət rədd edilir və onun üçün **Yenidən göndər** düyməsi göstərilir. Göndərmə məhduddur: susmaya görə bir şirkət 24 saatda 50 ünvana məktub göndərə bilər, eyni ünvana isə 60 dəqiqədə bir dəfə (**Yenidən göndər** də daxil). Limit aşıldıqda sorğu rədd edilir (`429`, `identity.invitation_rate_limited`) və heç nə göndərilmir. Hər iki rəqəmi serverin operatoru dəyişə bilər. Dəvət məktubunun özü Azərbaycan dilindədir, bitmə vaxtı Bakı vaxtı ilə yazılır.
 
-**Üzvün rolları və girişi:** Admin həmin ekranda aktiv üzvün sətrində **Rolları dəyiş** düyməsini (və ya F2) sıxır, rolları işarələyir və **Yadda saxla** düyməsini sıxır; yeni siyahı köhnəni əvəz edir. Admin yalnız icazələri özündə də olan rolları verə bilər. **Rolları dəyiş** pəncərəsində qalan rollar söndürülmüş görünür, səbəbi ilə: "Bu rolu vermək üçün sizin icazəniz çatmır."; üzvdə belə rol artıq varsa, onun işarəsini götürmək olar. **Deaktiv et** təsdiqdən sonra üzvün şirkətə girişini bağlayır; deaktiv edilmiş üzvü yenidən aktiv etmək hələ mümkün deyil. Öz sətrinizdə bu düymələr görünmür və şirkətdə həmişə ən azı bir aktiv administrator qalır.
+**Üzvün rolları və girişi:** Administrator həmin ekranda aktiv üzvün sətrində **Rolları dəyiş** düyməsini (və ya F2) sıxır, rolları işarələyir və **Yadda saxla** düyməsini sıxır; yeni siyahı köhnəni əvəz edir. Administrator yalnız icazələri özündə də olan rolları verə bilər. **Rolları dəyiş** pəncərəsində qalan rollar söndürülmüş görünür, səbəbi ilə: "Bu rolu vermək üçün sizin icazəniz çatmır."; üzvdə belə rol artıq varsa, onun işarəsini götürmək olar. **Deaktiv et** təsdiqdən sonra üzvün şirkətə girişini bağlayır; deaktiv edilmiş üzvü yenidən aktiv etmək hələ mümkün deyil. Öz sətrinizdə bu düymələr görünmür və şirkətdə həmişə ən azı bir aktiv administrator qalır.
 
 Səhifənin qalanı dəvəti **qəbul etməkdən** bəhs edir.
 
 ## İlkin şərtlər
 
-- Şirkətin Admin-i sizi e-poçt ünvanınızla dəvət etməlidir.
+- Şirkətin Administratoru sizi e-poçt ünvanınızla dəvət etməlidir.
 - Dəvət standart olaraq **14 gün** etibarlıdır (1–30 gün arası qurula bilər).
 - Yeni istifadəçisinizsə: dəvət linki özü şifrə qurmağa və e-poçtu təsdiqləməyə imkan verir — ayrıca qeydiyyat lazım deyil.
 - Mövcud hesabınız varsa: daxil olun və `/Account/Invitations` səhifəsindən qəbul edin.
@@ -47,7 +47,7 @@ Səhifənin qalanı dəvəti **qəbul etməkdən** bəhs edir.
 
 - Yeni istifadəçi: şifrə + təsdiq + üzvlük bir addımda hazırdır, şirkətə daxil ola bilir.
 - Mövcud istifadəçi: qəbuldan və yenidən girişdən sonra şirkətlər arasında keçid edə bilir.
-- Dəvət göndərən şəxsin seçdiyi rol (məsələn Sales) qəbul edənə verilir; icazələr həmin rolun icazələridir.
+- Dəvət göndərən şəxsin seçdiyi rol (məsələn Satış) qəbul edənə verilir; icazələr həmin rolun icazələridir.
 
 ## Tez-tez rast gəlinən xətalar
 

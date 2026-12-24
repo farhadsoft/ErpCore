@@ -7,11 +7,13 @@
 ## İlkin şərtlər
 
 - Daxil olmuş sessiya ([getting-started](getting-started.md)).
-- Siyahını görmək üçün `ledger.read`, dəyişmək üçün `ledger.manage` (ilkin rollardan Admin və Accountant hər ikisinə malikdir).
+- Siyahını görmək üçün `ledger.read`, dəyişmək üçün `ledger.manage` (ilkin rollardan Administrator və Mühasib hər ikisinə malikdir).
 
 ## Hesab əlavə etmək
 
-**Şirkətin ilk postlamasından əvvəl hesab əlavə etməyin.** Şirkətdə hər hansı hesab varsa, standart plan yüklənmir və jurnal yazılışları yaranmır (GH #65). Bax: [ilk gün](first-day.md#hesabı-ilk-postlamadan-əvvəl-əlavə-etməyin).
+Şirkətinizin ölkəsinin standart planı ilk keçirmə ilə gəlir. Ondan əvvəl öz hesablarınızı əlavə edə bilərsiniz: şirkətdə jurnal yazılışı olana qədər keçirmə sizdə olmayan standart hesabları əlavə edir, sizinkilərə toxunmur. Sizin hesab yazılış rolu üçün yalnız standart kodu, standart növü və standart adı (ingiliscə və ya planın öz dilində) olduqda istifadə edilir. Əks halda keçirmə rədd edilir və rolun adı göstərilir; rolu öz hesabınıza yönəldin (`PUT /api/ledger/roles/{role}`) və təkrar cəhd edin.
+
+Azərbaycandakı şirkətdə standart hesabların adları azərbaycancadır, ekran ingiliscə olanda da. Hesabları ingiliscə yaradılmış şirkət növbəti keçirmədə azərbaycanca adları alır, bir dəfə: yalnız hələ də standart ingiliscə adı daşıyan hesab. Özünüz seçdiyiniz ad saxlanılır, sonradan yazdığınız ingiliscə ad da.
 
 1. **Tənzimləmələr > Hesablar planı** açın (**Mühasibat** qrupunda). Sütunlar: **Kod**, **Ad**, **Növ**, **Üst hesab**, **Vəziyyət**.
 2. **Yarat** basın.

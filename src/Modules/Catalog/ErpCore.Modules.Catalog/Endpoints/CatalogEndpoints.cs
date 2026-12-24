@@ -87,6 +87,15 @@ internal static class CatalogEndpoints
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Removes a barcode from a product");
 
+        group.MapGet("/barcodes", async (string? code, ICatalogService catalog, CancellationToken cancellationToken) =>
+            {
+                var result = await catalog.FindBarcodeAsync(code, cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.Read)
+            .WithSummary("Finds a product by its whole barcode")
+            .WithDescription("`code` matches exactly, letter case included; spaces at its ends are ignored. The answer is a list of one barcode or none, never a 404. An inactive or marked product is found too.");
+
         group.MapGet("/price-lists", async (ICatalogService catalog, CancellationToken cancellationToken) =>
             {
                 var result = await catalog.ListPriceListsAsync(cancellationToken);
@@ -105,7 +114,7 @@ internal static class CatalogEndpoints
                     ? Results.Created($"/api/catalog/price-lists/{result.Value.Id}", result.Value)
                     : CatalogProblems.Failure(result.Error!);
             })
-            .RequirePermission(CatalogPermissions.Write)
+            .RequirePermission(CatalogPermissions.PricesPost)
             .WithSummary("Creates a price list in the company's base currency")
             .WithDescription("A list made the default clears the previous default; there is at most one per company.");
 

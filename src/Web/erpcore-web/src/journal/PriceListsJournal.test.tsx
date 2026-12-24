@@ -7,7 +7,7 @@ import { PriceListsJournal } from './CatalogJournals'
 // A query by role walks the whole accessibility tree, which takes several times as long on a machine busy with other work.
 vi.setConfig({ testTimeout: 15_000 })
 
-const permissions = { current: ['catalog.read', 'catalog.write'] }
+const permissions = { current: ['catalog.read', 'catalog.write', 'catalog.prices.post'] }
 
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-1', permissions: permissions.current } }),
@@ -54,9 +54,7 @@ function show() {
   )
 }
 
-const STANDARD = 'Standart qiymət siyahılarını yarat'
 const rows = () => Array.from(document.querySelectorAll('tbody tr')).map((row) => row.firstElementChild?.textContent)
-const standardButton = () => screen.queryByRole('button', { name: STANDARD })
 const createButton = () => screen.queryByRole('button', { name: az['journal.action.create'] })
 
 async function openDialog() {
@@ -74,81 +72,25 @@ describe('creating price lists on screen (GH #775 PR A)', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    permissions.current = ['catalog.read', 'catalog.write', 'catalog.prices.post']
+  })
+
+  it('shows the lists as the server sends them, with no default mark and no offer to create standard ones', async () => {
+    stubServer(['Maya', 'Satış', 'Topdan'], 'Satış')
+    show()
+
+    await waitFor(() => expect(rows()).toEqual(['Maya', 'Satış', 'Topdan']))
+    expect(screen.queryByText(az['journal.default'])).toBeNull()
+    expect(screen.queryByRole('button', { name: /standart/i })).toBeNull()
+  })
+
+  it('offers no way to create a list without catalog.prices.post, though prices may be written', async () => {
     permissions.current = ['catalog.read', 'catalog.write']
-  })
-
-  it('creates exactly Satış and Topdan from the empty journal, only Satış the default', async () => {
-    const server = stubServer()
-    show()
-
-    fireEvent.click(await screen.findByRole('button', { name: STANDARD }))
-
-    await waitFor(() => expect(rows()).toEqual(['SatışƏsas', 'Topdan']))
-    expect(server.posted).toEqual([
-      { name: 'Satış', isDefault: true },
-      { name: 'Topdan', isDefault: false },
-    ])
-    expect(standardButton()).toBeNull()
-    expect(screen.queryByRole('button', { name: new RegExp(az['state.empty.create']) })).toBeNull()
-  })
-
-  it('creates nothing on a second click while the first is still running', async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    const server = stubServer()
-    server.before = () => held
-    show()
-
-    const button = await screen.findByRole('button', { name: STANDARD })
-    fireEvent.click(button)
-    fireEvent.click(button)
-    await waitFor(() => expect(server.posted).toHaveLength(1))
-    fireEvent.click(button)
-    release()
-
-    await waitFor(() => expect(rows()).toEqual(['SatışƏsas', 'Topdan']))
-    expect(server.posted).toHaveLength(2)
-  })
-
-  it('keeps the first list when the second fails, and then creates only the missing one', async () => {
-    const server = stubServer()
-    server.before = (name) => (name === 'Topdan' ? json({ title: 'Server dayandı', status: 500 }, 500) : undefined)
-    show()
-
-    fireEvent.click(await screen.findByRole('button', { name: STANDARD }))
-
-    expect((await screen.findByRole('alert')).textContent).toContain(az['problem.generic'])
-    await waitFor(() => expect(rows()).toEqual(['SatışƏsas']))
-    expect(screen.getByText('Yaradılacaq: Topdan')).not.toBeNull()
-
-    server.before = () => undefined
-    server.posted.length = 0
-    fireEvent.click(await screen.findByRole('button', { name: STANDARD }))
-
-    await waitFor(() => expect(rows()).toEqual(['SatışƏsas', 'Topdan']))
-    expect(server.posted).toEqual([{ name: 'Topdan', isDefault: false }])
-    expect(screen.queryByRole('alert')).toBeNull()
-  })
-
-  it.each([
-    ['both standard lists exist', ['Satış', 'Topdan']],
-    ['the company has a list of its own', ['Pərakəndə']],
-  ])('does not offer the standard lists when %s', async (_why, names) => {
-    stubServer(names)
-    show()
-
-    await waitFor(() => expect(rows()).toHaveLength(names.length))
-    expect(standardButton()).toBeNull()
-  })
-
-  it('offers no way to create a list without catalog.write', async () => {
-    permissions.current = ['catalog.read']
     stubServer()
     show()
 
     expect(await screen.findByText(az['journal.empty.rows'])).not.toBeNull()
     expect(createButton()).toBeNull()
-    expect(standardButton()).toBeNull()
     expect(screen.queryByRole('button', { name: new RegExp(az['state.empty.create']) })).toBeNull()
   })
 
@@ -164,12 +106,12 @@ describe('creating price lists on screen (GH #775 PR A)', () => {
     fireEvent.change(form.name, { target: { value: '  Aksiya  ' } })
     fireEvent.click(form.save)
 
-    await waitFor(() => expect(rows()).toEqual(['SatışƏsas', 'Topdan', 'Aksiya']))
+    await waitFor(() => expect(rows()).toEqual(['Satış', 'Topdan', 'Aksiya']))
     expect(server.posted).toEqual([{ name: 'Aksiya', isDefault: false }])
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('moves the default mark to a new list that takes it', async () => {
+  it('sends the default mark of a new list that takes it', async () => {
     const server = stubServer(['Satış', 'Topdan'])
     show()
 
@@ -178,14 +120,14 @@ describe('creating price lists on screen (GH #775 PR A)', () => {
     fireEvent.click(form.isDefault)
     fireEvent.click(form.save)
 
-    await waitFor(() => expect(rows()).toEqual(['Satış', 'Topdan', 'AksiyaƏsas']))
+    await waitFor(() => expect(rows()).toEqual(['Satış', 'Topdan', 'Aksiya']))
     expect(server.posted).toEqual([{ name: 'Aksiya', isDefault: true }])
   })
 
   it('makes the first list the default, with the box ticked and locked', async () => {
     const server = stubServer()
     show()
-    await screen.findByRole('button', { name: STANDARD })
+    await screen.findByText(az['journal.empty.rows'])
 
     const form = await openDialog()
     expect(form.isDefault.checked).toBe(true)
@@ -194,7 +136,7 @@ describe('creating price lists on screen (GH #775 PR A)', () => {
     fireEvent.change(form.name, { target: { value: 'Pərakəndə' } })
     fireEvent.click(form.save)
 
-    await waitFor(() => expect(rows()).toEqual(['PərakəndəƏsas']))
+    await waitFor(() => expect(rows()).toEqual(['Pərakəndə']))
     expect(server.posted).toEqual([{ name: 'Pərakəndə', isDefault: true }])
   })
 

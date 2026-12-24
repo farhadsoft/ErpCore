@@ -109,6 +109,14 @@
         "de": "Erlöse 19 % USt"
       },
       "type": "revenue"
+    },
+    {
+      "code": "2700",
+      "name": {
+        "en": "Other operating income",
+        "de": "Sonstige betriebliche Erträge"
+      },
+      "type": "revenue"
     }
   ],
   "status": "draft – needs accountant review",
@@ -129,6 +137,8 @@
     "inventory": "3980",
     "grni": "1610",
     "cash": "1000",
-    "bank": "1200"
+    "bank": "1200",
+    "stock_count_gain": "2700",
+    "stock_count_loss": "4900"
   }
 }

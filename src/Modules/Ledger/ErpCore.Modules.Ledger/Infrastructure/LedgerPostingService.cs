@@ -27,6 +27,7 @@ internal sealed partial class LedgerPostingService(
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
+    ISalesInvoiceQuery invoices,
     ChartProvisioner charts,
     IDbContextOutbox<LedgerDbContext> outbox,
     ILogger<LedgerPostingService> logger) : ILedgerPosting
@@ -41,9 +42,51 @@ internal sealed partial class LedgerPostingService(
         PostAsync(message, PostingRules.InventoryMovement, message.MovementId, PostingRules.For, cancellationToken);
 
     Task<Result> ILedgerPosting.PostAsync(PaymentRecorded message, CancellationToken cancellationToken) =>
-        PostAsync(message, PostingRules.Payment, message.PaymentId, PostingRules.For, cancellationToken);
+        PostPaymentAsync(message, cancellationToken);
+
+    /// <summary>
+    /// A payment's text names its invoice, which only the sales module knows: it is read first, on its own connection, and a number
+    /// that cannot be found (another company's id, a draft) leaves the text without one. A retry of a failed payment posts the same way.
+    /// </summary>
+    public async Task<Result> PostPaymentAsync(PaymentRecorded message, CancellationToken cancellationToken)
+    {
+        var invoice = await invoices.GetAsync(message.InvoiceId, cancellationToken);
+        return await PostAsync(
+            message,
+            PostingRules.Payment,
+            message.PaymentId,
+            (posted, chart, currency) => PostingRules.For(posted, chart, currency, invoice?.Number),
+            cancellationToken);
+    }
 
     public async Task<Result> PostAsync<TEvent>(
+        TEvent message,
+        string sourceType,
+        Guid sourceEventId,
+        Func<TEvent, Chart, Currency, Result<JournalPosting>> build,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await PostOnceAsync(message, sourceType, sourceEventId, build, cancellationToken);
+        }
+        catch (DbUpdateException exception) when (ChartRowTaken(exception))
+        {
+            // A writer that does not take the company lock added an account or a role while the chart was being merged. The
+            // transaction is rolled back, so the whole posting is done once more and reads what that writer left. Only the rows the
+            // merge added are forgotten: a retry by hand is tracking its posting failure in this same context.
+            foreach (var row in db.ChangeTracker.Entries()
+                .Where(row => row.State == EntityState.Added && row.Entity is Account or AccountRole)
+                .ToList())
+            {
+                row.State = EntityState.Detached;
+            }
+
+            return await PostOnceAsync(message, sourceType, sourceEventId, build, cancellationToken);
+        }
+    }
+
+    private async Task<Result> PostOnceAsync<TEvent>(
         TEvent message,
         string sourceType,
         Guid sourceEventId,
@@ -89,7 +132,7 @@ internal sealed partial class LedgerPostingService(
 
             if (posting.Value.IsEmpty)
             {
-                // Nothing to post (a zero invoice, a transfer): no entry, and nothing to record either.
+                // Nothing to post (a zero invoice, a transfer, a count line that cost nothing): no entry, and nothing to record either.
                 await transaction.CommitAsync(cancellationToken);
                 return Result.Success();
             }
@@ -183,5 +226,12 @@ internal sealed partial class LedgerPostingService(
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: "ux_journal_entries_source",
+        };
+
+    private static bool ChartRowTaken(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "ux_accounts_tenant_code" or "ux_account_roles_tenant_role",
         };
 }

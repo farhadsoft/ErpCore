@@ -8,29 +8,31 @@ The Azerbaijani chart is a simplified placeholder, marked "draft – needs accou
 
 ## Before the first document
 
-- The chart is loaded at the company's first posting, by the company's country. **Do not add an account before that** ([chart of accounts](chart-of-accounts.md), GH #65).
-- Account names are stored in English, so the screens show the English names below.
+- The chart is loaded at the company's first posting, by the company's country. Accounts you added before are kept ([chart of accounts](chart-of-accounts.md#add-an-account)).
+- The account names are stored in Azerbaijani, as in the Ministry of Finance rules Q-15 of 09.12.2019, so every screen shows them in Azerbaijani. A company that got English names is renamed once, at its next posting; until it posts again it keeps them.
 - An entry is written in the company's base currency. A document in another currency is refused.
 - The entry is written shortly after the document, not in the same step. A refused entry is listed under **Reports > Posting failures**. The document stays posted. After the cause is fixed, retry is API only: `POST /api/ledger/posting-failures/{id}/retry`.
 
 ## Accounts
 
-| Posting role | Account | Name on screen | Name in the Azerbaijani chart |
+| Posting role | Account | Name on screen | In English |
 |---|---|---|---|
-| `receivables` | 211 | Settlements with customers | Alıcılar və sifarişçilərin qısamüddətli debitor borcları |
-| `revenue_goods`, `revenue_services` | 601 | Sales revenue | Satış |
-| `vat_output` | 521 | Tax liabilities | Vergi öhdəlikləri |
-| `cogs` | 701 | Cost of sales | Satışın maya dəyəri |
-| `inventory` | 205 | Goods | Mallar |
-| `grni` (goods received, not invoiced) | 531 | Short-term payables to suppliers and contractors | Malsatan və podratçılara qısamüddətli kreditor borcları |
-| `cash` | 221 | Cash | Kassa |
-| `bank` | 223 | Bank settlement accounts | Bank hesablaşma hesabları |
+| `receivables` | 211 | Alıcılar və sifarişçilərin qısamüddətli debitor borcları | Settlements with customers |
+| `revenue_goods`, `revenue_services` | 601 | Satış | Sales revenue |
+| `vat_output` | 521 | Vergi öhdəlikləri | Tax liabilities |
+| `cogs` | 701 | Satışın maya dəyəri üzrə xərclər | Cost of sales |
+| `inventory` | 205 | Mallar | Goods |
+| `stock_count_gain` | 611 | Sair əməliyyat gəlirləri | Other operating income |
+| `stock_count_loss` | 731 | Sair əməliyyat xərcləri | Other operating expenses |
+| `grni` (goods received, not invoiced) | 531 | Malsatan və podratçılara qısamüddətli kreditor borcları | Short-term payables to suppliers and contractors |
+| `cash` | 221 | Kassa | Cash |
+| `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 
 A company can point a role at another account (`PUT /api/ledger/roles/{role}`, permission `ledger.manage`). Entries already written do not change.
 
 ## Sales invoice
 
-Date: the **issue date** of the invoice. Description: `Sales invoice {number}`.
+Date: the **issue date** of the invoice. Description (new entries): `Satış qaiməsi {number}` for a company in Azerbaijan, `Sales invoice {number}` in other countries. Entries posted before keep the text they have.
 
 | Debit | Credit | Amount |
 |---|---|---|
@@ -46,7 +48,7 @@ Example (invented figures): 10 units at 100 AZN plus 18% VAT, average cost 60 AZ
 
 ## Sales credit note
 
-Date: the **issue date** of the credit note. Description: `Sales credit note {number}`. The invoice's entry with the sides swapped, for the credited amounts only.
+Date: the **issue date** of the credit note. Description: `Kredit qaiməsi {number}` (Azerbaijan), `Sales credit note {number}` (other countries). The invoice's entry with the sides swapped, for the credited amounts only.
 
 | Debit | Credit | Amount |
 |---|---|---|
@@ -60,7 +62,7 @@ A price-change credit note moves no stock, so it has no 205 and 701 lines.
 
 ## Payment
 
-Date: the **payment date**. Description: `Payment {internal payment id}`.
+Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (nağd)` or `(bank)` in Azerbaijan, `Payment, invoice {invoice number} (cash)` or `(bank)` elsewhere. If the invoice number cannot be read, the text is `Ödəniş (nağd)` / `Payment (cash)` without it. The payment's internal id is no longer written.
 
 | Method | Debit | Credit | Amount |
 |---|---|---|---|
@@ -71,7 +73,7 @@ A payment is recorded against one posted sales invoice and cannot exceed what is
 
 ## Manual stock receipt and goods issue
 
-These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: the day you press **Post**, by your company's time zone. You cannot choose it. Description: `Stock receipt` or `Stock issue`, one entry per line.
+These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: the day you press **Post**, by your company's time zone. You cannot choose it. Description: `Mal mədaxili` or `Mal məxarici` in Azerbaijan, `Stock receipt` or `Stock issue` elsewhere; one entry per line.
 
 | Document | Debit | Credit | Amount |
 |---|---|---|---|
@@ -82,10 +84,26 @@ A movement with zero cost writes no entry. A receipt records no input VAT and na
 
 The stock movements made by a sales invoice or credit note write no entry of their own: their cost is already in that document's entry.
 
+## Stock count
+
+**Warehouse > Stocktaking**, when a count is posted. One entry for each line with a difference. Date: the count's posting day, by your company's time zone. Description: `İnventarizasiya: artıq` or `İnventarizasiya: əskik` in Azerbaijan, `Stock count surplus` or `Stock count shortage` elsewhere.
+
+| Difference | Debit | Credit | Amount |
+|---|---|---|---|
+| Surplus (the stock value goes up) | 205 | 611 | The value of the difference |
+| Shortage (the stock value goes down) | 731 | 205 | The value of the difference |
+
+- The side follows the change of the stock **value**. With negative stock allowed, a count can lower the quantity and raise the value.
+- A line that cost 0 writes no entry.
+- Do not use a count to enter opening stock: the surplus is booked as income.
+- Counts posted before this was added are never booked.
+- A company that already had a chart of accounts does not get the two new accounts. Until an administrator adds them and sets the two roles, each count line is listed under **Reports > Posting failures** ([the steps](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). The same list shows a count that was refused for another reason.
+- A count posted after the update that stays in the "not in the journal" figure, with nothing in that list, is for the administrator: the server log has the cause.
+
 ## Reversal
 
 - API only: `POST /api/ledger/entries/{id}/reverse` with `{ "date": "yyyy-MM-dd" }`, permission `ledger.manage`.
-- It writes a new entry on **the date you give**, with the same accounts and amounts and debit and credit swapped. Description: `Reversal of entry {id}`. The original entry stays.
+- It writes a new entry on **the date you give**, with the same accounts and amounts and debit and credit swapped. Description: `Storno: {old text}` in Azerbaijan, `Reversal: {old text}` elsewhere (at most 200 characters). When the old text was only an internal id (an older payment entry, or an older reversal), the text is just `Storno` / `Reversal`. The original entry stays.
 - One entry is reversed once. A second try is refused. The reversal is an entry of its own and can itself be reversed.
 - The server does not check the date against the original entry.
 - **Only the journal changes.** The invoice or credit note stays posted, the payment stays recorded, stock does not move, and the amount the invoice owes does not change.
@@ -93,7 +111,6 @@ The stock movements made by a sales invoice or credit note write no entry of the
 
 ## What does not post
 
-- **Stock counts.** Posting a count changes stock and writes **no** entry. Account 205 then differs from the stock value.
 - **Warehouse transfers.** No entry.
 - **Sales orders** and unposted drafts.
 - **Purchases:** purchase documents, supplier orders, supplier returns, supplier payments and input VAT are not built.

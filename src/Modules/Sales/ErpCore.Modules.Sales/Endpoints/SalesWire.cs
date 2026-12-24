@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.SharedKernel;
 
@@ -133,7 +135,9 @@ internal static class SalesWire
             invoice.MarkedForDeletion,
             invoice.CreditKind,
             invoice.Comment,
-            invoice.CreatedBy);
+            invoice.CreatedBy,
+            invoice.PriceListId,
+            invoice.PriceListName);
 
     public static object Response(InvoiceAvailabilityView view) => new
     {
@@ -173,12 +177,34 @@ internal static class SalesWire
             order.MarkedForDeletion,
             order.WarehouseId,
             order.Comment,
-            order.CreatedBy);
+            order.CreatedBy,
+            order.PriceListId,
+            order.PriceListName);
+
+    public static object Response(PriceListInfo list) => new
+    {
+        id = list.Id,
+        name = list.Name,
+        isDefault = list.IsDefault,
+        currency = list.Currency,
+    };
+
+    public static object Response(PriceLookup lookup) => new
+    {
+        currency = lookup.Currency,
+        prices = lookup.Prices.Select(price => new
+        {
+            productId = price.Key,
+            // Written as the catalog writes the same price: "10", not "10.0000".
+            unitPrice = price.Value.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture),
+            validFrom = price.Value.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        }),
+    };
 }
 
 /// <summary>
-/// An order as it arrives; <c>WarehouseId</c> and <c>Comment</c> are optional, and a PUT that leaves either out clears it (the body
-/// replaces the order).
+/// An order as it arrives; <c>WarehouseId</c>, <c>Comment</c> and <c>PriceListId</c> are optional, and a PUT that leaves one out
+/// clears it (the body replaces the order).
 /// </summary>
 internal sealed record OrderBody(
     Guid CustomerId,
@@ -186,7 +212,8 @@ internal sealed record OrderBody(
     IReadOnlyList<OrderLineBody>? Lines,
     int? Version = null,
     Guid? WarehouseId = null,
-    string? Comment = null);
+    string? Comment = null,
+    Guid? PriceListId = null);
 
 internal sealed record OrderLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
 
@@ -223,7 +250,8 @@ internal sealed record InvoiceBody(
     string? ExemptionBasis,
     string? DueDate,
     int? Version = null,
-    string? Comment = null);
+    string? Comment = null,
+    Guid? PriceListId = null);
 
 internal sealed record InvoiceLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
 
@@ -245,7 +273,9 @@ internal sealed record OrderResponse(
     bool MarkedForDeletion = false,
     Guid? WarehouseId = null,
     string? Comment = null,
-    Guid? CreatedBy = null);
+    Guid? CreatedBy = null,
+    Guid? PriceListId = null,
+    string? PriceListName = null);
 
 internal sealed record OrderLineResponse(
     Guid Id,
@@ -290,7 +320,9 @@ internal sealed record InvoiceResponse(
     bool MarkedForDeletion = false,
     string? CreditKind = null,
     string? Comment = null,
-    Guid? CreatedBy = null);
+    Guid? CreatedBy = null,
+    Guid? PriceListId = null,
+    string? PriceListName = null);
 
 internal sealed record InvoiceLineResponse(
     Guid Id,

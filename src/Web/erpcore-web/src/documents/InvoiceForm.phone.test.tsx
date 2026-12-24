@@ -100,8 +100,8 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     open('i-1')
     await screen.findByRole('toolbar')
 
-    expect(inBar()).toEqual(['Göstər: Faktura', 'Əsasında yarat ▾', 'Daha çox ▾', 'Bağla'])
-    expect(screen.getByRole('button', { name: 'Göstər: Faktura' }).className).toContain('primary')
+    expect(inBar()).toEqual(['Göstər: Qaimə', 'Əsasında yarat ▾', 'Daha çox ▾', 'Bağla'])
+    expect(screen.getByRole('button', { name: 'Göstər: Qaimə' }).className).toContain('primary')
     const menu = await more()
     expect(items(menu)).toEqual([
       { name: 'Silinməyə işarələ', reason: az['journal.reason.onlyDraft'], off: true },
@@ -145,7 +145,7 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     open('i-1')
     await screen.findByRole('toolbar')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Göstər: Faktura' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Göstər: Qaimə' }))
 
     const shown = await screen.findByRole('dialog', { name: 'Qaimə INV/2026/000001' })
     const save = within(shown).getByRole('button', { name: 'Yüklə' }) as HTMLButtonElement
@@ -186,7 +186,7 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     open('i-1')
     await screen.findByRole('toolbar')
 
-    expect(inBar()).toEqual(['Göstər: Faktura', 'Daha çox ▾', 'Bağla'])
+    expect(inBar()).toEqual(['Göstər: Qaimə', 'Daha çox ▾', 'Bağla'])
     const menu = await more()
     expect(items(menu).map((item) => item.name)).toEqual(['Silinməyə işarələ', 'Əsasında yarat', 'Sənəd strukturu', 'Hərəkətlər'])
     expect(items(menu)[1].off).toBe(true)

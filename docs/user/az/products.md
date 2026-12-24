@@ -2,14 +2,14 @@
 
 ## Məqsəd
 
-Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup, ad, növ, ölçü vahidi və ƏDV dərəcəsi. Şəkillər demo şirkəti "Nümunə Ticarət MMC" (AZN) üzərində, `admin@demo.example.com` (Admin) sessiyası ilə çəkilib; məlumatlar uydurmadır.
+Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup, ad, növ, ölçü vahidi və ƏDV dərəcəsi. Şəkillər demo şirkəti "Nümunə Ticarət MMC" (AZN) üzərində, `admin@demo.example.com` (Administrator) sessiyası ilə çəkilib; məlumatlar uydurmadır.
 
 **Dil qeydi:** forma, sahə adları və saxlamadan imtina mesajlarının çoxu **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Tərcüməsi olmayan serverin mesajları ingiliscədir.
 
 ## İlkin şərtlər
 
-- İcazələr: oxumaq üçün `catalog.read`, yaratmaq/redaktə üçün `catalog.write`. Admin, Accountant və Warehouse rollarında hər ikisi var (`StarterRoles.cs:28-81`); **Sales rolunda yalnız `catalog.read` var** — yazmaq rədd edilir (aşağıdakı şəkil).
-- ƏDV dərəcəsi şirkətin ölkəsinin qanuni dərəcələrindən biri olmalı və şirkət tərəfindən bağlanmamış olmalıdır (Admin bunu **Tənzimləmələr > Şirkət** ekranının **Vergi** tabında edə bilər, [settings.md](settings.md); bağlanmış dərəcəli məhsul `catalog.vat_rate_disabled` ilə rədd edilir). AZ üçün: `18`, `0`, `zw` (ƏDV-dən azad), `np` (ƏDV-yə cəlb olunmayan). PL üçün: `23`, `8`, `5`, `0`, `zw`, `np`. Dərəcələr kodda sabit cədvəldir — şirkət özü dərəcə əlavə edə bilmir.
+- İcazələr: oxumaq üçün `catalog.read`, yaratmaq/redaktə üçün `catalog.write`. Administrator, Mühasib və Anbar rollarında hər ikisi var (`StarterRoles.cs:28-81`); **Satış rolunda yalnız `catalog.read` var** — yazmaq rədd edilir (aşağıdakı şəkil).
+- ƏDV dərəcəsi şirkətin ölkəsinin qanuni dərəcələrindən biri olmalı və şirkət tərəfindən bağlanmamış olmalıdır (Administrator bunu **Tənzimləmələr > Şirkət** ekranının **Vergi** tabında edə bilər, [settings.md](settings.md); bağlanmış dərəcəli məhsul `catalog.vat_rate_disabled` ilə rədd edilir). AZ üçün: `18`, `0`, `zw` (ƏDV-dən azad), `np` (ƏDV-yə cəlb olunmayan). PL üçün: `23`, `8`, `5`, `0`, `zw`, `np`. Dərəcələr kodda sabit cədvəldir — şirkət özü dərəcə əlavə edə bilmir.
 
 ## Addımlar
 
@@ -68,7 +68,7 @@ Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca server
 
 ## Siyahını yükləmək
 
-Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləyir. Silinməyə işarəli qeydlər fayla yalnız **Silinməyə işarəli qeydləri göstər** xanası seçiləndə düşür. Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Admin və Accountant).
+Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləyir. Silinməyə işarəli qeydlər fayla yalnız **Silinməyə işarəli qeydləri göstər** xanası seçiləndə düşür. Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Administrator və Mühasib).
 
 ## Gözlənilən nəticə
 
@@ -95,7 +95,7 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 
 **İmtinalar seçdiyiniz dildə (PR #436):** icazə olmayanda "Bunun üçün icazəniz yoxdur; administratora müraciət edin." yazılır. Səhv sahənin yanındakı mesaj da tərcümə olunur, məsələn "Ən çox 64 simvol."
 
-**İcazə nümunəsi — Sales rolu.** Demo şirkətinin `sales@demo.example.com` istifadəçisi (Sales rolu) məhsul siyahısını oxuya bilir, amma dəyişə bilmir: `catalog.write` icazəsi yoxdur. Siyahıda **Yarat**, **Kopyala** və **Silinməyə işarələ** yoxdur, kart yalnız oxumaq üçün açılır, server isə yazma sorğusunu 403 ilə rədd edir. Aşağıdakı şəkil bu düymələr götürülməzdən əvvəl çəkilib:
+**İcazə nümunəsi — Satış rolu.** Demo şirkətinin `sales@demo.example.com` istifadəçisi (Satış rolu) məhsul siyahısını oxuya bilir, amma dəyişə bilmir: `catalog.write` icazəsi yoxdur. Siyahıda **Yarat**, **Kopyala** və **Silinməyə işarələ** yoxdur, kart yalnız oxumaq üçün açılır, server isə yazma sorğusunu 403 ilə rədd edir. Aşağıdakı şəkil bu düymələr götürülməzdən əvvəl çəkilib:
 
 ![](../img/permissions/02-sales-records.png)
 

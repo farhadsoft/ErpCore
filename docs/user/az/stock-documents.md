@@ -2,12 +2,12 @@
 
 ## Məqsəd
 
-Malı anbara daxil etmək, çıxarmaq və anbarlar arasında köçürmək, inventarizasiyanı keçirmək və keçirmə alınmayanda və ya cavab gəlməyəndə nə etməli olduğunu bilmək.
+Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə etmək, inventarizasiyanı keçirmək və keçirmə alınmayanda və ya cavab gəlməyəndə nə etməli olduğunu bilmək.
 
 ## İlkin şərtlər
 
-- **Mədaxil**, **Məxaric** və **Anbarlar arası yerdəyişmə** menyuda yalnız həm `inventory.write`, həm də `inventory.read` icazəsi olan üzvə görünür. İlkin rollardan bunlar Admin və Warehouse-dur.
-- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Admin, Accountant, Sales, Warehouse). İnventarizasiyanı saxlamaq və keçirmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
+- **Mədaxil**, **Məxaric** və **Anbarlar arası yerdəyişmə** menyuda yalnız həm `inventory.write`, həm də `inventory.read` icazəsi olan üzvə görünür. İlkin rollardan bunlar Administrator və Anbardır.
+- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Satış, Anbar). İnventarizasiyanı saxlamaq və keçirmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
 - Aktiv anbar və ən azı bir mal növlü məhsul ([anbarlar və inventarizasiya](stocktaking.md), [məhsullar](products.md)).
 
 ## Jurnallar
@@ -66,7 +66,7 @@ Server işləyərkən düymələr sırasında "Keçirilir… Gözləyin." yazıl
 
 1. Formada qalın.
 2. **Anbar** menyusunda sənədin jurnalını (**Mədaxil**, **Məxaric** və ya **Anbarlar arası yerdəyişmə**) yoxlayın və ya eyni formada yenidən **Keçir** basın. Həmin forma eyni sənədi iki dəfə keçirə bilməz.
-3. Formanı artıq bağlamısınızsa və ya səhifəni yeniləmisinizsə, sənədi yenidən daxil etməzdən əvvəl həmin jurnalı yoxlayın. Yeni forma yeni sənəddir, ona görə eyni mal iki dəfə keçirilə bilər.
+3. Formanı artıq bağlamısınızsa və ya səhifəni yeniləmisinizsə, sənədi yenidən daxil etməzdən əvvəl həmin jurnalı yoxlayın. Yeni forma yeni sənəddir, ona görə eyni məhsul iki dəfə keçirilə bilər.
 
 **Sənəd artıq keçirilib.** Forma yazır: "Bu sənəd artıq keçirilib. Yenidən daxil etməzdən əvvəl «Mədaxil» jurnalını yoxlayın." Keçirmə düymələri yox olur, **Yarat** yeni sənəd açır.
 
@@ -81,7 +81,7 @@ Server işləyərkən düymələr sırasında "Keçirilir… Gözləyin." yazıl
 - **Keçir**-dən sonra nişan **Keçirilib** olur, forma "Keçirilmiş inventarizasiya dəyişdirilə bilməz." yazır və **Yadda saxla**, **Keçir** və **Keçir və bağla** düymələri yox olur. İnventarizasiya formasında **Yarat** düyməsi yoxdur: formanı bağlayıb siyahıda **Yarat** basın.
 - Saxlama və keçirmə zamanı "Keçirilir… Gözləyin." yazılır.
 - Keçirməyə aydın cavab gəlməyəndə ekran inventarizasiyanı yenidən oxuyur. Keçirilibsə, keçirilmiş kimi göstərilir. Yenə xəta görürsünüzsə, təkrar cəhddən əvvəl **Anbar > İnventarizasiya** siyahısında statusunu yoxlayın.
-- İnventarizasiya jurnala yazılış yaratmır.
+- İnventarizasiya fərqi olan hər sətir üçün jurnala yazılış yaradır ([müxabirləşmələr arayışı](posting-reference.md)).
 - Yalnız aktiv anbarlar təklif olunur.
 
 ![](../img/stock-documents/06-count.png)
@@ -96,7 +96,7 @@ Keçirilmiş sənəd yalnız oxumaq üçün açılır və "Keçirilmiş anbar s�
 
 Maya dəyərlərini, "maya dəyəri 0" işarəsini və aşağıdakı xəbərdarlıqları yalnız `inventory.cost.read` icazəsi olan üzv görür (Administrator, Mühasib, Anbar). Başqalarında, məsələn Satış rolunda, maya sütunları göstərilmir.
 
-Bu, maya dəyərini anbar sənədlərində, anbar hərəkətlərində və onların yükləmələrində gizlədir. Jurnal ekranlarında, anbar hesabatında, göstəricilərdəki anbar dəyərində və audit jurnalında maya dəyəri onları açmağa icazəsi olan hər kəsə yenə görünür.
+Bu, maya dəyərini anbar sənədlərində, anbar hərəkətlərində və onların yükləmələrində gizlədir. Jurnal ekranlarında, anbar hesabatında, əsas göstəricilərdəki anbar dəyərində və audit jurnalında maya dəyəri onları açmağa icazəsi olan hər kəsə yenə görünür.
 
 ## Maya dəyəri 0
 

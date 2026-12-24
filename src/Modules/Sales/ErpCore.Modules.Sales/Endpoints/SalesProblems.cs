@@ -14,7 +14,7 @@ internal static class SalesProblems
     {
         var status = error.Code switch
         {
-            "sales.order_not_found" or "sales.invoice_not_found" => StatusCodes.Status404NotFound,
+            "sales.order_not_found" or "sales.invoice_not_found" or "sales.price_list_not_found" => StatusCodes.Status404NotFound,
             "sales.document_integrity" => StatusCodes.Status500InternalServerError,
             "sales.invoice_posted"
                 or "sales.credit_note_fixed"
@@ -32,8 +32,10 @@ internal static class SalesProblems
                 or "sales.issue_date_out_of_order"
                 or "sales.sale_date_out_of_range"
                 or "sales.seller_tax_id_missing"
-                or "sales.base_currency_invalid" => StatusCodes.Status409Conflict,
-            "sales.credit_required" => StatusCodes.Status403Forbidden,
+                or "sales.base_currency_invalid"
+                or "sales.price_list_currency"
+                or "sales.vat_status_changed" => StatusCodes.Status409Conflict,
+            "sales.credit_required" or "sales.credit_price_required" => StatusCodes.Status403Forbidden,
             "sales.sender_unconfirmed" or "sales.owner_unconfirmed" => StatusCodes.Status403Forbidden,
             "sales.send_rate_limited" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest,

@@ -3,14 +3,14 @@ namespace ErpCore.Modules.Identity.Application;
 
 internal sealed class ErpEmailSender(IEmailTransport transport) : IErpEmailSender
 {
-    public Task SendConfirmEmailAsync(string to, Uri link, CancellationToken cancellationToken) =>
-        transport.SendAsync(EmailTemplates.ConfirmEmail(to, link), cancellationToken);
+    public Task SendConfirmEmailAsync(string to, Uri link, string? language, CancellationToken cancellationToken) =>
+        transport.SendAsync(EmailTemplates.ConfirmEmail(to, link, language), cancellationToken);
 
-    public Task SendResetPasswordAsync(string to, Uri link, CancellationToken cancellationToken) =>
-        transport.SendAsync(EmailTemplates.ResetPassword(to, link), cancellationToken);
+    public Task SendResetPasswordAsync(string to, Uri link, string? language, CancellationToken cancellationToken) =>
+        transport.SendAsync(EmailTemplates.ResetPassword(to, link, language), cancellationToken);
 
-    public Task SendAccountExistsAsync(string to, Uri signInPage, Uri resetPasswordPage, CancellationToken cancellationToken) =>
-        transport.SendAsync(EmailTemplates.AccountExists(to, signInPage, resetPasswordPage), cancellationToken);
+    public Task SendAccountExistsAsync(string to, Uri signInPage, Uri resetPasswordPage, string? language, CancellationToken cancellationToken) =>
+        transport.SendAsync(EmailTemplates.AccountExists(to, signInPage, resetPasswordPage, language), cancellationToken);
 
     public Task SendInvitationAsync(
         string to,

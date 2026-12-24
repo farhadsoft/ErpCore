@@ -93,6 +93,22 @@
         "pl": "Koszty działalności operacyjnej"
       },
       "type": "expense"
+    },
+    {
+      "code": "760",
+      "name": {
+        "en": "Other operating income",
+        "pl": "Pozostałe przychody operacyjne"
+      },
+      "type": "revenue"
+    },
+    {
+      "code": "761",
+      "name": {
+        "en": "Other operating expenses",
+        "pl": "Pozostałe koszty operacyjne"
+      },
+      "type": "expense"
     }
   ],
   "status": "draft – needs accountant review",
@@ -105,6 +121,8 @@
     "inventory": "330",
     "grni": "300",
     "cash": "100",
-    "bank": "120"
+    "bank": "120",
+    "stock_count_gain": "760",
+    "stock_count_loss": "761"
   }
 }

@@ -65,11 +65,16 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
                     "ck_invoices_marked_is_draft",
                     "NOT (deletion_marked AND status <> 'draft')");
                 table.HasCheckConstraint(
+                    "ck_invoices_non_payer_has_no_vat",
+                    "is_vat_payer OR vat_amount = 0");
+                table.HasCheckConstraint(
                     "ck_invoices_credit_kind",
                     "credit_kind IS NULL OR (kind = 'credit_note' AND credit_kind IN ('return', 'price'))");
             });
             invoice.HasKey(entity => entity.Id);
             invoice.Ignore(entity => entity.IsDraft);
+            // Every document from before the column was issued as a payer's.
+            invoice.Property(entity => entity.IsVatPayer).HasDefaultValue(true).ValueGeneratedNever();
             invoice.Property(entity => entity.Kind).HasConversion(
                 kind => kind == InvoiceKind.CreditNote ? "credit_note" : "invoice",
                 text => text == "credit_note" ? InvoiceKind.CreditNote : InvoiceKind.Invoice).HasMaxLength(16);

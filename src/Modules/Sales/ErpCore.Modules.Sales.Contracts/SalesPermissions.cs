@@ -19,5 +19,11 @@ public static class SalesPermissions
     /// <summary>Issuing and posting a credit note (Q16-B): money out of the company, so separate from writing and posting invoices.</summary>
     public const string Credit = "sales.credit";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit];
+    /// <summary>
+    /// Lowering a price on a posted invoice with no goods coming back (a price credit note), on top of <see cref="Credit"/>. A return
+    /// of goods does not need it.
+    /// </summary>
+    public const string CreditPrice = "sales.credit_price";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice];
 }

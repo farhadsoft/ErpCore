@@ -2,11 +2,11 @@
 
 ## Məqsəd
 
-Anbarların siyahısını aparmaq, malı mədaxil, məxaric və yerdəyişmə etmək və faktiki sayımı qeyd etmək ki, qalıq rəfdəki mala uyğun olsun.
+Anbarların siyahısını aparmaq, məhsulu mədaxil, məxaric və yerdəyişmə etmək və faktiki inventarizasiyanı qeyd etmək ki, qalıq rəfdəki məhsula uyğun olsun.
 
 ## İlkin şərtlər
 
-- Baxmaq üçün `inventory.read`; saxlamaq və keçirmək üçün `inventory.write` (Admin və Warehouse rolları).
+- Baxmaq üçün `inventory.read`; saxlamaq və keçirmək üçün `inventory.write` (Administrator və Anbar rolları).
 - Ən azı bir mal növlü məhsul ([məhsullar](products.md)).
 
 ## Anbar əlavə etmək və ya dəyişmək
@@ -28,17 +28,17 @@ Anbarların siyahısını aparmaq, malı mədaxil, məxaric və yerdəyişmə et
 4. Qaralamanı saxlamaq üçün **Yadda saxla** basın. Əlaqə kəsildiyi üçün saxlama alınmasa, təkrar cəhddən əvvəl siyahıya baxın: qaralama artıq yarana bilər. Heç nə dəyişmədən **Yadda saxla** yenidən basılanda ikinci qaralama yaranmır.
 5. **Keçir** və ya **Keçir və bağla** basıb "Bəli" ilə təsdiqləyin (Enter təsdiqləmir). Sualda sətirlər və onların sayı göstərilir.
 
-Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısı xidmətləri hələ də göstərir və **Yadda saxla** qaralamanı saxlayır, amma keçirmə rədd edilir: "Sənəd keçirilmədi: The product '{name}' is a service and has no stock. A service product has no stock. (inventory.product_not_stocked)" Heç nə keçirilmir və sayım qaralama qalır. Sətri silib yenidən keçirin. Serverin cümləsi bütün dillərdə ingiliscədir. PR #446-dan əvvəl keçirilmiş sayımları bu dəyişiklik düzəltmir.
+Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısı xidmətləri hələ də göstərir və **Yadda saxla** qaralamanı saxlayır, amma keçirmə rədd edilir: "Sənəd keçirilmədi: The product '{name}' is a service and has no stock. A service product has no stock. (inventory.product_not_stocked)" Heç nə keçirilmir və inventarizasiya qaralama qalır. Sətri silib yenidən keçirin. Serverin cümləsi bütün dillərdə ingiliscədir. PR #446-dan əvvəl keçirilmiş inventarizasiyaları bu dəyişiklik düzəltmir.
 
 ## Siyahıları yükləmək
 
-**Anbarlar**, **İnventarizasiya** və **Anbar hərəkətləri** siyahılarında **CSV** və **XLSX** düymələri var. İnventarizasiya seçilmiş dövr, status və anbarla (keçirilmiş sayım sənədin tarixinə, qaralama isə başlandığı günə görə seçilir), Anbar hərəkətləri dövr və anbarla, Anbarlar isə bütöv yüklənir. `inventory.read` və `reporting.export` lazımdır (ilkin rollardan Admin və Accountant).
+**Anbarlar**, **İnventarizasiya** və **Anbar hərəkətləri** siyahılarında **CSV** və **XLSX** düymələri var. İnventarizasiya seçilmiş dövr, status və anbarla (keçirilmiş inventarizasiya sənədin tarixinə, qaralama isə başlandığı günə görə seçilir), Anbar hərəkətləri dövr və anbarla, Anbarlar isə bütöv yüklənir. `inventory.read` və `reporting.export` lazımdır (ilkin rollardan Administrator və Mühasib).
 
 ## Gözlənilən nəticə
 
 - Sayılmış hər məhsulun qalığı faktiki miqdara bərabər olur.
-- Keçirilmiş sayım hər sətirdə **Uçot üzrə** miqdarı və **Fərq**-i göstərir və daha dəyişdirilmir.
-- Sayım fərqləri hələ mühasibata yazılmır (GH #42).
+- Keçirilmiş inventarizasiya hər sətirdə **Uçot üzrə** miqdarı və **Fərq**-i göstərir və daha dəyişdirilmir.
+- Fərqi olan hər sətir bir az sonra jurnala yazılır: artıq gəlir kimi, əskik xərc kimi ([müxabirləşmələr arayışı](posting-reference.md)). İlkin qalığı daxil etmək üçün inventarizasiyadan istifadə etməyin: o, gəlirə yazılar.
 
 ## Əlaqəli səhifələr
 

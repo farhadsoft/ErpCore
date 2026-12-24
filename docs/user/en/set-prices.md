@@ -12,24 +12,34 @@ Where a product's price is entered, and which price a sale takes.
 ## Prerequisites
 
 - A saved product ([products](products.md)).
-- At least one price list ([Price lists](#price-lists) below).
 - To save a price you need `catalog.write` (starter roles Admin, Accountant, Warehouse). The Sales role can read prices but the server refuses its changes.
 
 ## Price lists
 
 1. Open **Sales > Price lists**.
-2. The list shows each price list's **Name** and **Currency**. One may carry the tag **Default**: **Add price** selects it first.
+2. The list shows each price list's **Name** and **Currency**. The picture was taken before the standard three lists existed.
 
    ![](../img/set-prices/03-price-lists.png)
 
 A price list is in the company's base currency, and its prices are without VAT.
 
+Every company has three standard lists. Their names are the same in every language.
+
+| List | For | Who sees it |
+|---|---|---|
+| **Maya** | Cost prices | Only members with `inventory.cost.read` (starter roles Admin, Accountant, Warehouse). It can never be used on a sales order or invoice |
+| **Satış** | Selling prices | Everyone who sees prices |
+| **Topdan** | Wholesale prices | Everyone who sees prices |
+
+**Add price** selects the default list first. That is **Satış**, unless your company already had a default list of its own.
+
+If your company had a default list named **Maya** before this version, it stays an ordinary list that everyone sees, and a second **Maya** for cost is added. Ask your Admin to move cost prices to the new one.
+
 ### Create a price list
 
-Needs `catalog.write`; without it the screen only shows the lists.
+Needs `catalog.prices.post` (starter role Admin); without it the screen only shows the lists.
 
-- **No list yet:** press **Create the standard price lists**. It creates **Satış** (the default) and **Topdan**. The names are the same in every language. If only the first one gets created, the button stays and creates the missing one.
-- **Any other list:** press **Create** (Ins), type the name (up to 100 characters), tick **Default list** if **Add price** should select it first, then **Save**. A company's first list is always the default.
+Press **Create** (Ins), type the name (up to 100 characters), tick **Default list** if **Add price** should select it first, then **Save**.
 
 A list cannot be renamed or deleted.
 
@@ -70,7 +80,7 @@ Prices on the lines are without VAT. A discount in % is entered separately on th
 
 | Message | What to do |
 |---|---|
-| "There is no price list. Create one under Price lists first." | [Create a price list](#create-a-price-list), or ask someone with `catalog.write`. |
+| "There is no price list. Create one under Price lists first." | The standard lists could not be made for your company. The next start of the server makes them; or ask your Admin to [create one](#create-a-price-list). |
 | "No price is in force today." | Add a price dated today or earlier. |
 
 ## Related pages

@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Endpoints;
@@ -28,6 +29,7 @@ public sealed class InventoryModule : IModule
         services.AddScoped<IStockService>(provider => provider.GetRequiredService<StockPostingService>());
         services.AddScoped<IStockDocumentService, StockDocumentService>();
         services.AddScoped<IStockQuery, StockQuery>();
+        services.AddScoped<IProductUsageQuery, StockProductUsage>();
         services.AddScoped<IWarehouseQuery, WarehouseQuery>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<ICostAccess, CostAccess>();

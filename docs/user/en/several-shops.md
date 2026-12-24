@@ -63,7 +63,7 @@ To list one shop's invoices, use the **Warehouse** filter in **Sales documents**
 3. Add a line for each product and enter the **Counted quantity**.
 4. Press **Post** and confirm.
 
-Count one warehouse per document. Only the products on the lines are adjusted; the others stay as they are. After posting you see **Expected** and **Difference** ([stocktaking](stocktaking.md#count-stock)). Count differences are not written to the accounts yet.
+Count one warehouse per document. Only the products on the lines are adjusted; the others stay as they are. After posting you see **Expected** and **Difference** ([stocktaking](stocktaking.md#count-stock)). Each difference is written to the journal ([posting reference](posting-reference.md#stock-count)).
 
 ## 7. Give people access
 

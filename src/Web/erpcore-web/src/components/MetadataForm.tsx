@@ -68,7 +68,10 @@ export function MetadataForm({
   const [changed, setChanged] = useState(false)
   useUnsavedChanges(changed)
 
-  const fields = activeFields(definition)
+  // Only a new record gets a code from the company's rule: a record that has one cannot be saved without it.
+  const fields = activeFields(definition).map((field) =>
+    field.autoCode && initialText(initial, field.name) ? { ...field, required: true } : field,
+  )
   const byName = new Map(fields.map((field) => [field.name, field]))
   const shown: FieldErrors = { ...fieldErrors, ...local }
 

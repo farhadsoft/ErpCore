@@ -66,6 +66,29 @@ public sealed class IdempotencyTests(PostgresFixture postgres) : IAsyncLifetime,
     }
 
     [Fact]
+    public async Task A_refused_future_date_is_replayed_and_a_corrected_date_needs_a_new_key()
+    {
+        var invoice = await PostedInvoiceAsync();
+        var key = Guid.NewGuid().ToString();
+        var tomorrow = _sales.TodayPlus(1);
+
+        var refused = await RecordAsync(invoice, "10.00", key, tomorrow);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.False(refused.Headers.TryGetValues("Idempotent-Replay", out _));
+        Assert.Equal("payments.date_future", await SalesHarness.CodeOf(refused));
+
+        var repeat = await RecordAsync(invoice, "10.00", key, tomorrow);
+        Assert.Equal(HttpStatusCode.BadRequest, repeat.StatusCode);
+        Assert.Equal("true", Assert.Single(repeat.Headers.GetValues("Idempotent-Replay")));
+        Assert.Equal("payments.date_future", await SalesHarness.CodeOf(repeat));
+        Assert.Equal(0, await PaymentCountAsync(invoice));
+
+        var corrected = await RecordAsync(invoice, "10.00", Guid.NewGuid().ToString(), _sales.Today);
+        Assert.Equal(HttpStatusCode.Created, corrected.StatusCode);
+        Assert.Equal(1, await PaymentCountAsync(invoice));
+    }
+
+    [Fact]
     public async Task A_claim_the_previous_version_left_without_an_answer_is_in_progress()
     {
         var invoice = await PostedInvoiceAsync();
@@ -408,11 +431,11 @@ public sealed class IdempotencyTests(PostgresFixture postgres) : IAsyncLifetime,
     private static string Today =>
         DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-    private Task<HttpResponseMessage> RecordAsync(Guid invoice, string amount, string key) =>
+    private Task<HttpResponseMessage> RecordAsync(Guid invoice, string amount, string key, string? paymentDate = null) =>
         BffHarness.PostJsonAsync(
             _sales.Client,
             "/api/payments/payments",
-            new { invoiceId = invoice, amount, method = "bank", paymentDate = Today },
+            new { invoiceId = invoice, amount, method = "bank", paymentDate = paymentDate ?? Today },
             new Dictionary<string, string> { ["Idempotency-Key"] = key });
 
     private async Task<long> PaymentCountAsync(Guid invoice)

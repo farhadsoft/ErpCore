@@ -29,6 +29,12 @@ internal sealed class Account : ITenantOwned
 
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// True when the name is no longer the ledger's to change: it was chosen at creation or by a rename, or the one-time rename to
+    /// the country's language has passed over it. False only on rows older than the column (or written without it).
+    /// </summary>
+    public bool NameSettled { get; private set; }
+
     public static Account Create(TenantId tenantId, string code, string name, string type, string? parentCode, bool isActive) =>
         new()
         {
@@ -39,9 +45,29 @@ internal sealed class Account : ITenantOwned
             Type = type,
             ParentCode = parentCode,
             IsActive = isActive,
+            NameSettled = true,
         };
 
-    public void Rename(string name) => Name = name;
+    /// <summary>Sending the same name, as switching an account off or on does, is no choice of a name.</summary>
+    public void Rename(string name)
+    {
+        if (!string.Equals(Name, name, StringComparison.Ordinal))
+        {
+            Name = name;
+            NameSettled = true;
+        }
+    }
+
+    /// <summary>The one-time rename: an account still carrying the template's English name takes the local one.</summary>
+    public void Settle(string english, string local)
+    {
+        if (string.Equals(Name, english, StringComparison.Ordinal))
+        {
+            Name = local;
+        }
+
+        NameSettled = true;
+    }
 
     public void Activate(bool isActive) => IsActive = isActive;
 }

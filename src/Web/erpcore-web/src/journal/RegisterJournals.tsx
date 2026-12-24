@@ -32,6 +32,8 @@ import { useMemberNames } from './useMemberNames'
 import { markOrder } from '../sales/orders'
 import { useWindowState } from '../components/windowContext'
 import { usePeriodRange } from '../today'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 
 /*
  * The journals of dated rows: customer orders, payment receipts and stock movements, each on the endpoint that already
@@ -199,6 +201,7 @@ const METHODS: Record<Payment['method'], MessageKey> = {
 
 export function PaymentsJournal() {
   const intl = useIntl()
+  const { user } = useAuth()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
@@ -226,6 +229,8 @@ export function PaymentsJournal() {
       // Every payment of the period is here, so the count is exact.
       seen={String(journal.rows.length)}
       actions={{}}
+      // A payment is not created here: the line says where, to a member who may record one.
+      why={can(user, 'payments.write') ? 'journal.why.payments' : undefined}
       filters={<PeriodPopover value={period} onChange={choosePeriod} />}
       exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to }} />}
       columns={[
@@ -311,8 +316,9 @@ export function MovementsJournal() {
       title="nav.item.stockMovements"
       count="journal.count.rows"
       seen={seenCount(journal)}
-      // Movements come from documents: the register has no action of its own.
+      // Movements come from documents: the register has no action of its own, so an empty list says which make one.
       actions={{}}
+      empty={{ none: 'journal.empty.rows', filtered: 'journal.empty.rowsFiltered', hint: 'journal.empty.movementsHint' }}
       filters={
         <>
           <PeriodPopover value={period} onChange={setPeriod} />

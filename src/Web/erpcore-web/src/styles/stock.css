@@ -1,0 +1,209 @@
+/* The stock screen (GH #893): one search box, then each product with the quantity per warehouse. */
+.records.stock-screen {
+  overflow-x: visible;
+}
+.stock-body {
+  max-inline-size: 64rem;
+}
+.stock-screen .find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+}
+.stock-screen .find-box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.stock-screen .find input {
+  inline-size: 24rem;
+  max-inline-size: 100%;
+}
+/* The screen's own button clears the search. */
+.stock-screen .find input::-webkit-search-cancel-button {
+  display: none;
+}
+.stock-screen .prompt {
+  margin: var(--space-4) 0;
+}
+.stock-screen .found {
+  margin: var(--space-2) 0;
+}
+.stock-screen .foot-note {
+  margin: var(--space-3) 0;
+}
+.stock-screen .stock-more {
+  margin-block-start: var(--space-2);
+}
+
+.stock-screen table.stock-list {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--surface);
+}
+.stock-screen table.stock-list :is(th, td) {
+  padding: 6px var(--space-3);
+  border-block-end: 1px solid var(--rule);
+  text-align: start;
+}
+.stock-screen table.stock-list tbody tr {
+  background: none;
+  cursor: default;
+}
+.stock-screen table.stock-list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.stock-screen table.stock-list :is(th, td).fig {
+  inline-size: 8rem;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.stock-screen table.stock-list :is(th, td).code {
+  inline-size: 9rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.stock-screen table.stock-list :is(th, td).unit {
+  inline-size: 5rem;
+  color: var(--ink-2);
+}
+.stock-screen table.stock-list tbody tr.group :is(th, td) {
+  font-weight: 600;
+}
+.stock-screen table.stock-list tbody tr.group :is(th, td):is(.code, .unit) {
+  font-weight: 400;
+}
+.stock-screen table.stock-list tbody tr.group:not(.bare) {
+  cursor: pointer;
+}
+.stock-screen table.stock-list tbody tr.group.open :is(th, td) {
+  background: var(--sunken);
+}
+.stock-screen table.stock-list tr.group th button {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.stock-screen .chev {
+  display: inline-block;
+  inline-size: 1.25em;
+}
+.stock-screen .name {
+  overflow-wrap: anywhere;
+}
+.stock-screen table.stock-list tr.detail td:first-child {
+  padding-inline-start: 2.6rem;
+}
+.stock-screen table.stock-list tr.detail.rest td {
+  color: var(--ink-3);
+}
+.stock-screen table.stock-list td.negative {
+  color: var(--error);
+}
+.stock-screen .none {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+/* A phone: each product is its own block (name with the code under it, then the quantity), with no sideways scroll. */
+@media screen and (max-width: 600px) {
+  .stock-screen .find input {
+    flex: 1;
+    min-height: 44px;
+    min-width: 0;
+  }
+  .stock-screen .find-clear,
+  .stock-screen .stock-more,
+  .stock-screen .state-empty button,
+  .stock-screen .state-error button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .stock-screen .stock-more {
+    inline-size: 100%;
+  }
+  .stock-screen table.stock-list,
+  .stock-screen table.stock-list tbody {
+    display: block;
+  }
+  .stock-screen table.stock-list thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .stock-screen table.stock-list tbody tr.group {
+    display: grid;
+    grid-template-areas:
+      'name fig unit'
+      'code fig unit';
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-content: center;
+    min-height: 44px;
+    border-block-end: 1px solid var(--rule);
+  }
+  .stock-screen table.stock-list tbody tr.group.open {
+    background: var(--sunken);
+  }
+  .stock-screen table.stock-list tbody tr.group :is(th, td) {
+    inline-size: auto;
+    padding: 2px var(--space-2);
+    border: 0;
+    background: none;
+  }
+  .stock-screen table.stock-list tbody tr.group th {
+    grid-area: name;
+    align-self: end;
+  }
+  .stock-screen table.stock-list tbody tr.group .code {
+    grid-area: code;
+    align-self: start;
+    padding-inline-start: calc(var(--space-2) + 1.25em);
+    font-size: 12px;
+  }
+  .stock-screen table.stock-list tbody tr.group .fig {
+    grid-area: fig;
+    align-self: center;
+    padding-inline-end: 0;
+  }
+  .stock-screen table.stock-list tbody tr.group .unit {
+    grid-area: unit;
+    align-self: center;
+  }
+  .stock-screen table.stock-list tbody tr.group.bare .fig {
+    padding-inline-end: var(--space-2);
+  }
+  .stock-screen table.stock-list tbody tr.group.bare .unit {
+    display: none;
+  }
+  .stock-screen table.stock-list tbody tr.group th button {
+    inline-size: 100%;
+    min-height: 0;
+  }
+  .stock-screen table.stock-list tbody tr.detail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 44px;
+    border-block-end: 1px solid var(--rule);
+  }
+  .stock-screen table.stock-list tbody tr.detail td {
+    inline-size: auto;
+    border: 0;
+  }
+}

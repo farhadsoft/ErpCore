@@ -17,7 +17,13 @@ internal interface ILedgerService
 
     Task<Result<TrialBalanceView>> TrialBalanceAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken);
 
-    Task<Result<AccountCardView>> AccountCardAsync(string code, DateOnly? from, DateOnly? to, int limit, CancellationToken cancellationToken);
+    Task<Result<AccountCardView>> AccountCardAsync(
+        string code,
+        DateOnly? from,
+        DateOnly? to,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken);
 
     Task<Result<EntryView>> EntryAsync(Guid id, CancellationToken cancellationToken);
 
@@ -43,18 +49,47 @@ internal sealed record AccountView(Guid Id, string Code, string Name, string Typ
 
 internal sealed record RoleView(string Role, string AccountCode);
 
-internal sealed record TrialBalanceRow(string Code, string Name, decimal Debit, decimal Credit, decimal Balance);
+/// <summary>
+/// One account over a period. <c>Balance</c> is the period's debit minus credit; the opening and closing balances are debit positive.
+/// </summary>
+internal sealed record TrialBalanceRow(
+    string Code,
+    string Name,
+    decimal Debit,
+    decimal Credit,
+    decimal Balance,
+    decimal OpeningBalance,
+    decimal ClosingBalance);
 
 internal sealed record TrialBalanceView(
     IReadOnlyList<TrialBalanceRow> Rows,
     decimal TotalDebit,
     decimal TotalCredit,
+    decimal TotalOpeningDebit,
+    decimal TotalOpeningCredit,
+    decimal TotalClosingDebit,
+    decimal TotalClosingCredit,
     int UnresolvedPostingFailures,
     string Currency);
 
 internal sealed record CardRow(Guid EntryId, DateOnly Date, string Description, decimal Debit, decimal Credit, decimal Balance);
 
-internal sealed record AccountCardView(string Code, string Name, IReadOnlyList<CardRow> Rows, decimal Balance, string Currency);
+/// <summary>
+/// One page of an account card. The opening balance, the turnover, the closing <c>Balance</c> and <c>LineCount</c> are of the whole
+/// period, whatever page <c>Rows</c> holds.
+/// </summary>
+internal sealed record AccountCardView(
+    string Code,
+    string Name,
+    IReadOnlyList<CardRow> Rows,
+    decimal OpeningBalance,
+    decimal TotalDebit,
+    decimal TotalCredit,
+    decimal Balance,
+    int LineCount,
+    int Offset,
+    int UnresolvedPostingFailures,
+    string Currency);
 
 internal sealed record EntryLineView(int LineNo, string AccountCode, string AccountName, decimal Debit, decimal Credit);
 

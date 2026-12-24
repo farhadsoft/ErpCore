@@ -24,6 +24,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeOpen("warehouse names are needed as a transfer destination")
             .WithSummary("Lists the warehouses of the company");
 
         group.MapPost("/warehouses", async (
@@ -37,7 +38,9 @@ internal static class InventoryEndpoints
                     : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
-            .WithSummary("Creates a warehouse");
+            .ScopeRefused()
+            .WithSummary("Creates a warehouse")
+            .WithDescription("An empty code gets the next code of the company's rule; with the rule off it answers 422 numbering.code_series_disabled.");
 
         group.MapPut("/warehouses/{id:guid}", async (
                 Guid id,
@@ -49,6 +52,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
+            .ScopeRefused()
             .WithSummary("Changes a warehouse")
             .WithDescription("A warehouse is deactivated with isActive:false, never deleted.");
 
@@ -81,6 +85,7 @@ internal static class InventoryEndpoints
                 });
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .WithSummary("Lists receipts, issues and transfers, latest document date first, in keyset pages")
             .WithDescription("Filters: `kind` (receipt, issue, transfer or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). "
                 + "Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default). `number` is null on a document older than the numbering. "
@@ -98,6 +103,7 @@ internal static class InventoryEndpoints
                     : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .WithSummary("One receipt, issue or transfer with its lines")
             .WithDescription("A line shows the quantity and cost as entered: positive on an issue, and once per moved product on a transfer. Amounts are decimal strings, never JSON numbers. unitCost and totalCost are left out without inventory.cost.read.");
 
@@ -106,14 +112,36 @@ internal static class InventoryEndpoints
                 Guid productId,
                 IStockQuery stock,
                 ICostAccess costs,
+                IDataScope dataScope,
                 CancellationToken cancellationToken) =>
             {
                 var balance = await stock.GetBalanceAsync(warehouseId, productId, cancellationToken);
-                return Results.Ok(InventoryWire.Balance(balance, await costs.CanReadAsync(cancellationToken)));
+
+                // A member limited to locations may ask how much another shop has, never what it cost (GH #620).
+                var seesCost = await costs.CanReadAsync(cancellationToken)
+                    && (await dataScope.GetAsync(cancellationToken)).Allows(warehouseId);
+                return Results.Ok(InventoryWire.Balance(balance, seesCost));
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeOpen("decision 4: the quantity of any warehouse; cost only for the member's own")
             .WithSummary("The quantity and average cost of one product in one warehouse")
-            .WithDescription("Amounts are decimal strings in the response body, never JSON numbers. totalCost and averageCost are left out without inventory.cost.read.");
+            .WithDescription("Amounts are decimal strings in the response body, never JSON numbers. totalCost and averageCost are left out without inventory.cost.read, and for a warehouse outside the locations of a member limited to some.");
+
+        group.MapGet("/stock", async (
+                Guid[] productId,
+                Guid? warehouseId,
+                IInventoryService inventory,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await inventory.StockQuantitiesAsync(productId, warehouseId, cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(result.Value.Select(InventoryWire.StockQuantity))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeOpen("decision 4: the quantity of any warehouse; the answer holds no cost")
+            .WithSummary("The quantity on hand of up to 100 products, per warehouse")
+            .WithDescription("Repeat `productId` for each product, 1 to 100 different ids; `warehouseId` keeps one warehouse. Only quantities that are not zero are listed, reserved goods included, as decimal strings; an unknown product gives no row. No cost is in the answer.");
 
         group.MapGet("/movements", async (
                 Guid? productId,
@@ -153,6 +181,7 @@ internal static class InventoryEndpoints
                 });
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .WithSummary("Lists stock movements, newest first, in keyset pages")
             .WithDescription("Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default); `from` and `to` (yyyy-MM-dd, inclusive, UTC days) bound when the movement happened. "
                 + "`sourceType` (`sales.invoice` or `sales.credit_note`) with `sourceId` lists only the movements that document posted; a draft or a document "
@@ -164,6 +193,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.SettingsManage)
+            .ScopeRefused()
             .WithSummary("The company's inventory settings");
 
         group.MapPut("/settings", async (
@@ -175,6 +205,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.SettingsManage)
+            .ScopeRefused()
             .WithSummary("Changes whether stock may go negative");
 
         group.MapGet("/counts", async (
@@ -209,6 +240,7 @@ internal static class InventoryEndpoints
                 return Results.Ok(result.Value.Items.Select(InventoryWire.CountSummary));
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .WithSummary("The company's stock counts, newest first (at most 500)")
             .WithDescription("Filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date. "
                 + "With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none.");
@@ -219,6 +251,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Read)
+            .ScopeRefused()
             .WithSummary("One stock count with its lines: counted, expected and their difference")
             .WithDescription("Expected and difference are null until the count is posted; the expected quantity is filled from the balance at posting.");
 
@@ -237,6 +270,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? CountCreated(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
+            .ScopeRefused()
             .Idempotent<StockCountView>("inventory", CountCreated)
             .WithSummary("Starts a stock count of a warehouse, with its counted lines")
             .WithDescription("A counted quantity is a decimal string, never a JSON number. An Idempotency-Key header makes a retry replay the same draft.");
@@ -257,6 +291,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
+            .ScopeRefused()
             .WithSummary("Replaces the counted lines of a draft stock count")
             .WithDescription("A counted quantity is a decimal string, never a JSON number. A posted count refuses a change with inventory.count_posted.");
 
@@ -269,6 +304,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
+            .ScopeRefused()
             .WithSummary("Posts the count: one count_adjustment per non-zero difference")
             .WithDescription("The expected quantity is filled from the locked balance at posting. The count takes the next IV number, even when nothing differs.");
 
@@ -316,9 +352,10 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
+            .ScopeRefused()
             .Idempotent<StockDocumentView>("inventory", Posted)
             .WithSummary(summary)
-            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date (the UTC date of posting) and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty.");
+            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date (the company's date of posting) and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty.");
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>

@@ -1,3 +1,4 @@
+using System.Data;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
@@ -47,6 +48,9 @@ internal sealed class LedgerService(
             return Result.Failure<AccountView>(invalid);
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockChartAsync(tenantId, cancellationToken);
+
         if (await db.Accounts.AnyAsync(account => account.Code == input.Code, cancellationToken))
         {
             return Result.Failure<AccountView>(new Error("ledger.code_taken", $"An account with the code '{input.Code}' already exists."));
@@ -75,11 +79,20 @@ internal sealed class LedgerService(
             return Result.Failure<AccountView>(new Error("ledger.code_taken", $"An account with the code '{input.Code}' already exists."));
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return Result.Success(View(account));
     }
 
     public async Task<Result<AccountView>> UpdateAccountAsync(string code, AccountUpdate input, CancellationToken cancellationToken)
     {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<AccountView>(NoTenant());
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockChartAsync(tenantId, cancellationToken);
+
         var account = await db.Accounts.FirstOrDefaultAsync(entity => entity.Code == code, cancellationToken);
         if (account is null)
         {
@@ -94,6 +107,7 @@ internal sealed class LedgerService(
         account.Rename(input.Name);
         account.Activate(input.IsActive);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return Result.Success(View(account));
     }
 
@@ -111,6 +125,9 @@ internal sealed class LedgerService(
         {
             return Result.Failure<RoleView>(NoTenant());
         }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockChartAsync(tenantId, cancellationToken);
 
         if (!await db.Accounts.AnyAsync(account => account.Code == accountCode && account.IsActive, cancellationToken))
         {
@@ -143,32 +160,56 @@ internal sealed class LedgerService(
                 $"The role '{role}' was mapped by another request at the same time. Try again."));
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return Result.Success(new RoleView(mapped.Role, mapped.AccountCode));
     }
 
     public async Task<Result<TrialBalanceView>> TrialBalanceAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
     {
         var currency = await CurrencyAsync(cancellationToken);
-        var rows = await LinesAsync(from, to, accountCode: null, cancellationToken);
+        // With no start nothing is before the period, so every opening balance is zero.
+        var start = from ?? DateOnly.MinValue;
+
+        // One grouped statement, so every figure is of the same journal. The closing balance is summed on its own, not worked out as
+        // opening plus turnover: the screen checks the one against the other, and the check has to be able to fail.
+        var sums = await JournalLines(to)
+            .GroupBy(row => row.Line.AccountCode)
+            .Select(group => new
+            {
+                Code = group.Key,
+                Opening = group.Sum(row => row.Entry.Date < start ? row.Line.Debit - row.Line.Credit : 0m),
+                Debit = group.Sum(row => row.Entry.Date >= start ? row.Line.Debit : 0m),
+                Credit = group.Sum(row => row.Entry.Date >= start ? row.Line.Credit : 0m),
+                Closing = group.Sum(row => row.Line.Debit - row.Line.Credit),
+                InPeriod = group.Count(row => row.Entry.Date >= start),
+            })
+            .ToListAsync(cancellationToken);
 
         var names = await NamesAsync(cancellationToken);
-        var perAccount = rows
-            .GroupBy(row => row.AccountCode)
-            .Select(group => new TrialBalanceRow(
-                group.Key,
-                names.GetValueOrDefault(group.Key, group.Key),
-                group.Sum(row => row.Debit),
-                group.Sum(row => row.Credit),
-                group.Sum(row => row.Debit) - group.Sum(row => row.Credit)))
+        var perAccount = sums
+            // An account with no line in the period stays listed while it carries a balance.
+            .Where(sum => sum.InPeriod > 0 || sum.Opening != 0m || sum.Closing != 0m)
+            .Select(sum => new TrialBalanceRow(
+                sum.Code,
+                names.GetValueOrDefault(sum.Code, sum.Code),
+                sum.Debit,
+                sum.Credit,
+                sum.Debit - sum.Credit,
+                sum.Opening,
+                sum.Closing))
             .OrderBy(row => row.Code, StringComparer.Ordinal)
             .ToList();
 
-        var unresolved = await db.PostingFailures.CountAsync(failure => failure.ResolvedAt == null, cancellationToken);
+        var unresolved = await UnresolvedFailuresAsync(cancellationToken);
 
         return Result.Success(new TrialBalanceView(
             perAccount,
             perAccount.Sum(row => row.Debit),
             perAccount.Sum(row => row.Credit),
+            perAccount.Sum(row => Math.Max(row.OpeningBalance, 0m)),
+            perAccount.Sum(row => Math.Max(-row.OpeningBalance, 0m)),
+            perAccount.Sum(row => Math.Max(row.ClosingBalance, 0m)),
+            perAccount.Sum(row => Math.Max(-row.ClosingBalance, 0m)),
             unresolved,
             currency.Code));
     }
@@ -177,6 +218,7 @@ internal sealed class LedgerService(
         string code,
         DateOnly? from,
         DateOnly? to,
+        int offset,
         int limit,
         CancellationToken cancellationToken)
     {
@@ -188,17 +230,71 @@ internal sealed class LedgerService(
 
         var currency = await CurrencyAsync(cancellationToken);
         var take = Math.Clamp(limit, 1, 500);
-        var rows = await LinesAsync(from, to, code, cancellationToken);
+        var start = from ?? DateOnly.MinValue;
+        var all = JournalLines(to).Where(row => row.Line.AccountCode == code);
+        var period = all
+            .Where(row => row.Entry.Date >= start)
+            .OrderBy(row => row.Entry.Date)
+            .ThenBy(row => row.Line.EntryId)
+            .ThenBy(row => row.Line.LineNo);
 
-        var balance = 0m;
+        // The totals and the page are several statements; one snapshot keeps a posting made between them out of all of them.
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+
+        var totals = await all
+            .GroupBy(row => row.Line.AccountCode)
+            .Select(group => new
+            {
+                Opening = group.Sum(row => row.Entry.Date < start ? row.Line.Debit - row.Line.Credit : 0m),
+                Debit = group.Sum(row => row.Entry.Date >= start ? row.Line.Debit : 0m),
+                Credit = group.Sum(row => row.Entry.Date >= start ? row.Line.Credit : 0m),
+                Closing = group.Sum(row => row.Line.Debit - row.Line.Credit),
+                Lines = group.Count(row => row.Entry.Date >= start),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        var opening = totals?.Opening ?? 0m;
+
+        // A later page starts where the lines before it left the balance.
+        var balance = opening;
+        if (offset > 0)
+        {
+            balance += await period.Take(offset).SumAsync(row => row.Line.Debit - row.Line.Credit, cancellationToken);
+        }
+
+        var rows = await period
+            .Skip(offset)
+            .Take(take)
+            .Select(row => new
+            {
+                EntryId = row.Line.EntryId.Value,
+                row.Entry.Date,
+                row.Entry.Description,
+                row.Line.Debit,
+                row.Line.Credit,
+            })
+            .ToListAsync(cancellationToken);
+        var unresolved = await UnresolvedFailuresAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
         var card = new List<CardRow>(rows.Count);
-        foreach (var row in rows.Take(take))
+        foreach (var row in rows)
         {
             balance += row.Debit - row.Credit;
             card.Add(new CardRow(row.EntryId, row.Date, row.Description, row.Debit, row.Credit, balance));
         }
 
-        return Result.Success(new AccountCardView(account.Code, account.Name, card, balance, currency.Code));
+        return Result.Success(new AccountCardView(
+            account.Code,
+            account.Name,
+            card,
+            opening,
+            totals?.Debit ?? 0m,
+            totals?.Credit ?? 0m,
+            totals?.Closing ?? 0m,
+            totals?.Lines ?? 0,
+            offset,
+            unresolved,
+            currency.Code));
     }
 
     public async Task<Result<EntryView>> EntryAsync(Guid id, CancellationToken cancellationToken)
@@ -265,7 +361,9 @@ internal sealed class LedgerService(
                 new Currency(line.Currency)))
             .ToList();
 
-        var reversal = entry.Reverse(date, clock.UtcNow);
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
+        var reversal = entry.Reverse(date, clock.UtcNow, PostingTexts.Reversal(language, entry.Description, entry.SourceEventId));
         db.JournalEntries.Add(reversal);
         db.JournalLines.AddRange(domainLines.Select((line, index) =>
             JournalLineRow.From(entry.TenantId, reversal.Id, index + 1, line.Mirror())));
@@ -348,7 +446,7 @@ internal sealed class LedgerService(
     {
         var message = LedgerPayload.Deserialize<PaymentRecorded>(payload)
             ?? throw new InvalidOperationException("A stored payment payload is not readable.");
-        return await posting.PostAsync(message, PostingRules.Payment, message.PaymentId, PostingRules.For, cancellationToken);
+        return await posting.PostPaymentAsync(message, cancellationToken);
     }
 
     private async Task<Result> RetryStockAsync(string payload, CancellationToken cancellationToken)
@@ -358,45 +456,23 @@ internal sealed class LedgerService(
         return await posting.PostAsync(message, PostingRules.InventoryMovement, message.MovementId, PostingRules.For, cancellationToken);
     }
 
-    private async Task<List<LineRow>> LinesAsync(
-        DateOnly? from,
-        DateOnly? to,
-        string? accountCode,
-        CancellationToken cancellationToken)
+    /// <summary>Every journal line up to a date, with its entry. Filtering and ordering stay on the two joined rows.</summary>
+    private IQueryable<PostedLine> JournalLines(DateOnly? to)
     {
-        // Ordering and filtering stay on the joined columns: ordering a query by a property of a constructed record is not translatable.
-        var query =
-            from line in db.JournalLines.AsNoTracking()
-            join entry in db.JournalEntries.AsNoTracking() on line.EntryId equals entry.Id
-            select new { line, entry };
-
-        if (from is { } start)
-        {
-            query = query.Where(row => row.entry.Date >= start);
-        }
-
+        var entries = db.JournalEntries.AsNoTracking();
         if (to is { } end)
         {
-            query = query.Where(row => row.entry.Date <= end);
+            entries = entries.Where(entry => entry.Date <= end);
         }
 
-        if (accountCode is not null)
-        {
-            query = query.Where(row => row.line.AccountCode == accountCode);
-        }
-
-        return await query
-            .OrderBy(row => row.entry.Date)
-            .ThenBy(row => row.line.EntryId)
-            .Select(row => new LineRow(
-                row.line.EntryId.Value,
-                row.entry.Date,
-                row.entry.Description,
-                row.line.AccountCode,
-                row.line.Debit,
-                row.line.Credit))
-            .ToListAsync(cancellationToken);
+        return
+            from line in db.JournalLines.AsNoTracking()
+            join entry in entries on line.EntryId equals entry.Id
+            select new PostedLine { Line = line, Entry = entry };
     }
+
+    private Task<int> UnresolvedFailuresAsync(CancellationToken cancellationToken) =>
+        db.PostingFailures.CountAsync(failure => failure.ResolvedAt == null, cancellationToken);
 
     private async Task<Dictionary<string, string>> NamesAsync(CancellationToken cancellationToken) =>
         await db.Accounts.AsNoTracking().ToDictionaryAsync(account => account.Code, account => account.Name, cancellationToken);
@@ -473,7 +549,12 @@ internal sealed class LedgerService(
 
     private static Error EntryNotFound(Guid id) => new("ledger.entry_not_found", $"No journal entry has the id {id}.");
 
-    private sealed record LineRow(Guid EntryId, DateOnly Date, string Description, string AccountCode, decimal Debit, decimal Credit);
+    private sealed class PostedLine
+    {
+        public required JournalLineRow Line { get; init; }
+
+        public required JournalEntry Entry { get; init; }
+    }
 
     private static bool Violates(DbUpdateException exception, string index) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation

@@ -1,0 +1,145 @@
+# First week in the shop: 8–14 February
+
+A one-week trial script for a small shop owner: goods receipt, sale, payment, return, stock count. Every step was tried on a test installation on 23 December 2026, on `main` (71eedd15f). The pictures show the Azerbaijani screens, signed in as Administrator. All names and figures are made up.
+
+> **Draft.** The Azerbaijani page has not been read by a native speaker. Dates in the pictures show 23.12.2026, the day the pictures were taken.
+
+**Work in a trial company, not a real one.** This page promises nothing about legality: tax and accounting duties stay with the company, so ask your accountant if in doubt.
+
+## 8 February, Monday: setup and goods receipt
+
+### Once, before Monday
+
+1. **Settings > Company**, **Tax**: the basic choice is **Not subject to VAT** (the Azerbaijani screen says **ƏDV-yə cəlb olunmayan**). In the **Company** part, enter the company's tax number (VÖEN) and save. Without it a sale cannot be posted.
+
+   ![step 1](../img/first-week/0208-01-vergi.png)
+
+   ![step 1](../img/first-week/0208-02-sirket-voen.png)
+
+2. **Warehouse > Warehouses**: create **Mağaza 1** and **Mağaza 2** (two shops). **Code** is required (M1, M2).
+
+   ![step 2](../img/first-week/0208-03-anbar.png)
+
+   ![step 2](../img/first-week/0208-04-anbarlar.png)
+
+3. **Sales > Price lists**: press **Create the standard price lists**.
+
+   ![step 3](../img/first-week/0208-05-qiymet-siyahilari.png)
+
+4. **Warehouse > Products**: create the product and save it, then press **Add price**, list **Sales**. Tea 250 g = 10, Coffee 200 g = 15, Sugar 1 kg = 8.
+
+   ![step 4](../img/first-week/0208-06-mehsul.png)
+
+   ![step 4](../img/first-week/0208-07-qiymet.png)
+
+5. **Purchases > Suppliers**: Nümunə Təchizatçı MMC. **Country** is required.
+
+   ![step 5](../img/first-week/0208-08-techizatci.png)
+
+6. **Sales > Customers**: a walk-in customer (Pərakəndə alıcı). **Country** is required.
+
+   ![step 6](../img/first-week/0208-09-alici.png)
+
+7. **Settings > Users and roles**: invite the seller with the **Sales** role. The seller must accept the invitation. The seller's **Sales** role cannot record a payment receipt or a return; the Administrator does those.
+
+   ![step 7](../img/first-week/0208-10-devet.png)
+
+### The receipt
+
+1. **Warehouse > Goods receipt > Create**. **Warehouse**: Mağaza 1. Lines (quantity × cost): Tea 20 × 6, Coffee 10 × 9, Sugar 20 × 5. Pick each product from the list.
+
+   ![step 1](../img/first-week/0208-11-medaxil.png)
+
+2. **A deliberate mistake:** set the quantity of tea to 0 and press **Post and close**. The document is refused.
+
+   ![step 2](../img/first-week/0208-12-medaxil-sehv.png)
+
+3. Set the quantity to 20 and press **Post and close**. The dialog must show **Total cost** 310.00 ₼. Press **Yes**. The document gets an MD number.
+
+   ![step 3](../img/first-week/0208-13-medaxil-tesdiq.png)
+
+   ![step 3](../img/first-week/0208-14-medaxil-kecirildi.png)
+
+4. **Warehouse > Stock balances**, **Create**. Mağaza 1: Tea 20, Coffee 10, Sugar 20.
+
+   ![step 4](../img/first-week/0208-15-qaliqlar.png)
+
+## 9 February, Tuesday: sale
+
+1. **Sales > Sales documents > Create**. Walk-in customer, Mağaza 1. Tea 4 × 10, Coffee 2 × 15. Type the **Price** by hand (it is not filled in from the price list). Total 70.
+
+   ![step 1](../img/first-week/0209-01-satis.png)
+
+2. **Post**, **Yes**. Then **Create based on > Payment receipt**. **Method**: choose **Cash** (**Bank** is preset). **Amount** 70. **Save**.
+
+   ![step 2](../img/first-week/0209-02-odenis.png)
+
+   ![step 2](../img/first-week/0209-03-odenis-alindi.png)
+
+Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). Card payment is not in the program yet, so leave it unpaid.
+
+3. **A deliberate mistake:** a new sale, Coffee 20 pieces, price 15, **Post**, **Yes**. There are only 8 in stock, so the document is refused.
+
+   ![step 3](../img/first-week/0209-04-anbarda-catmir.png)
+
+4. Close the document (it stays a draft). **Stock balances**: Tea 16, Coffee 8, Sugar 15.
+
+   ![step 4](../img/first-week/0209-05-qaliqlar.png)
+
+## 10 February, Wednesday: sale and return
+
+1. Sale: Tea 2 × 10, post it, payment **Cash** 20. Under the document it says **Paid in full**.
+
+   ![step 1](../img/first-week/0210-01-tam-odenilib.png)
+
+2. Open the 70 AZN sales invoice of 9 February: **Create based on > Return (credit note)**. Tea, **Returned quantity** 1. **Save**, **Post**, **Yes**. The return gets a KOR number.
+
+   ![step 2](../img/first-week/0210-02-qaytarma.png)
+
+   ![step 2](../img/first-week/0210-03-kredit-qaimesi.png)
+
+3. On the 70 AZN invoice you now see **To give back to the buyer: 10.00 ₼**.
+
+   ![step 3](../img/first-week/0210-04-qaytarilmali.png)
+
+4. **Stock balances**: Tea 15.
+
+   ![step 4](../img/first-week/0210-05-qaliqlar.png)
+
+Paying money back to the customer and the end-of-day total are not in the program yet.
+
+## 13 February, Saturday: last sale and stock count
+
+1. Sale: Coffee 1 × 15, post it, payment **Cash** 15. **Paid in full**.
+
+   ![step 1](../img/first-week/0213-01-satis.png)
+
+2. **Warehouse > Stocktaking > Create**, Mağaza 1. **Counted quantity**: Tea 15, Coffee 7, Sugar 14. **A deliberate mistake:** type -1 for sugar and press **Post**. The document is refused.
+
+   ![step 2](../img/first-week/0213-02-say-sehv.png)
+
+3. Type 14, **Post**, **Yes**. Sugar: **Expected** 15, **Difference** −1. Tea and Coffee: **Difference** 0.
+
+   ![step 3](../img/first-week/0213-03-say.png)
+
+4. **Stock balances**: Sugar 14. The screen shows a note that the ledger does not record this difference yet; tell your accountant.
+
+   ![step 4](../img/first-week/0213-04-qaliqlar.png)
+
+The end-of-day total and the cash screens are not in the program yet.
+
+## Days without a screen yet
+
+On 23 December 2026 `main` has no screens for these days, so skip them in the trial:
+
+- **11 February, paying the supplier:** the screens for what we owe and for paying a supplier.
+- **12 February, expense:** the **Cash and bank** screens (expense, cash desk) and the end-of-day total.
+- **14 February, reports:** sales by product, profit by product, stock at a chosen price.
+- Card payment and paying money back to a customer are missing too.
+
+The list of functions without a screen: [Not yet on screen](not-yet-on-screen.md).
+
+## Good to know
+
+- The pictures are Administrator screens.
+- Prices do not fill in from a price list on a hand-entered sales invoice: type the **Price** on the line ([Set prices](set-prices.md)).

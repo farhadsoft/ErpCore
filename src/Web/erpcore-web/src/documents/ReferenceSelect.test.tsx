@@ -2,6 +2,8 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { readFileSync } from 'node:fs'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
+import { ProblemError } from '../metadata/api'
 import { ReferenceSelect } from './ReferenceSelect'
 import { wrap } from './testing'
 
@@ -207,6 +209,22 @@ describe('ReferenceSelect selection window', () => {
     await waitFor(() => expect(chosen).toHaveBeenLastCalledWith('p-9', 'Nar'))
     expect(api.createRecord.mock.calls[0][0]).toBe('product')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([
+    ['under the Code box', { '/code': ['The server’s English words.'] }],
+    ['above the form', {}],
+  ])('words a refused new record in the app language, %s (GH #771)', async (_where, errors) => {
+    api.createRecord.mockRejectedValueOnce(new ProblemError(409, 'The server’s English words.', 'numbering.series_busy', errors))
+    fireEvent.keyDown(open(), { key: 'F4' })
+    const window = await dialog()
+    fireEvent.click(await within(window).findByRole('button', { name: 'Yarat' }))
+    fireEvent.change(within(window).getByRole('textbox', { name: /Kod/ }), { target: { value: 'N-9' } })
+    fireEvent.change(within(window).getByRole('textbox', { name: /Ad/ }), { target: { value: 'Nar' } })
+    fireEvent.click(within(window).getByRole('button', { name: 'Yadda saxla' }))
+
+    expect(await within(window).findByText(az['record.refusal.numbering.series_busy'])).toBeTruthy()
+    expect(within(window).queryByText('The server’s English words.')).toBeNull()
   })
 })
 

@@ -2,7 +2,7 @@
 
 Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk keçirilmiş qaiməyə, ödənişə və borca qədər. Hər addım 22 dekabr 2026-da cari koddan qurulmuş demo quraşdırmada brauzerdə yoxlanılıb. Şəkillər azərbaycanca interfeysdəndir. Mağaza və adlar uydurmadır.
 
-**Kim edə bilər:** şirkəti yaradan şəxs. O, **Admin** rolunu alır.
+**Kim edə bilər:** şirkəti yaradan şəxs. O, **Administrator** rolunu alır.
 
 **Sonda nə olacaq:** anbarda 100 qutu çay, 29,50 AZN-lik bir qaimə, 20,00 AZN nağd ödəniş, 9,50 AZN borc.
 
@@ -25,7 +25,7 @@ Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk keçirilmiş qaiməy�
 
 > **Proqram hələ burada kömək etmir:** ilk girişdən sonra interfeys hesab səhifələrinin aşağısında indicə seçdiyiniz dildə açılır (eyni brauzerdə, bir gün ərzində); seçim etməmisinizsə, brauzerin dilində (azərbaycan və ya ingilis; başqa dildə ingiliscə). Azərbaycanca üçün yuxarıda sağda **AZ** basın.
 
-ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting](../../self-hosting.md) səhifəsinə baxın: serverə poçt serveri lazımdır.
+ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting](../../self-hosting.md) səhifəsinə baxın: serverə poçt serveri lazımdır. Real məlumat daxil etməzdən əvvəl [bu səhifəni](before-real-data.md) oxuyun.
 
 ## 2. Şirkət məlumatları
 
@@ -59,14 +59,12 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
    ![Məhsul](../img/first-day/06-product.png)
 
-4. Satış qiymətini saxlamaq üçün əvvəlcə qiymət siyahısı yaradın: **Satış > Qiymət siyahıları** açın və **Standart qiymət siyahılarını yarat** basın. **Satış** (əsas) və **Topdan** yaranır.
-5. Məhsulu yenidən açın. **Qiymətlər** blokunda **Qiymət əlavə et** basın, qiyməti ƏDV-siz yazın və **Yadda saxla** basın. Ətraflı: [qiymətlərin təyin edilməsi](set-prices.md).
+4. Satış qiymətini saxlamaq üçün yadda saxlanılmış məhsulu açın və **Qiymətlər** blokunda **Qiymət əlavə et** basın.
+5. **Satış** siyahısını seçin, qiyməti ƏDV-siz yazın və **Yadda saxla** basın. **Maya** (maya dəyəri), **Satış** və **Topdan** siyahıları əvvəldən var. Ətraflı: [qiymətlərin təyin edilməsi](set-prices.md).
 
 > **Proqram hələ burada kömək etmir:** satış qiyməti siyahıdan götürmür. Qiyməti qaimədə də yazırsınız (8-ci addım).
 
 ## 6. İlkin qalıq: mədaxil
-
-**Bu addımdan əvvəl hesablar planına hesab əlavə etməyin.** [Aşağıdakı xəbərdarlığa](#hesabı-ilk-postlamadan-əvvəl-əlavə-etməyin) baxın.
 
 1. **Anbar > Mədaxil** açın və **Yarat** basın. Boş mədaxil açılır.
 2. **Anbar** seçin: adının bir hissəsini yazın və siyahıda üstünə klikləyin.
@@ -82,7 +80,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 Mədaxilin qaralaması yoxdur. Keçirildikdən sonra dəyişdirmək olmur.
 
-> **Proqram hələ burada kömək etmir:** ilkin qalıq sənədi yoxdur. Mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Onu bağlayan ekran yoxdur, çünki alış qaiməsi və təchizatçıya ödəniş hazır deyil. İnventarizasiya qalığı dəyişir, amma hesablara heç nə yazmır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
+> **Proqram hələ burada kömək etmir:** ilkin qalıq sənədi yoxdur. Mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Onu bağlayan ekran yoxdur, çünki alış qaiməsi və təchizatçıya ödəniş hazır deyil. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
 
 ## 7. Müştəri
 
@@ -129,13 +127,9 @@ Mədaxilin qaralaması yoxdur. Keçirildikdən sonra dəyişdirmək olmur.
 1. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada görünən yazı üçün təkrar cəhd ekranı yoxdur.
 2. **Hesabatlar > Dövriyyə-qalıq cədvəli** açın və **Yarat** basın. **Debet** və **Kredit** cəmləri bərabər olmalıdır. Bu nümunədə hər ikisi 364,50-dir.
 
-> **Proqram hələ burada kömək etmir:** hesabatlarda hesab adları azərbaycanca interfeysdə də ingiliscədir.
-
-## Hesabı ilk postlamadan əvvəl əlavə etməyin
-
-Yeni şirkətdə hesablar planı boşdur. Ölkənizin standart planı ilk postlama ilə yüklənir (6-cı addım). Ondan əvvəl hesab əlavə etsəniz, standart plan yüklənmir və jurnal yazılışları yaranmır. Bu, məlum xətadır. Bax: [hesablar planı](chart-of-accounts.md).
+Hesab adları [hesablar planı](chart-of-accounts.md)ndakı adlardır: Azərbaycandakı şirkətdə azərbaycancadır, ingilis interfeysində də.
 
 ## Əlavə
 
-- [Tənzimləmələr](settings.md), [məhsullar](products.md), [partnyorlar](partners.md), [anbarlar](stocktaking.md), [satış sənədləri](sales-documents.md), [hesabatlar](reports.md)
+- [Tənzimləmələr](settings.md), [məhsullar](products.md), [tərəfdaşlar](partners.md), [anbarlar](stocktaking.md), [satış sənədləri](sales-documents.md), [hesabatlar](reports.md)
 - [Hələ ekranda olmayanlar](not-yet-on-screen.md)

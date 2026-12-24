@@ -27,6 +27,12 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string CostGrant = "20261222120000_GrantInventoryCostRead";
 
+    private const string BeforeCreditPriceGrant = "20261222131000_AddTenantTimeZone";
+
+    private const string BeforeEmployeeGrant = "20261223030000_AddEmployees";
+
+    private const string CreditPriceGrant = "20261222140000_GrantSalesCreditPrice";
+
     private const string ProbeGrantId = "29990101000000_ProbeGrant";
 
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
@@ -134,6 +140,74 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
             Assert.DoesNotContain(await ReadPermissionsAsync(database), row => row.Permission == "inventory.cost.read");
             Assert.Equal(8, (await ReadTrailAsync(database, CostGrant)).Length);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_employee_read_permission_reaches_the_posting_roles_of_every_existing_company()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateAsync(database, BeforeEmployeeGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            await MigrateAsync(database, target: null);
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                foreach (var role in StarterRoles)
+                {
+                    Assert.Equal(["identity.employees.read"], Permissions(granted, tenant, role, "identity.employees."));
+                }
+            }
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_price_credit_permission_reaches_the_accountant_of_every_existing_company_and_leaves_a_trail()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, BeforeCreditPriceGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            foreach (var tenant in tenants)
+            {
+                await ExecuteAsync(DatabaseConnection(database), $"""
+                    INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES ('{Guid.CreateVersion7()}', '{tenant}', 'Own role');
+                    INSERT INTO identity.tenant_role_permissions (tenant_id, role_id, permission)
+                    SELECT tenant_id, id, 'sales.credit' FROM identity.tenant_roles WHERE tenant_id = '{tenant}' AND name = 'Own role'
+                    """);
+            }
+
+            await MigrateAsync(database, target: null);
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["sales.credit_price"], Permissions(granted, tenant, "Accountant", "sales."));
+                Assert.Empty(Permissions(granted, tenant, "Sales", "sales."));
+                Assert.Empty(Permissions(granted, tenant, "Warehouse", "sales."));
+                Assert.Equal(["sales.credit"], Permissions(granted, tenant, "Own role", "sales."));
+            }
+
+            Assert.Equal(
+                Sorted([.. tenants.Select(tenant => Entry(tenant, "Accountant", "Created", null, "sales.credit_price"))]),
+                await ReadTrailAsync(database, CreditPriceGrant));
+
+            await MigrateAsync(database, BeforeCreditPriceGrant);
+
+            Assert.DoesNotContain(await ReadPermissionsAsync(database), row => row.Permission == "sales.credit_price");
         }
         finally
         {

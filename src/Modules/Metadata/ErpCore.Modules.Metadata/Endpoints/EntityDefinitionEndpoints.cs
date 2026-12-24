@@ -29,6 +29,7 @@ internal static class EntityDefinitionEndpoints
         group.MapGet("/entities/{name}", async (
                 string name,
                 EffectiveDefinitions definitions,
+                RecordService records,
                 HttpContext context,
                 CancellationToken cancellationToken) =>
             {
@@ -38,14 +39,14 @@ internal static class EntityDefinitionEndpoints
                     return MetadataProblems.Failure(result.Error!);
                 }
 
-                // The version is the entity's ETag: a client that caches a definition re-asks with If-None-Match, and a change
-                // to the overlay moves the version, so the cached copy is never served stale.
+                // The ETag names the overlay version, which a change of the overlay moves. The company's code rule does not move it.
                 context.Response.Headers.ETag = $"\"{result.Value.Version}\"";
+                await records.ApplyCodeRuleAsync(name, result.Value.Definition, cancellationToken);
                 return Results.Text(result.Value.Definition.ToJsonString(), "application/json");
             })
             .RequirePermission(MetadataPermissions.DefinitionsRead)
             .WithSummary("Returns an entity's effective definition")
-            .WithDescription("The base definition merged with the company's active overlay. The ETag header carries the overlay version.");
+            .WithDescription("The base definition merged with the company's active overlay. The ETag header carries the overlay version. The field `code` of an entity with a code rule is `required` when the rule is off, and carries `autoCode: true` when it is on: a new record without a code then gets the next one.");
 
         group.MapGet("/entities/{name}/overlay", async (
                 string name,
@@ -122,16 +123,23 @@ internal static class EntityDefinitionEndpoints
         group.MapGet("/entities/{name}/schema", async (
                 string name,
                 RecordSchemas schemas,
+                RecordService records,
                 CancellationToken cancellationToken) =>
             {
                 var result = await schemas.GetAsync(name, cancellationToken);
-                return result.IsSuccess
-                    ? Results.Text(result.Value.Json, "application/json")
-                    : MetadataProblems.Failure(result.Error!);
+                if (result.IsFailure)
+                {
+                    return MetadataProblems.Failure(result.Error!);
+                }
+
+                var json = await records.ApplyCodeRuleAsync(name, result.Value.Definition, cancellationToken)
+                    ? RecordSchemaBuilder.Document(result.Value.Definition).ToJsonString()
+                    : result.Value.Json;
+                return Results.Text(json, "application/json");
             })
             .RequirePermission(MetadataPermissions.DefinitionsRead)
             .WithSummary("Returns the JSON Schema a record of the entity must satisfy")
-            .WithDescription("Generated from the effective definition: the fields in force, no other key, and every value as the definition carries it.");
+            .WithDescription("Generated from the effective definition: the fields in force, no other key, and every value as the definition carries it. `code` is required, or carries `autoCode: true`, as the company's code rule says.");
 
         return group;
     }

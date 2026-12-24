@@ -168,6 +168,21 @@ if (args.Contains("--migrate"))
     }
 }
 
+// GH #79: outside Development the serving process holds neither the database owner's login nor a role that can step around
+// row-level security or the ledger's triggers. Only for a process that serves: `codegen write` in the image build has no database.
+if (!app.Environment.IsDevelopment() && (args is [] || args[0].StartsWith('-') || args[0].Equals("run", StringComparison.OrdinalIgnoreCase)))
+{
+    try
+    {
+        await RuntimeRoleCheck.EnsureAsync(app.Configuration, cancellationToken: app.Lifetime.ApplicationStopping);
+    }
+    catch (ConfigurationErrorException exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        return 1;
+    }
+}
+
 if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
 {
     try
@@ -217,6 +232,10 @@ app.UseAuthentication();
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseMiddleware<BffAntiforgeryMiddleware>();
 app.UseAuthorization();
+
+// A member limited to some locations passes only the routes that say they answer such a member (GH #620). After authorization: a
+// missing permission is refused first, and scope never adds a right.
+app.UseMiddleware<DataScopeMiddleware>();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();

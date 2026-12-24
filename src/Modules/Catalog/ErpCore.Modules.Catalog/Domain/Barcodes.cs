@@ -20,11 +20,14 @@ internal static class BarcodeKinds
 /// </summary>
 internal static class Barcodes
 {
+    /// <summary>The longest code a product may carry; the column holds no more.</summary>
+    public const int MaxLength = 64;
+
     public static bool IsValid(string kind, string code) => kind switch
     {
         BarcodeKinds.Ean13 => HasCheckDigit(code, 12),
         BarcodeKinds.Ean8 => HasCheckDigit(code, 7),
-        BarcodeKinds.Code128 => code.Length is > 0 and <= 64,
+        BarcodeKinds.Code128 => code.Length is > 0 and <= MaxLength,
         _ => false,
     };
 

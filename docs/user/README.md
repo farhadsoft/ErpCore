@@ -13,6 +13,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 5. [Partnyorlar: müştərilər və təchizatçılar](az/partners.md)
 6. [Məhsullar: mal və xidmətlər](az/products.md)
 7. [Satış sənədləri: jurnal və qaimə forması](az/sales-documents.md)
+   - [Yalnız qiyməti düzəldən kredit qaiməsi: kim yaza bilər](az/price-credit-notes.md)
 8. [Studio: xüsusi sahələr və versiyalar](az/studio.md)
 9. [Əsas göstəricilər](az/dashboard.md)
 10. [Hesabatlar: satış, anbar, debitor (CSV/XLSX yükləmə; faktura PDF-i Satış sənədlərində)](az/reports.md)
@@ -29,6 +30,9 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 21. [Bir neçə mağaza və anbar](az/several-shops.md)
 22. [Ayın sonu: mühasib üçün](az/month-end.md)
 23. [0.1.2 versiyasında yeniliklər](az/whats-new-0.1.2.md)
+24. [Mağazanın ilk həftəsi: 8–14 fevral (qaralama)](az/first-week.md)
+25. [Real məlumatı daxil etməzdən əvvəl](az/before-real-data.md)
+26. [0.1.3 versiyasında yeniliklər](az/whats-new-0.1.3.md)
 
 ## English
 
@@ -39,6 +43,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 5. [Partners: customers and suppliers](en/partners.md)
 6. [Products: goods and services](en/products.md)
 7. [Sales documents: the journal and the invoice form](en/sales-documents.md)
+   - [Price-only credit notes: who may make one](en/price-credit-notes.md)
 8. [Studio: custom fields and versions](en/studio.md)
 9. [Key figures](en/dashboard.md)
 10. [Reports: sales, stock, receivables (CSV/XLSX downloads; invoice PDFs under Sales documents)](en/reports.md)
@@ -55,9 +60,13 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 21. [Several shops and warehouses](en/several-shops.md)
 22. [End of the month for the accountant](en/month-end.md)
 23. [What is new in 0.1.2](en/whats-new-0.1.2.md)
+24. [First week in the shop: 8–14 February (draft)](en/first-week.md)
+25. [Before you enter real data](en/before-real-data.md)
+26. [What is new in 0.1.3](en/whats-new-0.1.3.md)
 
 ## Qeydlər / Notes
 
+- Server işləməzsə / The server does not start: [verilənlər bazası girişi](az/database-login.md) / [database login](en/database-login.md).
 - Şəkillər Azərbaycan dilindəki ekranı göstərir. Az səhifələr Azərbaycan dilindəki, en səhifələr ingilis dilindəki yazıları sitat gətirir. Hesab və dəvət səhifələrinin öz **Azərbaycanca / English** seçimi var (seçilənə qədər brauzerin dili); tətbiqin **EN / AZ** seçimi onları dəyişmir. Serverin bir çox mesajları hələ ingiliscədir; hər səhifənin dil qeydinə baxın.
 - The screenshots show the Azerbaijani screen. The az pages quote the Azerbaijani screen, the en pages the English one. The account and invitation pages have their own **Azərbaycanca / English** switch (the browser's language until you choose); the app's **EN / AZ** switch does not change them. Many server messages are still English; see each page's language note.
 - Tətbiq ekranlarının şəkilləri demo şirkəti "Nümunə Ticarət MMC" (AZN) üzərindədir; qeydiyyat, hesab və dəvət səhifələrinin şəkillərində uydurma "Az Demo Trading MMC" şirkəti də var.

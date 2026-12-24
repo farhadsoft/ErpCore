@@ -43,7 +43,7 @@ Role needed: `sales.write` to create/edit a draft; `sales.post` to post; `sales.
 
 ### 3. Correct a posted invoice with a credit note (API)
 
-Role needed: `sales.credit` (`Admin` or `Accountant`) to create; both `sales.post` and `sales.credit` to post (`SalesEndpoints.cs`).
+Role needed: `sales.credit` (`Admin` or `Accountant`) to create; both `sales.post` and `sales.credit` to post (`SalesEndpoints.cs`). Lowering a price with no goods back (a price credit note) also needs `sales.credit_price` (`Admin` or `Accountant`), both to create it and to post it; a return does not.
 
 1. **Return of goods.** Call `POST /api/sales/invoices/{id}/credit-notes` with `{ "issueDate": "yyyy-MM-dd", "lines": [{ "invoiceLineId": "<guid>", "quantity": "1" }] }` and an optional `Idempotency-Key` header (`201 Created`, recorded in the create transaction in `SalesService.CreateCreditNoteAsync`). `kind` may be left out or be `"return"`. A line that is not goods answers `400 sales.credit_not_goods`.
 2. **Price change.** Send `{ "kind": "price", "lines": [{ "invoiceLineId": "<guid>", "newUnitPrice": "8.00" }] }` to the same address. It credits the difference on the quantity still left on the line. The new price must be zero or more, lower than the current price, with at most 4 decimals (`sales.credit_price_invalid`). Do not send `quantity`. No stock moves. The PDF shows the old price, the new price and the difference (PR #259).

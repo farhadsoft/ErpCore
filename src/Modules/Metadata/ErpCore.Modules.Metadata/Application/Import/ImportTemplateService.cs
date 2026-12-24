@@ -31,7 +31,7 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
 
     public async Task<Result<ExportFile>> WriteAsync(ImportProfile profile, string? language, CancellationToken cancellationToken)
     {
-        var schema = await schemas.GetAsync(profile.Entity, cancellationToken);
+        var schema = await schemas.GetForImportAsync(profile, cancellationToken);
         if (schema.IsFailure)
         {
             return Result.Failure<ExportFile>(schema.Error!);

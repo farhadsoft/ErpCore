@@ -1,0 +1,180 @@
+using ErpCore.Infrastructure.Authorization;
+
+namespace ErpCore.IntegrationTests.Auth;
+
+/// <summary>
+/// The class of every guarded <c>/api</c> route for a member limited to some locations (GH #620), written by hand from the approved
+/// plan. A line is its HTTP methods and the route after <c>/api</c>. Adding a route, or changing its class, means changing this table.
+/// </summary>
+internal static class LocationScopeTable
+{
+    public static readonly string[] Refused =
+    [
+        "POST /ai/configuration/proposals",
+        "GET /ai/status",
+        "GET /audit/entries",
+        "GET /audit/entries/export",
+        "POST /identity/employees",
+        "PUT /identity/employees/{employeeId:guid}",
+        "GET /identity/members",
+        "POST /identity/members/invitations",
+        "GET /identity/members/names",
+        "POST /identity/members/{membershipId:guid}/disable",
+        "POST /identity/members/{membershipId:guid}/invitation/resend",
+        "POST /identity/members/{membershipId:guid}/invitation/revoke",
+        "PUT /identity/members/{membershipId:guid}/roles",
+        "GET PUT /identity/members/{membershipId:guid}/scope",
+        "POST /identity/members/{membershipId:guid}/sessions/revoke",
+        "GET PUT /inventory/settings",
+        "GET PUT /inventory/settings/warehouse-code",
+        "GET /inventory/settings/warehouse-code/preview",
+        "POST /inventory/warehouses",
+        "PUT /inventory/warehouses/{id:guid}",
+        "GET POST /ledger/accounts",
+        "PUT /ledger/accounts/{code}",
+        "GET /ledger/accounts/{code}/entries",
+        "GET /ledger/entries",
+        "GET /ledger/entries/{id:guid}",
+        "POST /ledger/entries/{id:guid}/reverse",
+        "GET /ledger/posting-failures",
+        "POST /ledger/posting-failures/{id:guid}/retry",
+        "GET /ledger/roles",
+        "PUT /ledger/roles/{role}",
+        "GET /ledger/trial-balance",
+        "GET /reporting/dashboard",
+        "GET /reporting/receivables",
+        "GET /reporting/receivables/export",
+        "GET /reporting/sales",
+        "GET /reporting/sales/export",
+        "GET /reporting/stock",
+        "GET /reporting/stock/export",
+
+        // Refused until their filter lands (sales and money in the next part of GH #620, stock documents after it).
+        "GET POST /inventory/counts",
+        "GET /inventory/counts/export",
+        "GET /inventory/counts/{id:guid}",
+        "PUT /inventory/counts/{id:guid}/lines",
+        "POST /inventory/counts/{id:guid}/post",
+        "GET /inventory/documents",
+        "GET /inventory/documents/{id:guid}",
+        "POST /inventory/issues",
+        "GET /inventory/movements",
+        "GET /inventory/movements/export",
+        "POST /inventory/receipts",
+        "POST /inventory/transfers",
+        "GET POST /payments/payments",
+        "GET /payments/payments/export",
+        "GET /payments/receivables/{invoiceId:guid}",
+        "GET POST /sales/invoices",
+        "GET /sales/invoices/export",
+        "POST /sales/invoices/preview",
+        "GET PUT /sales/invoices/{id:guid}",
+        "GET /sales/invoices/{id:guid}/availability",
+        "POST /sales/invoices/{id:guid}/credit-notes",
+        "POST /sales/invoices/{id:guid}/mark-for-deletion",
+        "GET /sales/invoices/{id:guid}/pdf",
+        "GET /sales/invoices/{id:guid}/pdf-preview",
+        "POST /sales/invoices/{id:guid}/post",
+        "POST /sales/invoices/{id:guid}/send",
+        "POST /sales/invoices/{id:guid}/unmark-for-deletion",
+        "GET POST /sales/orders",
+        "GET /sales/orders/export",
+        "DELETE GET PUT /sales/orders/{id:guid}",
+        "POST /sales/orders/{id:guid}/invoice",
+        "POST /sales/orders/{id:guid}/mark-for-deletion",
+        "POST /sales/orders/{id:guid}/unmark-for-deletion",
+        "GET /sales/price-lists",
+        "GET /sales/price-lists/{id:guid}/prices",
+    ];
+
+    /// <summary>Open by a named decision: stock of any warehouse, and warehouse names as transfer destinations.</summary>
+    public static readonly string[] Open =
+    [
+        "GET /inventory/balances",
+        "GET /inventory/stock",
+        "GET /inventory/warehouses",
+        "GET /inventory/warehouses/export",
+    ];
+
+    /// <summary>The handler applies the scope. <see cref="LocationScopeTests"/> has a two-shop check for each.</summary>
+    public static readonly string[] Filtered =
+    [
+        "GET /search/",
+    ];
+
+    public static readonly string[] NotLocationData =
+    [
+        "GET POST /catalog/price-lists",
+        "GET /catalog/barcodes",
+        "GET /catalog/price-lists/export",
+        "PUT /catalog/price-lists/{id:guid}/items",
+        "GET /catalog/price-lists/{id:guid}/price",
+        "GET POST /catalog/product-groups",
+        "POST /catalog/product-groups/assign",
+        "DELETE PUT /catalog/product-groups/{id:guid}",
+        "POST /catalog/product-groups/{id:guid}/move",
+        "POST /catalog/products/{id:guid}/barcodes",
+        "DELETE /catalog/products/{id:guid}/barcodes/{barcodeId:guid}",
+        "POST /catalog/products/{id:guid}/mark-for-deletion",
+        "POST /catalog/products/{id:guid}/unmark-for-deletion",
+        "GET PUT /catalog/settings/product-code",
+        "GET /catalog/settings/product-code/preview",
+        "GET /catalog/units",
+        "GET /catalog/vat-rates",
+        "GET /catalog/vat-rates/export",
+        "PUT /catalog/vat-rates/{code}",
+        "GET PUT /identity/company",
+        "GET /identity/company/calendar",
+        "GET PUT /identity/company/display-format",
+        "PUT /identity/company/legal",
+        "PUT /identity/company/logo",
+        "GET PUT /identity/company/session-lifetime",
+        "PUT /identity/company/time-zone",
+        "GET /identity/employees",
+        "POST /identity/employees/own",
+        "GET /identity/me/tenants",
+        "GET /identity/roles",
+        "GET /metadata/entities",
+        "GET /metadata/entities/{name}",
+        "GET POST /metadata/entities/{name}/overlay",
+        "POST /metadata/entities/{name}/overlay/preview",
+        "POST /metadata/entities/{name}/overlay/rollback",
+        "GET /metadata/entities/{name}/schema",
+        "GET /metadata/entities/{name}/versions",
+        "GET POST /metadata/records/{entity}",
+        "GET /metadata/records/{entity}/export",
+        "POST /metadata/records/{entity}/import",
+        "GET /metadata/records/{entity}/import/template",
+        "GET PUT /metadata/records/{entity}/{id:guid}",
+        "GET POST /parties/groups",
+        "POST /parties/groups/assign",
+        "DELETE PUT /parties/groups/{id:guid}",
+        "POST /parties/groups/{id:guid}/move",
+        "GET /parties/{id:guid}",
+        "POST /parties/{id:guid}/addresses",
+        "DELETE PUT /parties/{id:guid}/addresses/{addressId:guid}",
+        "POST /parties/{id:guid}/contacts",
+        "DELETE PUT /parties/{id:guid}/contacts/{contactId:guid}",
+        "POST /parties/{id:guid}/roles",
+    ];
+
+    /// <summary>The table as <c>METHOD /route</c> and class.</summary>
+    public static IReadOnlyDictionary<string, DataScopeClass> Expected() =>
+        new (string[] Lines, DataScopeClass Class)[]
+            {
+                (Refused, DataScopeClass.Refused),
+                (Open, DataScopeClass.Open),
+                (Filtered, DataScopeClass.Filtered),
+                (NotLocationData, DataScopeClass.NotLocationData),
+            }
+            .SelectMany(group => Keys(group.Lines).Select(key => (Key: key, group.Class)))
+            .ToDictionary(entry => entry.Key, entry => entry.Class, StringComparer.Ordinal);
+
+    /// <summary>One <c>METHOD /route</c> per method of each line.</summary>
+    public static IEnumerable<string> Keys(IEnumerable<string> lines) =>
+        lines.SelectMany(line =>
+        {
+            var words = line.Split(' ');
+            return words[..^1].Select(method => $"{method} {words[^1]}");
+        });
+}

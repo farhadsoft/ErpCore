@@ -100,17 +100,17 @@ internal static class ReportingWire
                 productName = row.ProductName,
                 quantity = DecimalText.Format(row.Quantity),
                 unit = row.Unit,
-                value = DecimalText.Amount(row.Value),
+                value = Cost(row.Value),
                 reserved = Quantity(row.Reserved),
                 free = Quantity(row.Free),
             }),
             totalQuantity = Quantity(view.TotalQuantity),
             totalUnit = view.TotalUnit,
-            totalValue = DecimalText.Amount(view.TotalValue),
+            totalValue = Cost(view.TotalValue),
             totalReserved = Quantity(view.TotalReserved),
             totalFree = Quantity(view.TotalFree),
             nextCursor = view.NextCursor,
-            reconciliation = Reconciliation(view.Reconciliation),
+            reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation),
         }
         : new
         {
@@ -125,7 +125,7 @@ internal static class ReportingWire
                 productName = row.ProductName,
                 quantity = DecimalText.Format(row.Quantity),
                 unit = row.Unit,
-                value = DecimalText.Amount(row.Value),
+                value = Cost(row.Value),
                 reserved = Quantity(row.Reserved),
                 free = Quantity(row.Free),
             }),
@@ -135,18 +135,21 @@ internal static class ReportingWire
                 name = group.Name,
                 quantity = Quantity(group.Quantity),
                 unit = group.Unit,
-                value = DecimalText.Amount(group.Value),
+                value = Cost(group.Value),
                 reserved = Quantity(group.Reserved),
                 free = Quantity(group.Free),
             }),
             totalQuantity = Quantity(view.TotalQuantity),
             totalUnit = view.TotalUnit,
-            totalValue = DecimalText.Amount(view.TotalValue),
+            totalValue = Cost(view.TotalValue),
             totalReserved = Quantity(view.TotalReserved),
             totalFree = Quantity(view.TotalFree),
             nextCursor = view.NextCursor,
-            reconciliation = Reconciliation(view.Reconciliation),
+            reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation),
         } as object;
+
+    /// <summary>A stock value, or null for a caller who may not read costs.</summary>
+    private static string? Cost(decimal? value) => value is { } cost ? DecimalText.Amount(cost) : null;
 
     /// <summary>A quantity, or null when the report has none: reserved on a past date, or a sum of different units.</summary>
     private static string? Quantity(decimal? value) => value is { } quantity ? DecimalText.Format(quantity) : null;
@@ -200,11 +203,11 @@ internal static class ReportingWire
                 open = view.OpenReceivables is { } open ? DecimalText.Amount(open) : null,
                 overdue = view.OverdueReceivables is { } overdue ? DecimalText.Amount(overdue) : null,
             },
-        stock = view.StockValue is null
+        stock = view.StockValue is null && view.OutOfStockProducts is null
             ? null
             : new
             {
-                value = DecimalText.Amount(view.StockValue.Value),
+                value = Cost(view.StockValue),
                 outOfStockProducts = view.OutOfStockProducts,
             },
     };

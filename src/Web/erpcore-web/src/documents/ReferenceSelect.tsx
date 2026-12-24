@@ -9,6 +9,7 @@ import { createRecord, listRecords, ProblemError } from '../metadata/api'
 import { activeFields, displayField, pick } from '../metadata/fields'
 import { getDefinitionCached } from '../metadata/references'
 import type { EntityDefinition, FieldDefinition, FieldErrors, RecordPage, RecordView } from '../metadata/types'
+import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { recordWritePermission } from '../metadata/writePermission'
 import { LookupField, type LookupInputProps } from './LookupField'
 
@@ -206,6 +207,7 @@ function CreateRecord({
   onCreated: (record: RecordView) => void
 }) {
   const { locale } = useIntl()
+  const refusal = useRecordRefusal()
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [failure, setFailure] = useState<string | null>(null)
@@ -217,9 +219,9 @@ function CreateRecord({
     try {
       onCreated(await createRecord(definition.name, data))
     } catch (cause) {
-      const fields = cause instanceof ProblemError ? cause.errors : {}
+      const fields = cause instanceof ProblemError ? refusal.fields(cause) : {}
       setErrors(fields)
-      if (Object.keys(fields).length === 0) setFailure(cause instanceof Error ? cause.message : String(cause))
+      if (Object.keys(fields).length === 0) setFailure(refusal.text(cause))
       setBusy(false)
     }
   }

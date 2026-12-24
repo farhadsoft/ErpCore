@@ -25,6 +25,9 @@ internal sealed class PriceList : ITenantOwned
 
     public string Currency { get; private set; }
 
+    /// <summary>One of <see cref="StandardPriceKinds"/>, or null for a list the company added itself. Set once, never changed.</summary>
+    public string? StandardKind { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -40,6 +43,31 @@ internal sealed class PriceList : ITenantOwned
             CreatedAt = now,
             UpdatedAt = now,
         };
+
+    /// <summary>One of the three lists every company has. The cost list is never the default.</summary>
+    public static PriceList CreateStandard(TenantId tenantId, StandardPriceKind kind, bool isDefault, string currency, DateTimeOffset now)
+    {
+        var list = Create(tenantId, kind.Name, isDefault, currency, now);
+        list.BecomeStandard(kind.Code, now);
+        return list;
+    }
+
+    /// <summary>Makes a list the company already had one of the three standard ones; its id, name and prices stay.</summary>
+    public void BecomeStandard(string kind, DateTimeOffset now)
+    {
+        if (StandardKind is not null)
+        {
+            throw new InvalidOperationException("The standard kind of a price list never changes.");
+        }
+
+        if (kind == StandardPriceKinds.Cost && IsDefault)
+        {
+            throw new InvalidOperationException("The cost list is never the default.");
+        }
+
+        StandardKind = kind;
+        UpdatedAt = now;
+    }
 
     /// <summary>Makes this list the default; the caller clears the previous one in the same save.</summary>
     public void SetDefault(bool isDefault, DateTimeOffset now)

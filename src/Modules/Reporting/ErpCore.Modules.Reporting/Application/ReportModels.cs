@@ -28,6 +28,7 @@ internal sealed record SalesReportQuery(
 /// <summary>
 /// The stock report's question. Without <see cref="Grouping"/> it is one row per product, as before grouping; with it, one row per
 /// warehouse and product plus the subtotals of the chosen group. The filters narrow the rows and the totals, never the reconciliation.
+/// <see cref="WithCost"/> says the caller may read costs; without it the report carries no money figure at all, only quantities.
 /// </summary>
 internal sealed record StockReportQuery(
     DateOnly AsOf,
@@ -36,7 +37,8 @@ internal sealed record StockReportQuery(
     StockGrouping? Grouping = null,
     Guid? WarehouseId = null,
     string? ProductContains = null,
-    bool WithReserved = false)
+    bool WithReserved = false,
+    bool WithCost = false)
 {
     public bool Filtered => WarehouseId is not null || !string.IsNullOrWhiteSpace(ProductContains);
 }
@@ -51,7 +53,12 @@ internal enum StockGrouping
 internal sealed record ReceivablesReportQuery(DateOnly AsOf, Guid? CustomerId, int Limit, string? Cursor);
 
 /// <summary>Which tiles of the dashboard the caller may see; the endpoint asks the permissions, the report does not.</summary>
-internal sealed record DashboardQuery(DateOnly Today, bool IncludeSales, bool IncludeReceivables, bool IncludeStock);
+internal sealed record DashboardQuery(
+    DateOnly Today,
+    bool IncludeSales,
+    bool IncludeReceivables,
+    bool IncludeStock,
+    bool IncludeStockValue);
 
 internal sealed record SalesReportView(
     DateOnly From,
@@ -71,14 +78,15 @@ internal sealed record SalesRow(string Key, string Label, decimal Net, decimal V
 
 internal sealed record SalesTotals(decimal Net, decimal Vat, decimal Gross, decimal? Quantity, string? Unit = null);
 
+/// <remarks>The money figures and the reconciliation are null for a caller who may not read costs, never zero.</remarks>
 internal sealed record StockReportView(
     DateOnly AsOf,
     string Currency,
     IReadOnlyList<StockRow> Rows,
     decimal? TotalQuantity,
-    decimal TotalValue,
+    decimal? TotalValue,
     string? NextCursor,
-    ReconciliationView Reconciliation,
+    ReconciliationView? Reconciliation,
     StockGrouping? Grouping = null,
     IReadOnlyList<StockGroupTotal>? Groups = null,
     decimal? TotalReserved = null,
@@ -89,6 +97,15 @@ internal sealed record StockReportView(
 
     /// <summary>Balance minus reserved over every row, not one page; null when the report has no reservations (a past date).</summary>
     public decimal? TotalFree => TotalReserved is { } reserved ? TotalQuantity - reserved : null;
+
+    /// <summary>The same report without its money figures: the one place that says which figures are a cost.</summary>
+    public StockReportView WithoutCost() => this with
+    {
+        Rows = [.. Rows.Select(row => row with { Value = null })],
+        Groups = Groups is null ? null : [.. Groups.Select(group => group with { Value = null })],
+        TotalValue = null,
+        Reconciliation = null,
+    };
 }
 
 /// <summary>
@@ -99,7 +116,7 @@ internal sealed record StockRow(
     Guid ProductId,
     string ProductName,
     decimal Quantity,
-    decimal Value,
+    decimal? Value,
     Guid? WarehouseId = null,
     string? WarehouseName = null,
     decimal? Reserved = null,
@@ -110,7 +127,7 @@ internal sealed record StockRow(
 
 /// <summary>The subtotal of one group of the breakdown (a warehouse, or a product), summed on the server over every row, not one page.</summary>
 /// <remarks>A null <see cref="Id"/> is the "No warehouse" group of reservations whose order names none.</remarks>
-internal sealed record StockGroupTotal(Guid? Id, string Name, decimal? Quantity, decimal Value, decimal? Reserved = null, string? Unit = null)
+internal sealed record StockGroupTotal(Guid? Id, string Name, decimal? Quantity, decimal? Value, decimal? Reserved = null, string? Unit = null)
 {
     public decimal? Free => Reserved is { } reserved ? Quantity - reserved : null;
 }
@@ -149,7 +166,7 @@ internal sealed record ReceivablesTotals(
 /// comparison: sales count only documents the ledger has posted, receivables count only posted invoices, credit notes and payments, and
 /// stock counts its whole value (a sales-driven issue is booked by its invoice's entry and a transfer nets to zero). A posting still in
 /// flight is <see cref="PendingPostings"/> rather than a difference, and the report's totals are over everything either way.
-/// <see cref="NotPostedToLedger"/> is the value the ledger never posts itself (transfers, count adjustments).
+/// <see cref="NotPostedToLedger"/> is the value the ledger never posts itself (transfers, and counts recorded before counts were posted).
 /// </summary>
 internal sealed record ReconciliationView(
     bool Matches,

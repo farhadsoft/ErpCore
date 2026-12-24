@@ -43,5 +43,5 @@ public sealed class MetadataModule : IModule
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app) =>
-        app.MapGroup("/api/metadata").MapEntityDefinitions().MapRecords().MapRecordExports().MapRecordImports();
+        app.MapGroup("/api/metadata").ScopeNotLocationData("definitions and the records of products, customers and suppliers, shared by every location").MapEntityDefinitions().MapRecords().MapRecordExports().MapRecordImports();
 }

@@ -14,7 +14,7 @@ Read, filter and group the three reports (sales, stock, receivables), and downlo
 
 ## Every report
 
-The three reports, **Trial balance** and **Account card** have one layout: the parameters, then **Generate** (Ctrl+Enter), **Print** (the browser's print window) and, where the report has them, **CSV** and **XLSX**. Above the table a summary line shows when the figures were made and how many lines there are. The three reports also show what the figures are of; Account card shows the account but not the period, and Trial balance shows neither.
+The three reports, **Trial balance** and **Account card** have one layout: the parameters, then **Generate** (Ctrl+Enter), **Print** (the browser's print window) and, where the report has them, **CSV** and **XLSX**. Above the table a summary line shows when the figures were made and how many lines there are. The three reports also show what the figures are of; Account card shows the period and the account, and Trial balance shows the period.
 
 The printed page holds the title, the summary line and the table. The top bar, the window strip, the side menu, the report tabs, the parameters with their buttons, the status line and the update banner are left out. It prints in the light theme, also when the screen is dark.
 
@@ -68,9 +68,9 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
    - **Indicators**: Quantity, Value (at least one stays on);
    - **Show**: **Detail rows** (off: only the group lines), **Grand totals**, **Negative figures in red**.
 
-   The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the reconciliation stays that of the whole report. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity, unit and value columns, and for today also reserved and free.
+   The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the reconciliation stays that of the whole report. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity, unit and value columns (value: see below), and for today also reserved and free.
 
-   **Value** is a stock cost. This report shows it to everyone with `reporting.stock`, also without `inventory.cost.read`.
+   **Value** is a stock cost. The server shows it only with `inventory.cost.read` (and `reporting.stock`). Without that right every money figure is left out, of the report and of its CSV and XLSX files: the **Value** column, the value subtotals and total, and the comparison with the journal. Quantities stay, also in the warehouse lines and the **Total** row, and the request still succeeds. The web shows no empty or zero value column, and the report settings dialog then does not offer the **Quantity** and **Value** switches (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042).
 
 4. **Receivables and ageing.** The **Receivables** tab's filters are **As of** and the optional **Customer**. The columns: Customer, **Current** (not yet due), **1-30**, **31-60**, **61-90**, **90+** (days overdue), **Credit balance**, Total:
 
@@ -103,7 +103,7 @@ A banner may appear above the table, in the app language, depending on the state
 
 On the **Stock** tab an unfiltered report compares the stock value with the journal:
 - "Stock value matches the journal: X AZN" — there is no difference.
-- "The difference of X AZN comes from stock counts" — a count explains all of it. The count is already in the stock figures; the journal does not record the difference yet, so tell your accountant.
+- "The difference of X AZN comes from stock counts" — a count explains all of it. The count is already in the stock figures; the journal does not record the difference, and counts posted before this was added are never booked, so tell your accountant.
 - "Stock and journal differ by X AZN" — the cause of all or part of it is not shown. Open the report again in a few minutes; if it stays, tell your accountant.
 
 With a warehouse or product filter this comparison is not shown.
@@ -113,8 +113,8 @@ With a warehouse or product filter this comparison is not shown.
 
 Added by PR #276. Needs `ledger.read` (starter roles Admin and Accountant).
 
-1. Open **Reports > Trial balance**. The page shows "Currency: …" and the columns **Account**, **Debit**, **Credit**, **Difference (debit − credit)**, with a **Total** row for debit and credit.
-2. Choose a period if needed; the default is all time. With a start date the screen says: "No opening balance is included: these figures are only the entries of the chosen period."
+1. Open **Reports > Trial balance**. It opens on this month. For each account it shows **Opening balance**, **Turnover** and **Closing balance**, each as **Debit** and **Credit**, with a **Total** row; a dash means nothing. An account with no line in the period but a balance carried into it is listed too. On a phone each account is a card and the totals stay at the foot of the screen.
+2. Choose another period if needed. The opening balance is what the journal held before the start date; with no start date it is nothing. The line above the table says **Totals agree** when debit equals credit and closing equals opening plus turnover. If it says **Totals do not agree**, do not use the figures: tell support. Click an account code to open its card for the same period.
 3. If some postings failed to reach the journal, a warning gives their number. The figures may then be incomplete.
 
 There is no download button on this screen.
@@ -123,11 +123,11 @@ There is no download button on this screen.
 
 Needs `ledger.read`. The journal, read one account at a time.
 
-1. Open **Reports > Account card** and choose an **Account**. The lines appear oldest first: **Date**, **Description**, **Debit**, **Credit**, **Balance (debit − credit)**.
-2. Choose a period if needed. No opening balance is included.
+1. Open **Reports > Account card** and choose an **Account**. It opens on this month: the **Opening balance**, the lines oldest first (**Date**, **Description**, **Debit**, **Credit**, **Balance debit**, **Balance credit**), then **Turnover** and **Closing balance**.
+2. Choose another period if needed. With no start date there is no opening balance row. A warning gives the number of postings that failed to reach the journal.
 3. Click a description to see the whole journal entry with all its accounts.
 
-The screen shows at most 500 lines and says so when it reaches that number. Choose a shorter period to see the rest. There is no reversal button and no download.
+The screen shows 100 lines at a time; **Show 100 more lines** adds the next ones. **Turnover** and **Closing balance** are always of the whole period. **Print** prints only the lines opened on screen and says so. There is no reversal button and no download.
 
 ## Posting failures
 

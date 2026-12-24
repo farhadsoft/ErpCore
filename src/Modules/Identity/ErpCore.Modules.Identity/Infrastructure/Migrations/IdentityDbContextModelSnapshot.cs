@@ -104,6 +104,67 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                     b.ToTable("AspNetUsers", "identity");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Employee", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_employees");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_employees_user_id");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_employees_tenant_id_user_id");
+
+                    b.ToTable("employees", "identity");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipLocation", b =>
+                {
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("MembershipId", "WarehouseId")
+                        .HasName("pk_membership_locations");
+
+                    b.ToTable("membership_locations", "identity");
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipRole", b =>
                 {
                     b.Property<Guid>("MembershipId")
@@ -125,6 +186,26 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasDatabaseName("ix_membership_roles_role_id");
 
                     b.ToTable("membership_roles", "identity");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipScope", b =>
+                {
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_id");
+
+                    b.Property<bool>("RestrictLocations")
+                        .HasColumnType("boolean")
+                        .HasColumnName("restrict_locations");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("MembershipId")
+                        .HasName("pk_membership_scopes");
+
+                    b.ToTable("membership_scopes", "identity");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Role", b =>
@@ -849,6 +930,32 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                     b.ToTable("OpenIddictTokens", "identity");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Employee", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Identity.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_employees_tenants_tenant_id");
+
+                    b.HasOne("ErpCore.Modules.Identity.Domain.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_employees_asp_net_users_user_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipLocation", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Identity.Domain.MembershipScope", null)
+                        .WithMany()
+                        .HasForeignKey("MembershipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_locations_membership_scopes_membership_id");
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipRole", b =>
                 {
                     b.HasOne("ErpCore.Modules.Identity.Domain.TenantMembership", null)
@@ -864,6 +971,16 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_membership_roles_tenant_roles_role_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipScope", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Identity.Domain.TenantMembership", null)
+                        .WithOne()
+                        .HasForeignKey("ErpCore.Modules.Identity.Domain.MembershipScope", "MembershipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_scopes_tenant_memberships_membership_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Role", b =>

@@ -208,6 +208,11 @@ function InvoiceEditor({
   )
   // A saved credit note cannot be changed, but its draft is still posted from here.
   const creditDraft = detail?.kind === 'credit_note' && !posted
+  const mayReprice = can(useAuth().user, 'sales.credit_price')
+  // Posting a price note asks for the same right as making one: without it the post buttons are not offered.
+  const mayPost = !(creditDraft && detail?.creditKind === 'price' && !mayReprice)
+  // A service is corrected by its price only, so without the right there is nothing to credit on an invoice of services.
+  const mayCredit = mayReprice || (detail?.lines.some((line) => line.productKind !== 'service') ?? true)
   // A member who cannot make a credit note is told who can (GH #1005).
   const lockedReason = intl.formatMessage(
     message(creditDraft ? 'form.readonly.creditDraft' : can(user, 'sales.credit') ? 'form.readonly' : 'form.readonly.noCredit'),
@@ -477,7 +482,7 @@ function InvoiceEditor({
     panel === 'creditNote'
       ? {}
       : {
-          postClose: postOff || busy ? undefined : () => ask('postClose'),
+          postClose: postOff || busy || !mayPost ? undefined : () => ask('postClose'),
           save: () => {
             if (!readOnly && !busy) void onSave()
           },
@@ -509,6 +514,7 @@ function InvoiceEditor({
       <InvoiceToolbar
         title={title}
         busy={busy}
+        mayPost={mayPost}
         posted={posted}
         marked={marked}
         off={{
@@ -530,7 +536,7 @@ function InvoiceEditor({
           ...(can(user, 'payments.write')
             ? [{ id: 'payment', label: 'payment.title' as const, onChoose: () => setPanel('payment') }]
             : []),
-          ...(can(user, 'sales.credit')
+          ...(mayCredit && can(user, 'sales.credit')
             ? [{ id: 'creditNote', label: 'form.basedOn.creditNote' as const, onChoose: () => setPanel('creditNote') }]
             : []),
         ]}
@@ -571,7 +577,8 @@ function InvoiceEditor({
         <PostConfirm
           details={postFacts}
           lines={postLines()}
-          consequence="journal.post.confirm"
+          // Nothing is made from a credit note, so its question promises no correction.
+          consequence={detail?.kind === 'credit_note' ? 'journal.post.confirm.creditNote' : 'journal.post.confirm'}
           onConfirm={() => void onPost(confirm === 'postClose')}
           onCancel={() => setConfirm(null)}
         />

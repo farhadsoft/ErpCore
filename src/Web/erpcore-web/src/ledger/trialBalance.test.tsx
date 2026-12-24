@@ -10,13 +10,27 @@ const PATH = '/api/ledger/trial-balance'
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
+const row = (code: string, name: string, opening: string, debit: string, credit: string, closing: string) => ({
+  code,
+  name,
+  debit,
+  credit,
+  balance: closing,
+  openingBalance: opening,
+  closingBalance: closing,
+})
+
 const report = (extra: object = {}) => ({
   rows: [
-    { code: '221', name: 'Kassa', debit: '1500.00', credit: '200.00', balance: '1300.00' },
-    { code: '611', name: 'Satış gəliri', debit: '0.00', credit: '1300.00', balance: '-1300.00' },
+    row('221', 'Kassa', '100.00', '1500.00', '200.00', '1400.00'),
+    row('611', 'Satış gəliri', '-100.00', '0.00', '1300.00', '-1400.00'),
   ],
   totalDebit: '1500.00',
   totalCredit: '1500.00',
+  totalOpeningDebit: '100.00',
+  totalOpeningCredit: '100.00',
+  totalClosingDebit: '1400.00',
+  totalClosingCredit: '1400.00',
   unresolvedPostingFailures: 0,
   currency: 'AZN',
   ...extra,
@@ -27,7 +41,7 @@ function stubApi(answer: (url: URL) => Response) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
+      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: '2026-12-23' }))
       const url = new URL(String(input), 'http://localhost')
       urls.push(url)
       return answer(url)
@@ -36,11 +50,11 @@ function stubApi(answer: (url: URL) => Response) {
   return { asked: () => urls.filter((url) => url.pathname === PATH) }
 }
 
-function show() {
+function show(onOpenAccount?: (code: string, period: unknown) => void) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
       <main>
-        <TrialBalance />
+        <TrialBalance onOpenAccount={onOpenAccount} />
       </main>
     </IntlProvider>,
   )
@@ -64,31 +78,60 @@ describe('trial balance (ERPCO-253)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows one row per account and the totals as the server gives them', async () => {
+  it('opens on this month, with opening balance, turnover and closing balance per account', async () => {
     const api = stubApi(() => json(report()))
     show()
 
     await screen.findByRole('table')
     expect(rows('tbody')).toEqual([
-      ['221 Kassa', '1 500,00', '200,00', '1 300,00'],
-      ['611 Satış gəliri', '0,00', '1 300,00', '−1 300,00'],
+      ['221 Kassa', '100,00', '–', '1 500,00', '200,00', '1 400,00', '–'],
+      ['611 Satış gəliri', '–', '100,00', '–', '1 300,00', '–', '1 400,00'],
     ])
-    expect(rows('tfoot')).toEqual([[az['trialBalance.total'], '1 500,00', '1 500,00', '']])
+    expect(rows('tfoot')).toEqual([
+      [az['trialBalance.total'], '100,00', '100,00', '1 500,00', '1 500,00', '1 400,00', '1 400,00'],
+    ])
     expect(screen.getByText('Valyuta: AZN')).toBeTruthy()
-    // All time: the difference is the balance, so there is nothing to explain.
-    expect(screen.queryByText(az['trialBalance.noOpening'])).toBeNull()
-    expect(api.asked()[0].search).toBe('')
+    expect(screen.getByText(`✓ ${az['trialBalance.agree']}`)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(api.asked()[0].search).toBe('?from=2026-12-01&to=2026-12-31')
   })
 
-  it('sends the period, and says that a period has no opening balance', async () => {
+  it('sends the chosen period', async () => {
     const api = stubApi(() => json(report()))
     show()
     await screen.findByRole('table')
 
     choosePeriod('2026-11-01', '2026-11-30')
 
-    await screen.findByText(az['trialBalance.noOpening'])
     await waitFor(() => expect(api.asked().at(-1)?.search).toBe('?from=2026-11-01&to=2026-11-30'))
+  })
+
+  it('warns in red when debit and credit differ by one qəpik', async () => {
+    stubApi(() => json(report({ totalCredit: '1500.01' })))
+    show()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(az['trialBalance.disagree'])
+    expect(alert.textContent?.replace(/\s/g, ' ')).toContain('debet 1 500,00, kredit 1 500,01')
+    expect(alert.textContent).toContain(az['trialBalance.tellSupport'])
+    expect(screen.queryByText(`✓ ${az['trialBalance.agree']}`)).toBeNull()
+  })
+
+  it('names the account whose closing balance is not opening plus turnover', async () => {
+    stubApi(() => json(report({ rows: [row('221', 'Kassa', '0.00', '10.00', '0.00', '9.99')] })))
+    show()
+
+    expect((await screen.findByRole('alert')).textContent).toContain(az['trialBalance.unrolled'].replace('{accounts}', '221'))
+  })
+
+  it('opens the account card of an account, on the same period', async () => {
+    stubApi(() => json(report()))
+    const open = vi.fn()
+    show(open)
+
+    fireEvent.click(await screen.findByRole('button', { name: '221' }))
+
+    expect(open).toHaveBeenCalledWith('221', { kind: 'preset', preset: 'thisMonth' })
   })
 
   it('refuses a period that ends before it starts, without asking the server', async () => {
@@ -111,13 +154,11 @@ describe('trial balance (ERPCO-253)', () => {
   })
 
   it('says there are no entries, and clears a period that has none', async () => {
-    const api = stubApi(() => json(report({ rows: [], totalDebit: '0.00', totalCredit: '0.00' })))
+    const api = stubApi(() => json(report({ rows: [] })))
     show()
-    await screen.findByText(az['trialBalance.empty'])
+    await screen.findByText(az['trialBalance.emptyFiltered'])
     expect(screen.queryByRole('table')).toBeNull()
 
-    choosePeriod('2026-11-01', '2026-11-30')
-    await screen.findByText(az['trialBalance.emptyFiltered'])
     fireEvent.click(screen.getByRole('button', { name: az['journal.empty.clear'] }))
 
     await screen.findByText(az['trialBalance.empty'])

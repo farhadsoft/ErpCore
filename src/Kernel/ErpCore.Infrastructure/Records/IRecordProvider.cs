@@ -84,7 +84,16 @@ public interface IRecordProvider
     /// </summary>
     Task<IReadOnlyList<RecordFieldChoice>> ChoicesAsync(string field, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<RecordFieldChoice>>([]);
+
+    /// <summary>
+    /// Whether the company gives a new row its <c>code</c> when none is typed. It is asked on every request, so a change of the rule
+    /// shows at once. Null, the default, means the entity has no such rule and its definition stands as it is.
+    /// </summary>
+    Task<CodeRule?> CodeRuleAsync(CancellationToken ct) => Task.FromResult<CodeRule?>(null);
 }
+
+/// <summary>The company's rule for the codes of an entity: on, and a row without a code gets one; off, and a code must be typed.</summary>
+public sealed record CodeRule(bool Enabled);
 
 /// <summary>A row that was checked and not saved: its values with the defaults filled in, and what is wrong with it.</summary>
 public sealed record RecordCheck(JsonObject Data, IReadOnlyList<Error> Problems);

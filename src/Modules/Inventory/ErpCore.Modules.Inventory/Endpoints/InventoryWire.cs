@@ -160,6 +160,9 @@ internal static class InventoryWire
             seesCost ? DecimalText.Format(balance.AverageCost.Amount) : null,
             balance.TotalCost.Currency.Code);
 
+    public static StockQuantityResponse StockQuantity(StockQuantityView stock) =>
+        new(stock.ProductId, stock.WarehouseId, DecimalText.Format(stock.Quantity));
+
     public static CountResponse Count(StockCountView count) =>
         new(
             count.Id,
@@ -262,6 +265,9 @@ internal sealed record BalanceResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TotalCost,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AverageCost,
     string Currency);
+
+/// <summary>One product's quantity in one warehouse; every member with inventory.read sees it, so it never carries a cost.</summary>
+internal sealed record StockQuantityResponse(Guid ProductId, Guid WarehouseId, string Quantity);
 
 internal sealed record CountResponse(
     Guid Id,

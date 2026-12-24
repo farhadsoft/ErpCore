@@ -24,9 +24,10 @@ public sealed class AuditModule : IModule
         services.AddModuleDbContext<AuditDbContext>(config, audited: false);
         services.AddScoped<IAuditSink, AuditSink>();
         services.AddScoped<IAuditTrail, AuditTrail>();
+        services.AddScoped<AuditMasking>();
         services.AddScoped<IAuditQuery, AuditQuery>();
         services.AddPermissions(AuditPermissions.All);
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/audit").MapAudit();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/audit").ScopeRefused().MapAudit();
 }

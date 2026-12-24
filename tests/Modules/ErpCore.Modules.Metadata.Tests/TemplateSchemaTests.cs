@@ -146,7 +146,7 @@ public sealed class TemplateSchemaTests
     [Fact]
     public void The_azerbaijani_chart_posts_cash_and_bank_to_the_official_accounts()
     {
-        // The MF chart (order I-38, Annex 2) keeps cash on 221 Kassa and bank on 223 Bank hesablasma hesablari; 101 and 103 are
+        // The MF chart (rules Q-15 of 09.12.2019) keeps cash on 221 Kassa and bank on 223 Bank hesablasma hesablari; 101 and 103 are
         // intangible assets there, so a payment posted to them would land in the wrong class of the balance sheet.
         using var template = JsonDocument.Parse(
             File.ReadAllText(Path.Combine(RepoRoot(), "templates", "charts-of-accounts", "az.json")));

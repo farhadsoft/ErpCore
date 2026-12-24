@@ -15,6 +15,12 @@ internal interface ICatalogService
 
     Task<Result> DeleteBarcodeAsync(Guid productId, Guid barcodeId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The barcode with exactly this code, spaces at the ends aside: one or none, since a code is unique in the company. The product may
+    /// be inactive or marked for deletion; the caller decides what to do with it.
+    /// </summary>
+    Task<Result<IReadOnlyList<BarcodeView>>> FindBarcodeAsync(string? code, CancellationToken cancellationToken);
+
     Task<Result<IReadOnlyList<PriceListView>>> ListPriceListsAsync(CancellationToken cancellationToken);
 
     Task<Result<PriceListView>> CreatePriceListAsync(PriceListInput input, CancellationToken cancellationToken);

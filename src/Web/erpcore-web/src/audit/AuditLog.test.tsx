@@ -371,7 +371,7 @@ describe('audit log (GH #123, item 6)', () => {
 
     for (const [typed, stored] of [
       [az['audit.type.InvoiceLine'], 'InvoiceLine'],
-      ['giriş SEANSI', 'identity.session'],
+      ['giriş SESSİYASI', 'identity.session'],
       [az['audit.recordList'].replace('{entity}', 'contract'), 'metadata.records.contract'],
       ['JournalEntry', 'JournalEntry'],
     ]) {

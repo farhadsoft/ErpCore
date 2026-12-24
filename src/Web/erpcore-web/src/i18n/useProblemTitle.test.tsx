@@ -29,9 +29,9 @@ const CODES = Object.keys(en)
   .map((key) => key.slice('refusal.'.length))
 
 describe('a refusal in the app language, by its code (GH #591)', () => {
-  it('words at least twenty codes of Sales, Payments, Inventory, Ledger and Numbering', () => {
+  it('words at least twenty codes of Sales, Payments, Inventory, Ledger and Numbering, and the location limit', () => {
     expect(CODES.length).toBeGreaterThanOrEqual(20)
-    for (const code of CODES) expect(code).toMatch(/^(sales|payments|inventory|ledger|numbering)\.[a-z_]+$/)
+    for (const code of CODES) expect(code).toMatch(/^(access|sales|payments|inventory|ledger|numbering)\.[a-z_]+$/)
   })
 
   it.each(['az', 'en', 'uk'] as const)('says every code in %s, without the server\'s sentence, its field messages or the code', (locale) => {

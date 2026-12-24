@@ -75,6 +75,9 @@ export function JournalToolbar({
     return true
   })
 
+  // A list with no action, column choice or export has no bar at all (GH #820).
+  if (!ORDER.some(([name]) => actions[name]) && !selected && !columns && !exports) return null
+
   return (
     <OffToolbar
       ref={bar}

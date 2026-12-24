@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ErpCore.Modules.Audit.Infrastructure;
 
-internal sealed class AuditQuery(AuditDbContext db) : IAuditQuery
+internal sealed class AuditQuery(AuditDbContext db, AuditMasking masking) : IAuditQuery
 {
     public async Task<AuditPage> ListAsync(AuditFilter filter, AuditCursor? after, int take, CancellationToken cancellationToken)
     {
@@ -27,7 +27,7 @@ internal sealed class AuditQuery(AuditDbContext db) : IAuditQuery
             .Take(take + 1)
             .ToListAsync(cancellationToken);
 
-        var page = rows.Take(take).Select(View).ToList();
+        var page = await masking.ApplyAsync([.. rows.Take(take).Select(View)], cancellationToken);
         var next = rows.Count > take ? new AuditCursor(page[^1].OccurredAt, page[^1].Id) : (AuditCursor?)null;
         return new AuditPage(page, next);
     }

@@ -39,7 +39,7 @@ Entity configuration (data):
       {
         "name": "code",
         "type": "string",
-        "required": true,
+        "required": false,
         "maxLength": 64,
         "filterable": true,
         "sortable": true,

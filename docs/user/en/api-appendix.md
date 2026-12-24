@@ -38,18 +38,20 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 | `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Renders a draft as a PDF with a `QARALAMA` watermark and no number; a posted one answers `409` |
 | `POST /api/sales/invoices` | `sales.write` | `InvoiceBody` | `201` `InvoiceResponse` | Creates a draft invoice |
 | `PUT /api/sales/invoices/{id}` | `sales.write` | `InvoiceBody` | `200` `InvoiceResponse` | Changes a draft invoice |
-| `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` | `CreditNoteBody` | `201` `InvoiceResponse` | Creates a credit note (return of goods or price change) for a posted invoice |
+| `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` (+ `sales.credit_price` for `kind: "price"`) | `CreditNoteBody` | `201` `InvoiceResponse` | Creates a credit note (return of goods or price change) for a posted invoice |
 | `POST /api/sales/invoices/{id}/send` | `sales.send` | empty or `{}` (`to` is forbidden) | `202 Accepted` | Emails a posted document to its buyer |
-| `POST /api/sales/invoices/{id}/post` | `sales.post` (+ `sales.credit` for a credit note) | — | `200` `InvoiceResponse` | Numbers the document, moves stock, publishes the ledger event |
+| `POST /api/sales/invoices/{id}/post` | `sales.post` (+ `sales.credit` for a credit note, + `sales.credit_price` for a price one) | — | `200` `InvoiceResponse` | Numbers the document, moves stock, publishes the ledger event |
+| `GET /api/sales/price-lists` | `sales.write` | — | `200` `[{id, name, isDefault, currency}]` | Lists the price lists a sales document may use, the default first. The cost list (Maya) is never one of them |
+| `GET /api/sales/price-lists/{id}/prices` | `sales.write` | — (`on` required, `yyyy-MM-dd`; `productId` repeated, 1–100 times) | `200` `{currency, prices: [{productId, unitPrice, validFrom}]}` | The price of each product on that date: the latest `validFrom` not after `on`. A product without a price is left out |
 
-**Roles:** `sales.read` — Admin, Accountant, Sales. `sales.write`/`sales.post`/`sales.send` — Admin, Accountant, Sales. `sales.credit` — Admin, Accountant only (not in the Sales role).
+**Roles:** `sales.read` — Admin, Accountant, Sales. `sales.write`/`sales.post`/`sales.send` — Admin, Accountant, Sales. `sales.credit` and `sales.credit_price` (lowering a price with no goods back) — Admin, Accountant only (not in the Sales role).
 
 ### Request bodies (fields)
 
-- **`OrderBody`**: `customerId` (Guid, required), `orderDate` (string `yyyy-MM-dd`, required), `lines[]` (required), `version` (int, optional — optimistic concurrency), `warehouseId` (Guid, optional), `comment` (string, optional); a `PUT` that leaves either out clears it.
+- **`OrderBody`**: `customerId` (Guid, required), `orderDate` (string `yyyy-MM-dd`, required), `lines[]` (required), `version` (int, optional — optimistic concurrency), `warehouseId` (Guid, optional), `comment` (string, optional), `priceListId` (Guid, optional); a `PUT` that leaves one of these three out clears it.
   - **`OrderLineBody`**: `productId` (Guid), `quantity` (decimal string), `unitPrice` (decimal string), `discountPercent` (decimal string, optional).
 - **`InvoiceOrderBody`**: `issueDate` (string, required), `saleDate` (string, optional), `warehouseId` (Guid, optional; without it the invoice takes the order's warehouse).
-- **`InvoiceBody`**: `customerId` (Guid), `issueDate` (string, required), `saleDate` (string, optional), `warehouseId` (Guid, required), `lines[]`, `exemptionBasis` (string, optional — VAT exemption), `dueDate` (string, optional), `version` (int, optional), `comment` (string, optional).
+- **`InvoiceBody`**: `customerId` (Guid), `issueDate` (string, required), `saleDate` (string, optional), `warehouseId` (Guid, required), `lines[]`, `exemptionBasis` (string, optional — VAT exemption), `dueDate` (string, optional), `version` (int, optional), `comment` (string, optional), `priceListId` (Guid, optional; a `PUT` without it clears it). The list is only remembered: prices are the ones in `lines[]`.
   - **`InvoiceLineBody`**: `productId`, `quantity`, `unitPrice`, `discountPercent` (decimal strings).
 - **`CreditNoteBody`**: `issueDate` (string, optional), `lines[]`.
   - **`CreditLineBody`**: `invoiceLineId` (Guid — which invoice line), `quantity` (decimal string — returns only), `newUnitPrice` (decimal string — price changes only).
@@ -58,16 +60,16 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 
 ### Response bodies
 
-- **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, if invoiced), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`, `customerName`, `markedForDeletion`, `warehouseId`, `comment`, `createdBy`.
-- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, after posting), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`, `customerName`, `markedForDeletion`, `creditKind`, `comment`, `createdBy`. Each line: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`, `newUnitPrice`. `GET /api/sales/invoices/{id}` of a posted invoice also fills `creditableQuantity` and `currentUnitPrice` on each line, from posted credit notes only. Both are null everywhere else, including the response of `…/post`, drafts and credit notes. `cost` and each line's `unitCost` need `inventory.cost.read`: without it `cost` is left out and `unitCost` is null.
+- **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, if invoiced), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`, `customerName`, `markedForDeletion`, `warehouseId`, `comment`, `createdBy`, `priceListId`, `priceListName`.
+- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, after posting), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`, `customerName`, `markedForDeletion`, `creditKind`, `comment`, `createdBy`, `priceListId`, `priceListName` (both empty on a credit note). Each line: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`, `newUnitPrice`. `GET /api/sales/invoices/{id}` of a posted invoice also fills `creditableQuantity` and `currentUnitPrice` on each line, from posted credit notes only. Both are null everywhere else, including the response of `…/post`, drafts and credit notes. `cost` and each line's `unitCost` need `inventory.cost.read`: without it `cost` is left out and `unitCost` is null.
 
 ### Error codes (SalesProblems)
 
-- `404`: `sales.order_not_found`, `sales.invoice_not_found`.
-- `409`: `sales.invoice_posted`, `sales.order_invoiced`, `sales.order_already_invoiced`, `sales.stale_version`, `sales.write_contended`, `sales.invoice_not_posted`, `inventory.insufficient_stock`, `inventory.already_posted`, `sales.exemption_basis_missing`, `sales.issue_date_out_of_order`, `sales.sale_date_out_of_range`, `sales.seller_tax_id_missing`, `sales.base_currency_invalid`, `sales.document_marked`.
-- `403`: `sales.credit_required` (posting a credit note needs `sales.credit`), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (sending needs both emails confirmed).
+- `404`: `sales.order_not_found`, `sales.invoice_not_found`, `sales.price_list_not_found`.
+- `409`: `sales.invoice_posted`, `sales.order_invoiced`, `sales.order_already_invoiced`, `sales.stale_version`, `sales.write_contended`, `sales.vat_status_changed`, `sales.invoice_not_posted`, `inventory.insufficient_stock`, `inventory.already_posted`, `sales.exemption_basis_missing`, `sales.issue_date_out_of_order`, `sales.sale_date_out_of_range`, `sales.seller_tax_id_missing`, `sales.base_currency_invalid`, `sales.document_marked`, `sales.price_list_currency`.
+- `403`: `sales.credit_required` (posting a credit note needs `sales.credit`), `sales.credit_price_required` (a price credit note needs `sales.credit_price` to create or post), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (sending needs both emails confirmed).
 - `429`: `sales.send_rate_limited` (three sends per invoice per day, an hourly cap per company and a daily instance cap).
-- `400`: `sales.request_invalid`, `sales.amount_format`, etc. (caller input).
+- `400`: `sales.request_invalid`, `sales.amount_format`, `sales.price_list_unknown`, `sales.price_lookup_invalid`, etc. (caller input).
 - `500`: `sales.document_integrity`.
 - A `to` field in the send body is refused: `sales.recipient_override_forbidden` (400) — the document goes only to the buyer's address on the invoice.
 
@@ -77,7 +79,7 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 
 ### Tests
 
-`OrderInvoiceTests`, `InvoicePostingTests`, `CreditNoteTests`, `FirstBusinessFlowE2ETests`, `NumberSeriesServiceTests`, `SalesPermissionTests`, `PostingRulesTests`, `ExemptInvoiceTests`, `InvoiceSaleDateTests`, `InvoiceImmutabilityTests`, `PostedDocumentGuardsTests`, `InvoiceSendTests`, `InvoicePdfTests`, `SalesWireTests`, `VersionTokenTests`.
+`OrderInvoiceTests`, `InvoicePostingTests`, `CreditNoteTests`, `FirstBusinessFlowE2ETests`, `NumberSeriesServiceTests`, `SalesPermissionTests`, `PostingRulesTests`, `ExemptInvoiceTests`, `InvoiceSaleDateTests`, `InvoiceImmutabilityTests`, `PostedDocumentGuardsTests`, `InvoiceSendTests`, `InvoicePdfTests`, `SalesWireTests`, `VersionTokenTests`, `SalesPriceListTests`.
 
 ---
 
@@ -128,6 +130,7 @@ Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndp
 | `POST /api/inventory/issues` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Issues stock at the moving average cost |
 | `POST /api/inventory/transfers` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Moves stock between two warehouses |
 | `GET /api/inventory/balances` | `inventory.read` | — (`warehouseId`, `productId` query) | `200` `BalanceResponse` | One product's balance in one warehouse |
+| `GET /api/inventory/stock` | `inventory.read` | — (`productId` repeated, 1–100 different ids; `warehouseId` optional) | `200` `{productId, warehouseId, quantity}[]` | Quantity on hand per warehouse, reserved goods included; zero quantities and unknown products give no row; no cost for anyone. No id: `400` `inventory.stock_products_required`; over 100: `400` `inventory.stock_too_many_products` |
 | `GET /api/inventory/movements` | `inventory.read` | — (`productId`, `warehouseId`, `from`, `to`, `limit`, `cursor`, `sourceType`, `sourceId`) | `200` `{items, nextCursor}` | Movements, newest first, keyset paging (limit 1–200, default 50); each row carries `warehouseName`; `sourceType` (`sales.invoice`/`sales.credit_note`) with `sourceId` lists one document's movements |
 | `GET /api/inventory/settings` | `inventory.settings.manage` | — | `200` `{allowNegativeStock}` | The inventory settings |
 | `PUT /api/inventory/settings` | `inventory.settings.manage` | `InventorySettingsInput` | `200` `{allowNegativeStock}` | Changes whether stock may go negative |
@@ -183,7 +186,7 @@ Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`
 | `GET /api/ledger/roles` | `ledger.read` | — | `200` `RoleView[]` | The account each posting role resolves to |
 | `PUT /api/ledger/roles/{role}` | `ledger.manage` | `RoleBody` | `200` `RoleView` | Maps a role to an active account of this company |
 | `GET /api/ledger/trial-balance` | `ledger.read` | — (`from`, `to` query) | `200` trial balance object | Sums the journal per account |
-| `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `limit` query) | `200` account card | Every line of one account with its running balance |
+| `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `offset`, `limit` query) | `200` account card | One page of the lines of one account with running balance, and the totals of the whole period (`limit` 1-500, default 100) |
 | `GET /api/ledger/entries` | `ledger.read` | — (`sourceType`, `sourceId` query) | `200` `{items}` | The entry one sales document posted, then its reversals, oldest first; `sourceType` is `sales.invoice` or `sales.credit_note`, anything else is `400` |
 | `GET /api/ledger/entries/{id}` | `ledger.read` | — | `200` entry object | Reads one journal entry |
 | `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry object | Reverses an entry with a storno entry |
@@ -198,8 +201,8 @@ Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`
 - **`AccountUpdateBody`**: `name` (string), `isActive` (bool).
 - **`RoleBody`**: `accountCode` (string). **`RoleView`**: `role`, `accountCode`.
 - **`ReverseBody`**: `date` (string `yyyy-MM-dd`, required — null is `ledger.request_invalid`).
-- **Trial balance response**: `rows[]` (`code`, `name`, `debit`, `credit`, `balance`), `totalDebit`, `totalCredit`, `unresolvedPostingFailures` (int), `currency`.
-- **Account card**: `code`, `name`, `currency`, `balance`, `rows[]` (`entryId`, `date`, `description`, `debit`, `credit`, `balance`).
+- **Trial balance response**: `rows[]` (`code`, `name`, `debit`, `credit`, `balance`, `openingBalance`, `closingBalance`; balances are debit positive), `totalDebit`, `totalCredit`, `totalOpeningDebit`, `totalOpeningCredit`, `totalClosingDebit`, `totalClosingCredit`, `unresolvedPostingFailures` (int), `currency`.
+- **Account card**: `code`, `name`, `currency`, `openingBalance`, `totalDebit`, `totalCredit`, `balance` (closing), `lineCount`, `offset`, `unresolvedPostingFailures`, `rows[]` (`entryId`, `date`, `description`, `debit`, `credit`, `balance`). All but `rows[]` and `offset` cover the whole period.
 - **Entry response**: `id`, `date`, `description`, `sourceType`, `sourceEventId`, `reversesEntryId`, `currency`, `totalDebit`, `totalCredit`, `lines[]` (`lineNo`, `accountCode`, `accountName`, `debit`, `credit`).
 - **`PostingFailureView`**: `id`, `sourceType`, `sourceEventId`, `errorCode`, `errorMessage`, `occurredAt`, `resolvedAt`.
 
@@ -235,6 +238,17 @@ Source: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/CompanyEndpoint
 | `PUT /api/identity/company/legal` | `identity.company.manage` | `{iban, secondTaxId, legalForm, issueEQaime}` (`issueEQaime` required) | `204` | Saves the legal details |
 
 **Roles:** reading — any member; changing — only `identity.company.manage` (Admin).
+
+### Employees
+
+| Endpoint | Permission | Body | Success | What it does |
+|---|---|---|---|---|
+| `GET /api/identity/employees` | `identity.employees.read` | — | `200` list of `{id, name, warehouseId, userId, isActive}` | The company's employees |
+| `POST /api/identity/employees` | `identity.employees.manage` | `{name, warehouseId?, userId?, isActive?}` | `201` | Adds one |
+| `PUT /api/identity/employees/{employeeId}` | `identity.employees.manage` | `{name, warehouseId?, userId?, isActive}` | `200` | Replaces the record (a field left out is cleared; `isActive` is required); changes or deactivates one, there is no delete |
+| `POST /api/identity/employees/own` | `identity.employees.read` | `{name}` | `201` | The caller's own record, once |
+
+Read is held by Admin, Accountant, Sales and Warehouse; manage by Admin. Codes: `identity.employee_name_invalid` (empty, over 100 characters, or with hidden or control characters), `identity.employee_active_required`, `identity.employee_user_not_member`, `identity.employee_warehouse_unknown` (`400`), `identity.employee_not_found` (`404`), `identity.employee_exists`, `identity.employee_user_taken` (`409`), `identity.employee_no_user` (`403`).
 
 ### Request / response
 
@@ -310,10 +324,11 @@ Source: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints.
 | `GET /api/catalog/settings/product-code/preview` | `catalog.read` | — | `200` `{next}` | The next code by the rule; reserves nothing |
 | `GET /api/catalog/units` | `catalog.read` | — | `200` `{code}[]` | The units of measure |
 | `POST /api/catalog/products/{id}/barcodes` | `catalog.write` | `BarcodeInput` | `201` `BarcodeView` | Adds a barcode to a product |
+| `GET /api/catalog/barcodes` | `catalog.read` | — (`code` query) | `200` `BarcodeView[]` | The barcode with exactly this code (letter case counts, spaces at the ends do not): one or none, never a `404`. Inactive and marked products are found too. No code: `400` `catalog.barcode_required` |
 | `POST /api/catalog/products/{id}/mark-for-deletion`, `/unmark-for-deletion` | `catalog.write` | — | `204` | Sets or removes the deletion mark; `isActive` is unchanged |
 | `DELETE /api/catalog/products/{id}/barcodes/{barcodeId}` | `catalog.write` | — | `204` | Removes a barcode |
-| `GET /api/catalog/price-lists` | `catalog.read` | — | `200` `PriceListView[]` | The price lists |
-| `POST /api/catalog/price-lists` | `catalog.write` | `PriceListInput` | `201` `PriceListView` | Creates a list in the company's base currency |
+| `GET /api/catalog/price-lists` | `catalog.read` | — | `200` `PriceListView[]` | The price lists. Without `inventory.cost.read` the cost list (Maya) is left out, and the two routes below answer `404` for it |
+| `POST /api/catalog/price-lists` | `catalog.prices.post` (Admin) | `PriceListInput` | `201` `PriceListView` | Creates a list in the company's base currency |
 | `PUT /api/catalog/price-lists/{id}/items` | `catalog.write` | `PriceItemInput` | `200` `PriceItemView` | Sets a product's net price from a date |
 | `GET /api/catalog/price-lists/{id}/price` | `catalog.read` | — (`productId`, `on` query) | `200` `PriceItemView` | The price valid on a date |
 
@@ -483,7 +498,7 @@ Source: `src/Modules/Audit/ErpCore.Modules.Audit/Endpoints/AuditEndpoints.cs`, `
 
 ### Response
 
-Each row: `id`, `entityType`, `entityId`, `action`, `changes`, `userId`, `occurredAt`, `correlationId`. The audit trail blanks entity personal fields (`[personal]`) and stars secrets; **security events** (session, invitation and company changes — GH #115) store the client `ip` and `userAgent` (capped at 256 characters) raw in `changes` until erased.
+Each row: `id`, `entityType`, `entityId`, `action`, `changes`, `userId`, `occurredAt`, `correlationId`. The audit trail blanks entity personal fields (`[personal]`) and stars secrets; a price of a price list reads `***` without `inventory.cost.read`; **security events** (session, invitation and company changes — GH #115) store the client `ip` and `userAgent` (capped at 256 characters) raw in `changes` until erased.
 
 **Filters:** `entityType`, `entityId` and `action` (`Created`, `Updated`, `Deleted`, or another stored action such as `export`) match exactly; `userId` is a GUID; `from` (inclusive) and `to` (exclusive) are ISO 8601 dates or times, read as UTC when they carry no offset, and `from` must be before `to`. A bad filter returns `400` with code `audit.filter_invalid`.
 

@@ -153,7 +153,7 @@ public sealed class ReportServiceTests
 
         var grouped = await Walk(async cursor =>
         {
-            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor, StockGrouping.Warehouse), ct)).Value;
+            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor, StockGrouping.Warehouse, WithCost: true), ct)).Value;
             return (view.Rows, view.NextCursor);
         });
         Assert.Equal(3, grouped.Count);
@@ -161,7 +161,7 @@ public sealed class ReportServiceTests
 
         var flat = await Walk(async cursor =>
         {
-            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor), ct)).Value;
+            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor, WithCost: true), ct)).Value;
             return (view.Rows, view.NextCursor);
         });
         Assert.Equal(2, flat.Count);
@@ -198,9 +198,9 @@ public sealed class ReportServiceTests
         var service = Service(posting: [], failures: [], stock: TwoWarehouses);
         var ct = TestContext.Current.CancellationToken;
 
-        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null), ct)).Value;
+        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, WithCost: true), ct)).Value;
         var split = (await service.StockAsync(
-            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse), ct)).Value;
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WithCost: true), ct)).Value;
 
         var widget = Assert.Single(flat.Rows, row => row.ProductId == Widget);
         var widgetRows = split.Rows.Where(row => row.ProductId == Widget).ToList();
@@ -232,7 +232,7 @@ public sealed class ReportServiceTests
         var service = Service(posting: [], failures: [], stock: TwoWarehouses);
 
         var split = (await service.StockAsync(
-            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Product),
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Product, WithCost: true),
             TestContext.Current.CancellationToken)).Value;
 
         var groups = split.Groups!.ToDictionary(group => group.Id!.Value);
@@ -248,17 +248,17 @@ public sealed class ReportServiceTests
     {
         var service = Service(posting: [], failures: [], stock: TwoWarehouses);
         var ct = TestContext.Current.CancellationToken;
-        var all = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse), ct)).Value;
+        var all = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WithCost: true), ct)).Value;
 
         var branch = (await service.StockAsync(
-            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WarehouseId: Branch), ct)).Value;
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WarehouseId: Branch, WithCost: true), ct)).Value;
         Assert.All(branch.Rows, row => Assert.Equal(Branch, row.WarehouseId));
         Assert.Equal(479.97m, branch.TotalValue);
         Assert.Equal(all.Reconciliation, branch.Reconciliation);
 
         // "qızıl" finds "QIZIL": the dotless and dotted i fold to one letter, as in the record search.
         var gold = (await service.StockAsync(
-            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, ProductContains: "qızıl"), ct)).Value;
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, ProductContains: "qızıl", WithCost: true), ct)).Value;
         var row = Assert.Single(gold.Rows);
         Assert.Equal(Gold, row.ProductId);
         Assert.Equal(500.00m, gold.TotalValue);
@@ -280,7 +280,7 @@ public sealed class ReportServiceTests
         var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations);
         var ct = TestContext.Current.CancellationToken;
 
-        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, WithReserved: true), ct)).Value;
+        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, WithReserved: true, WithCost: true), ct)).Value;
         var widget = Assert.Single(flat.Rows, row => row.ProductId == Widget);
         Assert.Equal((5m, 4m, 1m), (widget.Quantity, widget.Reserved, widget.Free));
         var gold = Assert.Single(flat.Rows, row => row.ProductId == Gold);
@@ -293,7 +293,7 @@ public sealed class ReportServiceTests
         Assert.All(flat.Rows, row => Assert.Equal(row.Quantity - row.Reserved, row.Free));
 
         var byWarehouse = (await service.StockAsync(
-            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WithReserved: true), ct)).Value;
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, WithReserved: true, WithCost: true), ct)).Value;
         var noWarehouse = byWarehouse.Rows[^1];
         Assert.Null(noWarehouse.WarehouseId);
         Assert.Equal(StockReportView.NoWarehouse, noWarehouse.WarehouseName);
@@ -313,7 +313,7 @@ public sealed class ReportServiceTests
         var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations);
         var ct = TestContext.Current.CancellationToken;
 
-        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null), ct)).Value;
+        var flat = (await service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, WithCost: true), ct)).Value;
 
         Assert.Null(flat.TotalReserved);
         Assert.Null(flat.TotalFree);
@@ -328,7 +328,7 @@ public sealed class ReportServiceTests
         var ct = TestContext.Current.CancellationToken;
 
         var main = (await service.StockAsync(
-            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, Main, WithReserved: true), ct)).Value;
+            new StockReportQuery(To, ReportingLimits.PageSize, null, StockGrouping.Warehouse, Main, WithReserved: true, WithCost: true), ct)).Value;
 
         Assert.All(main.Rows, row => Assert.Equal(Main, row.WarehouseId));
         Assert.Equal(12m, main.TotalReserved);
@@ -341,7 +341,7 @@ public sealed class ReportServiceTests
         var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations, goldUnit: "KGM");
         var ct = TestContext.Current.CancellationToken;
         Task<Result<StockReportView>> Stock(StockGrouping? grouping) =>
-            service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, grouping, WithReserved: true), ct);
+            service.StockAsync(new StockReportQuery(To, ReportingLimits.PageSize, null, grouping, WithReserved: true, WithCost: true), ct);
 
         var flat = (await Stock(null)).Value;
         Assert.Equal("KGM", Assert.Single(flat.Rows, row => row.ProductId == Gold).Unit);
@@ -421,6 +421,30 @@ public sealed class ReportServiceTests
         Assert.Equal((string.Empty, string.Empty), (table.Totals![4].Text, table.Totals[5].Text));
     }
 
+    private static readonly DateTimeOffset Now = new(2026, 1, 31, 12, 0, 0, TimeSpan.Zero);
+
+    // GH #42: a count with no entry is in flight for ten minutes, then it is "not in the journal"; a refused one is neither.
+    [Theory]
+    [InlineData(2, false, false, 1, 0)]
+    [InlineData(11, false, false, 0, -5)]
+    [InlineData(2, true, false, 0, 0)]
+    [InlineData(11, true, false, 0, 0)]
+    [InlineData(11, false, true, 0, 0)]
+    public async Task A_count_without_an_entry_is_pending_and_then_not_in_the_journal(
+        int minutesAgo, bool refused, bool posted, int pending, int notPosted)
+    {
+        var count = new CountMovement(Guid.CreateVersion7(), -5m, Now.AddMinutes(-minutesAgo));
+        var service = Service(posting: posted ? [count.Id] : [], failures: refused ? [count.Id] : [], counts: [count]);
+
+        var report = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, WithCost: true),
+            TestContext.Current.CancellationToken)).Value;
+
+        Assert.NotNull(report.Reconciliation);
+        Assert.Equal(pending, report.Reconciliation.PendingPostings);
+        Assert.Equal(notPosted, report.Reconciliation.NotPostedToLedger);
+    }
+
     [Theory]
     [InlineData("Customer")]
     [InlineData("Period")]
@@ -470,17 +494,19 @@ public sealed class ReportServiceTests
         decimal ledgerCredit = 0m,
         IReadOnlyList<StockAsOfRow>? stock = null,
         IReadOnlyList<ReservationInfo>? reserved = null,
-        string? goldUnit = null) =>
+        string? goldUnit = null,
+        IReadOnlyList<CountMovement>? counts = null) =>
         new(
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
-            new FakeStock(stock ?? []),
+            new FakeStock(stock ?? [], counts ?? []),
             new FakeWarehouses(),
             new FakeReceivables(),
             new FakeLedger(posting, failures, ledgerCredit),
             new FakeParties(),
             new FakeProducts(goldUnit),
             new FakeProfiles(),
-            new FakeReservations(reserved ?? []));
+            new FakeReservations(reserved ?? []),
+            new FixedClock());
 
     private static SalesReportQuery Query(int limit = ReportingLimits.PageSize) =>
         new(From, To, SalesGrouping.Customer, null, null, limit, null);
@@ -527,15 +553,17 @@ public sealed class ReportServiceTests
             Task.FromResult(new LedgerTurnover(0m, role == "revenue" ? credit : 0m, "PLN"));
 
         public Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(string sourceType, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlySet<Guid>>(sourceType == LedgerSourceTypes.SalesInvoice ? posting.ToHashSet() : new HashSet<Guid>());
+            Task.FromResult<IReadOnlySet<Guid>>(
+                sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? posting.ToHashSet() : new HashSet<Guid>());
 
         public Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(string sourceType, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlySet<Guid>>(sourceType == LedgerSourceTypes.SalesInvoice ? failures.ToHashSet() : new HashSet<Guid>());
+            Task.FromResult<IReadOnlySet<Guid>>(
+                sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? failures.ToHashSet() : new HashSet<Guid>());
 
         public Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken) => Task.FromResult(failures.Count);
     }
 
-    private sealed class FakeStock(IReadOnlyList<StockAsOfRow> rows) : IStockQuery
+    private sealed class FakeStock(IReadOnlyList<StockAsOfRow> rows, IReadOnlyList<CountMovement> counts) : IStockQuery
     {
         public Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken) =>
             Task.FromResult(StockBalanceDto.Empty(new Currency("PLN")));
@@ -545,7 +573,13 @@ public sealed class ReportServiceTests
                 rows,
                 new Money(rows.Sum(row => row.Value.Amount), new Currency("PLN")),
                 Money.Zero(new Currency("PLN")),
-                []));
+                [],
+                counts));
+    }
+
+    private sealed class FixedClock : IClock
+    {
+        public DateTimeOffset UtcNow => Now;
     }
 
     private sealed class FakeWarehouses : IWarehouseQuery

@@ -78,6 +78,15 @@ internal sealed class PaymentsService(
                 $"The invoice is in {invoice.Gross.Currency} and the company's base currency is {profile.BaseCurrency}."));
         }
 
+        // Money is recorded when it arrived, not planned. "Today" is the company's (GH #53).
+        var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        if (input.PaymentDate > today)
+        {
+            return Result.Failure<PaymentView>(new Error(
+                "payments.date_future",
+                $"The payment date {input.PaymentDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         // One receivable change at a time per invoice — a payment or a credit note — because the outstanding balance below is only

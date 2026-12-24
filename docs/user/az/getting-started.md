@@ -55,9 +55,9 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
 ## Gözlənilən nəticə
 
-- Şirkət yaradıldı, siz onun ilk **Admin** istifadəçisisiniz (bütün icazələr).
+- Şirkət yaradıldı, siz onun ilk **Administrator** istifadəçisisiniz (bütün icazələr).
 - E-poçt təsdiqləndi, giriş işləyir, çıxışdan sonra yenidən daxil ola bilərsiniz.
-- Şirkətdə dörd hazır rol var: Admin, Accountant, Sales, Warehouse — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
+- Şirkətdə dörd hazır rol var: Administrator, Mühasib, Satış, Anbar — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
 
 ## Tez-tez rast gəlinən xətalar
 

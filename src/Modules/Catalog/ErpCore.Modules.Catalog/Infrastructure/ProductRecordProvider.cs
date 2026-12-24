@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
+using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
@@ -19,7 +21,9 @@ internal sealed class ProductRecordProvider(
     CatalogDbContext db,
     ITenantContext tenant,
     IClock clock,
-    ITenantProfileQuery profiles) : IRecordProvider
+    ITenantProfileQuery profiles,
+    IProductCodes codes,
+    IEnumerable<IProductUsageQuery> usage) : IRecordProvider
 {
     /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
     private static readonly HashSet<string> BaseFields =
@@ -113,27 +117,64 @@ internal sealed class ProductRecordProvider(
 
         // isActive in the create data is ignored: the web form sends an unchecked box as false, and a new product is always active.
         // Deactivating is an edit (Update).
-        var created = Product.Create(
-            tenantId,
-            Text(data, "code") ?? string.Empty,
-            Text(data, "name") ?? string.Empty,
-            Kind(data),
-            Text(data, "unit") ?? string.Empty,
-            Text(data, "vatRate") ?? string.Empty,
-            clock.UtcNow,
-            tenant.UserId,
-            Text(data, "article"),
-            group.Value);
-
-        if (created.IsFailure)
+        Result<Product> Create(string code)
         {
-            return Result.Failure<RecordSnapshot>(created.Error!);
+            var created = Product.Create(
+                tenantId,
+                code,
+                Text(data, "name") ?? string.Empty,
+                Kind(data),
+                Text(data, "unit") ?? string.Empty,
+                Text(data, "vatRate") ?? string.Empty,
+                clock.UtcNow,
+                tenant.UserId,
+                Text(data, "article"),
+                group.Value);
+            if (created.IsSuccess)
+            {
+                created.Value.SetCustom(MergeCustom("{}", data));
+            }
+
+            return created;
         }
 
-        var product = created.Value;
-        product.SetCustom(MergeCustom("{}", data));
-        db.Products.Add(product);
-        return await SaveAsync(product, ct);
+        if (Text(data, "code") is not { } typed || string.IsNullOrWhiteSpace(typed))
+        {
+            return await CreateWithNextCodeAsync(Create, ct);
+        }
+
+        var product = Create(typed);
+        if (product.IsFailure)
+        {
+            return Result.Failure<RecordSnapshot>(product.Error!);
+        }
+
+        db.Products.Add(product.Value);
+        return await SaveAsync(product.Value, ct);
+    }
+
+    /// <summary>Whether a product saved without a code gets one: the definition then asks for none.</summary>
+    public async Task<CodeRule?> CodeRuleAsync(CancellationToken ct) => new((await codes.GetAsync(ct)).Value.Enabled);
+
+    /// <summary>Nobody typed a code, so the company's rule gives it. The day is read first: the counter is locked until the commit.</summary>
+    private async Task<Result<RecordSnapshot>> CreateWithNextCodeAsync(Func<string, Result<Product>> create, CancellationToken ct)
+    {
+        var day = await profiles.TodayAsync(clock, ct);
+        try
+        {
+            var saved = await db.AddWithGeneratedCodeAsync(
+                (transaction, token) => codes.AssignAsync(day, transaction, token),
+                create,
+                UniqueCode,
+                ct);
+            return saved.IsSuccess
+                ? Result.Success(Snapshot(saved.Value))
+                : Result.Failure<RecordSnapshot>(saved.Error!);
+        }
+        catch (DbUpdateException exception) when (ProductGroupKeys.Violated(exception, ProductGroupKeys.ProductGroupForeignKey))
+        {
+            return GroupGone();
+        }
     }
 
     public async Task<Result<RecordSnapshot>> UpdateAsync(
@@ -165,6 +206,11 @@ internal sealed class ProductRecordProvider(
         if (group.IsFailure)
         {
             return Result.Failure<RecordSnapshot>(group.Error!);
+        }
+
+        if (await UnitInUseAsync(product, Text(data, "unit"), ct) is { } inUse)
+        {
+            return Result.Failure<RecordSnapshot>(inUse);
         }
 
         var updated = product.Update(
@@ -231,6 +277,31 @@ internal sealed class ProductRecordProvider(
         return unit is null || !UnitsOfMeasure.Contains(unit)
             ? Field("catalog.unit_invalid", $"'{unit}' is not a unit of measure the catalog knows.", "/unit")
             : null;
+    }
+
+    /// <summary>
+    /// Stock movements and documents store no unit of their own for stock, so a new unit would relabel old quantities. Saving the same
+    /// unit is not a change. A posting at the same instant as the change is not locked against.
+    /// </summary>
+    private async Task<Error?> UnitInUseAsync(Product product, string? unit, CancellationToken ct)
+    {
+        if (string.Equals(unit, product.UnitCode, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        foreach (var module in usage)
+        {
+            if (await module.IsUsedAsync(product.Id.Value, ct))
+            {
+                return Field(
+                    "catalog.unit_in_use",
+                    "This product is on stock movements, counts, orders or posted documents, so its unit cannot change. If only a draft count or an open order holds it, remove it there; otherwise create a new product for the new unit.",
+                    "/unit");
+            }
+        }
+
+        return null;
     }
 
     private static Error VatRateInvalid(string? vatRate, string country, DateOnly on) => Field(
@@ -341,9 +412,14 @@ internal sealed class ProductRecordProvider(
         }
         catch (DbUpdateException exception) when (ProductGroupKeys.Violated(exception, ProductGroupKeys.ProductGroupForeignKey))
         {
-            db.ChangeTracker.Clear();
-            return Result.Failure<RecordSnapshot>(Field("catalog.group_not_found", "The product group does not exist.", "/group"));
+            return GroupGone();
         }
+    }
+
+    private Result<RecordSnapshot> GroupGone()
+    {
+        db.ChangeTracker.Clear();
+        return Result.Failure<RecordSnapshot>(Field("catalog.group_not_found", "The product group does not exist.", "/group"));
     }
 
     private static bool UniqueCode(DbUpdateException exception) =>
@@ -441,7 +517,7 @@ internal sealed class ProductRecordProvider(
     /// <summary>
     /// A row without a unit is counted in pieces, one without a kind is goods, and one without a VAT rate gets the rate the product
     /// form starts with. The rules are the ones a save applies, the domain's own included; a field the row lacks is left to the
-    /// definition's <c>required</c>.
+    /// import, which also asks for the code: it is how a second load of the same file finds the product.
     /// </summary>
     public async Task<RecordCheck> CheckAsync(JsonObject data, string country, CancellationToken ct)
     {

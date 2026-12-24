@@ -12,24 +12,34 @@ Məhsulun qiyməti harada daxil edilir və satış hansı qiyməti götürür.
 ## İlkin şərtlər
 
 - Yadda saxlanılmış məhsul ([məhsullar](products.md)).
-- Ən azı bir qiymət siyahısı (aşağıda [Qiymət siyahıları](#qiymət-siyahıları)).
-- Qiyməti saxlamaq üçün `catalog.write` lazımdır (ilkin rollardan Admin, Accountant, Warehouse). Sales rolu qiymətləri görür, amma server onun dəyişikliyini rədd edir.
+- Qiyməti saxlamaq üçün `catalog.write` lazımdır (ilkin rollardan Administrator, Mühasib, Anbar). Satış rolu qiymətləri görür, amma server onun dəyişikliyini rədd edir.
 
 ## Qiymət siyahıları
 
 1. **Satış > Qiymət siyahıları** bəndini açın.
-2. Siyahıda hər qiymət siyahısının **Ad** və **Valyuta** sütunları görünür. Birinin yanında **Əsas** nişanı ola bilər: **Qiymət əlavə et** əvvəlcə onu seçir.
+2. Siyahıda hər qiymət siyahısının **Ad** və **Valyuta** sütunları görünür. Şəkil üç standart siyahı yaranmazdan əvvəl çəkilib.
 
    ![](../img/set-prices/03-price-lists.png)
 
 Qiymət siyahısı şirkətin əsas valyutasındadır, qiymətləri ƏDV-sizdir.
 
+Hər şirkətin üç standart siyahısı var. Adlar bütün dillərdə eynidir.
+
+| Siyahı | Nə üçündür | Kim görür |
+|---|---|---|
+| **Maya** | Maya dəyəri | Yalnız `inventory.cost.read` icazəsi olanlar (ilkin rollardan Administrator, Mühasib, Anbar). Satış sifarişində və qaiməsində heç vaxt istifadə olunmur |
+| **Satış** | Satış qiymətləri | Qiymətləri görən hər kəs |
+| **Topdan** | Topdansatış qiymətləri | Qiymətləri görən hər kəs |
+
+**Qiymət əlavə et** əvvəlcə əsas siyahını seçir. Bu, **Satış** siyahısıdır; şirkətin əvvəldən öz əsas siyahısı varsa, həmin siyahı əsas qalır.
+
+Şirkətin bu versiyadan əvvəl **Maya** adlı əsas siyahısı varsa, o, hər kəsin gördüyü adi siyahı kimi qalır və maya dəyəri üçün ikinci **Maya** əlavə olunur. Administrator maya qiymətlərini yeni siyahıya keçirməlidir.
+
 ### Qiymət siyahısı yaratmaq
 
-`catalog.write` lazımdır; bu icazə olmadan ekran siyahıları yalnız göstərir.
+`catalog.prices.post` lazımdır (ilkin rollardan Administrator); bu icazə olmadan ekran siyahıları yalnız göstərir.
 
-- **Hələ siyahı yoxdursa:** **Standart qiymət siyahılarını yarat** düyməsini basın. **Satış** (əsas) və **Topdan** yaradılır. Adlar bütün dillərdə eynidir. Yalnız birincisi yaranarsa, düymə qalır və çatışmayanı yaradır.
-- **Başqa siyahı:** **Yarat** (Ins) basın, adı yazın (ən çox 100 simvol), **Qiymət əlavə et** əvvəlcə onu seçməlidirsə **Əsas siyahı** nişanını qoyun, sonra **Yadda saxla** basın. Şirkətin ilk siyahısı həmişə əsas olur.
+**Yarat** (Ins) basın, adı yazın (ən çox 100 simvol), **Qiymət əlavə et** əvvəlcə onu seçməlidirsə **Əsas siyahı** nişanını qoyun, sonra **Yadda saxla** basın.
 
 Siyahının adını dəyişmək və onu silmək olmur.
 
@@ -70,7 +80,7 @@ Sətirlərdəki qiymətlər ƏDV-sizdir. Endirim (%) sətirdə ayrıca daxil edi
 
 | Mesaj | Nə etməli |
 |---|---|
-| "Qiymət siyahısı yoxdur. Əvvəlcə Qiymət siyahıları bölməsində yaradın." | [Qiymət siyahısı yaradın](#qiymət-siyahısı-yaratmaq) və ya `catalog.write` icazəsi olan şəxsə müraciət edin. |
+| "Qiymət siyahısı yoxdur. Əvvəlcə Qiymət siyahıları bölməsində yaradın." | Şirkət üçün standart siyahılar yaradıla bilməyib. Serverin növbəti işə salınması onları yaradır; ya da Admindən [siyahı yaratmağı](#qiymət-siyahısı-yaratmaq) xahiş edin. |
 | "Bu gün qüvvədə olan qiymət yoxdur." | Bugünkü və ya əvvəlki tarixli qiymət əlavə edin. |
 
 ## Əlaqəli səhifələr

@@ -74,7 +74,7 @@ describe('DashboardPage (GH #472)', () => {
     stubApi()
     renderInAzerbaijani()
 
-    expect(screen.getByText('Göstəricilər yüklənir…')).toBeTruthy()
+    expect(screen.getByText('Əsas göstəricilər yüklənir…')).toBeTruthy()
     await screen.findByRole('heading', { level: 2 })
   })
 
@@ -84,7 +84,7 @@ describe('DashboardPage (GH #472)', () => {
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Əsas göstəricilər' })).toBeTruthy()
     await screen.findByRole('table')
-    await screen.findByText('qaralama faktura keçirilməyib')
+    await screen.findByText('qaralama qaimə keçirilməyib')
     expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'Satış, dekabr',
       'Satış, noyabr',
@@ -121,7 +121,7 @@ describe('DashboardPage (GH #472)', () => {
     const onOpen = vi.fn()
     renderInAzerbaijani(onOpen)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'qaralama faktura keçirilməyib' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'qaralama qaimə keçirilməyib' }))
 
     expect(onOpen).toHaveBeenCalledWith('sales', 'sales.documents')
   })
@@ -148,7 +148,7 @@ describe('DashboardPage (GH #472)', () => {
     renderInAzerbaijani(() => {})
 
     const box = (await screen.findByRole('heading', { level: 3, name: 'Diqqət tələb edir' })).parentElement!
-    expect(box.textContent).toBe('Diqqət tələb edir2qaralama faktura keçirilməyib')
+    expect(box.textContent).toBe('Diqqət tələb edir2qaralama qaimə keçirilməyib')
   })
 
   // A count that failed is not a count of nothing: the box keeps quiet about it (GH #1005).
@@ -186,6 +186,15 @@ describe('DashboardPage (GH #472)', () => {
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByRole('img')).toBeNull()
     expect(screen.getByText('Hazırda diqqət tələb edən bir şey yoxdur.')).toBeTruthy()
+  })
+
+  it('has no stock value card without the right to see costs', async () => {
+    stubApi((url) =>
+      url.startsWith('/api/reporting/dashboard') ? { ...dashboard, stock: { value: null, outOfStockProducts: 2 } } : answer(url),
+    )
+    renderInAzerbaijani()
+    await screen.findByText(az['dashboard.openReceivables'])
+    expect(screen.queryByText(az['dashboard.stockValue'])).toBeNull()
   })
 
   it('reads a past month as of its last day', async () => {

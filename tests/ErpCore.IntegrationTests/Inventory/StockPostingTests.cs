@@ -304,7 +304,7 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     /// GH #772: the web form posts under an <c>Idempotency-Key</c>, so the answer is rendered twice on the server (once into the key
     /// row, once for the client). Pins that the client still gets exactly one JSON document, a retry replays the same bytes and posts
     /// nothing, and the ledger writes one entry per priced receipt or issue and none, without a posting failure, for a receipt at
-    /// cost 0 or a transfer (not posted in v0.1). The ledger rows are counted only after the tracked session ran the ledger handler
+    /// cost 0 or a transfer (never posted: it nets to zero inside the one inventory account). The ledger rows are counted only after the tracked session ran the ledger handler
     /// for each of this document's movements, so a zero is a real zero and not an early return.
     /// </summary>
     [Theory]
@@ -369,7 +369,7 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
 
     /// <summary>
     /// GH #772, the count route: a keyed draft replays the same bytes, and posting it answers one JSON document whose adjustment
-    /// reaches the ledger handler and writes no entry (count adjustments are not posted in v0.1) and no posting failure. The post
+    /// reaches the ledger handler and writes one entry for the difference and no posting failure. The post
     /// route takes no key today, so it has no replay case.
     /// </summary>
     [Fact]
@@ -408,7 +408,20 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
 
         var adjustment = Assert.Single(tracked.Executed.MessagesOf<StockMoved>(), moved => moved.DocumentId == document);
         Assert.Equal(-3m, adjustment.Quantity);
-        await AssertLedgerRanAsync(tracked, document, [(adjustment.MovementId, adjustment.Quantity, 0m)], entriesPerMovement: 0);
+        await AssertLedgerRanAsync(tracked, document, [(adjustment.MovementId, adjustment.Quantity, 0m)], entriesPerMovement: 1);
+
+        // Three short at the average cost of 2.5: the loss is debited and inventory credited (the PL template).
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        var lines = await TestDatabase.StringsAsync(
+            owner,
+            $"""
+            SELECT l.account_code || '|' || (l.debit - l.credit)::numeric(18,2)::text
+              FROM ledger.journal_entries e JOIN ledger.journal_lines l ON l.entry_id = e.id
+             WHERE e.tenant_id = '{_tenant.Value}' AND e.source_event_id = '{adjustment.MovementId}'
+             ORDER BY l.account_code
+            """,
+            Ct);
+        Assert.Equal(["330|-7.50", "761|7.50"], lines);
     }
 
     private static (Guid Document, List<(Guid Id, decimal Quantity, decimal TotalCost)> Movements) OneDocument(string text)

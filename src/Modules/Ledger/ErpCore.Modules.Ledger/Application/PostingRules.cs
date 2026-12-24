@@ -12,8 +12,11 @@ namespace ErpCore.Modules.Ledger.Application;
 /// template. A role that is not mapped is <c>ledger.role_unmapped</c>; a code that is not an active account is
 /// <c>ledger.account_unknown</c>. Both are the accountant's to fix, so both are expected failures, never exceptions.
 /// </summary>
-internal sealed class Chart(IReadOnlyDictionary<string, string> roles, IReadOnlySet<string> activeAccounts)
+internal sealed class Chart(IReadOnlyDictionary<string, string> roles, IReadOnlySet<string> activeAccounts, string language = "en")
 {
+    /// <summary>The language of the company's book: the one its chart is named in, and the one new entry texts are written in.</summary>
+    public string Language { get; } = language;
+
     public Result<AccountCode> Resolve(string role, string? rateCode = null)
     {
         if (rateCode is not null && roles.TryGetValue($"{role}.{rateCode}", out var specific))
@@ -74,7 +77,7 @@ internal static class PostingRules
             posted.IssueDate,
             SalesInvoice,
             posted.InvoiceId,
-            $"Sales invoice {posted.Number}",
+            PostingTexts.SalesInvoice(chart.Language, posted.Number),
             posted.Net.Currency,
             lines =>
             {
@@ -114,7 +117,7 @@ internal static class PostingRules
             posted.IssueDate,
             SalesCreditNote,
             posted.CreditNoteId,
-            $"Sales credit note {posted.Number}",
+            PostingTexts.SalesCreditNote(chart.Language, posted.Number),
             posted.Net.Currency,
             lines =>
             {
@@ -144,8 +147,8 @@ internal static class PostingRules
     }
 
     /// <summary>A recorded payment: the money arrived, so the receivable it settles goes down (a credit note is not this).</summary>
-    public static Result<JournalPosting> For(PaymentRecorded posted, Chart chart, Currency baseCurrency) =>
-        For(posted.PaymentId, posted.TenantId, posted.PaymentDate, posted.Method, posted.Amount, chart, baseCurrency);
+    public static Result<JournalPosting> For(PaymentRecorded posted, Chart chart, Currency baseCurrency, string? invoiceNumber = null) =>
+        For(posted.PaymentId, posted.TenantId, posted.PaymentDate, posted.Method, posted.Amount, chart, baseCurrency, invoiceNumber);
 
     public static Result<JournalPosting> For(
         Guid paymentId,
@@ -154,14 +157,15 @@ internal static class PostingRules
         string method,
         Money amount,
         Chart chart,
-        Currency baseCurrency)
+        Currency baseCurrency,
+        string? invoiceNumber = null)
     {
         if (amount.Currency != baseCurrency)
         {
             return Mismatch(amount.Currency, baseCurrency);
         }
 
-        return Build(paymentDate, Payment, paymentId, $"Payment {paymentId}", amount.Currency, lines =>
+        return Build(paymentDate, Payment, paymentId, PostingTexts.Payment(chart.Language, method == "cash", invoiceNumber), amount.Currency, lines =>
         {
             var role = method == "cash" ? "cash" : "bank";
             var asset = chart.Resolve(role);
@@ -185,7 +189,8 @@ internal static class PostingRules
     /// <summary>
     /// A warehouse movement: a receipt puts stock in at goods-received-not-invoiced, an issue takes it out at cost of goods sold. A
     /// sales-driven movement is ignored here, because the sales event already carries that cost and posting both would double it.
-    /// Transfers and count adjustments are not posted in v0.1.
+    /// A count adjustment books the difference against its own gain or loss role, the side following the sign of the cost.
+    /// Transfers are not posted: they net to zero inside the one inventory account.
     /// </summary>
     public static Result<JournalPosting> For(StockMoved moved, Chart chart, Currency baseCurrency)
     {
@@ -196,7 +201,10 @@ internal static class PostingRules
 
         // An event stored before the company's date travelled with it (a failed posting retried later) keeps the UTC date.
         var date = moved.DocumentDate ?? DateOnly.FromDateTime(moved.OccurredAt.UtcDateTime);
-        return Build(date, InventoryMovement, moved.MovementId, $"Stock {moved.Kind}", moved.TotalCost.Currency, lines =>
+        var description = moved.Kind == StockMovementKinds.CountAdjustment
+            ? PostingTexts.Count(chart.Language, surplus: moved.TotalCost.Amount > 0m)
+            : PostingTexts.Stock(chart.Language, moved.Kind);
+        return Build(date, InventoryMovement, moved.MovementId, description, moved.TotalCost.Currency, lines =>
         {
             if (moved.SourceKey?.StartsWith("sales:", StringComparison.Ordinal) == true)
             {
@@ -244,6 +252,28 @@ internal static class PostingRules
 
                 lines.Add(JournalLine.DebitOf(cogs.Value, amount, moved.TotalCost.Currency));
                 lines.Add(JournalLine.CreditOf(inventory.Value, amount, moved.TotalCost.Currency));
+                return Result.Success();
+            }
+
+            if (moved.Kind == StockMovementKinds.CountAdjustment)
+            {
+                // The sign of the cost, never of the quantity: with negative stock a count can lower the quantity and raise the value.
+                var gain = moved.TotalCost.Amount > 0m;
+                var stock = chart.Resolve("inventory");
+                if (stock.IsFailure)
+                {
+                    return Refuse(stock);
+                }
+
+                // Not "inventory_gain": a report reads every role starting "inventory_" as part of the inventory account.
+                var counter = chart.Resolve(gain ? "stock_count_gain" : "stock_count_loss");
+                if (counter.IsFailure)
+                {
+                    return Refuse(counter);
+                }
+
+                lines.Add(JournalLine.DebitOf(gain ? stock.Value : counter.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.CreditOf(gain ? counter.Value : stock.Value, amount, moved.TotalCost.Currency));
             }
 
             return Result.Success();

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Numbering.Contracts;
@@ -39,6 +40,9 @@ internal sealed class WarehouseCodes(
             HighestTypedAsync,
             IsTakenAsync,
             cancellationToken);
+
+    public Task<Result<string>> AssignAsync(DateOnly day, DbTransaction transaction, CancellationToken cancellationToken) =>
+        codes.AssignAsync(Series, Default, day, HighestTypedAsync, IsTakenAsync, transaction, cancellationToken);
 
     // The stem is compared as text and never becomes a pattern, so a prefix such as A_ matches only itself.
     private Task<long> HighestTypedAsync(string stem, CancellationToken cancellationToken) =>

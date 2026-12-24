@@ -13,6 +13,8 @@ export type InvoiceOff = Record<'post' | 'save' | 'print' | 'preview' | 'mark' |
 type Props = {
   title: string
   busy: boolean
+  /** False for a price credit note the member may not post (sales.credit_price). */
+  mayPost: boolean
   posted: boolean
   marked: boolean
   off: InvoiceOff
@@ -34,13 +36,13 @@ type Props = {
  * that menu, each with its reason when it is off (GH #820). A button that can never be used again is not drawn there.
  */
 export function InvoiceToolbar(props: Props) {
-  const { title, busy, posted, marked, off, createItems } = props
+  const { title, busy, mayPost, posted, marked, off, createItems } = props
   const intl = useIntl()
   const phone = usePhone()
   const text = (key: MessageKey) => intl.formatMessage(message(key))
   const markLabel: MessageKey = marked ? 'journal.action.unmark' : 'journal.action.markDeleted'
 
-  const postClose = (
+  const postClose = mayPost && (
     <FormButton text={text('form.action.postClose')} shortcut="postClose" primary offReason={off.post} busy={busy} onClick={props.onPostClose} />
   )
   const save = <FormButton text={text('form.action.save')} shortcut="save" offReason={off.save} busy={busy} onClick={props.onSave} />
@@ -66,7 +68,7 @@ export function InvoiceToolbar(props: Props) {
         ? [mark]
         : [
             // A marked draft cannot be posted until the mark is off.
-            ...(marked ? [] : [{ id: 'post', label: 'journal.action.post' as const, offReason: off.post, onChoose: props.onPost }]),
+            ...(marked || !mayPost ? [] : [{ id: 'post', label: 'journal.action.post' as const, offReason: off.post, onChoose: props.onPost }]),
             { id: 'print', label: 'form.action.print' as const, offReason: off.print, onChoose: props.onPrint },
             { id: 'preview', label: 'form.action.preview' as const, offReason: off.preview, onChoose: props.onPreview },
           ]),
@@ -104,7 +106,7 @@ export function InvoiceToolbar(props: Props) {
         {postClose}
         {save}
       </span>
-      <FormButton text={text('journal.action.post')} offReason={off.post} busy={busy} onClick={props.onPost} />
+      {mayPost && <FormButton text={text('journal.action.post')} offReason={off.post} busy={busy} onClick={props.onPost} />}
       <span className="journal-separator" aria-hidden="true" />
       {print}
       {!posted && <FormButton text={text('form.action.preview')} offReason={off.preview} busy={busy} onClick={props.onPreview} />}

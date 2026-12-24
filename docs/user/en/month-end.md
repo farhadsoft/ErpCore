@@ -18,14 +18,14 @@ The **Accountant** role cannot post stock documents or counts. Ask a person who 
 2. Post every goods receipt, goods issue and transfer of the month. A stock document takes the date of the day you post it.
 3. Open **Sales > Sales documents** and filter by status **Draft**. Post the invoices and credit notes that belong to the month. **Post each one on the day it is dated, if you can** ([why](#where-a-difference-comes-from)).
 4. Record the payments that came in. Give each its real payment date.
-5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. The screen has no retry button: ask your administrator. An empty list does not mean that everything is in the journal: stock counts never appear here.
+5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. The screen has no retry button: ask your administrator. An empty list does not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
 
 ## 2. Is the journal balanced?
 
 1. Open **Reports > Trial balance**. Leave the start of the period empty and set the end to the last day.
 2. In the **Total** row, **Debit** must equal **Credit**.
 
-Keep this result. You compare the balances of accounts 205 and 211 with it. The figure is in **Difference (debit − credit)**.
+Keep this result. You compare the balances of accounts 205 and 211 with it. The figure is in **Closing balance**.
 
 ## 3. What must agree
 
@@ -42,11 +42,11 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 
 Notes:
 
-- With a start date the trial balance has no opening balance. That is right for checks 3 to 6. It is wrong for checks 1 and 2.
+- Checks 1 and 2 read **Closing balance**. Checks 3 to 6 read **Turnover**.
 - The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. In the file the method reads `cash` or `bank`.
 - Account 531 grows with every goods receipt. Nothing clears it, because purchase invoices and supplier payments are not built. No report shows the same figure.
 - Account 701 is the cost of what was sold or issued. No report shows the same figure.
-- To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows at most 500 lines: choose a shorter period if it says so.
+- To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
 
 ## Reading the message above a report
 
@@ -57,7 +57,7 @@ The Sales, Stock and Receivables reports compare one figure with the journal: sa
 | "N postings failed — see the ledger's posting failures" | Open **Reports > Posting failures**. |
 | "Posting in progress (N documents)" | Wait a moment and press **Generate**. |
 | "Sub-ledger and ledger differ by X" | The report minus the journal is X. See below. |
-| "X is in stock movements the ledger does not post itself (transfers, count adjustments)" | The figures agree, but stock has counts or transfers that wrote no entry. |
+| "X from stock counts is not in the journal. Counts posted before this was added are never booked." | The figures agree, but stock has older counts that wrote no entry. |
 
 While one of the first two shows, a difference is not shown. A customer, product or warehouse filter does not change the message: it is always about the whole report.
 
@@ -65,7 +65,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 
 | Cause | What it touches | What you can do today |
 |---|---|---|
-| **Stock counts.** Posting a count changes stock and writes no journal entry. | Stock and account 205 | Explain it (below). There is no screen to enter the entry. |
+| **Stock counts posted before counts were written to the journal.** | Stock and account 205 | Explain it (below). There is no screen to enter the entry. |
 | **An invoice or credit note dated before the day it was posted**, across the month end. The journal takes the document's date. Stock moves on the day of posting. Example: dated 31 December, posted 2 January. | Stock and account 205, as of 31 December | Note the document and the cost of its goods (**Account card**, account 205). The difference disappears in reports as of the posting day or later. |
 | **A payment dated before its invoice's date**, across the month end. Example: invoice dated 2 January, payment dated 31 December. | Receivables: the report's total is higher than account 211 by that payment, as of 31 December. **No message shows.** | Note the payment. |
 | **A posting that failed or is still running** | Any check | See the message table above. |
@@ -73,12 +73,12 @@ While one of the first two shows, a difference is not shown. A customer, product
 
 **Warehouse transfers** write no journal entry, but they do not make a difference in the total: the value leaves one warehouse and arrives in the other. The journal has no warehouses, so only the total can be compared.
 
-### Explaining the stock difference from counts
+### Explaining the stock difference from older counts
 
 1. Open **Warehouse > Stock movements**. Leave the start of the period empty, set the end to the last day, and choose all warehouses.
 2. Download **XLSX**.
-3. In the file keep the rows where **Kind** is `count_adjustment`. Add up **Total cost**, with the signs.
-4. The sum should equal X in "Sub-ledger and ledger differ by X". It counts **all** counts since the beginning, not only this month's. A shortage gives a minus.
+3. In the file keep the rows where **Kind** is `count_adjustment` and the date is on or before the day your company got the version that writes counts to the journal. On that day itself leave out counts that have a journal entry. Add up **Total cost**, with the signs.
+4. The sum should equal X in "The difference of X AZN comes from stock counts". If the message is "Stock and journal differ by …", compare it with the amount the text gives for stock counts. It counts **all** older counts, not only this month's. A shortage gives a minus.
 5. If it does not equal X, look for the other causes in the table.
 
 ## Not built yet

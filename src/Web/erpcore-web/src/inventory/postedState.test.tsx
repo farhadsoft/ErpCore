@@ -288,6 +288,17 @@ describe('the count form (GH #772)', () => {
     [`POST ${COUNTS}/c-1/post`]: post,
   })
 
+  // GH #42: a count books its difference, so the question says what a surplus and a shortage become.
+  it('says before posting that the difference is booked as income or as an expense', () => {
+    stubApi(routes(() => json(200, postedCount)))
+    render(wrap(<CountForm id={null} onClose={() => {}} />))
+    fillCount()
+    fireEvent.click(post())
+
+    expect(dialog()!.textContent).toContain('artıq qalan hissə orta maya dəyəri ilə gəlirə yazılır')
+    expect(dialog()!.textContent).toContain('çatışmazlıq orta maya dəyəri ilə xərcə yazılır')
+  })
+
   it('reads as finished after the post: no posting button is left, nothing is busy', async () => {
     stubApi(routes(() => json(200, postedCount)))
     render(wrap(<CountForm id={null} onClose={() => {}} />))

@@ -192,7 +192,8 @@ public sealed class ImportFieldsTests
             definition["fields"]!.AsArray().Add(field);
         }
 
-        return new ImportFields(definition, ImportProfile.Find("product")!);
+        var profile = ImportProfile.Find("product")!;
+        return new ImportFields(profile.Require(definition), profile);
     }
 
     private static ImportField Field(ImportFields fields, string name) => fields.All.Single(field => field.Name == name);

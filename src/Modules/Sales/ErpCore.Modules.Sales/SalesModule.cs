@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.Modules.Sales.Endpoints;
@@ -24,6 +25,7 @@ public sealed class SalesModule : IModule
         services.AddPermissions(SalesPermissions.All);
         services.AddScoped<ISalesService, SalesService>();
         services.AddScoped<ISalesInvoiceQuery, SalesInvoiceQuery>();
+        services.AddScoped<IProductUsageQuery, SalesProductUsage>();
         services.AddScoped<ReservationQuery>();
         services.AddScoped<IReservationQuery>(provider => provider.GetRequiredService<ReservationQuery>());
         services.AddScoped<IInvoiceDocuments, InvoiceDocuments>();
@@ -35,5 +37,5 @@ public sealed class SalesModule : IModule
             .ValidateOnStart();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").MapSales().MapSalesExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").ScopeRefused().MapSales().MapSalesExports();
 }

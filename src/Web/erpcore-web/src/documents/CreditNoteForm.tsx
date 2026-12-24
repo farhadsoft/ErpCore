@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { unitName } from '../catalog/unitName'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
@@ -41,6 +43,8 @@ export function CreditNoteForm({
   const format = useDisplayFormat()
   const reason = useFailureText()
   const form = useRef<HTMLElement>(null)
+  // A lower price with no goods back is a right of its own; without it there is one kind, and no choice to make.
+  const kinds: CreditKind[] = can(useAuth().user, 'sales.credit_price') ? KINDS : ['return']
 
   const [kind, setKind] = useState<CreditKind>('return')
   const [issueDate, setIssueDate] = useState('')
@@ -123,15 +127,17 @@ export function CreditNoteForm({
 
       {/* The answer to a save opens the saved draft in place of this form, so nothing is edited meanwhile. */}
       <fieldset className="form-body" disabled={busy}>
-        <fieldset>
-          <legend>{intl.formatMessage(message('credit.kind'))}</legend>
-          {KINDS.map((option) => (
-            <label key={option} className="field field-inline">
-              <input type="radio" name={kindName} checked={kind === option} onChange={() => setKind(option)} />
-              {intl.formatMessage(message(`credit.kind.${option}`))}
-            </label>
-          ))}
-        </fieldset>
+        {kinds.length > 1 && (
+          <fieldset>
+            <legend>{intl.formatMessage(message('credit.kind'))}</legend>
+            {kinds.map((option) => (
+              <label key={option} className="field field-inline">
+                <input type="radio" name={kindName} checked={kind === option} onChange={() => setKind(option)} />
+                {intl.formatMessage(message(`credit.kind.${option}`))}
+              </label>
+            ))}
+          </fieldset>
+        )}
 
         <div className="document-fields">
           <label>

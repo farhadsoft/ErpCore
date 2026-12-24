@@ -9,39 +9,63 @@ namespace ErpCore.Modules.Identity.Application;
 /// </summary>
 internal static class EmailTemplates
 {
-    public static EmailMessage ConfirmEmail(string to, Uri link) =>
-        Compose(
-            to,
-            "Confirm your ErpCore account",
-            "Welcome to ErpCore.",
-            "Confirm your email address to activate your account",
-            link,
-            "If you did not create this account, ignore this message.");
+    public static EmailMessage ConfirmEmail(string to, Uri link, string? language) =>
+        IsAzerbaijani(language)
+            ? Compose(
+                to,
+                "ErpCore hesabınızı təsdiqləyin",
+                "ErpCore-a xoş gəlmisiniz.",
+                "Hesabınızı aktivləşdirmək üçün e-poçt ünvanınızı təsdiqləyin",
+                link,
+                "Bu hesabı siz yaratmamısınızsa, bu məktubu nəzərə almayın.")
+            : Compose(
+                to,
+                "Confirm your ErpCore account",
+                "Welcome to ErpCore.",
+                "Confirm your email address to activate your account",
+                link,
+                "If you did not create this account, ignore this message.");
 
-    public static EmailMessage ResetPassword(string to, Uri link) =>
-        Compose(
-            to,
-            "Reset your ErpCore password",
-            "Someone asked to reset the password of your ErpCore account.",
-            "Choose a new password",
-            link,
-            "If this was not you, ignore this message: your password stays as it is.");
+    public static EmailMessage ResetPassword(string to, Uri link, string? language) =>
+        IsAzerbaijani(language)
+            ? Compose(
+                to,
+                "ErpCore şifrənizi bərpa edin",
+                "Kimsə ErpCore hesabınızın şifrəsini bərpa etməyi istəyib.",
+                "Yeni şifrə seçin",
+                link,
+                "Bunu siz etməmisinizsə, bu məktubu nəzərə almayın: şifrəniz olduğu kimi qalır.")
+            : Compose(
+                to,
+                "Reset your ErpCore password",
+                "Someone asked to reset the password of your ErpCore account.",
+                "Choose a new password",
+                link,
+                "If this was not you, ignore this message: your password stays as it is.");
 
     /// <summary>Two links, so the body is built here rather than by <see cref="Compose"/>.</summary>
-    public static EmailMessage AccountExists(string to, Uri signInPage, Uri resetPasswordPage)
+    public static EmailMessage AccountExists(string to, Uri signInPage, Uri resetPasswordPage, string? language)
     {
         var encoder = HtmlEncoder.Default;
-        const string subject = "Someone tried to create an ErpCore account with your email";
-        const string intro = "A sign-up on ErpCore used this email address, but an account already exists for it.";
-        const string signIn = "Sign in";
-        const string reset = "Reset your password";
+        var (subject, intro, signIn, reset, outro) = IsAzerbaijani(language)
+            ? (
+                "E-poçt ünvanınızla ErpCore hesabı yaratmağa cəhd edilib",
+                "ErpCore-da bu e-poçt ünvanı ilə qeydiyyatdan keçməyə cəhd edilib, amma bu ünvana aid hesab artıq var.",
+                "Daxil olun",
+                "Şifrəni bərpa edin",
+                "Bunu siz etməmisinizsə, bu məktubu nəzərə almaya bilərsiniz: heç nə dəyişməyib.")
+            : (
+                "Someone tried to create an ErpCore account with your email",
+                "A sign-up on ErpCore used this email address, but an account already exists for it.",
+                "Sign in",
+                "Reset your password",
+                "If this was not you, nothing has changed and you can ignore this message.");
 
-        var text = $"{intro}\n\n{signIn}: {signInPage.AbsoluteUri}\n{reset}: {resetPasswordPage.AbsoluteUri}\n\n"
-            + "If this was not you, nothing has changed and you can ignore this message.\n";
+        var text = $"{intro}\n\n{signIn}: {signInPage.AbsoluteUri}\n{reset}: {resetPasswordPage.AbsoluteUri}\n\n{outro}\n";
         var html = $"<p>{encoder.Encode(intro)}</p>"
-            + $"<p><a href=\"{encoder.Encode(signInPage.AbsoluteUri)}\">{signIn}</a></p>"
-            + $"<p><a href=\"{encoder.Encode(resetPasswordPage.AbsoluteUri)}\">{reset}</a></p>"
-            + "<p>If this was not you, nothing has changed and you can ignore this message.</p>";
+            + $"<p><a href=\"{encoder.Encode(signInPage.AbsoluteUri)}\">{encoder.Encode(signIn)}</a></p>"
+            + $"<p><a href=\"{encoder.Encode(resetPasswordPage.AbsoluteUri)}\">{encoder.Encode(reset)}</a></p>"
+            + $"<p>{encoder.Encode(outro)}</p>";
 
         return new EmailMessage(to, subject, text, html);
     }
@@ -64,6 +88,8 @@ internal static class EmailTemplates
             link,
             $"{unknownSender} tanımırsınızsa, bu məktuba məhəl qoymayın.");
     }
+
+    private static bool IsAzerbaijani(string? language) => string.Equals(language, "az", StringComparison.OrdinalIgnoreCase);
 
     private static EmailMessage Compose(string to, string subject, string intro, string action, Uri link, string outro)
     {

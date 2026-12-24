@@ -8,7 +8,7 @@ namespace ErpCore.IntegrationTests.Inventory;
 /// <summary>
 /// An id of another company is an id that does not exist (GH #32, item 5): a warehouse, price list, product, barcode or stock count
 /// of company A answers 404 with its code to company B, as a route id and as a <c>productId</c> or <c>warehouseId</c> in a body, and
-/// company A's rows stay as they were.
+/// company A's rows stay as they were. The two lookups that answer a list (stock quantities, a barcode by its code) answer an empty one.
 /// </summary>
 public sealed class ForeignIdTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>
 {
@@ -150,6 +150,36 @@ public sealed class ForeignIdTests(PostgresFixture postgres, SharedHost host) : 
         Assert.Equal(
             [Ean13],
             await TestDatabase.StringsAsync(owner, $"SELECT code FROM catalog.product_barcodes WHERE product_id = '{foreign}'", Ct));
+    }
+
+    [Fact]
+    public async Task Another_companys_product_and_warehouse_give_no_stock_row()
+    {
+        var warehouse = await WarehouseAsync(_owner);
+        var product = await ProductAsync(_owner);
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.PostJsonAsync(_owner, "/api/inventory/receipts", Receipt(warehouse, product))).StatusCode);
+
+        foreach (var path in new[] { $"/api/inventory/stock?productId={product}", $"/api/inventory/stock?productId={product}&warehouseId={warehouse}" })
+        {
+            var strangers = await _stranger.GetFromJsonAsync<JsonElement>(path, Ct);
+            Assert.True(strangers.GetArrayLength() == 0, $"{path} shows another company {strangers}");
+            var own = Assert.Single((await _owner.GetFromJsonAsync<JsonElement>(path, Ct)).EnumerateArray());
+            Assert.Equal(product, own.GetProperty("productId").GetGuid());
+            Assert.Equal(warehouse, own.GetProperty("warehouseId").GetGuid());
+        }
+    }
+
+    [Fact]
+    public async Task Another_companys_barcode_is_not_found_by_its_code()
+    {
+        const string Code = "OWNER-571";
+        var product = await ProductAsync(_owner);
+        await CreatedAsync(_owner, $"/api/catalog/products/{product}/barcodes", new { code = Code, kind = "code128" });
+
+        var strangers = await _stranger.GetFromJsonAsync<JsonElement>($"/api/catalog/barcodes?code={Code}", Ct);
+        Assert.True(strangers.GetArrayLength() == 0, $"the barcode shows another company {strangers}");
+        var own = Assert.Single((await _owner.GetFromJsonAsync<JsonElement>($"/api/catalog/barcodes?code={Code}", Ct)).EnumerateArray());
+        Assert.Equal(product, own.GetProperty("productId").GetGuid());
     }
 
     private static async Task<HttpResponseMessage> DeleteAsync(HttpClient client, string path)

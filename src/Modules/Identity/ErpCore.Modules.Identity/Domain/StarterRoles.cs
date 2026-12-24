@@ -42,6 +42,7 @@ internal static class StarterRoles
                 SalesPermissions.Post,
                 SalesPermissions.Send,
                 SalesPermissions.Credit,
+                SalesPermissions.CreditPrice,
                 LedgerPermissions.Read,
                 LedgerPermissions.Manage,
                 PaymentsPermissions.Read,
@@ -52,6 +53,7 @@ internal static class StarterRoles
                 ReportingPermissions.Dashboard,
                 ReportingPermissions.Export,
                 AuditPermissions.EntriesRead,
+                IdentityPermissions.EmployeesRead,
             ]),
         ("Sales",
             [
@@ -69,6 +71,7 @@ internal static class StarterRoles
                 PaymentsPermissions.Read,
                 ReportingPermissions.SalesReport,
                 ReportingPermissions.Dashboard,
+                IdentityPermissions.EmployeesRead,
             ]),
         ("Warehouse",
             [
@@ -80,6 +83,7 @@ internal static class StarterRoles
                 InventoryPermissions.Read,
                 InventoryPermissions.Write,
                 InventoryPermissions.CostRead,
+                IdentityPermissions.EmployeesRead,
             ]),
     ];
 }

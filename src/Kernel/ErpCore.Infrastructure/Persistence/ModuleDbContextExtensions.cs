@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Auditing;
+using ErpCore.Infrastructure.Configuration;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -19,11 +20,26 @@ public static class ModuleDbContextExtensions
     /// Applies <c>Database:MaximumPoolSize</c> (the Npgsql <c>Maximum Pool Size</c>) to a connection string. The cap keeps
     /// every pool below PostgreSQL's <c>max_connections</c>, so callers queue instead of taking the server's last slots.
     /// </summary>
-    public static string WithMaximumPoolSize(this string connectionString, IConfiguration configuration) =>
-        new NpgsqlConnectionStringBuilder(connectionString)
+    public static string WithMaximumPoolSize(this string connectionString, IConfiguration configuration)
+    {
+        NpgsqlConnectionStringBuilder builder;
+        try
         {
-            MaxPoolSize = configuration.GetValue("Database:MaximumPoolSize", DefaultMaximumPoolSize),
-        }.ConnectionString;
+            // The first read of the string at start, ahead of RuntimeRoleCheck: the host turns this into one line and exit 1.
+            builder = new NpgsqlConnectionStringBuilder(connectionString);
+        }
+        catch (ArgumentException)
+        {
+            // The driver's message quotes the word it stopped at, which can be a piece of a password holding ';', so neither it
+            // nor its exception goes on. Both connection strings pass here, so the text names both.
+            throw new ConfigurationErrorException(
+                "A connection string is not valid: check ConnectionStrings:erpcore and ConnectionStrings:erpcore_migrations. " +
+                "See docs/self-hosting.md#database-roles-and-connection-strings");
+        }
+
+        builder.MaxPoolSize = configuration.GetValue("Database:MaximumPoolSize", DefaultMaximumPoolSize);
+        return builder.ConnectionString;
+    }
 
     /// <summary>The one place that decides how EF Core talks to PostgreSQL: Npgsql with snake_case names.</summary>
     public static DbContextOptionsBuilder UseErpPostgres(this DbContextOptionsBuilder options, string connectionString, Type contextType) =>

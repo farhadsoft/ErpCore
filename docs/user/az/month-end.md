@@ -4,7 +4,7 @@
 
 Ayın rəqəmlərini kiməsə verməzdən əvvəl onların bir-biri ilə düz gəldiyini yoxlamaq. Bu səhifə proqramın bu gün nə etdiyini yazır. Mühasibat və ya vergi məsləhəti deyil.
 
-**Accountant** və ya **Admin** rolu lazımdır.
+**Mühasib** və ya **Administrator** rolu lazımdır.
 
 **Dövr bağlanışı yoxdur.** Heç nə ayı kilidləmir. Tarixi bu aya düşən sənəd sonradan da keçirilə bilər. Rəqəmləri verməzdən dərhal əvvəl yoxlamaları yenidən aparın.
 
@@ -12,20 +12,20 @@ Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 
 ## 1. Sənədləri bitirin
 
-**Accountant** rolu anbar sənədlərini və inventarizasiyanı keçirə bilmir. 1-ci və 2-ci addımları bunu edə bilən şəxsdən (məsələn, **Admin**) xahiş edin.
+**Mühasib** rolu anbar sənədlərini və inventarizasiyanı keçirə bilmir. 1-ci və 2-ci addımları bunu edə bilən şəxsdən (məsələn, **Administrator**) xahiş edin.
 
 1. Anbarı sayın və inventarizasiyaları keçirin.
 2. Ayın bütün mədaxil, məxaric və yerdəyişmə sənədlərini keçirin. Anbar sənədi keçirildiyi günün tarixini alır.
 3. **Satış > Satış sənədləri** açın və **Qaralama** vəziyyəti üzrə süzün. Aya aid qaimələri və kredit-notaları keçirin. **Mümkünsə, hər birini üzərindəki tarix günü keçirin** ([səbəbi](#fərq-haradan-yaranır)).
 4. Daxil olan ödənişləri yazın. Hər birinə əsl ödəniş tarixini qoyun.
-5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Ekranda təkrar düyməsi yoxdur: administratora deyin. Siyahının boş olması hər şeyin jurnalda olduğunu göstərmir: inventarizasiyalar bu siyahıda heç vaxt görünmür.
+5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Ekranda təkrar düyməsi yoxdur: administratora deyin. Siyahının boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar bu siyahıda görünmür.
 
 ## 2. Jurnal tarazdırmı?
 
 1. **Hesabatlar > Dövriyyə-qalıq cədvəli** açın. Dövrün başlanğıcını boş saxlayın, sonunu ayın son günü edin.
 2. **Cəmi** sətrində **Debet** ilə **Kredit** bərabər olmalıdır.
 
-Bu nəticəni saxlayın. 205 və 211 hesablarının qalığını onunla tutuşduracaqsınız. Rəqəm **Fərq (debet − kredit)** sütunundadır.
+Bu nəticəni saxlayın. 205 və 211 hesablarının qalığını onunla tutuşduracaqsınız. Rəqəm **Son qalıq** sütunundadır.
 
 ## 3. Nə nə ilə düz gəlməlidir
 
@@ -42,11 +42,11 @@ Yoxlamaları bu ardıcıllıqla aparın. Hesab nömrələri Azərbaycan hesablar
 
 Qeydlər:
 
-- Başlanğıc tarixi seçiləndə cədvəldə açılış qalığı olmur. 3–6-cı yoxlamalar üçün bu düzdür, 1 və 2 üçün yox.
+- 1 və 2-ci yoxlamalar **Son qalıq**, 3–6-cı yoxlamalar **Dövriyyə** sütununa baxır.
 - Ödəniş siyahısında üsullar üzrə cəm yoxdur. Siyahını yükləyin (**CSV** və ya **XLSX**) və cədvəl proqramında toplayın. Faylda üsul `cash` və ya `bank` yazılır.
 - 531 hesabı hər mədaxillə artır. Onu heç nə bağlamır, çünki alış qaimələri və təchizatçıya ödəniş hələ yoxdur. Eyni rəqəmi göstərən hesabat yoxdur.
 - 701 hesabı satılanın və silinənin maya dəyəridir. Eyni rəqəmi göstərən hesabat yoxdur.
-- Qalığın nədən yarandığını görmək üçün **Hesabatlar > Hesab kartı** açın, hesabı seçin və sətrə klikləyin. Ən çoxu 500 sətir göstərir: bunu yazırsa, daha qısa dövr seçin.
+- Qalığın nədən yarandığını görmək üçün **Hesabatlar > Hesab kartı** açın, hesabı seçin və sətrə klikləyin. Bir dəfəyə 100 sətir göstərir: qalanı üçün **Daha 100 sətir göstər** düyməsini basın.
 
 ## Hesabatın üstündəki yazını oxumaq
 
@@ -57,7 +57,7 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 | «N əməliyyat jurnala yazılmadı — jurnaldakı yazılış xətalarına baxın» | **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. |
 | «Jurnala yazılır (N sənəd)» | Bir az gözləyin və **Yarat** basın. |
 | «Subuçot ilə jurnal arasında fərq: X» | Hesabat çıxılsın jurnal = X. Aşağıya baxın. |
-| «X jurnalın özünün yazmadığı anbar hərəkətlərindədir (yerdəyişmələr, inventarizasiya düzəlişləri)» | Rəqəmlər düz gəlir, amma anbarda jurnala yazılmayan sayım və ya yerdəyişmə var. |
+| «İnventarizasiyadan yaranan X jurnalda yoxdur. Bu imkan əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar jurnala heç vaxt yazılmır.» | Rəqəmlər düz gəlir, amma anbarda jurnala yazılmamış köhnə inventarizasiyalar var. |
 
 İlk ikisindən biri görünəndə fərq göstərilmir. Müştəri, məhsul və ya anbar filtri yazını dəyişmir: o, həmişə bütün hesabata aiddir.
 
@@ -65,7 +65,7 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 
 | Səbəb | Nəyə toxunur | Bu gün nə etmək olar |
 |---|---|---|
-| **İnventarizasiya.** Sayımın keçirilməsi anbarı dəyişir, jurnala yazılış yazmır. | Anbar və 205 hesabı | İzah edin (aşağıda). Yazılışı əl ilə daxil etmək üçün ekran yoxdur. |
+| **Jurnala yazılma əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar.** | Anbar və 205 hesabı | İzah edin (aşağıda). Yazılışı əl ilə daxil etmək üçün ekran yoxdur. |
 | **Keçirildiyi gündən əvvəlki tarixli qaimə və ya kredit-nota**, ayın sərhədindən keçirsə. Jurnal sənədin tarixini götürür. Anbar isə keçirilmə günü dəyişir. Nümunə: tarixi 31 dekabr, keçirilib 2 yanvar. | Anbar və 205 hesabı, 31 dekabra | Sənədi və mallarının maya dəyərini qeyd edin (**Hesab kartı**, 205 hesabı). Keçirilmə günü və ya sonrakı tarixə hesabatda bu fərq olmur. |
 | **Qaimənin tarixindən əvvəlki tarixli ödəniş**, ayın sərhədindən keçirsə. Nümunə: qaimə 2 yanvar, ödəniş 31 dekabr. | Debitor borcları: 31 dekabra hesabatın cəmi 211 hesabından həmin ödəniş qədər çox olur. **Heç bir yazı çıxmır.** | Ödənişi qeyd edin. |
 | **Jurnala yazılmayan və ya hələ yazılan əməliyyat** | İstənilən yoxlama | Yuxarıdakı yazılar cədvəlinə baxın. |
@@ -73,12 +73,12 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 
 **Anbarlar arası yerdəyişmə** jurnala yazılmır, amma cəmdə fərq yaratmır: dəyər bir anbardan çıxır, o birinə daxil olur. Jurnalda anbar yoxdur, ona görə yalnız cəmi tutuşdurmaq olur.
 
-### İnventarizasiyadan yaranan anbar fərqini izah etmək
+### Köhnə inventarizasiyalardan yaranan anbar fərqini izah etmək
 
 1. **Anbar > Anbar hərəkətləri** açın. Dövrün başlanğıcını boş saxlayın, sonunu ayın son günü edin, bütün anbarları seçin.
 2. **XLSX** yükləyin.
-3. Faylda **Kind** sütununda `count_adjustment` olan sətirləri saxlayın. **Total cost** sütununu işarələri ilə birlikdə toplayın. (Fayldakı sütun adları ingiliscədir.)
-4. Cəm «Subuçot ilə jurnal arasında fərq: X» yazısındakı X-ə bərabər olmalıdır. Bura yalnız bu ayın yox, **əvvəldən bəri bütün** sayımlar daxildir. Əskik çıxan mal mənfi verir.
+3. Faylda **Kind** sütununda `count_adjustment` olan və tarixi inventarizasiyaları jurnala yazan versiyanın quraşdırıldığı gündən əvvəl və ya həmin gün olan sətirləri saxlayın. Həmin günün jurnal yazılışı olan inventarizasiyalarını çıxarın. **Total cost** sütununu işarələri ilə birlikdə toplayın. (Fayldakı sütun adları ingiliscədir.)
+4. Cəm «X AZN fərq inventarizasiyadan yaranıb» yazısındakı X-ə bərabər olmalıdır. «Anbar ilə jurnal arasında fərq: …» yazısı çıxırsa, mətndə inventarizasiyaya aid göstərilən məbləğlə tutuşdurun. Bura yalnız bu ayın yox, **bütün köhnə** inventarizasiyalar daxildir. Əskik çıxan mal mənfi verir.
 5. X-ə bərabər deyilsə, cədvəldəki digər səbəblərə baxın.
 
 ## Hələ olmayanlar

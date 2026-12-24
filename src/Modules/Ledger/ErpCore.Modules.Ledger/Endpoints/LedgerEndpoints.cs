@@ -100,22 +100,30 @@ internal static class LedgerEndpoints
                             debit = DecimalText.Amount(row.Debit),
                             credit = DecimalText.Amount(row.Credit),
                             balance = DecimalText.Amount(row.Balance),
+                            openingBalance = DecimalText.Amount(row.OpeningBalance),
+                            closingBalance = DecimalText.Amount(row.ClosingBalance),
                         }),
                         totalDebit = DecimalText.Amount(result.Value.TotalDebit),
                         totalCredit = DecimalText.Amount(result.Value.TotalCredit),
+                        totalOpeningDebit = DecimalText.Amount(result.Value.TotalOpeningDebit),
+                        totalOpeningCredit = DecimalText.Amount(result.Value.TotalOpeningCredit),
+                        totalClosingDebit = DecimalText.Amount(result.Value.TotalClosingDebit),
+                        totalClosingCredit = DecimalText.Amount(result.Value.TotalClosingCredit),
                         unresolvedPostingFailures = result.Value.UnresolvedPostingFailures,
                         currency = result.Value.Currency,
                     })
                     : LedgerProblems.Failure(result.Error!);
             })
             .RequirePermission(LedgerPermissions.Read)
-            .WithSummary("Sums the journal per account")
-            .WithDescription("The number of unresolved posting failures travels with the numbers the owner reads.");
+            .WithSummary("Sums the journal per account: opening balance, turnover and closing balance")
+            .WithDescription("`debit`, `credit` and `balance` are the period's turnover; `openingBalance` and `closingBalance` are debit "
+                + "positive. The number of unresolved posting failures travels with the numbers the owner reads.");
 
         group.MapGet("/accounts/{code}/entries", async (
                 string code,
                 string? from,
                 string? to,
+                int? offset,
                 int? limit,
                 ILedgerService ledger,
                 CancellationToken cancellationToken) =>
@@ -132,14 +140,28 @@ internal static class LedgerEndpoints
                     return LedgerProblems.Failure(end.Error!);
                 }
 
-                var result = await ledger.AccountCardAsync(code, start.Value, end.Value, limit ?? 100, cancellationToken);
+                if (offset < 0)
+                {
+                    return LedgerProblems.Failure(new Error(
+                        "ledger.request_invalid",
+                        "offset is zero or more.",
+                        new Dictionary<string, IReadOnlyList<string>> { ["/offset"] = ["Zero or more."] }));
+                }
+
+                var result = await ledger.AccountCardAsync(code, start.Value, end.Value, offset ?? 0, limit ?? 100, cancellationToken);
                 return result.IsSuccess
                     ? Results.Ok(new
                     {
                         code = result.Value.Code,
                         name = result.Value.Name,
                         currency = result.Value.Currency,
+                        openingBalance = DecimalText.Amount(result.Value.OpeningBalance),
+                        totalDebit = DecimalText.Amount(result.Value.TotalDebit),
+                        totalCredit = DecimalText.Amount(result.Value.TotalCredit),
                         balance = DecimalText.Amount(result.Value.Balance),
+                        lineCount = result.Value.LineCount,
+                        offset = result.Value.Offset,
+                        unresolvedPostingFailures = result.Value.UnresolvedPostingFailures,
                         rows = result.Value.Rows.Select(row => new
                         {
                             entryId = row.EntryId,
@@ -153,7 +175,9 @@ internal static class LedgerEndpoints
                     : LedgerProblems.Failure(result.Error!);
             })
             .RequirePermission(LedgerPermissions.Read)
-            .WithSummary("The account card: every line of one account with its running balance");
+            .WithSummary("The account card: a page of one account's lines with their running balance")
+            .WithDescription("`openingBalance`, `totalDebit`, `totalCredit`, the closing `balance` and `lineCount` cover the whole period; "
+                + "`offset` and `limit` (1 to 500) pick the lines. Balances are debit positive.");
 
         group.MapGet("/entries", async (string? sourceType, Guid? sourceId, ILedgerService ledger, CancellationToken cancellationToken) =>
             {

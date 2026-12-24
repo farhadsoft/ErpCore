@@ -91,6 +91,33 @@ public sealed class CompanyDateTests(PostgresFixture postgres) : IAsyncLifetime,
         Assert.Equal("sales.issue_date_out_of_order", await SalesHarness.CodeOf(await company.PostAsync(invoice)));
     }
 
+    [Theory]
+    [InlineData("AZ", "AZN", "18", 1)]
+    [InlineData("PL", "PLN", "23", 0)]
+    public async Task A_payment_is_taken_on_the_companys_today_and_refused_for_its_tomorrow(
+        string country, string currency, string vatRate, int daysAfterOldYear)
+    {
+        await using var company = await CompanyAsync(country, currency);
+        var (warehouse, customer, product) = await StockedAsync(company, vatRate);
+        var invoice = await company.DraftAsync(customer, warehouse, product, 1m, 20.00m, issueDate: Before);
+        await company.PostAndReadAsync(invoice);
+
+        Task<HttpResponseMessage> PayAsync(int day) => company.PostJsonAsync(
+            "/api/payments/payments",
+            new
+            {
+                invoiceId = invoice,
+                amount = "1.00",
+                method = "bank",
+                paymentDate = new DateOnly(Year, 12, 31).AddDays(day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            });
+
+        var refused = await PayAsync(daysAfterOldYear + 1);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("payments.date_future", await SalesHarness.CodeOf(refused));
+        Assert.Equal(HttpStatusCode.Created, (await PayAsync(daysAfterOldYear)).StatusCode);
+    }
+
     [Fact]
     public async Task Stock_as_of_a_date_and_the_movement_filter_use_the_stored_day_and_the_utc_day_for_old_rows()
     {

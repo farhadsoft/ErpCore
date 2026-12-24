@@ -1,5 +1,7 @@
 # Self-hosting ErpCore
 
+Before you enter real data, read [Before you enter real data](user/en/before-real-data.md) ([Azərbaycanca](user/az/before-real-data.md)).
+
 ## Requirements
 
 - A Linux host with about 2 GB RAM (the compose file caps the app at 768 MB and PostgreSQL at 512 MB).
@@ -120,7 +122,16 @@ What each container of `deploy/docker-compose.yml` holds:
 | `erpcore-migrate` (one-shot, `--migrate`, then exits) | both: `ConnectionStrings__erpcore_migrations` (owner) and `ConnectionStrings__erpcore` (`erpcore_app`) | the owner, for migrations |
 | `erpcore-app` (long-running) | `ConnectionStrings__erpcore` only, as `erpcore_app` | `erpcore_app` (`NOSUPERUSER`, `NOBYPASSRLS`, not a table owner) |
 
-So no role that bypasses row-level security is in the app container's settings, and `POSTGRES_PASSWORD` is not either. The same rule holds for the files: `x-erpcore-environment` is shared by both services and leaves the owner's string out; only `erpcore-migrate` adds it. This is the compose file's own shape (`deploy/docker-compose.yml`, comments at the top and at `erpcore-migrate`). It does not cover a compose file of your own, or `deploy/docker-compose.local.yml`, which is for local testing only and gives the app the owner's string with `Database__MigrateOnStartup: "true"`.
+So no role that bypasses row-level security is in the app container's settings, and `POSTGRES_PASSWORD` is not either. The same rule holds for the files: `x-erpcore-environment` is shared by both services and leaves the owner's string out; only `erpcore-migrate` adds it. This is the compose file's own shape (`deploy/docker-compose.yml`, comments at the top and at `erpcore-migrate`). `deploy/docker-compose.local.yml` is for local testing only: it runs as Development and gives the app the owner's string with `Database__MigrateOnStartup: "true"`.
+
+**The app checks this when it starts.** Outside Development, whatever compose file or service you run it with, it prints one line and exits with code 1 when:
+
+- `ConnectionStrings__erpcore_migrations` is set on the app;
+- the role in `ConnectionStrings__erpcore` is a superuser or has `BYPASSRLS`;
+- that role owns a table in the `ledger` schema, or is a member of the role that does;
+- the role cannot be looked at, for example because the password is wrong. A database that is not up yet is waited for, up to a minute.
+
+A setup that runs one container with `Database__MigrateOnStartup: "true"` therefore no longer starts. Run it in two steps: first the image with `--migrate` and both connection strings, which applies the migrations and exits, then the app with `ConnectionStrings__erpcore` alone, signed in as `erpcore_app`.
 
 `deploy/postgres/init/01-roles.sql` creates `erpcore_app` (password from `ERPCORE_APP_PASSWORD`) and the `wolverine` schema (messaging outbox) owned by it. Migrations grant the role access to each table; they never create the role.
 
@@ -365,7 +376,7 @@ In `docker-compose.yml` the one-shot service `erpcore-migrate` applies migration
 docker compose -f deploy/docker-compose.yml --env-file .env run --rm erpcore-migrate
 ```
 
-`Database:MigrateOnStartup` is `false` by default. A deployment that sets it to `true` has to give the app process the owner's connection string; prefer a separate `--migrate` step.
+`Database:MigrateOnStartup` is `false` by default and works only in Development: it needs the owner's connection string in the app process, and outside Development the app refuses to start with that string. Use the `--migrate` step.
 
 The role in `ConnectionStrings__erpcore_migrations` must be a superuser or hold `BYPASSRLS`, and the migrator checks it before applying anything: a role that row-level security filters is refused with `migrations require a role that bypasses row-level security`. The permission grants (`INSERT … SELECT … FROM identity.tenant_roles`, which is `FORCE RLS`) would otherwise read no company, insert nothing, and report success, leaving existing companies without the new module's permissions. The compose file's `${POSTGRES_USER}` is the image's bootstrap superuser, so it passes; a least-privilege role needs `BYPASSRLS` explicitly. It also needs a superuser or `CREATEROLE`: the migrations create the cluster roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper`. Both are `NOLOGIN` and `NOBYPASSRLS`; the second one owns the functions that delete expired idempotency keys, which the app calls every hour.
 
@@ -866,7 +877,7 @@ WHERE p.proowner = 'erpcore_audit_maintainer'::regrole
 - Forward: fix the cause, or get a release that fixes it, and run the commands of step 3 again. The migrations continue where they stopped.
 - Back: see **Going back** below. What people entered after your backup, also while the new version was building, is not in it.
 
-`erpcore-migrate` applies the new version's migrations before the new app container starts. If you run your own compose file, give the owner's `ConnectionStrings__erpcore_migrations` to a one-shot `--migrate` service only, and keep it out of the app service. Leave `Database__MigrateOnStartup` unset (`false`) on the app: the shipped compose file never sets it.
+`erpcore-migrate` applies the new version's migrations before the new app container starts. If you run your own compose file, give the owner's `ConnectionStrings__erpcore_migrations` to a one-shot `--migrate` service only, and keep it out of the app service: [the app refuses to start](#database-roles-and-connection-strings) with it. Leave `Database__MigrateOnStartup` unset (`false`) on the app: the shipped compose file never sets it.
 
 **Going back.** The migrations change the database, so do not start an older version on the upgraded database. Restore the backup you made before the upgrade. Work entered after that backup is lost. Invoice numbers issued after the upgrade are handed out again: keep the PDFs of those invoices and tell the buyers.
 

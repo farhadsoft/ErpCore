@@ -66,7 +66,7 @@ public sealed class AuthenticationTests(PostgresFixture postgres) : IAsyncLifeti
         Assert.DoesNotContain("access_token", body, StringComparison.Ordinal);
         Assert.DoesNotContain("refresh_token", body, StringComparison.Ordinal);
         Assert.DoesNotContain("id_token", body, StringComparison.Ordinal);
-        Assert.Equal(["email", "permissions", "tenantId", "userId"], json.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["email", "permissions", "restrictLocations", "tenantId", "userId", "warehouseIds"], json.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]

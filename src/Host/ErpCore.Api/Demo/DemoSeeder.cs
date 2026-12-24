@@ -215,7 +215,7 @@ internal sealed partial class DemoSeeder(
             }
         }
 
-        await CreatePriceListsAsync(client, products, cancellationToken);
+        await SetPricesAsync(client, products, cancellationToken);
 
         // Stock in the second warehouse comes from a transfer, like a shop floor restocked from the back room.
         await PostAsync(
@@ -308,21 +308,24 @@ internal sealed partial class DemoSeeder(
             new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = DecimalText.Format(quantity), unitCost = DecimalText.Format(unitCost) } } },
             cancellationToken);
 
-    /// <summary>A retail list at the products' prices, and a wholesale list below it; both are valid from before the first invoice.</summary>
-    private async Task CreatePriceListsAsync(HttpClient client, Dictionary<string, Guid> products, CancellationToken cancellationToken)
+    /// <summary>
+    /// Fills the standard price types the company got when it was made: Satış at the products' prices and Topdan below them, both from
+    /// before the first invoice. Maya stays empty.
+    /// </summary>
+    private async Task SetPricesAsync(HttpClient client, Dictionary<string, Guid> products, CancellationToken cancellationToken)
     {
         var validFrom = Date(Today().AddDays(-90));
-        foreach (var (index, name) in profile.Extras.PriceLists.Index())
+        var lists = (await GetAsync(client, "/api/catalog/price-lists", cancellationToken)).EnumerateArray()
+            .ToDictionary(list => list.GetProperty("name").GetString()!, list => list.GetProperty("id").GetGuid(), StringComparer.Ordinal);
+        foreach (var (name, discount) in new[] { ("Satış", 0m), ("Topdan", DemoPlan.WholesaleDiscountPercent) })
         {
-            var list = await PostAsync(client, "/api/catalog/price-lists", new { name, isDefault = index == 0 }, cancellationToken);
-            var id = list.GetProperty("id").GetGuid();
             foreach (var product in DemoPlan.Products)
             {
-                var price = index == 0 ? product.Price : Math.Round(product.Price * (100 - DemoPlan.WholesaleDiscountPercent) / 100m, 2, MidpointRounding.AwayFromZero);
+                var price = Math.Round(product.Price * (100 - discount) / 100m, 2, MidpointRounding.AwayFromZero);
                 await SendAsync(
                     client,
                     HttpMethod.Put,
-                    $"/api/catalog/price-lists/{id}/items",
+                    $"/api/catalog/price-lists/{lists[name]}/items",
                     new { productId = products[product.Code], unitPrice = DecimalText.Format(price), validFrom },
                     HttpStatusCode.OK,
                     cancellationToken);

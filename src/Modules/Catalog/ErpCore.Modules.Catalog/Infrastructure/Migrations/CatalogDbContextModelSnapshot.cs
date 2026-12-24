@@ -48,6 +48,11 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("StandardKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("standard_kind");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -64,7 +69,17 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasDatabaseName("ux_price_lists_tenant_default")
                         .HasFilter("is_default");
 
-                    b.ToTable("price_lists", "catalog");
+                    b.HasIndex("TenantId", "StandardKind")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_lists_tenant_standard_kind")
+                        .HasFilter("standard_kind IS NOT NULL");
+
+                    b.ToTable("price_lists", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_lists_cost_not_default", "NOT (is_default AND standard_kind IS NOT DISTINCT FROM 'cost')");
+
+                            t.HasCheckConstraint("ck_price_lists_standard_kind", "standard_kind IN ('cost', 'sale', 'wholesale')");
+                        });
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceListItem", b =>

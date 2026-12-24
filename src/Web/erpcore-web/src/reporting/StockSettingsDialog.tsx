@@ -15,6 +15,7 @@ export function StockSettingsDialog({
   asOf,
   today,
   warehouses,
+  seesCost,
   onApply,
   onCancel,
 }: {
@@ -22,6 +23,8 @@ export function StockSettingsDialog({
   asOf: string
   today: string
   warehouses: Warehouse[]
+  /** Without it the report has no value to switch on or off. */
+  seesCost: boolean
   onApply: (settings: StockSettings, asOf: string) => void
   onCancel: () => void
 }) {
@@ -79,12 +82,14 @@ export function StockSettingsDialog({
           </label>
           <ProductNameField name={t('reports.stock.product')} text={draft.product} onText={(product) => set({ product })} />
         </div>
-        <fieldset>
-          <legend>{t('reports.stock.indicators')}</legend>
-          {/* The last indicator cannot be switched off: a report with no figures says nothing. */}
-          {check('quantity', 'reports.column.quantity', !draft.value)}
-          {check('value', 'reports.column.value', !draft.quantity)}
-        </fieldset>
+        {seesCost && (
+          <fieldset>
+            <legend>{t('reports.stock.indicators')}</legend>
+            {/* The last indicator cannot be switched off: a report with no figures says nothing. */}
+            {check('quantity', 'reports.column.quantity', !draft.value)}
+            {check('value', 'reports.column.value', !draft.quantity)}
+          </fieldset>
+        )}
         <fieldset>
           <legend>{t('reports.stock.show')}</legend>
           {check('detailRows', 'reports.stock.detailRows')}

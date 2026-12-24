@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Metadata.Application.Import;
 using ErpCore.SharedKernel;
 using Json.Schema;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -43,6 +44,24 @@ internal sealed class RecordSchemas(EffectiveDefinitions definitions, HybridCach
             _ => JsonSchema.FromText(json, new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new() }));
 
         return Result.Success(new RecordSchema(schema, definition.Definition, json, definition.Version));
+    }
+
+    /// <summary>The schema the rows of a file must satisfy: the entity's own, plus the fields only a file has to fill.</summary>
+    public async Task<Result<RecordSchema>> GetForImportAsync(ImportProfile profile, CancellationToken cancellationToken)
+    {
+        var read = await GetAsync(profile.Entity, cancellationToken);
+        if (read.IsFailure || profile.Needed.Count == 0)
+        {
+            return read;
+        }
+
+        var definition = profile.Require(read.Value.Definition);
+        return Result.Success(read.Value with
+        {
+            Definition = definition,
+            Schema = RecordSchemaBuilder.Build(definition),
+            Json = RecordSchemaBuilder.Document(definition).ToJsonString(),
+        });
     }
 }
 

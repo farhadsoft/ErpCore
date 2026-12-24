@@ -23,27 +23,27 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 
 1. **Girişdən sonra** **Satış > Satış sənədləri**, yəni [sənəd jurnalı](sales-documents.md) açılır (satışa baxış icazəniz varsa). Heç bir ekran aça bilmirsinizsə, **Əsas** açılır.
 
-   **Menyuda yalnız rolunuzun istifadə edə bildiyi bəndlər görünür.** İcazəniz olmayan bənd, qrup və bölmə göstərilmir. Tam icazəli (`*`, Admin) üzv mövcud olan bütün ekranları görür. Hələ hazır olmayan ekran və ya düymə heç kimə, Admin-ə də göstərilmir (GH #883).
+   **Menyuda yalnız rolunuzun istifadə edə bildiyi bəndlər görünür.** İcazəniz olmayan bənd, qrup və bölmə göstərilmir. Tam icazəli (`*`, Administrator) üzv mövcud olan bütün ekranları görür. Hələ hazır olmayan ekran və ya düymə heç kimə, Administratora də göstərilmir (GH #883).
 
 2. **Bölmə açın.** Bölmələr zolağında klikləyin; onun ilk bəndi açılır. Alt menyuda istənilən bəndi klikləyin.
 
    | Bölmə | Bəndlər |
    |---|---|
-   | Satış | Satış sənədləri, Müştəri sifarişləri, Ödəniş qəbzləri, Qaytarmalar ([satış sənədləri](sales-documents.md)); Müştərilər ([partnyorlar](partners.md)); Məhsullar ([məhsullar](products.md)); Qiymət siyahıları; Satış təhlili, Debitor borcları, Anbar qalıqları ([hesabatlar](reports.md)) |
+   | Satış | Satış sənədləri, Müştəri sifarişləri, Ödəniş qəbzləri, Qaytarmalar ([satış sənədləri](sales-documents.md)); Müştərilər ([tərəfdaşlar](partners.md)); Məhsullar ([məhsullar](products.md)); Qiymət siyahıları; Satış təhlili, Debitor borcları, Anbar qalıqları ([hesabatlar](reports.md)) |
    | Alış | Təchizatçılar; Məhsullar |
    | Anbar | Mədaxil, Məxaric, Anbarlar arası yerdəyişmə, İnventarizasiya, Anbarlar ([anbarlar və inventarizasiya](stocktaking.md)); Məhsullar; Ölçü vahidləri (yalnız baxış); Anbar qalıqları; Anbar hərəkətləri |
-   | Hesabatlar | Göstəricilər ([idarə paneli](dashboard.md)), Satış təhlili, Debitor borcları, Anbar qalıqları, Dövriyyə-qalıq cədvəli, Hesab kartı, Jurnala yazılmayan əməliyyatlar ([hesabatlar](reports.md)) |
-   | Tənzimləmələr | **Sistem:** Studio ([studio](studio.md)); Şirkət, Formatlar ([ayarlar](settings.md)); [Audit jurnalı](audit-log.md); İstifadəçilər və rollar ([dəvətlər](invitations.md)). **Mühasibat:** [Hesablar planı](chart-of-accounts.md); ƏDV dərəcələri (yalnız baxış) |
+   | Hesabatlar | Əsas göstəricilər ([idarə paneli](dashboard.md)), Satış təhlili, Debitor borcları, Anbar qalıqları, Dövriyyə-qalıq cədvəli, Hesab kartı, Jurnala yazılmayan əməliyyatlar ([hesabatlar](reports.md)) |
+   | Tənzimləmələr | **Sistem:** Studio ([studio](studio.md)); Şirkət, Formatlar ([tənzimləmələr](settings.md)); [Audit jurnalı](audit-log.md); İstifadəçilər və rollar ([dəvətlər](invitations.md)). [İşçilər](settings.md) (`identity.employees.manage` ilə görünür). **Mühasibat:** [Hesablar planı](chart-of-accounts.md); ƏDV dərəcələri (yalnız baxış) |
 
-   **Əsas** bölmə deyil: bölmələr zolağında onu və ya ErpCore loqosunu klikləyin. Burada rolunuzun istifadə edə bildiyi bölmələr və funksiyalar, yanında isə **Tez-tez istifadə olunan** siyahısı görünür: ən çox açdığınız səkkizə qədər ekran, hər istifadəçi üçün bu brauzerdə saxlanılır. Siyahı hər istifadəçi və şirkət üçün ayrıca saxlanılır; heç nə açılmayıbsa, "Hələ açılmış funksiya yoxdur." yazılır. **Düzəliş et** hər sətrə yuxarı, aşağı və siyahıdan çıxarma düymələri, siyahıda səkkizdən az ekran olanda isə **Funksiya əlavə et** seçimini əlavə edir. **Hazırdır** düzəlişi bitirir. Dəyişiklikdən sonra siyahı sizin qurduğunuz kimi qalır və açdıqlarınıza görə dəyişmir; **Avtomatik sıraya qayıt** bunu ləğv edir. Rəqəmlər **Hesabatlar > Göstəricilər**-dədir.
+   **Əsas** bölmə deyil: bölmələr zolağında onu və ya ErpCore loqosunu klikləyin. Burada rolunuzun istifadə edə bildiyi bölmələr və funksiyalar, yanında isə **Tez-tez istifadə olunan** siyahısı görünür: ən çox açdığınız səkkizə qədər ekran, hər istifadəçi üçün bu brauzerdə saxlanılır. Siyahı hər istifadəçi və şirkət üçün ayrıca saxlanılır; heç nə açılmayıbsa, "Hələ açılmış funksiya yoxdur." yazılır. **Düzəliş et** hər sətrə yuxarı, aşağı və siyahıdan çıxarma düymələri, siyahıda səkkizdən az ekran olanda isə **Funksiya əlavə et** seçimini əlavə edir. **Hazırdır** düzəlişi bitirir. Dəyişiklikdən sonra siyahı sizin qurduğunuz kimi qalır və açdıqlarınıza görə dəyişmir; **Avtomatik sıraya qayıt** bunu ləğv edir. Rəqəmlər **Hesabatlar > Əsas göstəricilər**-dədir.
 
-   **Açıq pəncərələr.** Yuxarı panelin altındakı zolaqda **Əsas** və açdığınız hər ekran üçün bir tab var; hər tabın bağlama düyməsi var. Tablar arasında keçəndə hər pəncərə qoyduğunuz kimi qalır: yazdıqlarınız, açıq qeyd və onun tabı saxlanılır, heç nə soruşulmur. Siyahı və ya hesabat ona qayıdanda sətirlərini yenidən oxuyur. Saxlanmamış dəyişikliyi olan pəncərəni bağlayanda tətbiq əvvəlcə soruşur. **Əsas** zolağın əvvəlində qalır; tablar sığmayanda sürüşür, ekrandakı tab görünən yerdə qalır və siçan üçün oxlar çıxır. Adın qarşısındakı qələm saxlanmamış dəyişikliyi bildirir. Zolağın sonundakı **Pəncərələr (N)** bütün açıq pəncərələri (hər birinin öz bağlama düyməsi ilə), sonra **Digərlərini bağla** (Əsas ekranında yoxdur) və **Hamısını bağla** (Əsas ekranına qayıdır) düymələrini göstərir. Bağlanacaq pəncərələrdən hər hansı birində saxlanmamış dəyişiklik varsa, onları adbaad göstərən bir sual verilir: **Qalanlarını bağla**, **Hamısını bağla, dəyişikliklər itsin** və ya **Ləğv et**. Pəncərənin aşağısındakı sətir həmin ekranda işləyən klavişləri göstərir.
+   **Açıq pəncərələr.** Yuxarı panelin altındakı zolaqda **Əsas** və açdığınız hər ekran üçün bir pəncərə var; hər pəncərənin bağlama düyməsi var. Pəncərələr arasında keçəndə hər pəncərə qoyduğunuz kimi qalır: yazdıqlarınız, açıq qeyd və onun tabı saxlanılır, heç nə soruşulmur. Siyahı və ya hesabat ona qayıdanda sətirlərini yenidən oxuyur. Yadda saxlanmamış dəyişikliyi olan pəncərəni bağlayanda tətbiq əvvəlcə soruşur. **Əsas** zolağın əvvəlində qalır; pəncərələr sığmayanda zolaq sürüşür, ekrandakı pəncərə görünən yerdə qalır və siçan üçün oxlar çıxır. Adın qarşısındakı qələm yadda saxlanmamış dəyişikliyi bildirir. Zolağın sonundakı **Pəncərələr (N)** bütün açıq pəncərələri (hər birinin öz bağlama düyməsi ilə), sonra **Digərlərini bağla** (Əsas ekranında yoxdur) və **Hamısını bağla** (Əsas ekranına qayıdır) düymələrini göstərir. Bağlanacaq pəncərələrdən hər hansı birində yadda saxlanmamış dəyişiklik varsa, onları adbaad göstərən bir sual verilir: **Qalanlarını bağla**, **Hamısını bağla, dəyişikliklər itsin** və ya **Ləğv et**. Pəncərənin aşağısındakı sətir həmin ekranda işləyən klavişləri göstərir.
 
-   **Ekranda olmayan pəncərə.** Onun klaviatura qısayolları işləmir, ona görə görmədiyiniz formanı heç bir klaviş yadda saxlamır və keçirmir. Ona aid sual və ya seçim pəncərəsi siz qayıdana qədər gözləyir. Aşağıdakı sətir yalnız ekrandakı pəncərəyə aiddir. Qayıdanda siyahılar və hesabatlar yenidən oxunur, amma açıq formanın içindəki hər seçim yox: açıq satış qaiməsindəki anbar siyahısı forma açılanda oxunan siyahıdır. Yeniləmək üçün pəncərəni bağlayıb yenidən açın. **Çıxış** və şirkət dəyişmə bütün pəncərələrə baxır, ona görə saxlanmamış dəyişiklik gizli pəncərədə olsa da, soruşulur. Səhifəni yeniləyəndə pəncərələr saxlanılmır.
+   **Ekranda olmayan pəncərə.** Onun klaviatura qısayolları işləmir, ona görə görmədiyiniz formanı heç bir klaviş yadda saxlamır və keçirmir. Ona aid sual və ya seçim pəncərəsi siz qayıdana qədər gözləyir. Aşağıdakı sətir yalnız ekrandakı pəncərəyə aiddir. Qayıdanda siyahılar və hesabatlar yenidən oxunur, amma açıq formanın içindəki hər seçim yox: açıq satış qaiməsindəki anbar siyahısı forma açılanda oxunan siyahıdır. Yeniləmək üçün pəncərəni bağlayıb yenidən açın. **Çıxış** və şirkət dəyişmə bütün pəncərələrə baxır, ona görə yadda saxlanmamış dəyişiklik gizli pəncərədə olsa da, soruşulur. Səhifəni yeniləyəndə pəncərələr saxlanılmır.
 
    Menyuda hələ nələr yoxdur: [not-yet-on-screen.md](not-yet-on-screen.md).
 
-**Axtarış.** **Hər yerdə axtar (Ctrl+F)** sahəsinə yazın (100 simvola qədər). Qısa fasilədən sonra nəticələr **Müştərilər**, **Təchizatçılar**, **Məhsullar** və **Sənədlər** qrupları ilə görünür, hər qrupda ən çox beş. Müştəri və təchizatçı ad və ya VÖEN, məhsul kod və ya ad, sənəd isə nömrə ilə tapılır (yalnız nömrəsi olan sənədlər; qaralamalar yox). Silinməyə işarəli məhsul da siyahıda qalır, **Silinməyə işarəli** etiketi ilə. Ox düymələri ilə seçib Enter basın və ya klikləyin: qeyd açılır. Escape siyahını bağlayır, sonra mətni silir. Yalnız rolunuzun oxuya bildiyi növləri görürsünüz. Heç nə yoxdursa "Heç nə tapılmadı."; alınmasa "Axtarış alınmadı: …" və **Yenidən cəhd et**. Nəticə artıq açıq olan pəncərədəki saxlanmamış qeydi əvəz edəcəksə, tətbiq həmin pəncərəni göstərir və əvvəlcə soruşur.
+**Axtarış.** **Hər yerdə axtar (Ctrl+F)** sahəsinə yazın (100 simvola qədər). Qısa fasilədən sonra nəticələr **Müştərilər**, **Təchizatçılar**, **Məhsullar** və **Sənədlər** qrupları ilə görünür, hər qrupda ən çox beş. Müştəri və təchizatçı ad və ya VÖEN, məhsul kod və ya ad, sənəd isə nömrə ilə tapılır (yalnız nömrəsi olan sənədlər; qaralamalar yox). Silinməyə işarəli məhsul da siyahıda qalır, **Silinməyə işarəli** etiketi ilə. Ox düymələri ilə seçib Enter basın və ya klikləyin: qeyd açılır. Escape siyahını bağlayır, sonra mətni silir. Yalnız rolunuzun oxuya bildiyi növləri görürsünüz. Heç nə yoxdursa "Heç nə tapılmadı."; alınmasa "Axtarış alınmadı: …" və **Yenidən cəhd et**. Nəticə artıq açıq olan pəncərədəki yadda saxlanmamış qeydi əvəz edəcəksə, tətbiq həmin pəncərəni göstərir və əvvəlcə soruşur.
 
 3. **Klaviatura.** Bölmələr zolağında sol və sağ ox bölmələr arasında, alt menyuda yuxarı və aşağı ox bəndlər arasında hərəkət edir; Home və End birinciyə və sonuncuya keçir. Enter və ya Space açır. **Alt+1** … **Alt+5** bölməni açır, **Ctrl+F** axtarış sahəsinə keçir.
 
@@ -51,7 +51,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 
    ![](../img/navigation/02-company-switcher.png)
 
-   Şirkət dəyişəndə səhifə yenidən yüklənir; saxlanmamış dəyişiklik varsa, tətbiq əvvəlcə soruşur (#90).
+   Şirkət dəyişəndə səhifə yenidən yüklənir; yadda saxlanmamış dəyişiklik varsa, tətbiq əvvəlcə soruşur (#90).
 
 5. **İstifadəçi menyusu.** Yuxarı sağdakı düymə e-poçtunuzun ilk hərfini göstərir; ünvanın tam yazılışı pəncərənin aşağısındakı sətirdədir (telefonda **Menyu** panelində). Düymənin menyusu mövzu ilə başlayır (addım 6) və **"Çıxış"** ilə bitir; çıxış sizi `/Account/Login` səhifəsinə qaytarır.
 
@@ -61,7 +61,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 
    ![](../img/navigation/04-dark-theme.png)
 
-7. **Dil seçimi.** İstifadəçi düyməsinin yanındakı "Dil" qrupunda **EN** və **AZ** var. İnterfeys **səhifə yenidən yüklənmədən** dəyişir, yazdığınız mətn itmir, seçim bu brauzerdə yadda saxlanılır. Rəqəmlər, pul və tarixlər dili izləyir: ingiliscə `AZN 12,480.00` və `2026-12-12`; Azərbaycan dilində `12 480,00 ₼` və `12.12.2026`. Administrator **Tənzimləmələr > Formatlar** bölməsində bütün şirkət üçün vahid format təyin edə bilər ([ayarlar](settings.md)); təyin edilməyibsə, format dilə görədir. Ukrayna dili, hesabat terminlərini ana dili bilən şəxs yoxlayana qədər, təklif edilmir.
+7. **Dil seçimi.** İstifadəçi düyməsinin yanındakı "Dil" qrupunda **EN** və **AZ** var. İnterfeys **səhifə yenidən yüklənmədən** dəyişir, yazdığınız mətn itmir, seçim bu brauzerdə yadda saxlanılır. Rəqəmlər, pul və tarixlər dili izləyir: ingiliscə `AZN 12,480.00` və `2026-12-12`; Azərbaycan dilində `12 480,00 ₼` və `12.12.2026`. Administrator **Tənzimləmələr > Formatlar** bölməsində bütün şirkət üçün vahid format təyin edə bilər ([tənzimləmələr](settings.md)); təyin edilməyibsə, format dilə görədir. Ukrayna dili, hesabat terminlərini ana dili bilən şəxs yoxlayana qədər, təklif edilmir.
 
 8. **Yeniləmə banneri.** Server yenilənibsə, banner görünür: "Yeni versiya mövcuddur — yeniləyin" və ya "Server yeniləndi və bu səhifə köhnədir. İşinizi yadda saxlayın, sonra yeniləyin." **Yenilə** düyməsi səhifəni yeniləyir. Banner işinizi bloklamır.
 
@@ -70,7 +70,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 Eni 600 pikseli keçməyən ekranda quruluş dəyişir; daha geniş ekrana toxunulmur (`styles/phone.css`, `components/PhoneMenu.tsx`).
 
 1. Yuxarı paneldə **Menyu** düyməsi, loqo və axtarış sahəsi qalır. Bölmələr zolağı, pəncərə zolağı, sol menyu və alt sətir gizlədilir.
-2. **Menyu** düyməsini basın. Ekranın üstündə panel açılır: şirkət seçimi (birdən çox şirkətiniz varsa), **Açıq pəncərələr (N)** (basanda eyni siyahı və iki bağlama düyməsi açılır), **Əsas**, bölmələr (birini basın, maddələri açılır), aşağıda isə dil seçimi və istifadəçi menyusu. Maddə və ya pəncərə seçəndə panel bağlanır; saxlanmamış dəyişikliyi olmayan pəncərəni bağlayanda açıq qalır.
+2. **Menyu** düyməsini basın. Ekranın üstündə panel açılır: şirkət seçimi (birdən çox şirkətiniz varsa), **Açıq pəncərələr (N)** (basanda eyni siyahı və iki bağlama düyməsi açılır), **Əsas**, bölmələr (birini basın, maddələri açılır), aşağıda isə dil seçimi və istifadəçi menyusu. Maddə və ya pəncərə seçəndə panel bağlanır; yadda saxlanmamış dəyişikliyi olmayan pəncərəni bağlayanda açıq qalır.
 3. Jurnalda hər sətir kart kimi göstərilir: birinci sütun başlıq olur, məbləğlər ayrı durur, qalan dəyərlərin yanında sütunun adı yazılır. **Yarat** düyməsi ekranın altında sabit durur.
 4. Sənəd formasında hər sahə öz adının altındadır, hər sətir kartdır. **Keçir və bağla** və **Yadda saxla** mümkün olduqca ekranın altındakı sabit zolaqda durur. Satış qaiməsində **Daha çox** və **Bağla** bir sırada durur, qalan düymələr **Daha çox** menyusundadır; işləməyən düymənin adının altında səbəbi yazılır. Keçirilmiş qaimədə alt zolaqda **Çap: Faktura** və ondan sənəd yaratmaq mümkün olduqda **Əsasında yarat** durur (`documents/InvoiceToolbar.tsx`).
 5. Seçim pəncərəsi bütün ekranı tutur.
@@ -92,7 +92,7 @@ Bütün kiçik pəncərələr (ödəniş, qiymət, rollar, əlaqə və ünvan, s
 ## Gözlənilən nəticə
 
 - Hər işlək bənd öz ekranını açır. Ekranların ayrıca ünvanı yoxdur: brauzeri yeniləyəndə rolunuzun aça bildiyi ilk ekran (satışa baxış icazəniz varsa, **Satış > Satış sənədləri**), yoxdursa **Əsas** açılır.
-- Başqa bölməyə və ya bəndə keçəndə saxlanmamış dəyişikliyi olan pəncərə açıq qalır və heç nə soruşulmur. Həmin pəncərəni bağlayanda və ya orada başqa qeyd açanda "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Şirkət dəyişəndə də eyni sual verilir; **Qal** seçsəniz, cari şirkətdə qalırsınız.
+- Başqa bölməyə və ya bəndə keçəndə yadda saxlanmamış dəyişikliyi olan pəncərə açıq qalır və heç nə soruşulmur. Həmin pəncərəni bağlayanda və ya orada başqa qeyd açanda "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Şirkət dəyişəndə də eyni sual verilir; **Qal** seçsəniz, cari şirkətdə qalırsınız.
 - Dəyişiklik etdiyiniz müştəri və ya təchizatçıda **Geri**, məhsulda isə **Bağla** eyni sualı verir. **Yenidən yüklə** "Yenidən yükləmə yazdıqlarınızı saxlanmış qeydlə əvəz edəcək. Yenidən yüklənsin?" soruşur.
 - **Çıxış** da soruşur: **Qal** formanı saxlayır, **Çıx** sistemdən çıxarır.
 - Şirkət dəyişəndə məlumatlar yeni şirkətə aid olur.
@@ -100,7 +100,7 @@ Bütün kiçik pəncərələr (ödəniş, qiymət, rollar, əlaqə və ünvan, s
 
 ## Yazarkən sessiya bitərsə
 
-Saxlanmamış məlumat varsa, səhifə girişə keçmir. Mesaj göstərilir:
+Yadda saxlanmamış məlumat varsa, səhifə girişə keçmir. Mesaj göstərilir:
 
 1. **"Sessiyanız başa çatıb".** **Yeni vərəqdə daxil ol** basın, daxil olun, bu vərəqə qayıdıb **Qal**, sonra **Yadda saxla** basın.
 2. **"Şirkət başqa vərəqdə dəyişdirilib".** **Əvvəlki şirkətə qayıt**, sonra **Yadda saxla** basın. **Yenidən yüklə** o biri şirkəti göstərir və yazdığınızı silir.
@@ -115,8 +115,8 @@ Saxlanmamış məlumat varsa, səhifə girişə keçmir. Mesaj göstərilir:
 
 | Kod / mesaj | Məna | Həll |
 |---|---|---|
-| 403, başlıq "Forbidden" | Rolunuzda bu əməliyyatın icazəsi yoxdur (məsələn Sales rolunda `metadata.definitions.manage` yoxdur). Server başlıq verməsə, "Access denied" göstərilir. | Admin-dən rolun icazələrini genişləndirməsini istəyin. |
-| `tenancy.membership_inactive` — "Company access denied" | Sessiyanın şirkətinə üzvlüyünüz aktiv deyil. Tətbiq sizi girişə yönləndirir. Saxlanmamış məlumat varsa, səhifəni saxlayır və əvvəlcə xəbər verir. | Yenidən daxil olun; başqa şirkət seçin. |
+| 403, başlıq "Forbidden" | Rolunuzda bu əməliyyatın icazəsi yoxdur (məsələn Satış rolunda `metadata.definitions.manage` yoxdur). Server başlıq verməsə, "Access denied" göstərilir. | Administratordan rolun icazələrini genişləndirməsini istəyin. |
+| `tenancy.membership_inactive` — "Company access denied" | Sessiyanın şirkətinə üzvlüyünüz aktiv deyil. Tətbiq sizi girişə yönləndirir. Yadda saxlanmamış məlumat varsa, səhifəni saxlayır və əvvəlcə xəbər verir. | Yenidən daxil olun; başqa şirkət seçin. |
 | "Şirkəti dəyişmək alınmadı." | Şirkət dəyişmə sorğusu uğursuz oldu. | Yenidən cəhd edin; davam edərsə, yenidən daxil olun. |
 
 ## Əlaqəli səhifələr

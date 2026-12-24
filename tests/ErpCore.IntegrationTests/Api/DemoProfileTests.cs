@@ -98,12 +98,11 @@ public sealed class DemoProfileTests
             Assert.Equal(DemoPlan.CustomerCount - 2, extras.MoreCustomers.Count);
             Assert.Equal(DemoPlan.Products.Count(p => p.IsGoods) - 3, extras.MoreGoods.Count);
             Assert.True(extras.Suppliers.Count >= 3, locale);
-            Assert.True(extras.PriceLists.Count >= 2, locale);
 
             var customers = new[] { profile.FirstCustomer.Name, profile.SecondCustomer.Name }.Concat(extras.MoreCustomers.Select(c => c.Name)).ToList();
             Assert.Equal(customers.Count, customers.Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(extras.Suppliers.Count, extras.Suppliers.Distinct(StringComparer.Ordinal).Count());
-            Assert.All(extras.MoreGoods.Append(extras.ServiceName).Concat(extras.PriceLists).Concat([extras.SecondWarehouse, extras.Street, extras.City]), value => Assert.False(string.IsNullOrWhiteSpace(value)));
+            Assert.All(extras.MoreGoods.Append(extras.ServiceName).Concat([extras.SecondWarehouse, extras.Street, extras.City]), value => Assert.False(string.IsNullOrWhiteSpace(value)));
         }
     }
 

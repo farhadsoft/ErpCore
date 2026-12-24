@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Reporting.Application;
 using ErpCore.Modules.Reporting.Contracts;
 using ErpCore.SharedKernel;
@@ -92,9 +93,10 @@ internal static class ReportingEndpoints
                 ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
+                ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken));
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -116,10 +118,11 @@ internal static class ReportingEndpoints
                 ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
+                ICostAccess costs,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken));
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -210,6 +213,7 @@ internal static class ReportingEndpoints
                 ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
+                ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
                 var date = ReportingWire.AsOf(asOf, await profiles.TodayAsync(clock, cancellationToken));
@@ -224,7 +228,8 @@ internal static class ReportingEndpoints
                     date.Value,
                     await authorization.HasPermissionAsync(context.User, ReportingPermissions.SalesReport),
                     await authorization.HasPermissionAsync(context.User, ReportingPermissions.ReceivablesReport),
-                    await authorization.HasPermissionAsync(context.User, ReportingPermissions.StockReport));
+                    await authorization.HasPermissionAsync(context.User, ReportingPermissions.StockReport),
+                    await costs.CanReadAsync(cancellationToken));
                 var result = await reports.DashboardAsync(query, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.Dashboard(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
@@ -263,7 +268,8 @@ internal static class ReportingEndpoints
         string? product,
         int limit,
         string? cursor,
-        DateOnly today)
+        DateOnly today,
+        bool withCost)
     {
         var grouping = ReportingWire.StockGrouping(groupBy);
         if (grouping.IsFailure)
@@ -282,7 +288,8 @@ internal static class ReportingEndpoints
                 warehouseId,
                 string.IsNullOrWhiteSpace(product) ? null : product.Trim(),
                 // Reservations are today's state only: a past date shows neither Reserved nor Free.
-                WithReserved: date.Value >= today));
+                WithReserved: date.Value >= today,
+                WithCost: withCost));
     }
 
     private static Result<ReceivablesReportQuery> ReceivablesQuery(string? asOf, Guid? customerId, int limit, string? cursor, DateOnly today)

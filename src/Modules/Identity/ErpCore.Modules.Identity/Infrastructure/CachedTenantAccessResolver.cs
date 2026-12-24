@@ -57,7 +57,7 @@ internal sealed class CachedTenantAccessResolver(IdentityDbContext db, HybridCac
             .FirstOrDefaultAsync(cancellationToken);
         if (membership == default)
         {
-            return new AccessSnapshot(false, [], state.Clock.UtcNow);
+            return new AccessSnapshot(false, [], false, [], state.Clock.UtcNow);
         }
 
         var permissions = await (
@@ -68,12 +68,31 @@ internal sealed class CachedTenantAccessResolver(IdentityDbContext db, HybridCac
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        return new AccessSnapshot(true, [.. permissions], state.Clock.UtcNow);
+        // The location limit (GH #620). A holder of every permission is never limited, whatever a row says.
+        var limited = !permissions.Contains(TenantAccess.AllPermissions)
+            && await state.Db.MembershipScopes.AnyAsync(
+                s => s.MembershipId == membership && s.TenantId == state.TenantId && s.RestrictLocations,
+                cancellationToken);
+        Guid[] warehouses = limited
+            ? await state.Db.MembershipLocations
+                .Where(l => l.MembershipId == membership && l.TenantId == state.TenantId)
+                .Select(l => l.WarehouseId)
+                .ToArrayAsync(cancellationToken)
+            : [];
+
+        return new AccessSnapshot(true, [.. permissions], limited, warehouses, state.Clock.UtcNow);
     }
 
-    /// <summary>What the cache holds: the permissions and the moment they were read.</summary>
-    internal sealed record AccessSnapshot(bool IsActive, string[] Permissions, DateTimeOffset LoadedAt)
+    /// <summary>What the cache holds: the permissions, the location limit and the moment they were read.</summary>
+    internal sealed record AccessSnapshot(
+        bool IsActive,
+        string[] Permissions,
+        bool RestrictLocations,
+        Guid[] WarehouseIds,
+        DateTimeOffset LoadedAt)
     {
-        public TenantAccess ToAccess() => new(IsActive, Permissions);
+        public TenantAccess ToAccess() => IsActive
+            ? new TenantAccess(true, Permissions) { Scope = RestrictLocations ? DataScope.Only(WarehouseIds) : DataScope.All }
+            : TenantAccess.None;
     }
 }

@@ -7,13 +7,13 @@
 ## İlkin şərtlər
 
 - Daxil olmuş sessiya ([getting-started](getting-started.md)).
-- `audit.entries.read` icazəsi (ilkin rollar: Admin və Accountant).
+- `audit.entries.read` icazəsi (ilkin rollar: Administrator və Mühasib).
 
 ## Jurnalı oxumaq
 
 1. **Tənzimləmələr > Audit jurnalı** açın (**Sistem** qrupunda). Bütün dövrün qeydləri, ən yenisindən başlayaraq, 50-50 göstərilir.
 2. Hər qeyd bir sətirdir: tarix və vaxt, istifadəçinin e-poçtu (və ya ID-si; istifadəçi yoxdursa "Sistem"), əməliyyat, qeyd növü, qeyd ID-sinin əvvəli və dəyişən sahələrin adları.
-3. Sətri açmaq üçün üzərinə klikləyin (və ya → yaxud Enter basın): **Sahə / Əvvəlki / Yeni** cədvəli, tam qeyd ID-si və həmin qeydə aid bütün yazıları göstərən **Bu yazının bütün tarixçəsi** görünür. ← sətri bağlayır, ↑ və ↓ sətirlər arasında keçir. Boş dəyər "—", şəxsi dəyərin yerində isə "şəxsi məlumat — gizlədilib" yazılır.
+3. Sətri açmaq üçün üzərinə klikləyin (və ya → yaxud Enter basın): **Sahə / Əvvəlki / Yeni** cədvəli, tam qeyd ID-si və həmin qeydə aid bütün yazıları göstərən **Bu qeydin bütün tarixçəsi** görünür. ← sətri bağlayır, ↑ və ↓ sətirlər arasında keçir. Boş dəyər "—", şəxsi dəyərin yerində isə "şəxsi məlumat — gizlədilib" yazılır.
 4. Köhnə qeydlər üçün **Daha çox göstər** düyməsini basın.
 
 ## Süzmək
@@ -29,12 +29,12 @@
 
 ## Gözlənilən nəticə
 
-Qeydlər filtrə uyğundur. Eyni vaxtda bir neçə sətir açıq ola bilər. Cədvəlin altında göstərilən yazıların sayı və "Şəxsi sahələr gizlədilir; şifrə və açarlar ulduzlanır." qeydi var. Heç nə yoxdursa, ekran bunu yazır.
+Qeydlər filtrə uyğundur. Eyni vaxtda bir neçə sətir açıq ola bilər. Cədvəlin altında göstərilən qeydlərin sayı və "Şəxsi sahələr gizlədilir; şifrə və açarlar ulduzlanır." qeydi var. Heç nə yoxdursa, ekran bunu yazır.
 
 ## Məhdudiyyətlər
 
 - Uğursuz giriş cəhdləri və hesab bloklanmaları bu ekranda görünmür: onlar şirkət jurnalından kənarda saxlanılır, ona görə **Əməliyyat** siyahısında yoxdur.
-- **Qeyd növü** sahəsində yazdıqca adlar təklif olunur (məsələn, «Giriş seansı»); texniki ad da qəbul edilir. **Qeyd ID-si** sərbəst mətndir.
+- **Qeyd növü** sahəsində yazdıqca adlar təklif olunur (məsələn, «Giriş sessiyası»); texniki ad da qəbul edilir. **Qeyd ID-si** sərbəst mətndir.
 
 ## Tez-tez rast gəlinən xətalar
 
