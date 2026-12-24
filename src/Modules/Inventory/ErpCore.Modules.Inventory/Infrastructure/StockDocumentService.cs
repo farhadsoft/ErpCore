@@ -4,6 +4,7 @@ using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
+using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -12,7 +13,7 @@ using Wolverine.EntityFrameworkCore;
 namespace ErpCore.Modules.Inventory.Infrastructure;
 
 /// <summary>
-/// Posts a receipt, issue or transfer as a document: the header, the movements, the number, the events and the answer to a keyed request
+/// Posts a receipt, issue, transfer or opening stock as a document: the header, the movements, the number, the events and the answer to a keyed request
 /// commit together or not at all. It is the only writer of headers; the stock itself is posted by <see cref="StockPostingService"/> on
 /// this service's transaction.
 ///
@@ -26,12 +27,72 @@ internal sealed class StockDocumentService(
     StockPostingService stock,
     ITenantContext tenant,
     ITenantProfileQuery profiles,
+    IOpeningStockReadiness ledger,
+    IClock clock,
+    IEmployeeDirectory employees,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency) : IStockDocumentService
 {
-    public async Task<Result<StockDocumentView>> PostAsync(StockPosting posting, CancellationToken cancellationToken)
+    /// <summary>The earliest date opening stock can carry; a year typed wrong is refused instead of posted.</summary>
+    private static readonly DateOnly EarliestOpening = new(2000, 1, 1);
+
+    /// <summary>The countries whose chart template has the opening-balance account.</summary>
+    private static readonly string[] OpeningCountries = ["AZ", "UA"];
+
+    public Task<Result<StockDocumentView>> PostAsync(StockPosting posting, Guid? employeeId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(posting);
+        return PostDatedAsync(posting, employeeId, asOf: null, cancellationToken);
+    }
+
+    public async Task<Result<StockDocumentView>> PostOpeningAsync(
+        StockPosting posting,
+        DateOnly? asOf,
+        Guid? employeeId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(posting);
+
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return Result.Failure<StockDocumentView>(new Error("inventory.tenant_required", "Stock is posted inside a company."));
+        }
+
+        var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        if (asOf is not { } date || date < EarliestOpening || date > today)
+        {
+            return Invalid<StockDocumentView>("asOf", "asOf is a date from 2000-01-01 to today.");
+        }
+
+        if (!OpeningCountries.Contains(profile.CountryCode, StringComparer.Ordinal))
+        {
+            return Result.Failure<StockDocumentView>(new Error(
+                "inventory.opening_country_unsupported",
+                "Opening stock can be entered by a company in Azerbaijan or Ukraine."));
+        }
+
+        var chart = await ledger.CheckAsync(cancellationToken);
+        if (chart.IsFailure)
+        {
+            return Result.Failure<StockDocumentView>(new Error("inventory.opening_chart_unready", chart.Error!.Message));
+        }
+
+        return await PostDatedAsync(posting, employeeId, date, cancellationToken);
+    }
+
+    private async Task<Result<StockDocumentView>> PostDatedAsync(
+        StockPosting posting,
+        Guid? employeeId,
+        DateOnly? asOf,
+        CancellationToken cancellationToken)
+    {
+
+        // The employee is settled before the transaction: the own record is saved on Identity's connection, and a refusal leaves no number taken.
+        var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
+        if (employee.IsFailure)
+        {
+            return Result.Failure<StockDocumentView>(employee.Error!);
+        }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
@@ -41,6 +102,7 @@ internal sealed class StockDocumentService(
                 posting,
                 id,
                 StockDocumentSeries.Of(posting.Kind),
+                asOf,
                 transaction.GetDbTransaction(),
                 cancellationToken);
             if (posted.IsFailure)
@@ -48,13 +110,15 @@ internal sealed class StockDocumentService(
                 return Result.Failure<StockDocumentView>(posted.Error!);
             }
 
-            var (result, number, documentDate, occurredAt) = posted.Value;
+            var (result, number, documentDate, postedAt) = posted.Value;
             var view = new StockDocumentView(
                 result,
                 number ?? throw new InvalidOperationException("A stock document is posted with a number."),
                 documentDate,
                 "posted",
-                Warnings(posting.Kind, result.Movements));
+                Warnings(posting.Kind, result.Movements),
+                employee.Value.Id,
+                employee.Value.Name);
 
             // The posting refused a request without a company, so there is one here.
             db.Documents.Add(StockDocument.CreatePosted(
@@ -66,7 +130,9 @@ internal sealed class StockDocumentService(
                 new WarehouseId(posting.WarehouseId),
                 posting.Kind == StockMovementKinds.Transfer ? new WarehouseId(posting.TargetWarehouseId!.Value) : null,
                 tenant.UserId,
-                occurredAt));
+                postedAt,
+                employee.Value.Id,
+                employee.Value.Name));
 
             foreach (var stockMoved in result.Events)
             {
@@ -87,12 +153,77 @@ internal sealed class StockDocumentService(
         }
     }
 
+    public async Task<Result<StockDocumentDetail>> CancelOpeningAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken)
+    {
+        // The employee is settled before the transaction, as in a posting: the own record is saved on Identity's connection.
+        var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
+        if (employee.IsFailure)
+        {
+            return Result.Failure<StockDocumentDetail>(employee.Error!);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // The header's row lock comes first: a second cancel of this document waits here and then reads what the first one wrote.
+            var document = await db.Documents
+                .FromSql($"SELECT * FROM inventory.stock_documents WHERE id = {id} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken);
+            if (document is null)
+            {
+                return NotFound();
+            }
+
+            if (document.Kind != StockMovementKinds.Opening)
+            {
+                return Result.Failure<StockDocumentDetail>(new Error(
+                    "inventory.cancel_not_opening",
+                    "Only an opening stock document is cancelled here."));
+            }
+
+            if (document.CancelledAt is not null)
+            {
+                return Result.Failure<StockDocumentDetail>(new Error(
+                    "inventory.cancel_already_cancelled",
+                    "The document is already cancelled."));
+            }
+
+            var reversed = await stock.ReverseOpeningAsync(document, cancellationToken);
+            if (reversed.IsFailure)
+            {
+                db.ChangeTracker.Clear();
+                return Result.Failure<StockDocumentDetail>(reversed.Error!);
+            }
+
+            // The reversal refused a request without a user, so there is one here.
+            document.Cancel(tenant.UserId!.Value, clock.UtcNow, reversed.Value.DocumentId, employee.Value.Id, employee.Value.Name);
+
+            foreach (var stockMoved in reversed.Value.Events)
+            {
+                await outbox.PublishAsync(stockMoved);
+            }
+
+            var detail = await DetailAsync(document, await MovementsOfAsync(document, cancellationToken), reversed.Value.Movements, cancellationToken);
+            await idempotency.RecordAsync(db, detail);
+
+            // The flush saves the movements, the balances, the header and the key and commits this transaction.
+            await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+            return Result.Success(detail);
+        }
+        catch
+        {
+            // GH #38: a fault rolls the transaction back, so nothing this attempt tracked may stay on the scope.
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
     public async Task<Result<StockDocumentList>> ListAsync(StockDocumentFilter filter, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filter);
         if (filter.Kind is { } unknown && !StockDocumentKinds.All.Contains(unknown, StringComparer.Ordinal))
         {
-            return Invalid<StockDocumentList>("kind", "kind is receipt, issue, transfer or legacy.");
+            return Invalid<StockDocumentList>("kind", "kind is receipt, issue, transfer, opening or legacy.");
         }
 
         if (filter.From is { } start && filter.To is { } end && end < start)
@@ -167,7 +298,7 @@ internal sealed class StockDocumentService(
             return new StockDocumentRow(
                 Header(document),
                 (document.Kind == StockMovementKinds.Transfer ? total?.Outgoing : total?.All) ?? 0,
-                (document.Kind == StockMovementKinds.Receipt ? total?.ZeroUnitCost : total?.ZeroOutgoing) > 0);
+                (document.Kind is StockMovementKinds.Receipt or StockMovementKinds.Opening ? total?.ZeroUnitCost : total?.ZeroOutgoing) > 0);
         }).ToList();
         return Result.Success(new StockDocumentList(rows, found.Count > take ? page[^1].Id.Value : null));
     }
@@ -178,9 +309,28 @@ internal sealed class StockDocumentService(
         var document = await db.Documents.AsNoTracking().SingleOrDefaultAsync(row => row.Id == documentId, cancellationToken);
         if (document is null)
         {
-            return Result.Failure<StockDocumentDetail>(new Error("inventory.not_found", "No stock document has that id."));
+            return NotFound();
         }
 
+        IReadOnlyList<StockMovementDto> reversal = [];
+        if (document.ReversalDocumentId is { } reversalId)
+        {
+            // The reversal has no header of its own: the document that was cancelled shows its movements.
+            var written = await db.Movements.AsNoTracking()
+                .Where(movement => movement.DocumentId == reversalId)
+                .OrderBy(movement => movement.LineNo)
+                .ToListAsync(cancellationToken);
+            var currency = (await profiles.GetCurrentAsync(cancellationToken))?.BaseCurrency ?? new Currency("XXX");
+            reversal = [.. written.Select(movement => StockPostingService.View(movement, currency))];
+        }
+
+        return Result.Success(await DetailAsync(document, await MovementsOfAsync(document, cancellationToken), reversal, cancellationToken));
+    }
+
+    /// <summary>The movements a document's lines are read from, one per line.</summary>
+    private async Task<List<StockMovement>> MovementsOfAsync(StockDocument document, CancellationToken cancellationToken)
+    {
+        var id = document.Id.Value;
         var movements = db.Movements.AsNoTracking().Where(movement => movement.DocumentId == id);
         if (document.Kind == StockMovementKinds.Transfer)
         {
@@ -188,18 +338,35 @@ internal sealed class StockDocumentService(
             movements = movements.Where(movement => movement.Quantity < 0m);
         }
 
-        var rows = await movements.OrderBy(movement => movement.LineNo).ToListAsync(cancellationToken);
+        return await movements.OrderBy(movement => movement.LineNo).ToListAsync(cancellationToken);
+    }
+
+    private async Task<StockDocumentDetail> DetailAsync(
+        StockDocument document,
+        IReadOnlyList<StockMovement> movements,
+        IReadOnlyList<StockMovementDto> reversal,
+        CancellationToken cancellationToken)
+    {
         var currency = (await profiles.GetCurrentAsync(cancellationToken))?.BaseCurrency ?? new Currency("XXX");
         var sign = document.Kind is StockMovementKinds.Issue or StockMovementKinds.Transfer ? -1m : 1m;
-        return Result.Success(new StockDocumentDetail(
+        return new StockDocumentDetail(
             Header(document),
-            [.. rows.Select((movement, index) => new StockDocumentLineView(
+            [.. movements.Select((movement, index) => new StockDocumentLineView(
                 index + 1,
                 movement.ProductId,
                 sign * movement.Quantity,
                 movement.UnitCost,
-                new Money(sign * movement.TotalCost, currency)))]));
+                new Money(sign * movement.TotalCost, currency)))],
+            [.. reversal.Select((movement, index) => new StockDocumentLineView(
+                index + 1,
+                movement.ProductId,
+                movement.Quantity,
+                movement.UnitCost,
+                movement.TotalCost))]);
     }
+
+    private static Result<StockDocumentDetail> NotFound() =>
+        Result.Failure<StockDocumentDetail>(new Error("inventory.not_found", "No stock document has that id."));
 
     private static StockDocumentHeader Header(StockDocument document) =>
         new(
@@ -210,7 +377,14 @@ internal sealed class StockDocumentService(
             document.Status == StockDocumentStatus.Posted ? "posted" : "draft",
             document.WarehouseId.Value,
             document.TargetWarehouseId?.Value,
-            document.Comment);
+            document.Comment,
+            document.CancelledAt,
+            document.CancelledBy,
+            document.ReversalDocumentId,
+            document.EmployeeId,
+            document.EmployeeName,
+            document.CancelledEmployeeId,
+            document.CancelledEmployeeName);
 
     private static Result<T> Invalid<T>(string field, string message) =>
         Result.Failure<T>(new Error(

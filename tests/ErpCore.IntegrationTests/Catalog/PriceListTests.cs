@@ -137,11 +137,15 @@ public sealed class PriceListTests(PostgresFixture postgres, SharedHost host) : 
                 Ct));
     }
 
-    private Task<HttpResponseMessage> SetPriceAsync(Guid list, Guid product, string unitPrice, string validFrom) =>
-        BffHarness.PutJsonAsync(
+    // These tests set prices on fixed past dates; the date rule (GH #775) is tested in PriceSettingTests.
+    private async Task<HttpResponseMessage> SetPriceAsync(Guid list, Guid product, string unitPrice, string validFrom)
+    {
+        await BffHarness.PutJsonAsync(Client, "/api/catalog/price-settings", new { allowPastDates = true });
+        return await BffHarness.PutJsonAsync(
             Client,
             $"/api/catalog/price-lists/{list}/items",
             new { productId = product, unitPrice, validFrom });
+    }
 
     private async Task<JsonElement> PriceOnAsync(Guid list, Guid product, string on)
     {

@@ -25,6 +25,8 @@ Change the company details and logo, choose how numbers and dates look, choose t
 
 The fields stand in two groups: **Company** (**Name**, required, **Tax ID**, and **Base currency**) and **Contact and address** (**Phone**, **Email**, **Address**, **Address, second line**, **City**, **Postal code**). These are the seller details printed on documents. Once any address box is filled, Address and City are required. The logo (PNG or JPEG, at most 512 KB) is saved as soon as you pick the file, without **Save**. **Time zone** is saved as soon as you pick it too; it decides which date is today for new documents, numbers and reports. The list has Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin and UTC. **Base currency** is read-only: it is set when the company is created, and reports and the ledger use it. There is no country field.
 
+**Books closed until** (needs `identity.company.manage` to change) is the last closed day. It has its own button, **Save closing date**, and takes only a day before today; **Reopen all days** clears the closing date, and an empty date box is never saved. After that no document can be dated on that day or earlier: goods receipts, invoices and credit notes (also when a draft is posted), payments and ledger reversals are refused. A credit note with no date takes the invoice's date, so give it a later one when that date is closed; a credit note draft cannot be changed, so make a new one and mark the old draft for deletion. A sale date inside the closed period is accepted when the issue date is after it. The screen warns when a ledger posting failed and is not resolved (shown to members with `ledger.read`): a retry keeps the old date.
+
 ### Legal details
 
 Under **Legal entity** are **Legal form** (up to 50 characters) and **Second tax number** (up to 20). Under **Bank** are **IBAN** and the box **The company issues e-qaimə** (ticked for a new company). The IBAN is checked when you save; spaces are removed and letters become capitals. A refusal message is in English. No document prints these values yet.
@@ -47,7 +49,7 @@ One box, **Session lifetime (hours)**: a sign-in ends after this many hours, how
 
 ### Employees
 
-**Settings > Employees** is its own screen: the people who work for the company. **+ Add employee** (Ins) asks for a **Name**, a **Shop or warehouse** (or all shops), an optional **Sign-in** (the person's own login; never a shared phone's) and **Active**. Only the name is kept about a person. An employee is not deleted: untick **Active** instead. Documents do not ask for an employee yet.
+**Settings > Employees** is its own screen: the people who work for the company. **+ Add employee** (Ins) asks for a **Name**, a **Shop or warehouse** (or all shops), an optional **Sign-in** (the person's own login; never a shared phone's) and **Active**. Only the name is kept about a person. An employee is not deleted: untick **Active** instead. A posted sales invoice, credit note and stock document keeps the employee who did it. The screens do not ask: the server uses the signed-in person's own employee record (made on first use), or the one named by `employeeId` in the API (see the [API appendix](api-appendix.md)).
 
 ## Expected result
 

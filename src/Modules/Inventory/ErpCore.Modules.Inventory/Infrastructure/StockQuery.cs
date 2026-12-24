@@ -62,11 +62,12 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             .Where(movement => movement.Kind == StockMovementKinds.Transfer)
             .SumAsync(movement => movement.TotalCost, cancellationToken);
 
-        // The movements the ledger's stock rule should have posted: a receipt or issue that did not come from a sales document and that
+        // The movements the ledger's stock rule should have posted: a receipt, issue, opening or its cancellation that did not come from a sales document and that
         // carried a cost. The rule posts nothing for a zero-value movement (free goods, an issue off a zero-cost balance) and the
         // ledger writes no entry for an empty posting, so counting one here would show a posting in flight forever.
         var postable = await movements
-            .Where(movement => (movement.Kind == StockMovementKinds.Receipt || movement.Kind == StockMovementKinds.Issue)
+            .Where(movement => (movement.Kind == StockMovementKinds.Receipt || movement.Kind == StockMovementKinds.Issue
+                    || movement.Kind == StockMovementKinds.Opening || movement.Kind == StockMovementKinds.OpeningCancel)
                 && movement.TotalCost != 0m
                 && (movement.SourceKey == null || !movement.SourceKey.StartsWith("sales:")))
             .Select(movement => new { movement.Id, movement.TotalCost })

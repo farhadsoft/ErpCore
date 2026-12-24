@@ -22,11 +22,11 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 2](../img/first-week/0208-04-anbarlar.png)
 
-3. **Sales > Price lists**: press **Create the standard price lists**.
+3. **Sales > Price lists**: nothing to create. The lists **Maya** (cost), **Satış** (the default) and **Topdan** are there from the start. Check that you see them. Only a member with `inventory.cost.read` (Admin, Accountant, Warehouse) sees **Maya**. The picture shows sample data.
 
    ![step 3](../img/first-week/0208-05-qiymet-siyahilari.png)
 
-4. **Warehouse > Products**: create the product and save it, then press **Add price**, list **Sales**. Tea 250 g = 10, Coffee 200 g = 15, Sugar 1 kg = 8.
+4. **Warehouse > Products**: create the product and save it, then press **Add price**, list **Satış**. Tea 250 g = 10, Coffee 200 g = 15, Sugar 1 kg = 8.
 
    ![step 4](../img/first-week/0208-06-mehsul.png)
 
@@ -66,7 +66,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
 ## 9 February, Tuesday: sale
 
-1. **Sales > Sales documents > Create**. Walk-in customer, Mağaza 1. Tea 4 × 10, Coffee 2 × 15. Type the **Price** by hand (it is not filled in from the price list). Total 70.
+1. **Sales > Sales documents > Create**. Walk-in customer, Mağaza 1. Tea 4 × 10, Coffee 2 × 15. **Price** fills in from the price list **Satış**. Total 70.
 
    ![step 1](../img/first-week/0209-01-satis.png)
 
@@ -142,4 +142,3 @@ The list of functions without a screen: [Not yet on screen](not-yet-on-screen.md
 ## Good to know
 
 - The pictures are Administrator screens.
-- Prices do not fill in from a price list on a hand-entered sales invoice: type the **Price** on the line ([Set prices](set-prices.md)).

@@ -31,6 +31,8 @@ export interface OrderDetail {
   markedForDeletion: boolean
   lines: OrderLine[]
   version: number
+  priceListId?: string | null
+  priceListName?: string | null
 }
 
 export interface OrderInput {
@@ -42,6 +44,7 @@ export interface OrderInput {
   comment?: string
   lines: { productId: string; quantity: string; unitPrice: string; discountPercent: string }[]
   version?: number
+  priceListId?: string
 }
 
 const path = (id: string) => `/api/sales/orders/${encodeURIComponent(id)}`

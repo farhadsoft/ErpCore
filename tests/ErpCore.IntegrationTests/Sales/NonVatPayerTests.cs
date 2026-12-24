@@ -219,6 +219,132 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
         Assert.Equal("ck_invoices_non_payer_has_no_vat", failure.ConstraintName);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_non_payers_preview_and_pdf_name_no_vat_and_a_payers_do(bool isVatPayer)
+    {
+        await using var shop = await AzShopAsync();
+        await RecordStatusAsync("2026-01-01", isVatPayer, shop.Sales);
+        var draft = await shop.DraftAsync();
+
+        var preview = await PdfAsync(shop.Sales, draft, "pdf-preview");
+        await shop.Sales.PostAndReadAsync(draft);
+        var pdf = await PdfAsync(shop.Sales, draft);
+
+        foreach (var text in new[] { preview, pdf })
+        {
+            Assert.Equal(isVatPayer, text.Contains("ƏDV", StringComparison.Ordinal));
+            Assert.Contains(isVatPayer ? "Yekunməbləğ47.20AZN" : "Yekunməbləğ40.00AZN", text);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_return_note_prints_its_invoices_treatment_after_the_status_changed(bool invoicedAsPayer)
+    {
+        await using var shop = await AzShopAsync();
+        await RecordStatusAsync("2026-01-01", invoicedAsPayer, shop.Sales);
+        var (invoice, line) = await shop.PostedAsync();
+        await RecordStatusAsync("2026-02-01", !invoicedAsPayer, shop.Sales);
+        var note = await CreditNoteAsync(
+            shop.Sales, invoice, new { issueDate = IssueDate, lines = new[] { new { invoiceLineId = line, quantity = "1" } } });
+
+        var preview = await PdfAsync(shop.Sales, note, "pdf-preview");
+        await shop.Sales.PostAndReadAsync(note);
+        var pdf = await PdfAsync(shop.Sales, note);
+
+        foreach (var text in new[] { preview, pdf })
+        {
+            Assert.Equal(invoicedAsPayer, text.Contains("ƏDV", StringComparison.Ordinal));
+            Assert.Contains(invoicedAsPayer ? "Yekunməbləğ23.60AZN" : "Yekunməbləğ20.00AZN", text);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_price_note_prints_its_invoices_treatment(bool isVatPayer)
+    {
+        await using var shop = await AzShopAsync();
+        await RecordStatusAsync("2026-01-01", isVatPayer, shop.Sales);
+        var (invoice, line) = await shop.PostedAsync();
+        var note = await CreditNoteAsync(
+            shop.Sales, invoice, new { issueDate = IssueDate, kind = "price", lines = new[] { new { invoiceLineId = line, newUnitPrice = "15.00" } } });
+        await shop.Sales.PostAndReadAsync(note);
+
+        var text = await PdfAsync(shop.Sales, note);
+
+        Assert.Equal(isVatPayer, text.Contains("ƏDV", StringComparison.Ordinal));
+        Assert.Contains("Əvvəlkiqiymət", text);
+        Assert.Contains(isVatPayer ? "Yekunməbləğ11.80AZN" : "Yekunməbləğ10.00AZN", text);
+    }
+
+    [Fact]
+    public async Task A_payers_invoice_first_downloaded_after_the_change_still_prints_vat()
+    {
+        await using var shop = await AzShopAsync();
+        var (invoice, _) = await shop.PostedAsync();
+        await RecordStatusAsync("2026-02-01", isVatPayer: false, shop.Sales);
+
+        var text = await PdfAsync(shop.Sales, invoice);
+
+        Assert.Contains("ƏDV-sizcəmi40.00AZN", text);
+        Assert.Contains("Yekunməbləğ47.20AZN", text);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_preview_of_a_draft_priced_under_the_other_status_is_refused_until_it_is_saved_again(bool draftedAsPayer)
+    {
+        await using var shop = await AzShopAsync();
+        await RecordStatusAsync("2026-01-01", draftedAsPayer, shop.Sales);
+        var draft = await shop.DraftAsync();
+        await RecordStatusAsync("2026-02-01", !draftedAsPayer, shop.Sales);
+
+        var refused = await shop.Sales.Client.GetAsync($"/api/sales/invoices/{draft}/pdf-preview", Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("sales.vat_status_changed", await SalesHarness.CodeOf(refused));
+
+        var read = await shop.Sales.Client.GetFromJsonAsync<JsonElement>($"/api/sales/invoices/{draft}", Ct);
+        var saved = await shop.Sales.PutJsonAsync($"/api/sales/invoices/{draft}", shop.Body(read.GetProperty("version").GetInt32()));
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(Ct));
+        var text = await PdfAsync(shop.Sales, draft, "pdf-preview");
+        Assert.Equal(!draftedAsPayer, text.Contains("ƏDV", StringComparison.Ordinal));
+    }
+
+    /// <summary>An Azerbaijani company: only its documents print "ƏDV", so only there does its absence prove anything.</summary>
+    private async Task<AzShop> AzShopAsync()
+    {
+        var sales = SalesHarness.OnHost(_sales.Handler, "non-vat-az", country: "AZ", currency: "AZN", taxId: "1400057421");
+        await sales.InitializeAsync();
+        var warehouse = await sales.CreateWarehouseAsync();
+        var customer = await sales.CreateCustomerAsync();
+        var product = await sales.CreateProductAsync(vatRate: "18");
+        await sales.ReceiveAsync(warehouse, product, 20m, 10.00m);
+        return new AzShop(sales, warehouse, customer, product);
+    }
+
+    private static async Task<Guid> CreditNoteAsync(SalesHarness sales, Guid invoice, object body)
+    {
+        var created = await sales.PostJsonAsync($"/api/sales/invoices/{invoice}/credit-notes", body);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    /// <summary>The document's text without white space, so a phrase matches however the page wraps it.</summary>
+    private static async Task<string> PdfAsync(SalesHarness sales, Guid invoice, string document = "pdf")
+    {
+        var response = await sales.Client.GetAsync($"/api/sales/invoices/{invoice}/{document}", Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(await response.Content.ReadAsByteArrayAsync(Ct));
+        return string.Concat(pdf.GetPages().SelectMany(page => page.Letters).SelectMany(letter => letter.Value)
+            .Where(character => !char.IsWhiteSpace(character)));
+    }
+
     private object Body(string issueDate, int? version = null) =>
         new
         {
@@ -235,14 +361,15 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
     private async Task<JsonElement> ReadAsync(Guid invoice) =>
         await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/sales/invoices/{invoice}", Ct);
 
-    private async Task RecordStatusAsync(string effectiveFrom, bool isVatPayer)
+    private async Task RecordStatusAsync(string effectiveFrom, bool isVatPayer, SalesHarness? company = null)
     {
-        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _sales.Tenant, Ct);
+        var tenant = (company ?? _sales).Tenant;
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, tenant, Ct);
         await TestDatabase.ExecuteAsync(
             app,
             $"""
              INSERT INTO sales.vat_statuses (id, tenant_id, effective_from, is_vat_payer, recorded_at, recorded_by)
-             VALUES ('{Guid.CreateVersion7()}', '{_sales.Tenant.Value}', '{effectiveFrom}', {(isVatPayer ? "true" : "false")}, now(), NULL);
+             VALUES ('{Guid.CreateVersion7()}', '{tenant.Value}', '{effectiveFrom}', {(isVatPayer ? "true" : "false")}, now(), NULL);
              """,
             Ct);
     }
@@ -260,5 +387,28 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
             owner,
             $"SELECT vat_category FROM sales.invoice_lines WHERE invoice_id = '{invoice}' ORDER BY line_no",
             Ct);
+    }
+
+    private sealed record AzShop(SalesHarness Sales, Guid Warehouse, Guid Customer, Guid Product) : IAsyncDisposable
+    {
+        public Task<Guid> DraftAsync() => Sales.DraftAsync(Customer, Warehouse, Product, 2m, 20.00m, IssueDate);
+
+        public async Task<(Guid Invoice, Guid Line)> PostedAsync()
+        {
+            var invoice = await DraftAsync();
+            return (invoice, (await Sales.PostAndReadAsync(invoice)).GetProperty("lines")[0].GetProperty("id").GetGuid());
+        }
+
+        public object Body(int version) =>
+            new
+            {
+                customerId = Customer,
+                issueDate = IssueDate,
+                warehouseId = Warehouse,
+                version,
+                lines = new[] { new { productId = Product, quantity = "2", unitPrice = "20.00", discountPercent = "0" } },
+            };
+
+        public ValueTask DisposeAsync() => Sales.DisposeAsync();
     }
 }

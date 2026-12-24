@@ -203,7 +203,16 @@ internal sealed class CatalogService(
             return Result.Failure<PriceItemView>(new Error("catalog.tenant_required", "A price is set inside a company."));
         }
 
+        // The cost right and the company's date are read before the transaction: they open other connections, and the price lock must not
+        // be held while they wait for one.
         var visible = await VisibleListsAsync(cancellationToken);
+        var today = await profiles.TodayAsync(clock, cancellationToken);
+
+        // The company's price lock first: a post of a price document and a single price take it in turn, so the date rule below reads the
+        // setting as it stands after any switch that was ahead of this request (GH #775).
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await PriceLock.TakeAsync(db, tenantId, cancellationToken);
+
         if (!await visible.AnyAsync(list => list.Id == new PriceListId(priceListId), cancellationToken))
         {
             return Result.Failure<PriceItemView>(NotFound);
@@ -214,12 +223,29 @@ internal sealed class CatalogService(
             return Result.Failure<PriceItemView>(Field("catalog.product_not_found", "No product has that id.", "/productId"));
         }
 
-        if (!DecimalText.TryParse(input.UnitPrice, out var unitPrice) || unitPrice < 0)
+        if (!PriceValue.TryParse(input.UnitPrice, out var unitPrice))
         {
-            return Result.Failure<PriceItemView>(Field("catalog.price_invalid", "'unitPrice' is a decimal string and not negative.", "/unitPrice"));
+            return Result.Failure<PriceItemView>(Field(
+                "catalog.price_invalid",
+                "'unitPrice' is a decimal string from 0 to 99999999999999.9999 with at most 4 decimals.",
+                "/unitPrice"));
         }
 
-        var validFrom = input.ValidFrom ?? await profiles.TodayAsync(clock, cancellationToken);
+        // The plan fixes the rule at the UTC date (not the company's), so a back-dated price is the same on every device (plan 775 rev 6.1).
+        var utc = clock.UtcNow.UtcDateTime;
+        if (input.ValidFrom is { } requested && requested < new DateOnly(utc.Year, utc.Month, utc.Day))
+        {
+            var allowed = (await db.PriceSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken))?.AllowPastDates ?? false;
+            if (!allowed)
+            {
+                return Result.Failure<PriceItemView>(Field(
+                    "catalog.price_date_past",
+                    "A price cannot start before today unless the company allows past dates.",
+                    "/validFrom"));
+            }
+        }
+
+        var validFrom = input.ValidFrom ?? today;
         var list = new PriceListId(priceListId);
         var product = new ProductId(input.ProductId);
         var item = await db.PriceListItems.FirstOrDefaultAsync(
@@ -249,6 +275,7 @@ internal sealed class CatalogService(
                 "Another price for this product and date was saved at the same time; try again."));
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return Result.Success(View(item));
     }
 

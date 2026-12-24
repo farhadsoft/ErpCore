@@ -11,28 +11,45 @@ import { totalsByCurrency } from '../journal/decimal'
 import { WarnIcon, ZeroCostNote } from '../journal/ZeroCostNote'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
-import { getStockDocument, type PostingKind, type StockDocument, type StockDocumentLine } from './api'
+import { getStockDocument, type DocumentKind, type StockDocument, type StockDocumentLine } from './api'
+import {
+  CancelledNotice,
+  CancelQuestion,
+  CancelRefusal,
+  OpeningMovements,
+  OpeningToolbar,
+  useOpeningCancel,
+} from './OpeningDocument'
+import type { OpenItem } from './StockPostingForm'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useWarehouses } from './useWarehouses'
 
-const TITLES: Record<PostingKind, MessageKey> = {
+const TITLES: Record<DocumentKind, MessageKey> = {
   receipt: 'nav.item.goodsReceipt',
   issue: 'nav.item.goodsIssue',
   transfer: 'nav.item.transfer',
+  opening: 'nav.item.openingStock',
 }
 
 const isZero = (value: string) => !/[1-9]/.test(value)
 
 /** A receipt's line is free when its unit cost is 0; an issue or a transfer when nothing was costed out. */
-function costsNothing(kind: PostingKind, line: StockDocumentLine): boolean {
+function costsNothing(kind: DocumentKind, line: StockDocumentLine): boolean {
   if (kind === 'receipt') return line.unitCost != null && isZero(line.unitCost)
   return line.totalCost != null && isZero(line.totalCost.amount)
 }
 
-type Props = { kind: PostingKind; id: string; onClose: () => void }
+type Props = {
+  kind: DocumentKind
+  id: string
+  onClose: () => void
+  /** A new document of the same kind, where the view offers it. */
+  onCreate?: () => void
+  openItem?: OpenItem
+}
 
-/** A posted stock document, read only. */
-export function StockDocumentView({ kind, id, onClose }: Props) {
+/** A posted stock document, read only. Opening stock can also be cancelled from here. */
+export function StockDocumentView({ kind, id, onClose, onCreate, openItem }: Props) {
   const intl = useIntl()
   const reason = useInventoryFailure()
   const [loaded, setLoaded] = useState<StockDocument | null>(null)
@@ -58,7 +75,14 @@ export function StockDocumentView({ kind, id, onClose }: Props) {
   return (
     <section className="records document" ref={section}>
       {loaded ? (
-        <Posted kind={kind} document={loaded} close={close} />
+        <Posted
+          kind={kind}
+          document={loaded}
+          close={close}
+          onChange={setLoaded}
+          onCreate={onCreate}
+          openItem={openItem}
+        />
       ) : (
         <>
           {close}
@@ -80,7 +104,21 @@ export function StockDocumentView({ kind, id, onClose }: Props) {
   )
 }
 
-function Posted({ kind, document, close }: { kind: PostingKind; document: StockDocument; close: ReactNode }) {
+function Posted({
+  kind,
+  document,
+  close,
+  onChange,
+  onCreate,
+  openItem,
+}: {
+  kind: DocumentKind
+  document: StockDocument
+  close: ReactNode
+  onChange: (document: StockDocument) => void
+  onCreate?: () => void
+  openItem?: OpenItem
+}) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const ids = useId()
@@ -89,6 +127,10 @@ function Posted({ kind, document, close }: { kind: PostingKind; document: StockD
     'product',
     document.lines.map((line) => line.productId),
   )
+  const opening = kind === 'opening'
+  const cancelling = useOpeningCancel(document, onChange)
+  const [movements, setMovements] = useState(false)
+  const cancelled = !!document.cancelledAt
   const text = (key: MessageKey) => intl.formatMessage(message(key))
   const missing = text('sales.missing')
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
@@ -97,7 +139,7 @@ function Posted({ kind, document, close }: { kind: PostingKind; document: StockD
   const date = formatDate(document.documentDate, format)
   const unitCosts = document.lines.some((line) => line.unitCost != null)
   // A receipt's unit cost is what was typed; an issue or a transfer shows the average the stock left at.
-  const unitCostLabel: MessageKey = kind === 'receipt' ? 'posting.unitCost' : 'journal.column.unitCost'
+  const unitCostLabel: MessageKey = kind === 'receipt' || opening ? 'posting.unitCost' : 'journal.column.unitCost'
   const totals = document.lines.flatMap((line) => (line.totalCost ? [line.totalCost] : []))
   const totalCosts = totals.length > 0
   const sums = totalsByCurrency(totals).map(({ currency, total }) =>
@@ -122,13 +164,43 @@ function Posted({ kind, document, close }: { kind: PostingKind; document: StockD
 
   return (
     <>
-      <DocumentHeading title={title} date={date} status={{ state: 'posted', text: text('sales.status.posted') }} unsaved={false} />
+      <DocumentHeading
+        title={title}
+        date={date}
+        status={
+          cancelled
+            ? { state: 'cancelled', text: text('journal.status.cancelled') }
+            : { state: 'posted', text: text('sales.status.posted') }
+        }
+        unsaved={false}
+      />
 
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
+        {opening && (
+          <OpeningToolbar
+            document={document}
+            cancelling={cancelling}
+            onCreate={onCreate}
+            onMovements={() => setMovements(true)}
+          />
+        )}
         <span className="journal-toolbar-end">{close}</span>
       </div>
 
-      <LockedNotice>{text('stockDoc.locked')}</LockedNotice>
+      {cancelled ? (
+        <CancelledNotice document={document} />
+      ) : (
+        <LockedNotice>{text(opening ? 'openingStock.locked' : 'stockDoc.locked')}</LockedNotice>
+      )}
+      {opening && (
+        <CancelRefusal
+          document={document}
+          cancelling={cancelling}
+          products={products}
+          warehouse={warehouseName(document.warehouseId)}
+          openItem={openItem}
+        />
+      )}
       {document.lines.map((line) =>
         costsNothing(kind, line) ? (
           <Banner key={line.lineNo} role="alert">
@@ -167,11 +239,14 @@ function Posted({ kind, document, close }: { kind: PostingKind; document: StockD
             </tr>
           </thead>
           <tbody>
-            {document.lines.map((line) => (
+            {document.lines.map((line, index) => (
               <tr key={line.lineNo}>
                 <td data-card="index">{line.lineNo}</td>
                 <td data-card="title" data-label={text('form.line.product')}>
                   <ProductName product={products[line.productId]} />
+                  {cancelling.moved.includes(index) && (
+                    <small className="field-note">{text('openingStock.note.movedLater')}</small>
+                  )}
                 </td>
                 <td className="amount" data-label={text('posting.quantity')}>
                   {quantityText(intl, format, line.quantity, products[line.productId]?.unit ?? null)}
@@ -210,6 +285,25 @@ function Posted({ kind, document, close }: { kind: PostingKind; document: StockD
             </dl>
           )}
         </div>
+      )}
+
+      {cancelling.asking && (
+        <CancelQuestion
+          document={document}
+          cancelling={cancelling}
+          title={title}
+          date={date}
+          warehouse={warehouseName(document.warehouseId)}
+          amount={totalCosts ? sums : null}
+        />
+      )}
+      {movements && (
+        <OpeningMovements
+          document={document}
+          products={products}
+          warehouse={warehouseName(document.warehouseId)}
+          onClose={() => setMovements(false)}
+        />
       )}
     </>
   )

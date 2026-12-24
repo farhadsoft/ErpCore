@@ -18,6 +18,7 @@ export type View =
   | 'goodsReceipt'
   | 'goodsIssue'
   | 'goodsTransfer'
+  | 'openingStock'
   | 'warehouses'
   | 'stocktaking'
   | 'units'
@@ -193,6 +194,7 @@ export const SECTIONS: readonly Section[] = [
           itemAll('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.write', 'inventory.read'),
           itemAll('warehouse.transfer', 'nav.item.transfer', { view: 'goodsTransfer' }, 'inventory.write', 'inventory.read'),
           item('warehouse.stocktaking', 'nav.item.stocktaking', { view: 'stocktaking' }, 'inventory.read'),
+          itemAll('warehouse.opening', 'nav.item.openingStock', { view: 'openingStock' }, 'inventory.opening', 'inventory.read'),
         ],
       },
       {

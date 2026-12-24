@@ -8,7 +8,7 @@ import { useInventoryFailure } from '../inventory/useInventoryFailure'
 import az from '../locales/az.json'
 import en from '../locales/en.json'
 import uk from '../locales/uk.json'
-import { ProblemError } from '../metadata/api'
+import { priceOf, ProblemError } from '../metadata/api'
 import { useProblemDetail, useProblemTitle } from './useProblemTitle'
 
 const catalogs = { az, en, uk }
@@ -29,9 +29,9 @@ const CODES = Object.keys(en)
   .map((key) => key.slice('refusal.'.length))
 
 describe('a refusal in the app language, by its code (GH #591)', () => {
-  it('words at least twenty codes of Sales, Payments, Inventory, Ledger and Numbering, and the location limit', () => {
+  it('words at least twenty codes of Sales, Payments, Inventory, Ledger, Numbering and Identity, and the location limit', () => {
     expect(CODES.length).toBeGreaterThanOrEqual(20)
-    for (const code of CODES) expect(code).toMatch(/^(access|sales|payments|inventory|ledger|numbering)\.[a-z_]+$/)
+    for (const code of CODES) expect(code).toMatch(/^(access|sales|payments|inventory|ledger|numbering|identity)\.[a-z_]+$/)
   })
 
   it.each(['az', 'en', 'uk'] as const)('says every code in %s, without the server\'s sentence, its field messages or the code', (locale) => {
@@ -95,6 +95,24 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     expect(title(refusal)).toBe(az['refusal.inventory.count_posted'])
     expect(inventory(refusal).text).toBe(az['refusal.inventory.count_posted'])
     expect(detail(refusal).text).toBe(az['refusal.inventory.count_posted'])
+  })
+
+  it.each([
+    ['az', '30.11.2026'],
+    ['en', '2026-11-30'],
+    ['uk', '30.11.2026'],
+  ] as const)('words a closed period with its date in %s (GH #786)', (locale, date) => {
+    const { result } = renderHook(() => useProblemTitle(), { wrapper: inLocale(locale) })
+    const closed = new ProblemError(
+      409, 'English title from the server.', 'identity.period_closed', {}, undefined, {}, undefined, undefined,
+      priceOf({ code: 'identity.period_closed', closedUntil: '2026-11-30' }),
+    )
+
+    const said = result.current(closed)
+    expect(said).toContain(date)
+    expect(said).not.toContain('{date}')
+    expect(said).not.toContain('English')
+    expect(said).not.toBe(catalogs[locale]['refusal.identity.period_closed' as keyof typeof en])
   })
 
   it('keeps the inventory limit sentences and the missing-right sentences', () => {

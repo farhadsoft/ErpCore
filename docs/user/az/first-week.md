@@ -24,7 +24,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![2-ci addım](../img/first-week/0208-04-anbarlar.png)
 
-3. **Satış > Qiymət siyahıları**: **Standart qiymət siyahılarını yarat**.
+3. **Satış > Qiymət siyahıları**: yaratmaq lazım deyil. **Maya** (maya dəyəri), **Satış** (əsas) və **Topdan** siyahıları əvvəldən var. Onları gördüyünüzü yoxlayın. **Maya**-nı yalnız `inventory.cost.read` icazəsi olan üzv (ilkin rollardan Administrator, Mühasib, Anbar) görür. Şəkildəki məlumatlar nümunədir. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 
    ![3-ci addım](../img/first-week/0208-05-qiymet-siyahilari.png)
 
@@ -68,7 +68,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 ## 9 fevral, çərşənbə axşamı: satış
 
-1. **Satış > Satış sənədləri > Yarat**. Pərakəndə alıcı, Mağaza 1. Çay 4 × 10, Qəhvə 2 × 15. **Qiymət**-i əllə yazın. Cəmi 70.
+1. **Satış > Satış sənədləri > Yarat**. Pərakəndə alıcı, Mağaza 1. Çay 4 × 10, Qəhvə 2 × 15. **Qiymət** **Satış** siyahısından dolur. Cəmi 70.
 
    ![1-ci addım](../img/first-week/0209-01-satis.png)
 
@@ -144,4 +144,3 @@ Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-o
 ## Bilmək vacibdir
 
 - Şəkillər Administrator ekranlarıdır.
-- Əllə daxil edilən satış sənədində qiymət siyahısından qiymət dolmur: sətirdə **Qiymət**-i əllə yazın ([Qiymətlərin təyin edilməsi](set-prices.md)).

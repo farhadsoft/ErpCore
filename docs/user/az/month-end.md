@@ -6,7 +6,7 @@ Ayın rəqəmlərini kiməsə verməzdən əvvəl onların bir-biri ilə düz g�
 
 **Mühasib** və ya **Administrator** rolu lazımdır.
 
-**Dövr bağlanışı yoxdur.** Heç nə ayı kilidləmir. Tarixi bu aya düşən sənəd sonradan da keçirilə bilər. Rəqəmləri verməzdən dərhal əvvəl yoxlamaları yenidən aparın.
+**Dövrü bir tarixə qədər bağlamaq olur.** **Tənzimləmələr > Şirkət > Dövr bu tarixədək bağlıdır** (`identity.company.manage` lazımdır) sonuncu bağlı günü təyin edir; bundan sonra həmin günə və ondan əvvəlki günlərə mal mədaxili, anbar keçirməsi, hesab-faktura, kredit qaiməsi, ödəniş və mühasibat storno yazılışı tarixləndirilə bilməz (bax: [Tənzimləmələr](settings.md#şirkət)). Tarix təyin edilməyənə qədər heç nə ayı kilidləmir və tarixi bu aya düşən sənəd sonradan da keçirilə bilər. Rəqəmləri verməzdən və ayı bağlamazdan dərhal əvvəl yoxlamaları yenidən aparın.
 
 Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 
@@ -15,7 +15,7 @@ Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 **Mühasib** rolu anbar sənədlərini və inventarizasiyanı keçirə bilmir. 1-ci və 2-ci addımları bunu edə bilən şəxsdən (məsələn, **Administrator**) xahiş edin.
 
 1. Anbarı sayın və inventarizasiyaları keçirin.
-2. Ayın bütün mədaxil, məxaric və yerdəyişmə sənədlərini keçirin. Anbar sənədi keçirildiyi günün tarixini alır.
+2. Ayın bütün mədaxil, məxaric və yerdəyişmə sənədlərini keçirin. Məxaric və yerdəyişmə keçirildiyi günün tarixini alır. Mədaxil üçün əvvəlki gün seçə bilərsiniz ki, gec yazılan sənəd də həmin aya düşsün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)).
 3. **Satış > Satış sənədləri** açın və **Qaralama** vəziyyəti üzrə süzün. Aya aid qaimələri və kredit-notaları keçirin. **Mümkünsə, hər birini üzərindəki tarix günü keçirin** ([səbəbi](#fərq-haradan-yaranır)).
 4. Daxil olan ödənişləri yazın. Hər birinə əsl ödəniş tarixini qoyun.
 5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Ekranda təkrar düyməsi yoxdur: administratora deyin. Siyahının boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl keçirilmiş inventarizasiyalar bu siyahıda görünmür.
@@ -83,8 +83,7 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 
 ## Hələ olmayanlar
 
-- Dövrün bağlanması və ya kilidlənməsi.
-- Açılış qalıqları və əl ilə jurnal yazılışı.
+- Hesabların açılış qalıqları və əl ilə jurnal yazılışı.
 - ƏDV hesabatı və ya bəyannaməsi.
 - Alışlar, təchizatçıya ödənişlər, kassa və bank sənədləri.
 - Yazılmış ödənişi dəyişmək və ya ləğv etmək.

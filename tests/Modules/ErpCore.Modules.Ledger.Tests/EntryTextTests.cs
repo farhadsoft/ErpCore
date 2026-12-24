@@ -1,5 +1,6 @@
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Ledger.Application;
+using ErpCore.Modules.Ledger.Domain;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
@@ -23,8 +24,9 @@ public sealed class EntryTextTests
             ["cogs"] = "701",
             ["stock_count_gain"] = "611",
             ["stock_count_loss"] = "731",
+            ["opening_balance"] = "000",
         },
-        new HashSet<string>(StringComparer.Ordinal) { "211", "601", "221", "223", "205", "531", "701", "611", "731" },
+        new HashSet<string>(StringComparer.Ordinal) { "211", "601", "221", "223", "205", "531", "701", "611", "731", "000" },
         language);
 
     private static SalesPostingLine Line() => new("goods", "S18", new Money(100m, Azn), new Money(0m, Azn));
@@ -78,8 +80,26 @@ public sealed class EntryTextTests
     [InlineData("az", StockMovementKinds.Issue, "Mal məxarici")]
     [InlineData("en", StockMovementKinds.Receipt, "Stock receipt")]
     [InlineData("en", StockMovementKinds.Issue, "Stock issue")]
+    [InlineData("az", StockMovementKinds.Opening, "Malların ilkin qalığı")]
+    [InlineData("en", StockMovementKinds.Opening, "Opening stock")]
     public void A_stock_movement_describes_itself_in_the_books_language(string language, string kind, string expected) =>
         Assert.Equal(expected, PostingRules.For(Stock(kind), ChartOf(language), Azn).Value.Description);
+
+    [Theory]
+    [InlineData("az", "Malların ilkin qalığının ləğvi")]
+    [InlineData("en", "Opening stock cancelled")]
+    public void A_cancelled_opening_describes_itself_in_the_books_language(string language, string expected)
+    {
+        JournalLine[] booked =
+        [
+            JournalLine.DebitOf(new AccountCode("205"), 10m, Azn),
+            JournalLine.CreditOf(new AccountCode("000"), 10m, Azn),
+        ];
+
+        var posting = PostingRules.ForOpeningCancel(Stock(StockMovementKinds.OpeningCancel, -10m), booked, Azn, language);
+
+        Assert.Equal(expected, posting.Value.Description);
+    }
 
     [Theory]
     [InlineData("az", 10, "İnventarizasiya: artıq")]

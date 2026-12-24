@@ -19,6 +19,7 @@ const REACHABLE = [
   'goodsTransfer',
   'members',
   'movements',
+  'openingStock',
   'orders',
   'payments',
   'postingFailures',

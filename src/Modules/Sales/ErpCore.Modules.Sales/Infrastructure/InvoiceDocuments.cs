@@ -23,6 +23,7 @@ internal sealed partial class InvoiceDocuments(
     IFileStorage storage,
     ITenantProfileQuery profiles,
     IPartyQuery parties,
+    IVatStatusReader vatStatuses,
     IClock clock,
     ILogger<InvoiceDocuments> log) : IInvoiceDocuments
 {
@@ -124,6 +125,16 @@ internal sealed partial class InvoiceDocuments(
             return Result.Failure<InvoiceFile>(new Error(
                 "sales.invoice_posted",
                 "A posted invoice has its issued document; download its PDF instead of a preview."));
+        }
+
+        // The rule posting applies (GH #89): a draft priced under the other status would print VAT wrongly. A credit note keeps its
+        // invoice's treatment, so it is never refused. No lock: nothing is written, and posting checks again.
+        if (invoice.Kind == InvoiceKind.Invoice
+            && invoice.IsVatPayer != await vatStatuses.IsPayerOnAsync(invoice.IssueDate, cancellationToken))
+        {
+            return Result.Failure<InvoiceFile>(new Error(
+                "sales.vat_status_changed",
+                "VAT status changed, open and save the document."));
         }
 
         // A draft has no snapshot yet: it prints the customer and the company as they are now, which is what posting would freeze.
@@ -233,6 +244,7 @@ internal sealed partial class InvoiceDocuments(
                 ? lines.Where(line => line.VatCategory == VatCategory.Exempt).Sum(line => line.NetAmount)
                 : invoice.ExemptAmount ?? 0m,
             invoice.ExemptionBasis,
+            invoice.IsVatPayer,
             isDraft);
 
         return InvoicePdfRenderer.Render(model, await LogoAsync(profile, cancellationToken));

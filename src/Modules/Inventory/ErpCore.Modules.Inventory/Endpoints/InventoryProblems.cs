@@ -18,7 +18,10 @@ internal static class InventoryProblems
             "inventory.not_found" or "inventory.warehouse_not_found" or "inventory.product_not_found" =>
                 StatusCodes.Status404NotFound,
             "inventory.already_posted" or "inventory.count_posted" or "inventory.warehouse_code_taken"
-                or "inventory.insufficient_stock" or "inventory.warehouse_stale" or "inventory.write_contended"
+                or "identity.employee_inactive" or "inventory.insufficient_stock" or "inventory.counted_since" or "inventory.warehouse_stale"
+                or "inventory.write_contended"
+                or "inventory.opening_stock_moved" or "inventory.opening_chart_unready"
+                or "inventory.opening_cancel_moved" or "inventory.cancel_already_cancelled" or "inventory.cancel_not_opening"
                 or "numbering.format_stale" or "numbering.series_busy" or "catalog.code_series_exhausted"
                 => StatusCodes.Status409Conflict,
             "inventory.source_key_reserved" or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid"

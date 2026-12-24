@@ -49,6 +49,14 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
             list: price.listName,
             date: formatDate(price.on, format),
           })
+        case 'inventory.counted_since':
+          return intl.formatMessage(message('refusalFacts.inventory.counted_since'), {
+            code: price.productCode,
+            name: price.productName,
+            date: formatDate(price.countedOn, format),
+          })
+        case 'identity.period_closed':
+          return intl.formatMessage(message('refusalFacts.identity.period_closed'), { date: formatDate(price.closedUntil, format) })
         case 'sales.price_date_not_allowed':
           return intl.formatMessage(
             message(price.from === price.to ? 'refusalFacts.sales.price_date_not_allowed.day' : 'refusalFacts.sales.price_date_not_allowed'),

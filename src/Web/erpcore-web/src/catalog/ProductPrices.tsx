@@ -25,7 +25,7 @@ export function ProductPrices({ productId }: { productId: string }) {
   const format = useDisplayFormat()
   const refusal = useRecordRefusal()
   const { visit } = useWindowState()
-  const mayWrite = can(useAuth().user, 'catalog.write')
+  const mayWrite = can(useAuth().user, 'catalog.prices.post')
   const [data, setData] = useState<Prices | null>(null)
   const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
   const [adding, setAdding] = useState(false)

@@ -8,7 +8,7 @@ Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup
 
 ## İlkin şərtlər
 
-- İcazələr: oxumaq üçün `catalog.read`, yaratmaq/redaktə üçün `catalog.write`. Administrator, Mühasib və Anbar rollarında hər ikisi var (`StarterRoles.cs:28-81`); **Satış rolunda yalnız `catalog.read` var** — yazmaq rədd edilir (aşağıdakı şəkil).
+- İcazələr: oxumaq üçün `catalog.read`, yaratmaq/redaktə üçün `catalog.write` (qiymət təyin etmək üçün `catalog.prices.post`, yalnız Administrator). Administrator, Mühasib və Anbar rollarında `catalog.read` və `catalog.write` var (`StarterRoles.cs:28-81`); **Satış rolunda yalnız `catalog.read` var** — yazmaq rədd edilir (aşağıdakı şəkil).
 - ƏDV dərəcəsi şirkətin ölkəsinin qanuni dərəcələrindən biri olmalı və şirkət tərəfindən bağlanmamış olmalıdır (Administrator bunu **Tənzimləmələr > Şirkət** ekranının **Vergi** tabında edə bilər, [settings.md](settings.md); bağlanmış dərəcəli məhsul `catalog.vat_rate_disabled` ilə rədd edilir). AZ üçün: `18`, `0`, `zw` (ƏDV-dən azad), `np` (ƏDV-yə cəlb olunmayan). PL üçün: `23`, `8`, `5`, `0`, `zw`, `np`. Dərəcələr kodda sabit cədvəldir — şirkət özü dərəcə əlavə edə bilmir.
 
 ## Addımlar
@@ -39,7 +39,7 @@ Kartda əvvəlcə ad və kodlar, sonra növ, vahid, ƏDV dərəcəsi və **Aktiv
 - **Kopyala** (F9, saxlanmış məhsulda): bu məhsuldan doldurulmuş, kodu boş yeni kart.
 - **Bağla** (Esc): siyahıya qayıdır; nəsə yazılıbsa, əvvəlcə soruşur.
 
-**Qiymətlər** hər qiymət siyahısı üzrə bu gün qüvvədə olan qiyməti (ƏDV-siz), valyutasını və başlanma tarixini göstərir. **Qiymət əlavə et** (Ins) qiymət siyahısını, qiyməti (ən çox 4 onluq rəqəm) və qüvvəyə minmə tarixini soruşur. Bunun üçün məhsul saxlanmış olmalı və ən azı bir qiymət siyahısı olmalıdır.
+**Qiymətlər** hər qiymət siyahısı üzrə bu gün qüvvədə olan qiyməti (ƏDV-siz), valyutasını və başlanma tarixini göstərir. **Qiymət əlavə et** (Ins) qiymət siyahısını, qiyməti (ən çox 4 onluq rəqəm) və qüvvəyə minmə tarixini soruşur. Bunun üçün `catalog.prices.post`, saxlanmış məhsul və ən azı bir qiymət siyahısı lazımdır.
 
 ## Məhsul qrupları
 
@@ -73,6 +73,8 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 ## Gözlənilən nəticə
 
 - Məhsul siyahıda görünür; kodu unikal olmalıdır.
+- **Kodu boş buraxmaq olar.** Saxlayanda şirkətin kod qaydasının (standart olaraq açıqdır) növbəti kodu verilir, sizin yazdığınız kod isə qalır. Qayda API ilə söndürülübsə (bax [API əlavəsi](api-appendix.md)), kod məcburidir. Saxlanmış məhsulun kodunu silmək olmaz. Anbar formasında kod hələ də tələb olunur. Fayldan yükləmədə hər sətrdə kod lazımdır.
+- **İşlənmiş məhsulun ölçü vahidi dəyişmir.** Məhsulda anbar hərəkəti, inventarizasiya sətri (qaralama da), açıq satış sifarişi sətri və ya keçirilmiş qaimə sətri olduqda o, işlənmiş sayılır. Eyni vahidlə saxlamaq olar. Vahidi azad etmək üçün məhsulu onu saxlayan qaralama inventarizasiyadan və ya açıq sifarişdən çıxarın. Əks halda yeni məhsul yaradın.
 - ƏDV dərəcəsi və ölçü vahidi yoxlanılır: səhv dəyər saxlanılmır, xəta sahənin yanında göstərilir.
 - Aktiv olmayan və ya silinməyə işarəli məhsul yeni satış sifarişinə və qaiməyə əlavə edilə bilməz. Yeni məhsul həmişə aktiv yaradılır.
 
@@ -83,6 +85,10 @@ Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləy
 | `catalog.vat_rate_invalid` (400) | "ƏDV dərəcəsi yararsızdır." | Dərəcə ölkənin cədvəlində yoxdur. AZ: 18, 0, zw, np. |
 | `catalog.vat_rate_disabled` | "Şirkət bu ƏDV dərəcəsini tətbiq etmir; başqasını seçin və ya onu aktivləşdirin." | Dərəcə **Tənzimləmələr > Şirkət**, **Vergi** tabında bağlanıb. |
 | `catalog.unit_invalid` (400) | "Ölçü vahidi yararsızdır." | Vahid siyahıdan seçilməyib. |
+| `catalog.unit_in_use` (400) | "Bu məhsul anbar hərəkətlərində, inventarizasiyalarda, sifarişlərdə və ya təsdiq edilmiş sənədlərdə var, ona görə ölçü vahidi dəyişdirilə bilməz. Yalnız qaralama inventarizasiyada və ya açıq sifarişdədirsə, onu oradan silin; əks halda yeni vahid üçün yeni məhsul yaradın." | İşlənmiş məhsulun vahidi dəyişmir. Məhsulu onu saxlayan qaralama inventarizasiyadan və ya açıq sifarişdən çıxarın, ya da yeni məhsul yaradın. |
+| `numbering.code_series_disabled` (422) | "Burada kod avtomatik verilmir; kodu özünüz yazın." | Kod boş buraxılıb, amma şirkətin kod qaydası söndürülüb. Kodu yazın. |
+| `numbering.series_busy` (409) | "Bu kataloqdan indi başqa bir yadda saxlama kod götürür; yenidən cəhd edin." | Başqa saxlama eyni anda kod götürürdü. Yenidən saxlayın. |
+| `catalog.code_series_exhausted` (409) | "Növbəti kodların hamısı tutulub; kodu özünüz yazın və ya başlanğıc nömrənin, yaxud rəqəmlərin sayının artırılmasını xahiş edin." | Qaydada boş kod qalmayıb. Qaydanı dəyişin və ya kodu yazın. |
 | `catalog.code_taken` (409) | "Bu kod artıq başqa məhsulda var." | Başqa kod seçin. |
 | `catalog.group_not_empty` (409) | "Qrup boş deyil: əvvəlcə alt qruplarını və mallarını köçürün." | Məhsulları və alt qrupları başqa yerə köçürün, sonra silin. |
 | `catalog.group_cycle` (422) | "Qrupu özünün və ya alt qrupunun içinə köçürmək olmaz." | Başqa yer seçin. |

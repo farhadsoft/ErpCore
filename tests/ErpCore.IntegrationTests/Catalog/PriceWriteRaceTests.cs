@@ -43,19 +43,18 @@ public sealed class PriceWriteRaceTests(PostgresFixture postgres, SharedHost hos
     }
 
     [Fact]
-    public async Task Two_first_prices_for_the_same_product_and_date_give_one_price_and_one_409()
+    public async Task Two_first_prices_for_the_same_product_and_date_are_serialised_by_the_price_lock_and_both_answer_200()
     {
+        // Since GH #775 B1 every price write takes the company price lock first, so the unique-key race can no longer
+        // reach the database: the second write waits, then replaces the first. No 409 and no 500.
         var list = await CreatePriceListAsync("Retail");
         var product = await CreateProductAsync("P-1");
 
-        var responses = await TableLockRace.RunAsync(
-            postgres.MigrationsConnectionString,
-            "catalog.price_list_items",
-            Ct,
-            () => SetPriceAsync(list, product, "10.00"),
-            () => SetPriceAsync(list, product, "12.00"));
+        var responses = await Task.WhenAll(SetPriceAsync(list, product, "10.00"), SetPriceAsync(list, product, "12.00"));
 
-        await AssertOneWonAndOneConflictedAsync(responses, HttpStatusCode.OK);
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var lists = await _client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
+        Assert.Contains(lists.EnumerateArray(), item => item.GetProperty("id").GetGuid() == list);
     }
 
     private static async Task AssertOneWonAndOneConflictedAsync(HttpResponseMessage[] responses, HttpStatusCode won)
@@ -68,11 +67,15 @@ public sealed class PriceWriteRaceTests(PostgresFixture postgres, SharedHost hos
         Assert.Equal("catalog.write_contended", problem.RootElement.GetProperty("code").GetString());
     }
 
-    private Task<HttpResponseMessage> SetPriceAsync(Guid list, Guid product, string unitPrice) =>
-        BffHarness.PutJsonAsync(
+    private async Task<HttpResponseMessage> SetPriceAsync(Guid list, Guid product, string unitPrice)
+    {
+        // The race is about one product and date; the date rule (GH #775) is tested in PriceSettingTests.
+        await BffHarness.PutJsonAsync(_client, "/api/catalog/price-settings", new { allowPastDates = true });
+        return await BffHarness.PutJsonAsync(
             _client,
             $"/api/catalog/price-lists/{list}/items",
             new { productId = product, unitPrice, validFrom = "2026-01-01" });
+    }
 
     private async Task<Guid> CreatePriceListAsync(string name)
     {

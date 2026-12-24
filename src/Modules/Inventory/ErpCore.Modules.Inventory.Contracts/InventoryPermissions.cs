@@ -15,5 +15,8 @@ public static class InventoryPermissions
 
     public const string CostRead = "inventory.cost.read";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, SettingsManage, CostRead];
+    /// <summary>Entering opening stock. Admin only: no starter role but Admin, which holds <c>*</c>, has it.</summary>
+    public const string Opening = "inventory.opening";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, SettingsManage, CostRead, Opening];
 }

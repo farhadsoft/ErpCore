@@ -127,7 +127,7 @@ internal static class CatalogEndpoints
                 var result = await catalog.UpsertPriceItemAsync(id, input, cancellationToken);
                 return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
             })
-            .RequirePermission(CatalogPermissions.Write)
+            .RequirePermission(CatalogPermissions.PricesPost)
             .WithSummary("Sets the net price of a product in a list from a date")
             .WithDescription("The body is { productId, unitPrice, validFrom }; unitPrice is a decimal string, never a JSON number.");
 

@@ -19,7 +19,7 @@ internal static class StockDocumentKinds
     public const string Legacy = "legacy";
 
     public static IReadOnlyList<string> All { get; } =
-        [StockMovementKinds.Receipt, StockMovementKinds.Issue, StockMovementKinds.Transfer, Legacy];
+        [StockMovementKinds.Receipt, StockMovementKinds.Issue, StockMovementKinds.Transfer, StockMovementKinds.Opening, Legacy];
 }
 
 /// <summary>The number series of the stock documents; a series is also its own prefix (<c>MD/2026/0001</c>).</summary>
@@ -33,17 +33,21 @@ internal static class StockDocumentSeries
 
     public const string Count = "IV";
 
+    public const string Opening = "IQ";
+
     public static string Of(string kind) => kind switch
     {
         StockMovementKinds.Receipt => Receipt,
         StockMovementKinds.Issue => Issue,
         StockMovementKinds.Transfer => Transfer,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only a receipt, an issue or a transfer is a stock document."),
+        StockMovementKinds.Opening => Opening,
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(kind), kind, "Only a receipt, an issue, a transfer or opening stock is a stock document."),
     };
 }
 
 /// <summary>
-/// The header of a receipt, an issue or a transfer; its id is the document id its movements carry. Once posted, its number, kind, date,
+/// The header of a receipt, an issue, a transfer or opening stock; its id is the document id its movements carry. Once posted, its number, kind, date,
 /// warehouses and status cannot change and the row cannot be deleted: the trigger <c>guard_stock_documents</c> refuses it for every role.
 /// A document older than the headers has no number, and the kind <c>legacy</c> when its movements did not tell which one it was.
 /// </summary>
@@ -86,6 +90,43 @@ internal sealed class StockDocument : ITenantOwned
 
     public DateTimeOffset? PostedAt { get; private set; }
 
+    /// <summary>
+    /// Set together and only once, and only on an opening document (check <c>ck_stock_documents_cancel</c> and the guard trigger): the
+    /// document stays posted and its stock is taken back by the movements of <see cref="ReversalDocumentId"/>, which has no header.
+    /// </summary>
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    public Guid? CancelledBy { get; private set; }
+
+    public Guid? ReversalDocumentId { get; private set; }
+
+    /// <summary>The employee who cancelled the opening document, chosen or the signed-in user's own; set with <see cref="CancelledAt"/>.</summary>
+    public Guid? CancelledEmployeeId { get; private set; }
+
+    /// <summary>The cancelling employee's name as it was when the document was cancelled.</summary>
+    [PersonalData]
+    public string? CancelledEmployeeName { get; private set; }
+
+    /// <summary>
+    /// Marks an opening document cancelled; <paramref name="reversalDocumentId"/> is the document id of the movements that take its stock
+    /// back. The caller holds the row lock and has seen <see cref="CancelledAt"/> empty.
+    /// </summary>
+    public void Cancel(Guid userId, DateTimeOffset at, Guid reversalDocumentId, Guid employeeId, string employeeName)
+    {
+        CancelledAt = at;
+        CancelledBy = userId;
+        ReversalDocumentId = reversalDocumentId;
+        CancelledEmployeeId = employeeId;
+        CancelledEmployeeName = employeeName;
+    }
+
+    /// <summary>The employee who did the document, chosen or the signed-in user's own; fixed at posting.</summary>
+    public Guid? EmployeeId { get; private set; }
+
+    /// <summary>The employee's name as it was when the document was posted; a later rename does not change it.</summary>
+    [PersonalData]
+    public string? EmployeeName { get; private set; }
+
     /// <summary>A document created and posted in one step.</summary>
     public static StockDocument CreatePosted(
         StockDocumentId id,
@@ -96,7 +137,9 @@ internal sealed class StockDocument : ITenantOwned
         WarehouseId warehouseId,
         WarehouseId? targetWarehouseId,
         Guid? userId,
-        DateTimeOffset postedAt) =>
+        DateTimeOffset postedAt,
+        Guid employeeId,
+        string employeeName) =>
         new()
         {
             Id = id,
@@ -111,5 +154,7 @@ internal sealed class StockDocument : ITenantOwned
             CreatedAt = postedAt,
             PostedBy = userId,
             PostedAt = postedAt,
+            EmployeeId = employeeId,
+            EmployeeName = employeeName,
         };
 }

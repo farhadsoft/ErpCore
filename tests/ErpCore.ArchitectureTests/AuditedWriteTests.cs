@@ -31,6 +31,8 @@ public sealed partial class AuditedWriteTests
             "FromSqlRaw: the record list query (build/key/offset only through parameters), a read",
         ["src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/InventoryService.cs"] =
             "FromSql: SELECT … FOR UPDATE on the stock count being posted, a lock, not a write",
+        ["src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockDocumentService.cs"] =
+            "FromSql: SELECT … FOR UPDATE on the opening document being cancelled, a lock, not a write; the header change is saved through EF",
         ["src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockPostingService.cs"] =
             "ExecuteSql/FromSql: zero-row placeholder and row lock; the balance change itself is saved through EF",
         ["src/Modules/Sales/ErpCore.Modules.Sales/Infrastructure/SalesService.cs"] =
@@ -49,6 +51,10 @@ public sealed partial class AuditedWriteTests
             "ExecuteSql: transaction-scoped advisory lock on the company's standard price types, a lock, not a write",
         ["src/Modules/Catalog/ErpCore.Modules.Catalog/Infrastructure/ProductGroupService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the company's product tree, a lock, not a write",
+        ["src/Modules/Catalog/ErpCore.Modules.Catalog/Infrastructure/PriceLock.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the company's prices, a lock, not a write",
+        ["src/Modules/Catalog/ErpCore.Modules.Catalog/Infrastructure/PriceSettingService.cs"] =
+            "FromSql: SELECT ... FOR UPDATE on the price document's header row, a lock, not a write",
         ["src/Modules/Parties/ErpCore.Modules.Parties/Infrastructure/PartyGroupService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the company's counterparty tree, a lock, not a write",
     };

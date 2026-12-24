@@ -2,6 +2,26 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.4] - 2026-12-24
+
+### Changed
+
+- **Setting a price needs `catalog.prices.post`.** `PUT /api/catalog/price-lists/{id}/items` and the **Add price** button on the product card now need it, and only the Admin role holds it. The starter roles Accountant and Warehouse could set prices before and cannot after the upgrade; no screen or API changes what a role holds, so ask an Administrator to set the prices. A price is at most 99999999999999.9999 with four decimals. A `validFrom` before today (UTC) is refused with `422 catalog.price_date_past`, unless someone with `catalog.settings.manage` switches `allowPastDates` on (`GET` and `PUT /api/catalog/price-settings`; off by default). An omitted date is today.
+- **Price list on sales orders and invoices, on screen.** A new order or invoice starts with the company's default price list; choosing a product fills its price for the document's date, a product with no price leaves the field empty with a note, and after a change of list or date the prices stay until **Update prices from the list** is pressed. A credit note has none.
+- **A goods receipt has a date.** The form starts at the company's today and takes an earlier day, which becomes the date of the document, of its movements and of its journal entry, and the year of the number. Refused: a day after today, before 1 January 2000, or on or before the latest posted count of a received product in that warehouse (`inventory.counted_since`). A date more than 31 days back asks with its own warning. Issues and transfers are still dated today. The movement list and its export have a `Date` column.
+- **Every sales and stock document names the employee who did it.** A posted sales invoice, credit note, goods receipt, issue, transfer, stock count, opening stock and the cancel of an opening stock keeps the employee's id and name. Without a choice the server uses the signed-in user's own employee; an employee of another company is refused (`400 identity.employee_unknown`) and an inactive one is refused (`409 identity.employee_inactive`). The name is copied at posting, so a later rename does not change it, and the database refuses a change after posting. No screen asks for an employee. **Upgrade:** migrations `AddEmployeeToInvoice` and `AddEmployeeToStockDocument`.
+- **A company can close its books through a date.** **Settings > Company > Books closed until** (`identity.company.manage`; only a day before today; audited with the old and new value). No goods receipt, stock posting, invoice, credit note, payment or ledger reversal is then dated on that day or earlier (`400 identity.period_closed`; posting a credit note draft answers `400 sales.credit_note_period_closed`), and a draft written before cannot be posted. A sale date inside the closed period is not refused, and a retried ledger posting keeps its old date; the screen warns about unresolved ones. Nothing changes until a date is set. **Upgrade:** migration `AddTenantClosedUntil` adds one nullable column.
+- **A non-payer's invoice prints no VAT.** The PDF of an invoice, a return credit note and a price credit note, and the draft preview, print one amount per line and one total for a company that is not a VAT payer: no net, rate, VAT column or VAT words. The status is the one stored on the document, so a payer's documents print as before. The preview of an invoice draft whose stored status differs from the one on its issue date answers `409 sales.vat_status_changed`, as posting does. No company can record a status yet, so nothing changes for anyone.
+
+### Added
+
+- **Opening stock.** **Warehouse > Documents > Opening stock** takes in the goods a company already had, with a date from 2000 to today, quantity and unit cost above zero, as document `IQ`. New permission `inventory.opening` (Admin only). Refused for a product that already moved in that warehouse, and outside Azerbaijan and Ukraine. Each line is posted against the new equity account `000` (an existing chart gets it once). It can be cancelled with reversal movements while no product of it has moved since; the document and its number stay. Do not enter real company data until your accountant has confirmed account `000`. API: `POST /api/inventory/opening-stock` and `POST /api/inventory/opening-stock/{id}/cancel`. **Upgrade:** migration `AddOpeningStock` adds the cancel columns and their guard to stock documents.
+- **Price-setting drafts (API only).** `GET`, `POST`, `PUT` and `DELETE /api/catalog/price-setting/documents` keep a draft of new prices for up to 20 price lists, 5000 products and 20000 prices (reads need `catalog.read`, writes `catalog.write`). The cost list is never shown to, or touched by, a user without `inventory.cost.read`. A draft cannot be posted yet and no screen uses it. **Upgrade:** migration `AddPriceSetting` adds five tables with row-level security.
+
+### Documentation
+
+- New guide: opening stock (az, en). Updated: price lists on documents, receipt date, employees, books closed until.
+
 ## [0.1.3] - 2026-12-24
 
 ### Changed

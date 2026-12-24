@@ -10,6 +10,7 @@ using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Net.Http.Headers;
 
@@ -221,7 +222,8 @@ internal static class SalesEndpoints
             })
             .RequirePermission(SalesPermissions.Read)
             .WithSummary("Previews a draft invoice or credit note as a PDF with a draft watermark and no number")
-            .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf.");
+            .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf. "
+                + "An invoice draft saved under another VAT status than the one on its issue date answers 409 sales.vat_status_changed until it is saved again.");
 
         group.MapPost("/invoices", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
             {
@@ -344,7 +346,8 @@ internal static class SalesEndpoints
                 HttpContext context,
                 ISalesService sales,
                 IAuthorizationService authorization,
-                CancellationToken cancellationToken) =>
+                CancellationToken cancellationToken,
+                [FromBody] PostBody? body = null) =>
             {
                 // Posting an invoice asks for sales.post; a credit note is money out, so it also asks for sales.credit (Q16-B). The
                 // route cannot express a permission that depends on the document kind, hence the look and the check here.
@@ -369,7 +372,7 @@ internal static class SalesEndpoints
                     return SalesProblems.Failure(CreditPriceRequired);
                 }
 
-                var result = await sales.PostAsync(id, cancellationToken);
+                var result = await sales.PostAsync(id, body?.EmployeeId, cancellationToken);
                 return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Post)

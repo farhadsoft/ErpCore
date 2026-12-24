@@ -35,6 +35,8 @@ internal static class PostingTexts
     {
         StockMovementKinds.Receipt => Az(language) ? "Mal mədaxili" : "Stock receipt",
         StockMovementKinds.Issue => Az(language) ? "Mal məxarici" : "Stock issue",
+        StockMovementKinds.Opening => Az(language) ? "Malların ilkin qalığı" : "Opening stock",
+        StockMovementKinds.OpeningCancel => Az(language) ? "Malların ilkin qalığının ləğvi" : "Opening stock cancelled",
         _ => $"Stock {kind}",
     });
 

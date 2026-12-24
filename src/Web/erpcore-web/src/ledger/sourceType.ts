@@ -5,6 +5,7 @@ const KEYS: Record<string, MessageKey> = {
   'sales.invoice': 'ledger.source.invoice',
   'sales.credit_note': 'ledger.source.creditNote',
   'inventory.movement': 'ledger.source.stock',
+  'inventory.opening': 'ledger.source.opening',
   'payments.payment': 'ledger.source.payment',
 }
 

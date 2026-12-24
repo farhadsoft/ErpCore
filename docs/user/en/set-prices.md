@@ -7,17 +7,17 @@ Where a product's price is entered, and which price a sale takes.
 ## The short answer
 
 - Prices are entered on the **product card**, in the **Prices** block, once for each price list.
-- A sale does **not** take its price from a price list. You type the price on each line of the order or invoice.
+- A sales order or invoice takes the price from the chosen price list when you choose a product ([price list on an order or invoice](sales-documents.md#price-list-on-an-order-or-invoice)). You can type over it.
 
 ## Prerequisites
 
 - A saved product ([products](products.md)).
-- To save a price you need `catalog.write` (starter roles Admin, Accountant, Warehouse). The Sales role can read prices but the server refuses its changes.
+- To save a price you need `catalog.prices.post` (starter role Admin only). The Accountant, Warehouse and Sales roles can read prices but the server refuses their changes. A price cannot start before today (UTC) unless the company allows past dates.
 
 ## Price lists
 
 1. Open **Sales > Price lists**.
-2. The list shows each price list's **Name** and **Currency**. The picture was taken before the standard three lists existed.
+2. The list shows each price list's **Name** and **Currency**.
 
    ![](../img/set-prices/03-price-lists.png)
 
@@ -69,8 +69,8 @@ A list cannot be renamed or deleted.
 
 | Document | Where its price comes from |
 |---|---|
-| Customer order | The price you type on the line |
-| Sales invoice entered by hand | The price you type on the line |
+| Customer order | The chosen price list, when you choose a product; you can type over it |
+| Sales invoice entered by hand | The chosen price list, when you choose a product; you can type over it |
 | Invoice created from an order | The order's prices |
 | Credit note | The invoiced price, or the new price you type for a price reduction |
 

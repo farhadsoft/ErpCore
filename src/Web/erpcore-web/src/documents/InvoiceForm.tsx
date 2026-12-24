@@ -59,6 +59,9 @@ import { useCompanyToday } from '../today'
 import { FIELD_LABELS } from './fieldLabels'
 import { PdfScreen } from './PdfScreen'
 import { PendingField } from './PendingField'
+import { priceListOf, withPriceList } from './priceList'
+import { PriceListField } from './PriceListField'
+import { usePriceList } from './usePriceList'
 import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
@@ -179,7 +182,11 @@ function InvoiceEditor({
   useCompanyToday((today) => {
     if (initial || !today) return
     setDraft((current) => ({ ...current, issueDate: current.issueDate || today, saleDate: current.saleDate || today }))
-    setSaved((current) => (current === snapshot(blankDraft()) ? snapshot(blankDraft(today)) : current))
+    setSaved((current) =>
+      withPriceList(current, '') === snapshot(blankDraft())
+        ? withPriceList(snapshot(blankDraft(today)), priceListOf(current))
+        : current,
+    )
   })
   const [tab, setTab] = useState<Tab>('products')
   const [confirm, setConfirm] = useState<Confirm>(null)
@@ -197,6 +204,16 @@ function InvoiceEditor({
   const readOnly = detail !== null && (detail.status === 'posted' || detail.kind === 'credit_note')
   const changed = snapshot(draft) !== saved
   useUnsavedChanges(changed && !readOnly)
+  // A credit note corrects its invoice's prices and has no list of its own.
+  const creditNote = detail?.kind === 'credit_note'
+  const prices = usePriceList({
+    draft,
+    setDraft,
+    setSaved,
+    editable: !readOnly,
+    isNew: initial === null && copyOf === null && detail === null,
+    savedName: (detail ?? copyOf)?.priceListName,
+  })
   const posted = detail?.status === 'posted'
   const { user } = useAuth()
   // Counts the payments recorded here, so the line under the totals asks again.
@@ -253,6 +270,7 @@ function InvoiceEditor({
     if (fresh.customerLabel === '' && fresh.customerId === draft.customerId) fresh.customerLabel = draft.customerLabel
     setDraft(fresh)
     setSaved(snapshot(fresh))
+    prices.settled()
     return fresh
   }
 
@@ -667,7 +685,10 @@ function InvoiceEditor({
               value={draft.issueDate}
               disabled={readOnly}
               aria-invalid={refused?.field === 'date' || undefined}
-              onChange={(event) => edit({ issueDate: event.target.value })} />
+              onChange={(event) => {
+                prices.dateChanged()
+                edit({ issueDate: event.target.value })
+              }} />
           </label>
           <label>
             {intl.formatMessage(message('form.field.warehouse'))}
@@ -689,6 +710,7 @@ function InvoiceEditor({
             {intl.formatMessage(message('form.field.saleDate'))}
             <input type="date" value={draft.saleDate} disabled={readOnly} onChange={(event) => edit({ saleDate: event.target.value })} />
           </label>
+          {!creditNote && <PriceListField prices={prices} />}
           {orderId && onOpenOrder && (
             <div>
               <span>{intl.formatMessage(message('form.field.order'))}</span>
@@ -744,6 +766,8 @@ function InvoiceEditor({
               readOnly={readOnly}
               refused={refused}
               onChange={(lines) => edit({ lines })}
+              onProduct={prices.productChosen}
+              priceHint={prices.hint}
             />
           </div>
         )}

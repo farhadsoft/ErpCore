@@ -6,7 +6,7 @@ Check that the month's figures agree with each other before you pass them on. Th
 
 You need the **Accountant** or **Admin** role.
 
-**There is no period closing.** Nothing locks a month. A document dated inside the month can still be posted later. Run the checks again just before you pass the figures on.
+**The books can be closed through a date.** **Settings > Company > Books closed until** (needs `identity.company.manage`) sets the last closed day; after that no goods receipt, stock posting, invoice, credit note, payment or ledger reversal can be dated on that day or earlier (see [Settings](settings.md#company)). Until you set a date, nothing locks a month, and a document dated inside the month can still be posted later. Run the checks again just before you pass the figures on, and before you close the month.
 
 In the examples the month is December: first day 1 December, last day 31 December.
 
@@ -15,7 +15,7 @@ In the examples the month is December: first day 1 December, last day 31 Decembe
 The **Accountant** role cannot post stock documents or counts. Ask a person who can (for example the **Admin**) to do steps 1 and 2.
 
 1. Count stock and post the counts.
-2. Post every goods receipt, goods issue and transfer of the month. A stock document takes the date of the day you post it.
+2. Post every goods receipt, goods issue and transfer of the month. A goods issue and a transfer take the date of the day you post them. For a goods receipt you can choose an earlier day, so that a late entry still falls in the month ([limits](stock-documents.md#date-of-a-goods-receipt)).
 3. Open **Sales > Sales documents** and filter by status **Draft**. Post the invoices and credit notes that belong to the month. **Post each one on the day it is dated, if you can** ([why](#where-a-difference-comes-from)).
 4. Record the payments that came in. Give each its real payment date.
 5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. The screen has no retry button: ask your administrator. An empty list does not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
@@ -83,8 +83,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 
 ## Not built yet
 
-- Closing or locking a period.
-- Opening balances and manual journal entries.
+- Opening balances of accounts and manual journal entries.
 - A VAT report or return.
 - Purchases, supplier payments, cash and bank documents.
 - Changing or cancelling a recorded payment.

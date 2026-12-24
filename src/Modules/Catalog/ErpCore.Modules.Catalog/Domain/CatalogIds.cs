@@ -31,3 +31,28 @@ internal readonly record struct ProductGroupId(Guid Value) : IStronglyTypedId
 {
     public static ProductGroupId New() => new(Guid.CreateVersion7());
 }
+
+internal readonly record struct PriceSettingDocumentId(Guid Value) : IStronglyTypedId
+{
+    public static PriceSettingDocumentId New() => new(Guid.CreateVersion7());
+}
+
+internal readonly record struct PriceSettingListId(Guid Value) : IStronglyTypedId
+{
+    public static PriceSettingListId New() => new(Guid.CreateVersion7());
+}
+
+internal readonly record struct PriceSettingLineId(Guid Value) : IStronglyTypedId
+{
+    public static PriceSettingLineId New() => new(Guid.CreateVersion7());
+}
+
+internal readonly record struct PriceSettingCellId(Guid Value) : IStronglyTypedId
+{
+    public static PriceSettingCellId New() => new(Guid.CreateVersion7());
+}
+
+internal readonly record struct PriceSettingsId(Guid Value) : IStronglyTypedId
+{
+    public static PriceSettingsId New() => new(Guid.CreateVersion7());
+}

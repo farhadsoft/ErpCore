@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Modules.Identity.Application;
@@ -31,6 +32,7 @@ internal static class CompanyEndpoints
         group.MapPut("/company/session-lifetime", SetSessionLifetimeAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
         group.MapGet("/company/calendar", GetCalendarAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
         group.MapPut("/company/time-zone", SetTimeZoneAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/closed-until", SetClosedUntilAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
         group.MapGet("/company/display-format", GetDisplayFormatAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
         group.MapPut("/company/display-format", SetDisplayFormatAsync).RequirePermission(IdentityPermissions.FormatsManage).ScopeNotLocationData("the settings of the company as a whole");
 
@@ -159,7 +161,12 @@ internal static class CompanyEndpoints
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         return profile is null
             ? Failure(new Error("identity.company_not_found", "The current token names no company."))
-            : Results.Ok(new { timeZone = profile.TimeZone, today = CompanyTime.Today(clock.UtcNow, profile.TimeZone) });
+            : Results.Ok(new
+            {
+                timeZone = profile.TimeZone,
+                today = CompanyTime.Today(clock.UtcNow, profile.TimeZone),
+                closedUntil = profile.ClosedUntil?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            });
     }
 
     /// <summary>A missing or unknown <c>timeZone</c> is refused rather than guessed; the service checks the closed list.</summary>
@@ -168,6 +175,36 @@ internal static class CompanyEndpoints
         [FromServices] ICompanyProfile company,
         CancellationToken cancellationToken) =>
         ToResult(await company.SetTimeZoneAsync(body.TimeZone, cancellationToken));
+
+    /// <summary>
+    /// <c>closedUntil</c> is a date or null, and null reopens every period, so a body without the property is refused rather than
+    /// read as null. The service checks that the day is over.
+    /// </summary>
+    private static async Task<IResult> SetClosedUntilAsync(
+        [FromBody] JsonElement body,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken)
+    {
+        var invalid = new Error("identity.closed_until_invalid", "Send closedUntil as a date (yyyy-MM-dd), or null to reopen.");
+        if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("closedUntil", out var value))
+        {
+            return Failure(invalid);
+        }
+
+        DateOnly? closedUntil = null;
+        if (value.ValueKind != JsonValueKind.Null)
+        {
+            if (value.ValueKind != JsonValueKind.String
+                || !DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            {
+                return Failure(invalid);
+            }
+
+            closedUntil = day;
+        }
+
+        return ToResult(await company.SetClosedUntilAsync(closedUntil, cancellationToken));
+    }
 
     /// <summary>Any member: the screens of every member print with it. <c>format</c> is null when the company saved none.</summary>
     private static async Task<IResult> GetDisplayFormatAsync(

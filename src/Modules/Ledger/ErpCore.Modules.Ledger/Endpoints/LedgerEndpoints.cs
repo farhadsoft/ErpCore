@@ -307,11 +307,11 @@ internal static class LedgerProblems
         var status = error.Code switch
         {
             "ledger.account_unknown" or "ledger.entry_not_found" or "ledger.posting_failure_not_found" => StatusCodes.Status404NotFound,
-            "ledger.already_reversed" or "ledger.code_taken" or "ledger.write_contended" => StatusCodes.Status409Conflict,
+            "ledger.already_reversed" or "ledger.code_taken" or "ledger.write_contended" or "ledger.opening_not_reversible" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
 
-        var extensions = new Dictionary<string, object?> { ["code"] = error.Code };
+        var extensions = new Dictionary<string, object?>(error.Extensions ?? new Dictionary<string, object?>()) { ["code"] = error.Code };
         if (error.Fields is { Count: > 0 } fields)
         {
             extensions["errors"] = fields;

@@ -42,7 +42,18 @@ The issue and transfer forms before posting:
 
 There is no **Save** button: these documents have no saved draft. The **Draft** badge only means "not posted yet": if you close the form (it asks first) or reload the page, what you typed is lost.
 
-On a new document, **Number** and **Date** read **Given when posted**. The server gives both when it posts the document; you cannot type them.
+On a new issue or transfer, **Number** and **Date** read **Given when posted**: the server gives both when it posts the document. On a new goods receipt only the number does; its **Date** is a box you can change (see [Date of a goods receipt](#date-of-a-goods-receipt)).
+
+## Date of a goods receipt
+
+**Date** on a new receipt starts at today, by your company's time zone. You can pick an earlier day. It becomes the date of the document, of its stock movements and of its journal entry, and gives the year of the number. More than 31 days back, the question before posting asks you to check the month and year.
+
+A date is refused when it is:
+
+- after today, or before 1 January 2000;
+- on or before the day of a posted stock count of one of the receipt's products in that warehouse: the count already covers those goods. Today is always accepted.
+
+The average cost follows the order of posting, not the date: issues and sales already posted keep their cost.
 
 ## After posting
 
@@ -96,7 +107,7 @@ A posted document opens read only, with the note "A posted stock document cannot
 
 Only members with `inventory.cost.read` see costs, the zero-cost mark and the warnings below (Admin, Accountant, Warehouse). For others, such as Sales, the cost columns are left out.
 
-This hides cost on stock documents, stock movements and their downloads. Cost still shows in the ledger screens, the stock report, the dashboard's stock value and the audit log, to anyone allowed to open them.
+This hides cost on stock documents, stock movements and their downloads. The values in the stock report and the dashboard's stock value need `inventory.cost.read` too. Cost still shows in the ledger screens and the audit log, to anyone allowed to open them.
 
 ## Cost 0
 
@@ -123,7 +134,7 @@ The server gives every posted receipt, issue, transfer and count a number.
 - A posting that is refused or fails uses up no number.
 - A count takes a number even when nothing differs from the stock on record.
 - The number and the document date of a posted document cannot be changed.
-- The document date is the date of posting in your company's time zone, and the number's year follows it. Documents posted before this rule keep their UTC date.
+- The document date of an issue or a transfer is the date of posting in your company's time zone; a goods receipt takes the date chosen on its form. The number's year follows the document date. Documents posted before this rule keep their UTC date.
 - Documents posted before the update that brought numbers have no number, and they get none later.
 - A sales invoice creates no stock document. It keeps its own invoice number.
 

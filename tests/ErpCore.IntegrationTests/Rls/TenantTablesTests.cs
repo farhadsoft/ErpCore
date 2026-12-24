@@ -29,6 +29,8 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
     /// </summary>
     private static readonly Dictionary<string, object> CheckedValues = new Dictionary<string, object>(StringComparer.Ordinal)
     {
+        ["catalog.price_setting_documents.status"] = "draft",
+        ["catalog.price_setting_lists.position"] = 1,
         ["inventory.stock_documents.kind"] = "receipt",
         ["inventory.stock_documents.status"] = "draft",
         ["numbering.number_series.year"] = 2026,
@@ -127,6 +129,10 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
                 {
                     // A stricter database guard (posted-document immutability) refused the row before the policy was evaluated.
                     // The row is still refused; the policy's own refusal is covered on the tables without such a guard.
+                }
+                else if (failure.SqlState == "23001"
+                    && failure.MessageText.Contains("catalog.price_setting_immutable", StringComparison.Ordinal))
+                {
                 }
                 else if (failure.SqlState != PostgresErrorCodes.InsufficientPrivilege
                     || !failure.MessageText.Contains("row-level security", StringComparison.Ordinal))

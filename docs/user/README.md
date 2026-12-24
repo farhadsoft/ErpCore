@@ -33,6 +33,8 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 24. [Mağazanın ilk həftəsi: 8–14 fevral (qaralama)](az/first-week.md)
 25. [Real məlumatı daxil etməzdən əvvəl](az/before-real-data.md)
 26. [0.1.3 versiyasında yeniliklər](az/whats-new-0.1.3.md)
+27. [İlkin qalıqlar: malların başlanğıc qalığı](az/opening-stock.md)
+28. [0.1.4 versiyasında yeniliklər](az/whats-new-0.1.4.md)
 
 ## English
 
@@ -63,6 +65,8 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 24. [First week in the shop: 8–14 February (draft)](en/first-week.md)
 25. [Before you enter real data](en/before-real-data.md)
 26. [What is new in 0.1.3](en/whats-new-0.1.3.md)
+27. [Opening stock: the goods you already had](en/opening-stock.md)
+28. [What is new in 0.1.4](en/whats-new-0.1.4.md)
 
 ## Qeydlər / Notes
 

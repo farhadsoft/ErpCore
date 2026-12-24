@@ -89,7 +89,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         {
             document.ToTable("stock_documents", table =>
             {
-                table.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'legacy')");
+                table.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'opening', 'legacy')");
+                table.HasCheckConstraint(
+                    "ck_stock_documents_cancel",
+                    "(cancelled_at IS NULL AND cancelled_by IS NULL AND reversal_document_id IS NULL) OR (kind = 'opening' AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND reversal_document_id IS NOT NULL)");
                 table.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
                 table.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
             });
@@ -100,6 +103,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 text => text == "posted" ? StockDocumentStatus.Posted : StockDocumentStatus.Draft).HasMaxLength(16);
             document.Property(entity => entity.Number).HasMaxLength(40);
             document.Property(entity => entity.Comment).HasMaxLength(500);
+            document.Property(entity => entity.EmployeeName).HasMaxLength(100);
+            document.Property(entity => entity.CancelledEmployeeName).HasMaxLength(100);
             document.HasIndex(entity => new { entity.TenantId, entity.Kind, entity.Number })
                 .IsUnique()
                 .HasFilter("number IS NOT NULL")
@@ -116,6 +121,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 status => status == StockCountStatus.Posted ? "posted" : "draft",
                 text => text == "posted" ? StockCountStatus.Posted : StockCountStatus.Draft).HasMaxLength(16);
             count.Property(entity => entity.Number).HasMaxLength(40);
+            count.Property(entity => entity.EmployeeName).HasMaxLength(100);
             count.HasIndex(entity => new { entity.TenantId, entity.Number })
                 .IsUnique()
                 .HasFilter("number IS NOT NULL")

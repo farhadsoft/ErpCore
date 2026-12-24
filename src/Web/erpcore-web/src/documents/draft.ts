@@ -20,6 +20,10 @@ export type LineDraft = {
   server: InvoiceLine | null
   /** The unit of a line with no invoice line behind it (an order's, or a fresh pick), and the product it belongs to. */
   stored?: { productId: string; unitCode: string } | null
+  /** The last product chosen on this line: typing in the field clears `productId`, and this stays. */
+  lastProductId?: string
+  /** The list, date and product the price list was last asked about here and had no price for. */
+  unlisted?: string
 }
 
 export type Draft = {
@@ -31,6 +35,8 @@ export type Draft = {
   dueDate: string
   exemptionBasis: string
   comment: string
+  /** '' when the document uses no price list. */
+  priceListId: string
   lines: LineDraft[]
 }
 
@@ -55,6 +61,7 @@ export function blankDraft(today = ''): Draft {
     dueDate: '',
     exemptionBasis: '',
     comment: '',
+    priceListId: '',
     lines: [blankLine()],
   }
 }
@@ -70,9 +77,11 @@ export function draftOf(detail: InvoiceDetail, keepServer = true): Draft {
     dueDate: keepServer ? (detail.dueDate ?? '') : '',
     exemptionBasis: detail.exemptionBasis ?? '',
     comment: detail.comment ?? '',
+    priceListId: detail.priceListId ?? '',
     lines: detail.lines.map((line) => ({
       key: newLineKey(),
       productId: line.productId,
+      lastProductId: line.productId,
       productLabel: line.productName ?? '',
       quantity: line.quantity,
       unitPrice: line.unitPrice,
@@ -140,6 +149,8 @@ export function inputOf(draft: Draft, version?: number): InvoiceInput {
     ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
     lines,
     ...(version === undefined ? {} : { version }),
+    // Last, so the saved text can have its list set without the rest being written again (`withPriceList`).
+    ...(draft.priceListId ? { priceListId: draft.priceListId } : {}),
   }
 }
 

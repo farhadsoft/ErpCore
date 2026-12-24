@@ -87,6 +87,7 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
                 Issue(warehouse, product, 1m),
                 StockDocumentId.New(),
                 StockDocumentSeries.Issue,
+                asOf: null,
                 caller.Transaction,
                 Ct);
             Assert.Equal("inventory.insufficient_stock", refused.Error?.Code);
@@ -331,6 +332,8 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
         var warehouse = await _company.CreateWarehouseAsync();
         var product = await _company.CreateProductAsync();
 
+        var employee = await EmployeeAsync();
+
         // GH #38: the header save, the one that commits, is cancelled after the movements and the number are in the transaction.
         await using (var caller = await OpenScopeAsync())
         {
@@ -339,7 +342,7 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
             using (StockPostingTests.SaveChangesCanceller.Arm(caller.ServiceProvider.GetRequiredService<InventoryDbContext>(), cancelled))
             {
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                    async () => await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), cancelled.Token));
+                    async () => await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), employee, cancelled.Token));
             }
         }
 
@@ -506,12 +509,13 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
         // Every read moves the clock a day on: a second read anywhere in a posting gives another date, and on 31 Dec another year.
         var clock = new MovingClock(new DateTimeOffset(2026, 12, 31, 22, 59, 30, TimeSpan.Zero), TimeSpan.FromDays(1));
         var answers = new List<StockDocumentView>();
+        var employee = await EmployeeAsync();
         for (var day = 0; day < 2; day++)
         {
             await using var scope = await OpenScopeAsync();
             var stock = Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<StockPostingService>(scope.ServiceProvider, clock);
             var documents = Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<StockDocumentService>(scope.ServiceProvider, stock);
-            var posted = await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), Ct);
+            var posted = await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), employee, Ct);
             Assert.True(posted.IsSuccess, posted.Error?.Message);
             answers.Add(posted.Value);
         }
@@ -593,6 +597,14 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
     /// <summary>A count for this Fact's company: <c>{0}</c> in the query is its tenant id.</summary>
     private Task<long> CountAsync(NpgsqlConnection connection, string sql) =>
         TestDatabase.CountAsync(connection, string.Format(CultureInfo.InvariantCulture, sql, _company.Tenant.Value), Ct);
+
+    /// <summary>A named employee: the scopes of these Facts hold a user that is no login, so it has no own record to default to.</summary>
+    private async Task<Guid> EmployeeAsync()
+    {
+        var created = await _company.PostJsonAsync("/api/identity/employees", new { name = "Clerk" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
 
     /// <summary>A request scope of this company with a user, as the API opens one.</summary>
     private Task<AsyncServiceScope> OpenScopeAsync()

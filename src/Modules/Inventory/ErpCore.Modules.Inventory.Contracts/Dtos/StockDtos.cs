@@ -13,4 +13,5 @@ public sealed record StockMovementDto(
     decimal Quantity,
     decimal UnitCost,
     Money TotalCost,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    DateOnly? DocumentDate = null);

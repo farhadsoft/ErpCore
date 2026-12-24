@@ -61,6 +61,9 @@ type Server = {
   /** The session lifetime in hours of each company, and the bounds the server answers (not the ones the real server holds). */
   lifetimes: Record<string, number>
   lifetimeBounds: { minHours: number; maxHours: number }
+  closedUntil: string | null
+  /** The ledger postings that failed and are not resolved. */
+  postingFailures: unknown[]
   /** Requests answered 403, as `METHOD path`. */
   denied: Set<string>
   calls: { method: string; path: string; body: unknown }[]
@@ -143,6 +146,14 @@ function answer(method: string, path: string, body: unknown): Response {
     Object.assign(target, wanted)
     return json(target)
   }
+  if (path === '/api/identity/company/calendar') {
+    return json({ timeZone: 'Asia/Baku', today: '2026-12-23', closedUntil: server.closedUntil })
+  }
+  if (path === '/api/identity/company/closed-until') {
+    server.closedUntil = (body as { closedUntil: string | null }).closedUntil
+    return noContent()
+  }
+  if (path === '/api/ledger/posting-failures') return json(server.postingFailures)
   if (path === '/api/inventory/settings') {
     if (method === 'PUT') server.inventory = body as Server['inventory']
     return json(server.inventory)
@@ -181,6 +192,8 @@ beforeEach(() => {
     inventory: { allowNegativeStock: false },
     lifetimes: { 't-a': 24, 't-b': 48 },
     lifetimeBounds: { minHours: 2, maxHours: 100 },
+    closedUntil: null,
+    postingFailures: [],
     denied: new Set(),
     calls: [],
   }
@@ -262,6 +275,74 @@ describe('Company tab', () => {
     await screen.findByText('Saved.')
     const sent = server.calls.find((call) => call.method === 'PUT' && call.path === '/api/identity/company')!
     expect(sent.body).not.toHaveProperty('baseCurrency')
+  })
+
+  const closingBox = () => screen.findByLabelText<HTMLInputElement>('Books closed until', { selector: 'input' })
+  const unresolvedWarning = /Some ledger postings have failed/
+
+  it('closes the books with its own button, up to yesterday, and reopens them (GH #786)', async () => {
+    await openSettings('Company')
+    const day = await closingBox()
+    expect(day.max).toBe('2026-12-22')
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Save closing date' })
+    expect(button.disabled).toBe(true)
+
+    change(day, '2026-11-30')
+    expect(server.calls).toEqual([])
+    fireEvent.click(button)
+    await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
+    await waitFor(() => expect(button.disabled).toBe(true))
+
+    click('Reopen all days')
+    expect(await screen.findByText(/Reopen all days\? Documents can then be dated/)).toBeTruthy()
+    click('No')
+    expect(server.closedUntil).toBe('2026-11-30')
+    expect(screen.queryByText(/Reopen all days\? Documents/)).toBeNull()
+
+    click('Reopen all days')
+    await screen.findByText(/Reopen all days\? Documents can then be dated/)
+    expect(server.closedUntil).toBe('2026-11-30')
+    click('Yes')
+    await waitFor(() => expect(server.closedUntil).toBeNull())
+    await waitFor(() => expect(day.value).toBe(''))
+    expect(screen.queryByRole('button', { name: 'Reopen all days' })).toBeNull()
+    expect(server.calls.map((call) => call.body)).toEqual([{ closedUntil: '2026-11-30' }, { closedUntil: null }])
+  })
+
+  it('never reopens from an empty date box, which is what a half-typed date is (GH #786)', async () => {
+    server.closedUntil = '2026-11-30'
+    await openSettings('Company')
+    const day = await closingBox()
+
+    change(day, '')
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Save closing date' })
+    expect(button.disabled).toBe(true)
+    fireEvent.click(button)
+    expect(server.calls).toEqual([])
+    expect(server.closedUntil).toBe('2026-11-30')
+  })
+
+  it('warns about an unresolved posting failure before closing, and not without one (GH #786)', async () => {
+    await openSettings('Company')
+    await closingBox()
+    expect(screen.queryByText(unresolvedWarning)).toBeNull()
+
+    server.postingFailures = [{ id: 'f-1' }]
+    await reload('Company')
+    expect(await screen.findByText(unresolvedWarning)).toBeTruthy()
+  })
+
+  it('asks for no posting failures without the right to read the ledger, and still saves the date (GH #786)', async () => {
+    session.permissions = ['identity.company.manage']
+    server.postingFailures = [{ id: 'f-1' }]
+    await openSettings('Company')
+
+    change(await closingBox(), '2026-11-30')
+    click('Save closing date')
+
+    await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
+    expect(screen.queryByText(unresolvedWarning)).toBeNull()
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).join()).not.toContain('posting-failures')
   })
 
   it('shows the saved profile, saves every field and shows it after a reload', async () => {

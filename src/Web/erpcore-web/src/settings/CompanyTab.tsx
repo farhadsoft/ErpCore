@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
+import { ClosedUntilSetting } from './ClosedUntilSetting'
 import { getCompany, saveCompany, uploadLogo, type Company } from './api'
 import { SettingsForm } from './SettingsForm'
 import { TimeZoneSetting } from './TimeZoneSetting'
@@ -99,6 +100,7 @@ export function CompanyTab() {
       </SettingsForm>
       {form.draft !== undefined && <Logo hasLogo={hasLogo} onSaved={() => setHasLogo(true)} />}
       {form.draft !== undefined && <TimeZoneSetting />}
+      {form.draft !== undefined && <ClosedUntilSetting />}
     </>
   )
 }

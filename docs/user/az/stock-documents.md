@@ -42,7 +42,18 @@ Məxaric və yerdəyişmə formaları keçirmədən əvvəl:
 
 **Yadda saxla** düyməsi yoxdur: bu sənədlərin saxlanılan qaralaması yoxdur. **Qaralama** nişanı yalnız "hələ keçirilməyib" deməkdir: formanı bağlasanız (əvvəlcə soruşulur) və ya səhifəni yeniləsəniz, daxil etdikləriniz itir.
 
-Yeni sənəddə **Nömrə** və **Tarix** yerində **Keçiriləndə verilir** yazılır. Hər ikisini sənəd keçiriləndə server verir; əl ilə yazmaq olmur.
+Yeni məxaric və yerdəyişmədə **Nömrə** və **Tarix** yerində **Keçiriləndə verilir** yazılır: hər ikisini sənəd keçiriləndə server verir. Yeni mədaxildə belə yazılan yalnız nömrədir; **Tarix** dəyişə biləcəyiniz xanadır (bax: [Mədaxilin tarixi](#mədaxilin-tarixi)).
+
+## Mədaxilin tarixi
+
+Yeni mədaxildə **Tarix** şirkətinizin saat qurşağı üzrə bu günlə başlayır. Əvvəlki gün seçə bilərsiniz. O, sənədin, anbar hərəkətlərinin və jurnal yazılışının tarixi olur, nömrənin ilini də o müəyyən edir. Tarix 31 gündən çox əvvələ aiddirsə, keçirməzdən əvvəlki sual ayı və ili yoxlamağı xahiş edir.
+
+Tarix bu hallarda qəbul edilmir:
+
+- bu gündən sonradırsa və ya 1 yanvar 2000-dən əvvəldirsə;
+- mədaxildəki mallardan biri həmin anbarda o gün və ya daha sonra inventarizasiya edilib keçirilibsə: inventarizasiya o malı artıq nəzərə alıb. Bu gün həmişə qəbul edilir.
+
+Orta maya dəyəri tarixə yox, keçirmə ardıcıllığına görə hesablanır: artıq keçirilmiş məxaric və satışların maya dəyəri dəyişmir.
 
 ## Keçirildikdən sonra
 
@@ -96,7 +107,7 @@ Keçirilmiş sənəd yalnız oxumaq üçün açılır və "Keçirilmiş anbar s�
 
 Maya dəyərlərini, "maya dəyəri 0" işarəsini və aşağıdakı xəbərdarlıqları yalnız `inventory.cost.read` icazəsi olan üzv görür (Administrator, Mühasib, Anbar). Başqalarında, məsələn Satış rolunda, maya sütunları göstərilmir.
 
-Bu, maya dəyərini anbar sənədlərində, anbar hərəkətlərində və onların yükləmələrində gizlədir. Jurnal ekranlarında, anbar hesabatında, əsas göstəricilərdəki anbar dəyərində və audit jurnalında maya dəyəri onları açmağa icazəsi olan hər kəsə yenə görünür.
+Bu, maya dəyərini anbar sənədlərində, anbar hərəkətlərində və onların yükləmələrində gizlədir. Anbar hesabatındakı dəyərlər və əsas göstəricilərdəki anbar dəyəri də `inventory.cost.read` tələb edir. Jurnal ekranlarında və audit jurnalında maya dəyəri onları açmağa icazəsi olan hər kəsə yenə görünür.
 
 ## Maya dəyəri 0
 
@@ -123,7 +134,7 @@ Server keçirilən hər mədaxil, məxaric, yerdəyişmə və inventarizasiyaya 
 - Rədd edilən və ya alınmayan keçirmə nömrə sərf etmir.
 - İnventarizasiya uçotdakı qalıqdan heç nə fərqlənməsə də nömrə alır.
 - Keçirilmiş sənədin nömrəsi və tarixi dəyişdirilmir.
-- Sənəd tarixi şirkətinizin saat qurşağı üzrə keçirmə tarixidir, nömrənin ili də ona uyğundur. Bu qaydadan əvvəl keçirilmiş sənədlərdə UTC tarixi qalır.
+- Məxaric və yerdəyişmədə sənəd tarixi şirkətinizin saat qurşağı üzrə keçirmə tarixidir; mədaxil formada seçilən tarixi alır. Nömrənin ili sənəd tarixinə uyğundur. Bu qaydadan əvvəl keçirilmiş sənədlərdə UTC tarixi qalır.
 - Nömrələri gətirən yeniləmədən əvvəl keçirilmiş sənədlərin nömrəsi yoxdur və sonra da verilməyəcək.
 - Satış fakturası anbar sənədi yaratmır. Onun öz faktura nömrəsi var.
 

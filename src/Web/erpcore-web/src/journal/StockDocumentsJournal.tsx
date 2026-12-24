@@ -3,7 +3,7 @@ import { useIntl } from 'react-intl'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { listStockDocuments, type PostingKind, type StockDocumentRow } from '../inventory/api'
+import { listStockDocuments, type DocumentKind, type StockDocumentRow } from '../inventory/api'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { CommentText } from './CommentText'
 import { PeriodPopover, WarehouseSelect } from './JournalFilters'
@@ -14,10 +14,11 @@ import { pagerOf, seenCount, useJournal } from './useJournal'
 import { ZeroCostNote } from './ZeroCostNote'
 import { usePeriodRange } from '../today'
 
-const TITLES: Record<PostingKind, MessageKey> = {
+const TITLES: Record<DocumentKind, MessageKey> = {
   receipt: 'nav.item.goodsReceipt',
   issue: 'nav.item.goodsIssue',
   transfer: 'nav.item.transfer',
+  opening: 'nav.item.openingStock',
 }
 
 /**
@@ -29,7 +30,7 @@ export function StockDocumentsJournal({
   onOpen,
   onCreate,
 }: {
-  kind: PostingKind
+  kind: DocumentKind
   onOpen: (id: string) => void
   onCreate: () => void
 }) {
@@ -88,7 +89,15 @@ export function StockDocumentsJournal({
       : [{ label: 'journal.column.warehouse' as const, cell: (row: StockDocumentRow) => warehouseName(row.warehouseId) }]),
     // A phone card leaves the line count out: alone it is a number with no name (GH #1005).
     { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
-    { label: 'journal.column.comment', cell: (row) => (row.comment ? <CommentText text={row.comment} /> : missing) },
+    // Opening stock takes no comment.
+    ...(kind === 'opening'
+      ? []
+      : [
+          {
+            label: 'journal.column.comment' as const,
+            cell: (row: StockDocumentRow) => (row.comment ? <CommentText text={row.comment} /> : missing),
+          },
+        ]),
   ]
 
   return (
@@ -107,7 +116,11 @@ export function StockDocumentsJournal({
       columns={columns}
       rows={journal.rows}
       rowKey={(row) => row.id}
-      state={{ of: (row) => row.status, legend: ['posted'] }}
+      state={{
+        of: (row) => (row.cancelledAt ? 'cancelled' : row.status),
+        legend: kind === 'opening' ? ['posted', 'cancelled'] : ['posted'],
+      }}
+      empty={kind === 'opening' ? { none: 'openingStock.empty', filtered: 'journal.empty.rowsFiltered' } : undefined}
       selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
       loading={journal.loading}
       error={journal.error}

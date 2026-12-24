@@ -230,7 +230,8 @@ public sealed class InvoiceLabelsTests
                 73.80m,
                 60.00m,
                 "art. 1",
-                draft),
+                IsVatPayer: true,
+                IsDraft: draft),
             logo: null);
 
     private static string Letters(byte[] pdf)

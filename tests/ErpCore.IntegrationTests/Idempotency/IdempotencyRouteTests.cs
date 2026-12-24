@@ -97,6 +97,29 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 world.MovementsAsync));
         },
 
+        // Refused inside the posting's transaction, after the balances were locked: the product has already moved.
+        ["opening-stock"] = async world =>
+        {
+            await world.ProductAsync();
+            await world.MoveToAzerbaijanAsync();
+            var (warehouse, product) = await world.StockAsync();
+            return ("opening-stock", new RouteCall(
+                "/api/inventory/opening-stock",
+                new { warehouseId = warehouse, asOf = "2026-01-01", lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } },
+                world.MovementsAsync));
+        },
+
+        // Refused inside the cancel's transaction, after the header and the balances were locked: the product has moved since.
+        ["opening-stock-cancel"] = async world =>
+        {
+            var opening = await world.OpeningAsync();
+            await world.StockAsync();
+            return ("opening-stock-cancel", new RouteCall(
+                $"/api/inventory/opening-stock/{opening}/cancel",
+                new { },
+                world.MovementsAsync));
+        },
+
         // Short stock is found inside the posting's transaction, after the balances were locked and their placeholders written.
         ["issues"] = async world =>
         {
@@ -200,6 +223,17 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
         var body = await refused.Content.ReadAsStringAsync(Ct);
 
         Assert.InRange((int) refused.StatusCode, StatusCodes.Status400BadRequest, StatusCodes.Status499ClientClosedRequest);
+        if (refusal == "opening-stock")
+        {
+            // An earlier check (the company's country) would refuse too, before the transaction this case is about.
+            Assert.Contains("inventory.opening_stock_moved", body, StringComparison.Ordinal);
+        }
+
+        if (refusal == "opening-stock-cancel")
+        {
+            Assert.Contains("inventory.opening_cancel_moved", body, StringComparison.Ordinal);
+        }
+
         Assert.Equal(before, await call.Effect());
         var rows = await _world.KeyRowsAsync(route.Module, key);
         Assert.Equal((1L, 0L, (int?) refused.StatusCode), (rows.Answered, rows.Bodyless, rows.Status));

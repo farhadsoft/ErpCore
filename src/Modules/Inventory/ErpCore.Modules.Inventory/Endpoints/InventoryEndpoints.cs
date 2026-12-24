@@ -6,6 +6,7 @@ using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 namespace ErpCore.Modules.Inventory.Endpoints;
@@ -60,6 +61,45 @@ internal static class InventoryEndpoints
         MapPosting(group, "/issues", StockMovementKinds.Issue, "Issues stock at the moving average cost");
         MapPosting(group, "/transfers", StockMovementKinds.Transfer, "Moves stock between two warehouses at the issue's cost");
 
+        group.MapPost("/opening-stock", async (
+                OpeningStockBody body,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+            {
+                var posting = InventoryWire.ToPosting(
+                    new StockPostingBody(body.WarehouseId, TargetWarehouseId: null, body.Lines, body.SourceKey),
+                    StockMovementKinds.Opening);
+                if (posting.IsFailure)
+                {
+                    return InventoryProblems.Failure(posting.Error!);
+                }
+
+                var result = await documents.PostOpeningAsync(posting.Value, body.AsOf, body.EmployeeId, cancellationToken);
+                return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Opening)
+            .ScopeRefused()
+            .Idempotent<StockDocumentView>("inventory", Posted)
+            .WithSummary("Enters the stock the company already had, as of a chosen date")
+            .WithDescription("The body is { warehouseId, asOf, lines: [{ productId, quantity, unitCost }], sourceKey }; asOf is yyyy-MM-dd, from 2000-01-01 to today in the company's time zone; quantity and unitCost (excluding VAT, base currency) are decimal strings greater than zero with at most four decimal places, and a product is listed once. "
+                + "The document is dated asOf and numbered IQ in the year it is posted. It is refused for a product with any movement in the warehouse (inventory.opening_stock_moved, every such line named), for a company outside Azerbaijan and Ukraine (inventory.opening_country_unsupported) and when the chart of accounts cannot take the entry (inventory.opening_chart_unready).");
+
+        group.MapPost("/opening-stock/{id:guid}/cancel", async (
+                Guid id,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken,
+                [FromBody] OpeningCancelBody? body = null) =>
+            {
+                var result = await documents.CancelOpeningAsync(id, body?.EmployeeId, cancellationToken);
+                return result.IsSuccess ? Cancelled(result.Value) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Opening)
+            .ScopeRefused()
+            .Idempotent<StockDocumentDetail>("inventory", Cancelled)
+            .WithSummary("Cancels an opening stock document by reversal movements")
+            .WithDescription("The body is optional: { employeeId? } names the employee who cancels, by default the signed-in user's own (identity.employee_unknown, identity.employee_inactive). The stock is taken back by opening_cancel movements dated like the document, and each journal entry is the mirror of the one the opening booked (waiting among the ledger's posting failures while that one is not posted); the document and its number stay, with cancelledAt, cancelledBy and reversalDocumentId set, and the answer is the document with lines and reversalLines. "
+                + "It is refused when the document is already cancelled (inventory.cancel_already_cancelled), is not opening stock (inventory.cancel_not_opening), is dated in the company's closed period (identity.period_closed, with closedUntil), or a product of it has another stock movement in the warehouse (inventory.opening_cancel_moved, every such line named); movements of cancelled opening documents do not count.");
+
         group.MapGet("/documents", async (
                 string? kind,
                 DateOnly? from,
@@ -86,8 +126,8 @@ internal static class InventoryEndpoints
             })
             .RequirePermission(InventoryPermissions.Read)
             .ScopeRefused()
-            .WithSummary("Lists receipts, issues and transfers, latest document date first, in keyset pages")
-            .WithDescription("Filters: `kind` (receipt, issue, transfer or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). "
+            .WithSummary("Lists receipts, issues, transfers and opening stock, latest document date first, in keyset pages")
+            .WithDescription("Filters: `kind` (receipt, issue, transfer, opening or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). "
                 + "Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default). `number` is null on a document older than the numbering. "
                 + "`hasZeroCost` marks a received line at cost 0, or an issued or moved line that cost 0; it is left out without inventory.cost.read. Stock counts have their own list, `/counts`.");
 
@@ -104,8 +144,8 @@ internal static class InventoryEndpoints
             })
             .RequirePermission(InventoryPermissions.Read)
             .ScopeRefused()
-            .WithSummary("One receipt, issue or transfer with its lines")
-            .WithDescription("A line shows the quantity and cost as entered: positive on an issue, and once per moved product on a transfer. Amounts are decimal strings, never JSON numbers. unitCost and totalCost are left out without inventory.cost.read.");
+            .WithSummary("One receipt, issue, transfer or opening stock document with its lines")
+            .WithDescription("A line shows the quantity and cost as entered: positive on an issue, and once per moved product on a transfer. A cancelled opening document also has reversalLines, the movements that took it back, with negative quantities and costs. Amounts are decimal strings, never JSON numbers. unitCost and totalCost are left out without inventory.cost.read.");
 
         group.MapGet("/balances", async (
                 Guid warehouseId,
@@ -298,9 +338,10 @@ internal static class InventoryEndpoints
         group.MapPost("/counts/{id:guid}/post", async (
                 Guid id,
                 IInventoryService inventory,
-                CancellationToken cancellationToken) =>
+                CancellationToken cancellationToken,
+                [FromBody] CountPostBody? body = null) =>
             {
-                var result = await inventory.PostCountAsync(id, cancellationToken);
+                var result = await inventory.PostCountAsync(id, body?.EmployeeId, cancellationToken);
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
@@ -348,18 +389,26 @@ internal static class InventoryEndpoints
                     return InventoryProblems.Failure(posting.Error!);
                 }
 
-                var result = await documents.PostAsync(posting.Value, cancellationToken);
+                var result = await documents.PostAsync(posting.Value, body.EmployeeId, cancellationToken);
                 return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
             .ScopeRefused()
             .Idempotent<StockDocumentView>("inventory", Posted)
             .WithSummary(summary)
-            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date (the company's date of posting) and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty.");
+            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey, documentDate }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty. "
+                + "documentDate (yyyy-MM-dd) dates a receipt; without it the document is dated the company's today, and an issue or a transfer takes none. "
+                + "A date after today is inventory.date_in_future, one before 2000-01-01 inventory.date_before_floor, and one on or before the latest posted count of a received product in the warehouse 409 inventory.counted_since.");
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>
         Results.Created($"/api/inventory/counts/{count.Id}", InventoryWire.Count(count));
+
+    /// <summary>The answer to a cancel: the document as it now is. The cancel records exactly this into its key row.</summary>
+    private static IResult Cancelled(StockDocumentDetail document) =>
+        new CostAwareResult(
+            StatusCodes.Status200OK,
+            seesCost => Results.Ok(InventoryWire.Document(document, seesCost)));
 
     /// <summary>The answer to a posting; the posting records exactly this into its key row, inside its own transaction.</summary>
     private static IResult Posted(StockDocumentView posted) =>

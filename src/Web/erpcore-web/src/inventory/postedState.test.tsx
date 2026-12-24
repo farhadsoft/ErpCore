@@ -80,6 +80,8 @@ function stubApi(answers: Record<string, Answer>) {
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const route = `${init?.method ?? 'GET'} ${new URL(String(input), window.location.origin).pathname}`
+      // The receipt form asks for the company's date; that read is not one of the calls a test counts.
+      if (route === 'GET /api/identity/company/calendar') return Promise.resolve(json(200, { today: '2026-12-22' }))
       // The receipt form reads the company's currency for the question before posting: not a call of the posting.
       if (route === 'GET /api/identity/company') return Promise.resolve(json(200, { baseCurrency: 'AZN' }))
       calls.push(route)

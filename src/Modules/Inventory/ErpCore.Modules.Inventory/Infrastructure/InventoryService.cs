@@ -20,6 +20,7 @@ internal sealed class InventoryService(
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
+    IEmployeeDirectory employees,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IProductQuery products,
@@ -321,7 +322,9 @@ internal sealed class InventoryService(
                 count.PostedAt,
                 db.CountLines.Count(line => line.StockCountId == count.Id),
                 count.Number,
-                count.DocumentDate))
+                count.DocumentDate,
+                count.EmployeeId,
+                count.EmployeeName))
             .ToListAsync(cancellationToken);
         return Result.Success(counts.Count > filter.Take
             ? new StockCountList(counts[..filter.Take], counts[filter.Take - 1].Id)
@@ -336,8 +339,15 @@ internal sealed class InventoryService(
             : Result.Failure<StockCountView>(NotFound);
     }
 
-    public async Task<Result<StockCountView>> PostCountAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken)
     {
+        // The employee is settled before the transaction: the own record is saved on Identity's connection.
+        var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
+        if (employee.IsFailure)
+        {
+            return Result.Failure<StockCountView>(employee.Error!);
+        }
+
         // The row lock serialises two postings of one count: the second waits here, then reads the status the first one wrote, so
         // its adjustments never start. The draft check therefore lives inside the transaction, not before it.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -361,9 +371,11 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(TenantRequired);
         }
 
+        count.StampEmployee(employee.Value.Id, employee.Value.Name);
+
         try
         {
-            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, profile.TimeZone, cancellationToken);
+            var posted = await posting.PostCountAsync(count, profile.BaseCurrency, profile.TimeZone, profile.ClosedUntil, cancellationToken);
             if (posted.IsFailure)
             {
                 // Disposing the transaction rolls the new adjustment rows and the count's expected quantities back; the scope forgets
@@ -481,7 +493,9 @@ internal sealed class InventoryService(
                 movement.Quantity,
                 movement.UnitCost,
                 new Money(movement.TotalCost, profile?.BaseCurrency ?? new Currency("XXX")),
-                movement.OccurredAt))
+                movement.OccurredAt,
+                // A movement from before documents had dates belongs to the UTC day of its instant, as the filter above has it.
+                movement.MovementDate ?? CompanyTime.Today(movement.OccurredAt, CompanyTime.Utc)))
             .ToList();
 
         var next = rows.Count > take ? rows[take - 1].Id.Value : (Guid?)null;
@@ -601,7 +615,9 @@ internal sealed class InventoryService(
             count.DocumentId,
             count.Number,
             count.DocumentDate,
-            lines);
+            lines,
+            count.EmployeeId,
+            count.EmployeeName);
     }
 
     private async Task<bool> AllowNegativeStockAsync(CancellationToken cancellationToken)

@@ -273,6 +273,8 @@ const KINDS: Record<Movement['kind'], MessageKey> = {
   issue: 'journal.movement.issue',
   transfer: 'journal.movement.transfer',
   count_adjustment: 'journal.movement.countAdjustment',
+  opening: 'journal.movement.opening',
+  opening_cancel: 'journal.movement.openingCancel',
 }
 
 export function MovementsJournal() {
@@ -327,7 +329,8 @@ export function MovementsJournal() {
       }
       exports={<ListExportLinks list={LIST_EXPORTS.movements} filters={{ from: range.from, to: range.to, warehouseId }} />}
       columns={[
-        { label: 'journal.column.date', cell: (movement) => formatDateTime(movement.occurredAt, format) },
+        { label: 'journal.column.date', cell: (movement) => formatDate(movement.documentDate, format) },
+        { label: 'journal.column.postedAt', cell: (movement) => formatDateTime(movement.occurredAt, format) },
         { label: 'journal.column.movement', cell: (movement) => intl.formatMessage(message(KINDS[movement.kind])) },
         { label: 'journal.column.product', cell: (movement) => <ProductName product={products[movement.productId]} /> },
         { label: 'journal.column.warehouse', cell: (movement) => movement.warehouseName || missing },

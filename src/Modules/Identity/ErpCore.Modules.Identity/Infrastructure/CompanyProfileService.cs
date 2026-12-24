@@ -143,6 +143,51 @@ internal sealed class CompanyProfileService(
         return Result.Success();
     }
 
+    private static readonly DateOnly EarliestClosedUntil = new(2000, 1, 1);
+
+    public async Task<Result> SetClosedUntilAsync(DateOnly? closedUntil, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure(NoCompany());
+        }
+
+        // The row is locked before it is read, so the audit row's old value is the one this change replaced, and the time zone that
+        // says what today is cannot change under the check.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        _ = await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.tenants WHERE id = {tenantId.Value} FOR UPDATE", cancellationToken);
+        var company = await CurrentAsync(cancellationToken);
+        if (company is null)
+        {
+            return Result.Failure(NoCompany());
+        }
+
+        var today = CompanyTime.Today(clock.UtcNow, CompanyTime.Effective(company.CountryCode, company.TimeZone));
+        if (closedUntil >= today)
+        {
+            return Result.Failure(new Error(
+                "identity.closed_until_invalid",
+                string.Create(CultureInfo.InvariantCulture, $"Only days that are over can be closed: choose a date before {today:yyyy-MM-dd}.")));
+        }
+
+        // The floor a goods receipt's date already has: a mistyped year (0202) must not reopen the closed books.
+        if (closedUntil < EarliestClosedUntil)
+        {
+            return Result.Failure(new Error(
+                "identity.closed_until_invalid",
+                "The closing date cannot be before 2000-01-01."));
+        }
+
+        var old = company.ClosedUntil;
+        company.SetClosedUntil(closedUntil);
+        await db.SaveChangesAsync(cancellationToken);
+        var record = IdentityAuditEvents.Company("closed_updated", company, tenant.UserId, http.HttpContext, clock.UtcNow);
+        record = record with { Changes = [.. record.Changes, new AuditFieldChange("closedUntil", Day(old), Day(closedUntil))] };
+        await audit.WriteAsync([record], db, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
     public async Task<Result> SetSessionLifetimeAsync(int hours, CancellationToken cancellationToken)
     {
         if (hours is < Domain.Tenant.MinSessionLifetimeHours or > Domain.Tenant.MaxSessionLifetimeHours)
@@ -279,6 +324,8 @@ internal sealed class CompanyProfileService(
 
     /// <summary>Counts trimmed text: a field of only spaces clears the value, so it never overflows its column.</summary>
     private static bool TooLong(string? value, int limit) => value is not null && value.Trim().Length > limit;
+
+    private static string? Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static string? LastFour(string? iban) => iban is null ? null : iban[^4..];
 

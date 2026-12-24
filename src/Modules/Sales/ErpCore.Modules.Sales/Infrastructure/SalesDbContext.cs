@@ -94,6 +94,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
             invoice.Property(entity => entity.ExemptAmount).HasPrecision(18, 2);
             invoice.Property(entity => entity.ExemptionBasis).HasMaxLength(200);
             invoice.Property(entity => entity.Comment).HasMaxLength(DocumentComment.MaxLength);
+            invoice.Property(entity => entity.EmployeeName).HasMaxLength(100);
             invoice.Property(entity => entity.BuyerName).HasMaxLength(200);
             invoice.Property(entity => entity.BuyerTaxId).HasMaxLength(20);
             invoice.Property(entity => entity.BuyerEmail).HasMaxLength(254);

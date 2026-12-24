@@ -64,6 +64,9 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_price_lists");
 
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_price_lists_tenant_id_id");
+
                     b.HasIndex("TenantId")
                         .IsUnique()
                         .HasDatabaseName("ux_price_lists_tenant_default")
@@ -96,6 +99,10 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_document_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -115,11 +122,280 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                     b.HasIndex("ProductId")
                         .HasDatabaseName("ix_price_list_items_product_id");
 
+                    b.HasIndex("TenantId", "SourceDocumentId")
+                        .HasDatabaseName("ix_price_list_items_tenant_id_source_document_id");
+
                     b.HasIndex("PriceListId", "ProductId", "ValidFrom")
                         .IsUnique()
                         .HasDatabaseName("ux_price_list_items_list_product_date");
 
                     b.ToTable("price_list_items", "catalog");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingCell", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("HadPreviousRow")
+                        .HasColumnType("boolean")
+                        .HasColumnName("had_previous_row");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("line_id");
+
+                    b.Property<decimal?>("NewUnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("new_unit_price");
+
+                    b.Property<Guid?>("PreviousSourceDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_source_document_id");
+
+                    b.Property<decimal?>("PreviousUnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("previous_unit_price");
+
+                    b.Property<Guid>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_setting_cells");
+
+                    b.HasIndex("LineId", "PriceListId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_setting_cells_line_list");
+
+                    b.HasIndex("TenantId", "LineId")
+                        .HasDatabaseName("ix_price_setting_cells_tenant_id_line_id");
+
+                    b.HasIndex("TenantId", "PriceListId")
+                        .HasDatabaseName("ix_price_setting_cells_tenant_id_price_list_id");
+
+                    b.ToTable("price_setting_cells", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_setting_cells_new_price", "new_unit_price IS NULL OR new_unit_price >= 0");
+
+                            t.HasCheckConstraint("ck_price_setting_cells_previous_price", "previous_unit_price IS NULL OR previous_unit_price >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("number");
+
+                    b.Property<DateTimeOffset?>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<Guid?>("PostedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("posted_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UnpostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unposted_at");
+
+                    b.Property<Guid?>("UnpostedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unposted_by");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<bool>("ZeroPricesOff")
+                        .HasColumnType("boolean")
+                        .HasColumnName("zero_prices_off");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_setting_documents");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_price_setting_documents_tenant_id_id");
+
+                    b.HasIndex("TenantId", "DocumentDate")
+                        .HasDatabaseName("ix_price_setting_documents_tenant_date");
+
+                    b.HasIndex("TenantId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_setting_documents_tenant_number")
+                        .HasFilter("number IS NOT NULL");
+
+                    b.ToTable("price_setting_documents", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_setting_documents_number", "(status = 'draft') = (number IS NULL)");
+
+                            t.HasCheckConstraint("ck_price_setting_documents_status", "status IN ('draft', 'posted', 'unposted')");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("RowNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("row_no");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_setting_lines");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_price_setting_lines_tenant_id_id");
+
+                    b.HasIndex("DocumentId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_setting_lines_document_product");
+
+                    b.HasIndex("TenantId", "DocumentId")
+                        .HasDatabaseName("ix_price_setting_lines_tenant_id_document_id");
+
+                    b.HasIndex("TenantId", "ProductId")
+                        .HasDatabaseName("ix_price_setting_lines_tenant_id_product_id");
+
+                    b.ToTable("price_setting_lines", "catalog");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingList", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_setting_lists");
+
+                    b.HasIndex("DocumentId", "PriceListId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_setting_lists_document_list");
+
+                    b.HasIndex("TenantId", "DocumentId")
+                        .HasDatabaseName("ix_price_setting_lists_tenant_id_document_id");
+
+                    b.HasIndex("TenantId", "PriceListId")
+                        .HasDatabaseName("ix_price_setting_lists_tenant_id_price_list_id");
+
+                    b.ToTable("price_setting_lists", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_setting_lists_position", "position BETWEEN 1 AND 20");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllowPastDates")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_past_dates");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_settings");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_settings_tenant");
+
+                    b.ToTable("price_settings", "catalog");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.Product", b =>
@@ -209,6 +485,9 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_products");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_products_tenant_id_id");
 
                     b.HasIndex("TenantId", "Code")
                         .IsUnique()
@@ -380,6 +659,70 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_price_list_items_products_product_id");
+
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceSettingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SourceDocumentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_list_items_price_setting_documents_source");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingCell", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceSettingLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "LineId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_setting_cells_price_setting_lines_tenant_id_line_id");
+
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceList", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PriceListId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_setting_cells_price_lists_tenant_id_price_list_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingLine", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceSettingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DocumentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_setting_lines_price_setting_documents_tenant_id_docum");
+
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_setting_lines_products_tenant_id_product_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceSettingList", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceSettingDocument", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DocumentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_setting_lists_price_setting_documents_tenant_id_docum");
+
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceList", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PriceListId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_setting_lists_price_lists_tenant_id_price_list_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.Product", b =>

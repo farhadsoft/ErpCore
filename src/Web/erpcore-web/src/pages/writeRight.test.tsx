@@ -160,8 +160,8 @@ describe('the product card and catalog.write', () => {
     expect(await screen.findByRole('toolbar')).toBeTruthy()
   })
 
-  it('can be edited with it', async () => {
-    session.permissions = ['catalog.write']
+  it('can be edited with it, and offers Add price with catalog.prices.post too', async () => {
+    session.permissions = ['catalog.write', 'catalog.prices.post']
     stub()
     await card()
 
@@ -169,6 +169,21 @@ describe('the product card and catalog.write', () => {
     expect(named('journal.action.copy')).not.toBeNull()
     expect(screen.getByRole('button', { name: new RegExp(say('product.saveClose')) })).toBeTruthy()
     expect(screen.getByRole('button', { name: new RegExp(say('product.price.add')) })).toBeTruthy()
+  })
+
+  it('edits the card with catalog.write alone but offers no Add price and no key for it', async () => {
+    session.permissions = ['catalog.write']
+    const writes = stub()
+    await card()
+
+    expect(screen.getByRole('textbox', { name: 'Ad' }).matches(':disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: new RegExp(say('product.saveClose')) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: new RegExp(say('product.price.add')) })).toBeNull()
+
+    press('Insert')
+    await Promise.resolve()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(writes).toEqual([])
   })
 })
 

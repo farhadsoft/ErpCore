@@ -27,6 +27,7 @@ The Azerbaijani chart is a simplified placeholder, marked "draft – needs accou
 | `grni` (goods received, not invoiced) | 531 | Malsatan və podratçılara qısamüddətli kreditor borcları | Short-term payables to suppliers and contractors |
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
+| `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (Azerbaijani chart `templates/charts-of-accounts/az.json`) |
 
 A company can point a role at another account (`PUT /api/ledger/roles/{role}`, permission `ledger.manage`). Entries already written do not change.
 
@@ -73,7 +74,7 @@ A payment is recorded against one posted sales invoice and cannot exceed what is
 
 ## Manual stock receipt and goods issue
 
-These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: the day you press **Post**, by your company's time zone. You cannot choose it. Description: `Mal mədaxili` or `Mal məxarici` in Azerbaijan, `Stock receipt` or `Stock issue` elsewhere; one entry per line.
+These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: an issue takes the day you press **Post**, by your company's time zone, and you cannot choose it. A receipt takes the **Date** on its form: today unless you pick an earlier day ([limits](stock-documents.md#date-of-a-goods-receipt)). Description: `Mal mədaxili` or `Mal məxarici` in Azerbaijan, `Stock receipt` or `Stock issue` elsewhere; one entry per line.
 
 | Document | Debit | Credit | Amount |
 |---|---|---|---|
@@ -100,10 +101,15 @@ The stock movements made by a sales invoice or credit note write no entry of the
 - A company that already had a chart of accounts does not get the two new accounts. Until an administrator adds them and sets the two roles, each count line is listed under **Reports > Posting failures** ([the steps](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). The same list shows a count that was refused for another reason.
 - A count posted after the update that stays in the "not in the journal" figure, with nothing in that list, is for the administrator: the server log has the cause.
 
+## Opening stock
+
+Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` date: debit 205 (Ukraine: 281), credit 000. The amount of a line is quantity × unit cost. Account 000 is added to an existing chart at the first opening stock. Only AZ and UA companies can post it. Source: `PostingRules.cs`, `ledger.opening_not_reversible`.
+
 ## Reversal
 
 - API only: `POST /api/ledger/entries/{id}/reverse` with `{ "date": "yyyy-MM-dd" }`, permission `ledger.manage`.
 - It writes a new entry on **the date you give**, with the same accounts and amounts and debit and credit swapped. Description: `Storno: {old text}` in Azerbaijan, `Reversal: {old text}` elsewhere (at most 200 characters). When the old text was only an internal id (an older payment entry, or an older reversal), the text is just `Storno` / `Reversal`. The original entry stays.
+- An opening stock entry cannot be reversed by hand (`409 ledger.opening_not_reversible`). Cancel the opening stock document instead.
 - One entry is reversed once. A second try is refused. The reversal is an entry of its own and can itself be reversed.
 - The server does not check the date against the original entry.
 - **Only the journal changes.** The invoice or credit note stays posted, the payment stays recorded, stock does not move, and the amount the invoice owes does not change.
@@ -115,8 +121,7 @@ The stock movements made by a sales invoice or credit note write no entry of the
 - **Sales orders** and unposted drafts.
 - **Purchases:** purchase documents, supplier orders, supplier returns, supplier payments and input VAT are not built.
 - **Cash and bank documents** are not built, so the menu has no **Cash and bank** section yet. Customer payments are recorded from the invoice.
-- **Manual journal entries** and **opening balances:** there is no screen or API to enter them.
-- **Period closing:** not built.
+- **Manual journal entries** and **opening balances of accounts:** there is no screen or API to enter them. Opening stock (goods) has its own document: [opening stock](opening-stock.md).
 
 ## Where to check
 

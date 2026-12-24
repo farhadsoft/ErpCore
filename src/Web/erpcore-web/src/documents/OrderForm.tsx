@@ -25,6 +25,9 @@ import { FIELD_LABELS } from './fieldLabels'
 import { useAsked } from './useAsked'
 import { InvoiceFromOrderDialog } from './InvoiceFromOrderDialog'
 import { missingInOrder, orderDraft, orderInput } from './orderDraft'
+import { priceListOf, withPriceList } from './priceList'
+import { PriceListField } from './PriceListField'
+import { usePriceList } from './usePriceList'
 import { useCompanyToday } from '../today'
 import { ReferenceSelect } from './ReferenceSelect'
 import { refusedAt, refusedLine, type Refused } from './refusedAt'
@@ -101,7 +104,11 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     if (initial || !today) return
     setDraft((current) => ({ ...current, issueDate: current.issueDate || today }))
     const blank = JSON.stringify(orderInput(orderDraft(null)))
-    setSaved((current) => (current === blank ? JSON.stringify(orderInput(orderDraft(null, today))) : current))
+    setSaved((current) =>
+      withPriceList(current, '') === blank
+        ? withPriceList(JSON.stringify(orderInput(orderDraft(null, today))), priceListOf(current))
+        : current,
+    )
   })
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmMark, setConfirmMark] = useState(false)
@@ -126,6 +133,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const readOnly = order?.status === 'invoiced'
   const changed = JSON.stringify(orderInput(draft)) !== saved
   useUnsavedChanges(changed && !readOnly)
+  const prices = usePriceList({
+    draft,
+    setDraft,
+    setSaved,
+    editable: !readOnly,
+    isNew: initial === null && order === null,
+    savedName: order?.priceListName,
+  })
 
   // A line picked here or an older answer may carry no product name, so it is looked up.
   const names = useRecordNames(
@@ -176,6 +191,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     setOrder(next)
     setDraft(fresh)
     setSaved(JSON.stringify(orderInput(fresh)))
+    prices.settled()
   }
 
   /** Marks the stored order for deletion or takes the mark off, then shows what the server now holds. */
@@ -342,7 +358,10 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
               value={draft.issueDate}
               disabled={readOnly}
               aria-invalid={refused?.field === 'date' || undefined}
-              onChange={(event) => edit({ issueDate: event.target.value })} />
+              onChange={(event) => {
+                prices.dateChanged()
+                edit({ issueDate: event.target.value })
+              }} />
           </label>
           <label>
             {intl.formatMessage(message('form.field.customer'))}
@@ -377,6 +396,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
               }}
             />
           </label>
+          <PriceListField prices={prices} />
           {currency && (
             <label>
               {intl.formatMessage(message('form.field.currency'))}
@@ -400,6 +420,8 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           refused={refused}
           trimmed
           onChange={(next) => edit({ lines: next })}
+          onProduct={prices.productChosen}
+          priceHint={prices.hint}
         />
       </fieldset>
 

@@ -4,7 +4,7 @@
 
 Reset a forgotten password and resend the confirmation email if it never arrived. The screenshots were taken on `owner@az-demo.example.com`, the owner of the company "Az Demo Trading MMC".
 
-**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots show the Azerbaijani pages.
+**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. The e-mails of sign-up confirmation, resent confirmation, password reset and "account already exists" are in Azerbaijani when you used the Azerbaijani page, and in English otherwise; invitations and invoice PDFs are not changed by this. The Azerbaijani mail text has no native read. This page quotes the English texts. The screenshots show the Azerbaijani pages.
 
 ## Prerequisites
 

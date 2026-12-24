@@ -17,12 +17,12 @@ internal static class CatalogProblems
         var status = error.Code switch
         {
             "catalog.not_found" or "catalog.price_not_found" or "catalog.vat_rate_unknown"
-                or "catalog.group_not_found" => StatusCodes.Status404NotFound,
+                or "catalog.group_not_found" or "catalog.price_setting.not_found" => StatusCodes.Status404NotFound,
             "catalog.barcode_taken" or "catalog.code_taken"
                 or "catalog.vat_default_in_use" or "catalog.vat_last_rate" or "catalog.vat_rate_conflict"
                 or "catalog.write_contended" or "catalog.group_not_empty" or "catalog.group_stale"
-                or "numbering.format_stale" or "catalog.code_series_exhausted" => StatusCodes.Status409Conflict,
-            "catalog.vat_default_must_be_enabled" or "catalog.group_cycle" or "catalog.group_too_deep"
+                or "catalog.price_setting.not_draft" or "numbering.format_stale" or "catalog.code_series_exhausted" => StatusCodes.Status409Conflict,
+            "catalog.vat_default_must_be_enabled" or "catalog.price_setting.invalid" or "catalog.price_date_past" or "catalog.group_cycle" or "catalog.group_too_deep"
                 or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid" or "numbering.code_series_disabled"
                 => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest,

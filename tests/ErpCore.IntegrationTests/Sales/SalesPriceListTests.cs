@@ -382,8 +382,12 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
     private async Task<Guid> CreateListAsync(string name, SalesHarness? company = null) =>
         Id(await ReadAsync(await (company ?? _sales).PostJsonAsync("/api/catalog/price-lists", new { name, isDefault = false })));
 
-    private async Task SetPriceAsync(Guid list, Guid product, string unitPrice, string validFrom, SalesHarness? company = null) =>
+    private async Task SetPriceAsync(Guid list, Guid product, string unitPrice, string validFrom, SalesHarness? company = null)
+    {
+        // Fixed past dates; the date rule (GH #775) is tested in PriceSettingTests.
+        await (company ?? _sales).PutJsonAsync("/api/catalog/price-settings", new { allowPastDates = true });
         await ReadAsync(await (company ?? _sales).PutJsonAsync($"/api/catalog/price-lists/{list}/items", new { productId = product, unitPrice, validFrom }));
+    }
 
     private Task<HttpResponseMessage> LookUpAsync(Guid list, string on, params Guid[] products) =>
         _sales.Client.GetAsync(

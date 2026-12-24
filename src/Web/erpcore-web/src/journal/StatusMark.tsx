@@ -2,13 +2,14 @@ import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 
 /** What a row of a journal with states is. `invoiced` is an order an invoice was made from. */
-export type RowState = 'posted' | 'invoiced' | 'draft' | 'marked'
+export type RowState = 'posted' | 'invoiced' | 'draft' | 'marked' | 'cancelled'
 
 const LABELS: Record<RowState, MessageKey> = {
   posted: 'sales.status.posted',
   invoiced: 'journal.status.invoiced',
   draft: 'sales.status.draft',
   marked: 'journal.state.marked',
+  cancelled: 'journal.status.cancelled',
 }
 
 /** A shape for each state, so a state is never told by colour alone. */
@@ -20,6 +21,12 @@ export function StateIcon({ state }: { state: RowState }) {
         <>
           <circle cx="7" cy="7" r="6.5" />
           <path className="state-sign" d="M4 7.2l2.1 2.1L10 5.2" />
+        </>
+      )}
+      {state === 'cancelled' && (
+        <>
+          <circle className="state-ring" cx="7" cy="7" r="5.75" />
+          <path className="state-bar" d="M4.2 7h5.6" />
         </>
       )}
       {state === 'marked' && (

@@ -34,7 +34,8 @@ internal sealed record VatSummaryModel(decimal VatPercent, VatCategory Category,
 
 /// <summary>
 /// Everything the PDF prints, taken from the invoice snapshot: the document reproduces itself even after the customer or the
-/// company profile changes. The renderer parses no JSON and reads no database.
+/// company profile changes. The renderer parses no JSON and reads no database. <see cref="IsVatPayer"/> is the status stored on the
+/// document, never today's: false prints no VAT at all (GH #89).
 /// </summary>
 internal sealed record InvoiceDocumentModel(
     InvoiceLabels Labels,
@@ -55,6 +56,7 @@ internal sealed record InvoiceDocumentModel(
     decimal Gross,
     decimal ExemptNet,
     string? ExemptionBasis,
+    bool IsVatPayer,
     bool IsDraft = false);
 
 /// <summary>
@@ -83,6 +85,12 @@ internal static class InvoicePdfRenderer
 
     /// <summary>The same for a price-change credit note: old price, new price and difference stand for the unit price.</summary>
     internal static IReadOnlyList<double> PriceChangeWidths { get; } = [0.9, 1.55, 1.25, 1.8, 1.8, 1.7, 1.4, 1.9, 1.7, 2.0, 2.0];
+
+    /// <summary>A non-payer's invoice: No., quantity, unit, unit price, discount, amount. No column names VAT, net or gross.</summary>
+    internal static IReadOnlyList<double> NonPayerInvoiceWidths { get; } = [0.9, 2.4, 2.4, 4.2, 3.0, 5.1];
+
+    /// <summary>The same for a non-payer's price-change credit note, with old price, new price and difference.</summary>
+    internal static IReadOnlyList<double> NonPayerPriceChangeWidths { get; } = [0.9, 2.0, 1.8, 2.6, 2.6, 2.6, 2.2, 3.3];
 
     /// <summary>
     /// What a stored document records: the layout number and the language it was printed in, which matters because the company's
@@ -270,8 +278,9 @@ internal static class InvoicePdfRenderer
         table.AddColumn(Unit.FromCentimeter(0.4));
         table.AddColumn(Unit.FromCentimeter(8.8));
         var row = table.AddRow();
-        Party(row.Cells[0], model.Labels.Seller, model.Labels.TaxId, model.Seller);
-        Party(row.Cells[2], model.Labels.Buyer, model.Labels.TaxId, model.Buyer);
+        var taxId = model.IsVatPayer ? model.Labels.TaxId : model.Labels.NonPayerTaxId;
+        Party(row.Cells[0], model.Labels.Seller, taxId, model.Seller);
+        Party(row.Cells[2], model.Labels.Buyer, taxId, model.Buyer);
 
         // The space above the lines belongs to this table: heading rows repeat on a new page only as a table's first rows.
         Spacer(table, 0.4);
@@ -327,25 +336,40 @@ internal static class InvoicePdfRenderer
         }
         else
         {
-            columns.Add(new(labels.UnitPrice, line => Amount(line.UnitPrice), Money: true));
+            columns.Add(new(model.IsVatPayer ? labels.UnitPrice : labels.NonPayerUnitPrice, line => Amount(line.UnitPrice), Money: true));
         }
 
         columns.Add(new(labels.Discount, line => line.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture)));
-        columns.Add(new(labels.Net, line => Amount(line.Net), Money: true));
-        columns.Add(new(labels.VatRate, line => line.Category switch
+        if (model.IsVatPayer)
         {
-            VatCategory.Exempt => labels.ExemptRate,
-            VatCategory.NotSubject => labels.NotSubjectRate,
-            _ => Percent(line.VatPercent),
-        }));
-        columns.Add(new(labels.VatAmount, line => Amount(line.Vat), Money: true));
-        columns.Add(new(labels.Gross, line => Amount(line.Gross), Money: true));
+            columns.Add(new(labels.Net, line => Amount(line.Net), Money: true));
+            columns.Add(new(labels.VatRate, line => line.Category switch
+            {
+                VatCategory.Exempt => labels.ExemptRate,
+                VatCategory.NotSubject => labels.NotSubjectRate,
+                _ => Percent(line.VatPercent),
+            }));
+            columns.Add(new(labels.VatAmount, line => Amount(line.Vat), Money: true));
+            columns.Add(new(labels.Gross, line => Amount(line.Gross), Money: true));
+        }
+        else
+        {
+            columns.Add(new(labels.NonPayerAmount, line => Amount(line.Gross), Money: true));
+        }
+
+        var widths = (model.IsVatPayer, priceChange) switch
+        {
+            (true, false) => InvoiceWidths,
+            (true, true) => PriceChangeWidths,
+            (false, false) => NonPayerInvoiceWidths,
+            (false, true) => NonPayerPriceChangeWidths,
+        };
 
         var table = section.AddTable();
         table.Rows.LeftIndent = 0;
         table.Format.Font.Size = 8;
         table.Format.SpaceBefore = 0;
-        foreach (var width in priceChange ? PriceChangeWidths : InvoiceWidths)
+        foreach (var width in widths)
         {
             table.AddColumn(Unit.FromCentimeter(width));
         }
@@ -419,6 +443,38 @@ internal static class InvoicePdfRenderer
 
     private static void SummaryTables(Section section, InvoiceDocumentModel model)
     {
+        if (model.IsVatPayer)
+        {
+            RateTable(section, model);
+        }
+
+        var labels = model.Labels;
+        var totals = section.AddTable();
+        totals.Rows.LeftIndent = Unit.FromCentimeter(4.2);
+        totals.AddColumn(Unit.FromCentimeter(7.8));
+        totals.AddColumn(Unit.FromCentimeter(6.0));
+
+        if (model.IsVatPayer)
+        {
+            Total(totals, labels.TotalNet, $"{Amount(model.Net)} {model.Currency}").KeepWith = 2;
+            Total(totals, labels.TotalVat, $"{Amount(model.Vat)} {model.Currency}");
+        }
+        else
+        {
+            Spacer(totals, 0.4);
+        }
+
+        var gross = Total(totals, labels.TotalGross, $"{Amount(model.Gross)} {model.Currency}");
+        gross.Format.Font.Size = 11;
+        gross.Format.Font.Bold = true;
+        gross.Shading.Color = Tint;
+        gross.Borders.Top.Width = 1.25;
+        gross.Borders.Bottom.Width = 1.25;
+    }
+
+    /// <summary>Net and VAT per rate; a non-payer's document has none.</summary>
+    private static void RateTable(Section section, InvoiceDocumentModel model)
+    {
         var labels = model.Labels;
         var table = section.AddTable();
         table.Format.Font.Size = 8;
@@ -452,26 +508,12 @@ internal static class InvoicePdfRenderer
             Right(row.Cells[1], Amount(rate.Net));
             Right(row.Cells[2], Amount(rate.Vat));
         }
-
-        var totals = section.AddTable();
-        totals.Rows.LeftIndent = Unit.FromCentimeter(4.2);
-        totals.AddColumn(Unit.FromCentimeter(7.8));
-        totals.AddColumn(Unit.FromCentimeter(6.0));
-
-        Total(totals, labels.TotalNet, $"{Amount(model.Net)} {model.Currency}").KeepWith = 2;
-        Total(totals, labels.TotalVat, $"{Amount(model.Vat)} {model.Currency}");
-        var gross = Total(totals, labels.TotalGross, $"{Amount(model.Gross)} {model.Currency}");
-        gross.Format.Font.Size = 11;
-        gross.Format.Font.Bold = true;
-        gross.Shading.Color = Tint;
-        gross.Borders.Top.Width = 1.25;
-        gross.Borders.Bottom.Width = 1.25;
     }
 
-    /// <summary>Q14: the exempt-sales total and the stated basis, only when the document has exempt lines.</summary>
+    /// <summary>Q14: the exempt-sales total and the stated basis, only when a VAT payer's document has exempt lines.</summary>
     private static void Exemption(Section section, InvoiceDocumentModel model)
     {
-        if (model.ExemptNet <= 0m)
+        if (!model.IsVatPayer || model.ExemptNet <= 0m)
         {
             return;
         }

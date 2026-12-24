@@ -63,6 +63,8 @@ internal sealed class SalesHarness : IAsyncDisposable
         string? taxId = "1111111111") =>
         new(handler, ownsHandler: false, prefix, country, currency, taxId);
 
+    private string _admin = string.Empty;
+
     public BffHarness Handler => _handler;
 
     public TenantId Tenant { get; private set; }
@@ -98,7 +100,11 @@ internal sealed class SalesHarness : IAsyncDisposable
         Tenant = await _handler.SignUpAsync(admin, "Acme", country: _country, currency: _currency, taxId: _taxId);
         await _handler.ConfirmAsync(admin);
         await BffHarness.LoginAsync(Client, admin);
+        _admin = admin;
     }
+
+    /// <summary>Signs the administrator in again, for a test that moved the clock past the session's expiry.</summary>
+    public Task SignInAgainAsync() => BffHarness.LoginAsync(Client, _admin);
 
     public async ValueTask DisposeAsync()
     {

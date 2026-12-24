@@ -251,6 +251,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
       unitCost: '3.2500',
       totalCost: { amount: '-6.50', currency: 'AZN' },
       occurredAt: '2026-12-06T09:30:00Z',
+      documentDate: '2026-12-02',
     }
     const api = stubApi((url) =>
       url.pathname === '/api/inventory/warehouses'
@@ -261,9 +262,12 @@ describe('journals on existing APIs (ERPCO-247)', () => {
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
     const row = cells(bodyRows()[0])
-    expect(row.slice(1, 4)).toEqual([az['journal.movement.countAdjustment'], 'Kağız A4 A4-80', 'Əsas anbar'])
+    // The document's date, then when it was posted.
+    expect(row[0]).toBe('02.12.2026')
+    expect(row[1]).toContain('06.12.2026')
+    expect(row.slice(2, 5)).toEqual([az['journal.movement.countAdjustment'], 'Kağız A4 A4-80', 'Əsas anbar'])
     // The quantity loses its empty zeros and takes its unit; the unit cost keeps its four decimals (GH #967).
-    expect(row.slice(4).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['−2 Ədəd', '3,2500', '−6,50 ₼'])
+    expect(row.slice(5).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['−2 Ədəd', '3,2500', '−6,50 ₼'])
     expect(screen.queryByRole('button', { name: az['journal.action.create'] })).toBeNull()
 
     fireEvent.change(screen.getByLabelText(az['journal.column.warehouse']), { target: { value: 'w-1' } })
@@ -281,6 +285,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
       productId: 'p-1',
       quantity: '2',
       occurredAt: '2026-12-06T09:30:00Z',
+      documentDate: '2026-12-06',
     }
     stubApi((url) =>
       url.pathname === '/api/inventory/warehouses' ? json([]) : json({ items: [movement], nextCursor: null }),
@@ -288,7 +293,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     show(<MovementsJournal />)
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
-    expect(cells(bodyRows()[0]).slice(4).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['2 Ədəd'])
+    expect(cells(bodyRows()[0]).slice(5).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['2 Ədəd'])
     expect(screen.queryByText(az['journal.column.unitCost'])).toBeNull()
     expect(screen.queryByText(az['journal.column.totalCost'])).toBeNull()
   })

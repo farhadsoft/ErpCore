@@ -134,10 +134,17 @@ export async function saveInventorySettings(settings: InventorySettings): Promis
   return (await response.json()) as InventorySettings
 }
 
-export function getCalendar(signal?: AbortSignal): Promise<{ timeZone: string; today: string }> {
-  return getJson<{ timeZone: string; today: string }>('/api/identity/company/calendar', signal)
+export function getCalendar(
+  signal?: AbortSignal,
+): Promise<{ timeZone: string; today: string; closedUntil?: string | null }> {
+  return getJson<{ timeZone: string; today: string; closedUntil?: string | null }>('/api/identity/company/calendar', signal)
 }
 
 export async function saveTimeZone(timeZone: string): Promise<void> {
   await put('/api/identity/company/time-zone', { timeZone })
+}
+
+/** The last closed day; null reopens every period. */
+export async function saveClosedUntil(closedUntil: string | null): Promise<void> {
+  await put('/api/identity/company/closed-until', { closedUntil })
 }

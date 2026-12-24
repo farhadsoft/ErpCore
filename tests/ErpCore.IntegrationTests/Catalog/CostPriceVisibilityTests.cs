@@ -15,7 +15,7 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
 {
     private const string Price = "7.1234";
 
-    private static readonly string[] Reader = ["catalog.read", "catalog.write", "reporting.export", "audit.entries.read"];
+    private static readonly string[] Reader = ["catalog.read", "catalog.write", "catalog.prices.post", "reporting.export", "audit.entries.read"];
 
     private SharedHost.Company _company = null!;
 
@@ -108,7 +108,8 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
 
         var refused = await BffHarness.PostJsonAsync(accountant, "/api/catalog/price-lists", new { name = "Aksiya", isDefault = false });
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await SetPriceAsync(accountant, "9")).StatusCode);
+        // Setting a price needs catalog.prices.post (GH #775), which only the admin holds by default.
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetPriceAsync(accountant, "9")).StatusCode);
 
         var created = await BffHarness.PostJsonAsync(_company.Browser, "/api/catalog/price-lists", new { name = "Aksiya", isDefault = false });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -116,8 +117,12 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
 
     private string PricePath => $"/api/catalog/price-lists/{_cost}/price?productId={_product}&on=2026-06-01";
 
-    private Task<HttpResponseMessage> SetPriceAsync(HttpClient browser, string unitPrice) =>
-        BffHarness.PutJsonAsync(browser, $"/api/catalog/price-lists/{_cost}/items", new { productId = _product, unitPrice, validFrom = "2026-01-01" });
+    private async Task<HttpResponseMessage> SetPriceAsync(HttpClient browser, string unitPrice)
+    {
+        // A caller without catalog.settings.manage cannot switch the date rule; its own refusal is what the test then reads.
+        await BffHarness.PutJsonAsync(browser, "/api/catalog/price-settings", new { allowPastDates = true });
+        return await BffHarness.PutJsonAsync(browser, $"/api/catalog/price-lists/{_cost}/items", new { productId = _product, unitPrice, validFrom = "2026-01-01" });
+    }
 
     private static async Task<List<string?>> NamesAsync(HttpClient browser) =>
         [.. (await ReadAsync(browser, "/api/catalog/price-lists")).EnumerateArray().Select(list => list.GetProperty("name").GetString())];

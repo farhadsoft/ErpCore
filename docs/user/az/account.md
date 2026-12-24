@@ -4,7 +4,7 @@
 
 Şifrəni unutmusunuzsa bərpa etmək, təsdiq məktubu gəlməyibsə yenidən göndərmək. Şəkillər "Az Demo Trading MMC" şirkətinin sahibi `owner@az-demo.example.com` üzərində çəkilib.
 
-**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
+**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Qeydiyyatı təsdiqləmə, təsdiqin təkrar göndərilməsi, şifrənin sıfırlanması və "hesab artıq var" məktubları Azərbaycan səhifəsindən istifadə etmisinizsə Azərbaycan dilində, əks halda ingilis dilində gəlir; dəvətlər və qaimə PDF-ləri bundan dəyişmir. Azərbaycan məktub mətnini ana dilində oxuyan yoxlamayıb. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 ## İlkin şərtlər
 

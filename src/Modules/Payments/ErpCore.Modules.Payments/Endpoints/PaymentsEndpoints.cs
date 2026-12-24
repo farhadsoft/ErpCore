@@ -111,6 +111,6 @@ internal static class PaymentsProblems
         return Results.Problem(
             title: error.Message,
             statusCode: status,
-            extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+            extensions: new Dictionary<string, object?>(error.Extensions ?? new Dictionary<string, object?>()) { ["code"] = error.Code });
     }
 }

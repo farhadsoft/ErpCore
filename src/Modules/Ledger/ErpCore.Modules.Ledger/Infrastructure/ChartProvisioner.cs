@@ -17,6 +17,13 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 /// </summary>
 internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant)
 {
+    public const string InventoryRole = "inventory";
+
+    public const string OpeningBalanceRole = "opening_balance";
+
+    /// <summary>The code the templates give the opening balances account; it is our code, not one of a ministry's chart.</summary>
+    public const string OpeningBalanceCode = "000";
+
     /// <summary>Tenant country → embedded template file.</summary>
     private static readonly Dictionary<string, string> Templates = new(StringComparer.Ordinal)
     {
@@ -35,8 +42,14 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
         ["AZ"] = "az",
     };
 
-    /// <summary>The chart as the rules see it: role → code, and the codes that are active accounts.</summary>
-    public async Task<Result<Chart>> LoadAsync(string countryCode, CancellationToken cancellationToken)
+    /// <summary>
+    /// The chart as the rules see it: role → code, and the codes that are active accounts. A company that already has an entry gets each
+    /// of <paramref name="requiredRoles"/> it has not mapped, with the template's account, if that account's code is still free.
+    /// </summary>
+    public async Task<Result<Chart>> LoadAsync(
+        string countryCode,
+        IReadOnlyList<string> requiredRoles,
+        CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -53,6 +66,10 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
             {
                 return Result.Failure<Chart>(failure.Error!);
             }
+        }
+        else
+        {
+            await TopUpAsync(tenantId, countryCode, requiredRoles, cancellationToken);
         }
 
         await NameOnceAsync(countryCode, cancellationToken);
@@ -71,10 +88,79 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
     }
 
     /// <summary>
-    /// Adds the template accounts whose code the company has not got, and the template roles it has not mapped. A role is mapped only
-    /// to an account that clearly is the template's: one this merge added, or one with the template's type and one of its names.
+    /// What a later template version added to a chart already imported. It only adds: a role the company mapped keeps its account, and
+    /// an account that already has the template's code is the company's own, so nothing is mapped to it and the posting reports the
+    /// role as unmapped. The caller holds the company's advisory lock.
+    /// </summary>
+    private async Task TopUpAsync(
+        TenantId tenantId,
+        string countryCode,
+        IReadOnlyList<string> requiredRoles,
+        CancellationToken cancellationToken)
+    {
+        if (requiredRoles.Count == 0 || !Templates.TryGetValue(countryCode, out var file))
+        {
+            return;
+        }
+
+        var mapped = await db.AccountRoles.AsNoTracking()
+            .Where(role => requiredRoles.Contains(role.Role))
+            .Select(role => role.Role)
+            .ToListAsync(cancellationToken);
+        var missing = requiredRoles.Except(mapped, StringComparer.Ordinal).ToList();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        var template = Template.Read(file, Language(countryCode));
+        foreach (var role in missing)
+        {
+            if (!template.Roles.TryGetValue(role, out var code)
+                || await db.Accounts.AnyAsync(account => account.Code == code, cancellationToken))
+            {
+                continue;
+            }
+
+            var added = template.Accounts.Single(account => account.Code == code);
+            db.Accounts.Add(Account.Create(tenantId, added.Code, added.Name, added.Type, added.Parent, isActive: true));
+            db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Adds what <see cref="PlanMergeAsync"/> finds missing. The caller holds the company's advisory lock.
     /// </summary>
     private async Task<Result> MergeAsync(TenantId tenantId, string countryCode, CancellationToken cancellationToken)
+    {
+        var plan = await PlanMergeAsync(countryCode, cancellationToken);
+        if (plan.IsFailure)
+        {
+            return Result.Failure(plan.Error!);
+        }
+
+        foreach (var account in plan.Value.Accounts)
+        {
+            db.Accounts.Add(Account.Create(tenantId, account.Code, account.Name, account.Type, account.Parent, isActive: true));
+        }
+
+        foreach (var (role, code) in plan.Value.Roles)
+        {
+            db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The template accounts whose code the company has not got, and the template roles it has not mapped. Writes nothing. A role is
+    /// mapped only to an account that clearly is the template's: one the merge adds, or one with the template's type and one of its
+    /// names.
+    /// </summary>
+    public async Task<Result<ChartAdditions>> PlanMergeAsync(string countryCode, CancellationToken cancellationToken)
     {
         var existing = await db.Accounts.AsNoTracking()
             .Select(account => new { account.Code, account.Name, account.Type })
@@ -83,8 +169,8 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
         {
             // A chart the company made by hand is used as it is; without one there is nothing to post to.
             return existing.Count > 0
-                ? Result.Success()
-                : Result.Failure(new Error(
+                ? Result.Success(new ChartAdditions([], []))
+                : Result.Failure<ChartAdditions>(new Error(
                     "ledger.no_chart_template",
                     $"No chart-of-accounts template exists for the country '{countryCode}'."));
         }
@@ -94,21 +180,18 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
             .ToListAsync(cancellationToken);
 
         var template = Template.Read(file, Language(countryCode));
-        var added = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var account in template.Accounts.Where(account => !existing.ContainsKey(account.Code)))
-        {
-            db.Accounts.Add(Account.Create(tenantId, account.Code, account.Name, account.Type, account.Parent, isActive: true));
-            added.Add(account.Code);
-        }
+        var added = template.Accounts.Where(account => !existing.ContainsKey(account.Code)).ToList();
+        var addedCodes = added.Select(account => account.Code).ToHashSet(StringComparer.Ordinal);
 
         var clearlyTheTemplates = template.Accounts
-            .Where(account => added.Contains(account.Code)
+            .Where(account => addedCodes.Contains(account.Code)
                 || (existing.TryGetValue(account.Code, out var own)
                     && string.Equals(own.Type, account.Type, StringComparison.Ordinal)
                     && account.Names.Contains(own.Name, StringComparer.Ordinal)))
             .Select(account => account.Code)
             .ToHashSet(StringComparer.Ordinal);
 
+        var roles = new List<(string Role, string Code)>();
         foreach (var (role, code) in template.Roles)
         {
             // A rate role ("vat_output.19") wins over its general role, so it would silently undo a company's own general mapping.
@@ -120,11 +203,10 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
                 continue;
             }
 
-            db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
+            roles.Add((role, code));
         }
 
-        await db.SaveChangesAsync(cancellationToken);
-        return Result.Success();
+        return Result.Success(new ChartAdditions(added, roles));
     }
 
     /// <summary>
@@ -192,5 +274,7 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
     /// <summary>
     /// <c>Name</c> is what the account is created with, in the company's language; <c>Names</c> are all the template knows it by.
     /// </summary>
-    private sealed record TemplateAccount(string Code, string Name, string English, IReadOnlyList<string> Names, string Type, string? Parent);
+    public sealed record TemplateAccount(string Code, string Name, string English, IReadOnlyList<string> Names, string Type, string? Parent);
+
+    public sealed record ChartAdditions(IReadOnlyList<TemplateAccount> Accounts, IReadOnlyList<(string Role, string Code)> Roles);
 }

@@ -2,7 +2,8 @@ namespace ErpCore.Modules.Sales.Infrastructure.Pdf;
 
 /// <summary>
 /// Every fixed word the invoice PDF prints, one set per language. The language follows the seller's country, never the reader's
-/// browser. The words are working words until an accountant or a native reader has checked them (GH #839).
+/// browser. The words are working words until an accountant or a native reader has checked them (GH #839). The three
+/// <c>NonPayer</c> words stand on a non-payer's document in place of words that name VAT, net or gross (GH #89).
 /// </summary>
 internal sealed record InvoiceLabels(
     string Language,
@@ -43,6 +44,9 @@ internal sealed record InvoiceLabels(
     string DraftPending,
     string DraftFooter,
     string UnitWords,
+    string NonPayerUnitPrice,
+    string NonPayerAmount,
+    string NonPayerTaxId,
     bool AlwaysPrintSaleDate = false)
 {
     /// <summary>The unit codes a product can carry, in the order of every language's <see cref="UnitWords"/>.</summary>
@@ -64,7 +68,8 @@ internal sealed record InvoiceLabels(
         "exempt", "Exempt", "not subject", "Not subject to VAT", "Net total", "VAT", "Total",
         "Exempt sales", "Exemption basis",
         "DRAFT", "assigned on posting", "Preview: not an accounting document.",
-        "pcs|kg|g|l|m|m²|h|day|set|km");
+        "pcs|kg|g|l|m|m²|h|day|set|km",
+        "Unit price", "Amount", "Tax ID");
 
     public static InvoiceLabels Azerbaijani { get; } = new(
         "az", "Hesab-faktura", "Malın qaytarılması üzrə hesab", "Hesab-fakturaya dəqiqləşdirmə",
@@ -76,7 +81,8 @@ internal sealed record InvoiceLabels(
         "azad", "ƏDV-dən azad olunan", "cəlb olunmur", "ƏDV-yə cəlb olunmayan", "ƏDV-siz cəmi", "ƏDV", "Yekun məbləğ",
         "ƏDV-dən azad olunan", "ƏDV-dən azad olmanın əsası",
         "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.",
-        "ədəd|kq|q|l|m|m²|saat|gün|dəst|km");
+        "ədəd|kq|q|l|m|m²|saat|gün|dəst|km",
+        "Vahidinin satış qiyməti", "Yekun məbləğ", "VÖEN");
 
     public static InvoiceLabels Ukrainian { get; } = new(
         "uk", "Рахунок-фактура", "Коригувальний рахунок", "Коригувальний рахунок (зниження ціни)",
@@ -88,7 +94,8 @@ internal sealed record InvoiceLabels(
         "звільн.", "Звільнено від ПДВ", "не об’єкт", "Не є об’єктом оподаткування ПДВ", "Разом без ПДВ", "ПДВ", "Всього",
         "Звільнено від ПДВ", "Підстава звільнення",
         "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.",
-        "шт.|кг|г|л|м|м²|год|дн.|компл.|км");
+        "шт.|кг|г|л|м|м²|год|дн.|компл.|км",
+        "Ціна", "Сума", "Податковий номер");
 
     public static InvoiceLabels Polish { get; } = new(
         "pl", "Faktura", "Faktura korygująca", "Faktura korygująca (obniżka ceny)",
@@ -100,7 +107,8 @@ internal sealed record InvoiceLabels(
         "zw", "zw", "np", "np", "Razem netto", "Razem VAT", "Razem do zapłaty",
         "Sprzedaż zwolniona", "Podstawa zwolnienia",
         "WERSJA ROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.",
-        "szt.|kg|g|l|m|m²|godz.|dzień|kpl.|km");
+        "szt.|kg|g|l|m|m²|godz.|dzień|kpl.|km",
+        "Cena jedn.", "Wartość", "NIP");
 
     public static InvoiceLabels German { get; } = new(
         "de", "Rechnung", "Rechnungskorrektur", "Rechnungskorrektur (Preisminderung)",
@@ -113,6 +121,7 @@ internal sealed record InvoiceLabels(
         "Steuerbefreite Umsätze", "Grund der Steuerbefreiung",
         "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.",
         "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km",
+        "Einzelpreis", "Betrag", "Steuernummer",
         AlwaysPrintSaleDate: true);
 
     /// <summary>The words for a company in that country (ISO 3166 alpha-2). Any other country, or none, reads English.</summary>

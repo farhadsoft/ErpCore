@@ -39,7 +39,7 @@ internal sealed partial class LedgerPostingService(
         PostAsync(message, PostingRules.SalesCreditNote, message.CreditNoteId, PostingRules.For, cancellationToken);
 
     Task<Result> ILedgerPosting.PostAsync(StockMoved message, CancellationToken cancellationToken) =>
-        PostAsync(message, PostingRules.InventoryMovement, message.MovementId, PostingRules.For, cancellationToken);
+        PostAsync(message, PostingRules.SourceTypeOf(message.Kind), message.MovementId, PostingRules.For, cancellationToken);
 
     Task<Result> ILedgerPosting.PostAsync(PaymentRecorded message, CancellationToken cancellationToken) =>
         PostPaymentAsync(message, cancellationToken);
@@ -114,7 +114,11 @@ internal sealed partial class LedgerPostingService(
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            var chart = await charts.LoadAsync(profile.CountryCode, cancellationToken);
+            // A chart imported before opening stock existed gets its account here, inside the transaction of the entry that needs it.
+            IReadOnlyList<string> requiredRoles = message is StockMoved moved && PostingRules.IsOpening(moved.Kind)
+                ? [ChartProvisioner.OpeningBalanceRole]
+                : [];
+            var chart = await charts.LoadAsync(profile.CountryCode, requiredRoles, cancellationToken);
             if (chart.IsFailure)
             {
                 // The refusal is recorded in a transaction of its own, so this one has to be closed first.
@@ -122,7 +126,14 @@ internal sealed partial class LedgerPostingService(
                 return await RefuseAsync(message, tenantId, sourceType, sourceEventId, chart.Error!, cancellationToken);
             }
 
-            var posting = build(message, chart.Value, profile.BaseCurrency);
+            // A cancelled opening leaves the accounts it was booked to, so its lines come from the stored entry and not from the roles.
+            var posting = message is StockMoved { Kind: StockMovementKinds.OpeningCancel } cancelled
+                ? PostingRules.ForOpeningCancel(
+                    cancelled,
+                    await OpeningLinesAsync(cancelled.ReversesMovementId, cancellationToken),
+                    profile.BaseCurrency,
+                    chart.Value.Language)
+                : build(message, chart.Value, profile.BaseCurrency);
             if (posting.IsFailure)
             {
                 // The refusal is recorded in a transaction of its own, so this one has to be closed first.
@@ -169,6 +180,25 @@ internal sealed partial class LedgerPostingService(
                 return Result.Success();
             }
         }
+    }
+
+    /// <summary>The lines of the entry an opening movement was posted with; none while it is not posted.</summary>
+    private async Task<IReadOnlyList<JournalLine>> OpeningLinesAsync(Guid? movementId, CancellationToken cancellationToken)
+    {
+        var entry = await db.JournalEntries.AsNoTracking()
+            .FirstOrDefaultAsync(
+                entity => entity.SourceType == PostingRules.InventoryOpening && entity.SourceEventId == movementId,
+                cancellationToken);
+        if (entry is null)
+        {
+            return [];
+        }
+
+        var lines = await db.JournalLines.AsNoTracking()
+            .Where(line => line.EntryId == entry.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+        return [.. lines.Select(line => line.ToLine())];
     }
 
     /// <summary>Records the refusal for the accountant and completes the message: retrying the same mapping cannot succeed.</summary>

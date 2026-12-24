@@ -128,6 +128,16 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
     /// <summary>The user who created the document, taken from the session; null on documents created before it was recorded.</summary>
     public Guid? CreatedBy { get; private set; }
 
+    /// <summary>
+    /// The employee who did the work (a seller on an invoice, the one who took the goods back on a credit note), chosen at posting. Null
+    /// on a draft and on documents posted before employees existed; nothing is back-filled.
+    /// </summary>
+    public Guid? EmployeeId { get; private set; }
+
+    /// <summary>The employee's name as it was at posting: a rename or a deactivation later never changes it. Personal data.</summary>
+    [PersonalData]
+    public string? EmployeeName { get; private set; }
+
     [PersonalData]
     public string? BuyerName { get; private set; }
 
@@ -359,9 +369,12 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
         decimal costAmount,
         decimal exemptAmount,
         DateOnly? retentionUntil,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid employeeId,
+        string employeeName)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
+        ArgumentException.ThrowIfNullOrWhiteSpace(employeeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
         if (!IsDraft)
         {
@@ -374,6 +387,8 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
         CostAmount = costAmount;
         ExemptAmount = exemptAmount;
         RetentionUntil = retentionUntil;
+        EmployeeId = employeeId;
+        EmployeeName = employeeName;
         BuyerName = snapshots.BuyerName;
         BuyerTaxId = snapshots.BuyerTaxId;
         BuyerEmail = snapshots.BuyerEmail;

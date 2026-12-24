@@ -94,6 +94,7 @@ internal static class InventoryExportEndpoints
                     "stock-movements",
                     [
                         new ExportColumn("Occurred at", ExportCellKind.Date),
+                        new ExportColumn("Date", ExportCellKind.Date),
                         new ExportColumn("Kind", ExportCellKind.Text),
                         new ExportColumn("Document id", ExportCellKind.Text),
                         new ExportColumn("Line", ExportCellKind.Text),
@@ -114,6 +115,7 @@ internal static class InventoryExportEndpoints
                         .. movements.Select(movement => (IReadOnlyList<ExportCell>)
                         [
                             ExportCell.Instant(movement.OccurredAt),
+                            ExportCell.Date(movement.DocumentDate!.Value),
                             ExportCell.Of(movement.Kind),
                             ExportCell.Of(movement.DocumentId),
                             ExportCell.Of(movement.LineNo.ToString(System.Globalization.CultureInfo.InvariantCulture)),

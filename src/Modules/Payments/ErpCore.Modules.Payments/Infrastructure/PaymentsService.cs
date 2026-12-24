@@ -63,6 +63,11 @@ internal sealed class PaymentsService(
                 "A payment is 'cash' or 'bank'."));
         }
 
+        if (ClosedPeriod.Refusal(input.PaymentDate, profile.ClosedUntil, "/paymentDate") is { } closed)
+        {
+            return Result.Failure<PaymentView>(closed);
+        }
+
         var invoice = await invoices.GetAsync(input.InvoiceId, cancellationToken);
         if (invoice is null)
         {

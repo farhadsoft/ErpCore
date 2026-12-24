@@ -21,6 +21,7 @@ namespace ErpCore.Modules.Inventory.Contracts;
 /// </summary>
 public interface IStockService
 {
+    /// <summary>Posts <paramref name="posting"/>. The kinds <c>opening</c> and <c>opening_cancel</c> are refused here.</summary>
     Task<Result<StockPostingResult>> PostAsync(
         StockPosting posting,
         DbTransaction? transaction,
@@ -29,14 +30,16 @@ public interface IStockService
 
 /// <summary>
 /// The movements to post. <see cref="SourceKey"/> is the idempotency key: posting the same key twice answers
-/// <c>inventory.already_posted</c> the second time and changes nothing.
+/// <c>inventory.already_posted</c> the second time and changes nothing. <see cref="DocumentDate"/> is the date the user chose for a
+/// receipt (GH #786), no later than the company's today; without one the posting is dated today, and every other kind takes none.
 /// </summary>
 public sealed record StockPosting(
     string Kind,
     Guid WarehouseId,
     Guid? TargetWarehouseId,
     IReadOnlyList<StockPostingLine> Lines,
-    string? SourceKey);
+    string? SourceKey,
+    DateOnly? DocumentDate = null);
 
 /// <summary>One product and its quantity; <see cref="UnitCost"/> is required for a receipt and ignored otherwise.</summary>
 public sealed record StockPostingLine(Guid ProductId, decimal Quantity, decimal? UnitCost);
@@ -58,7 +61,13 @@ public static class StockMovementKinds
 
     public const string CountAdjustment = "count_adjustment";
 
-    public static IReadOnlyList<string> All { get; } = [Receipt, Issue, Transfer, CountAdjustment];
+    /// <summary>Stock the company already had, entered as of a chosen date. Only the opening-stock route posts it.</summary>
+    public const string Opening = "opening";
+
+    /// <summary>The reversal of an opening document. <see cref="IStockService"/> refuses it, as it refuses <see cref="Opening"/>.</summary>
+    public const string OpeningCancel = "opening_cancel";
+
+    public static IReadOnlyList<string> All { get; } = [Receipt, Issue, Transfer, CountAdjustment, Opening, OpeningCancel];
 
     public static bool Contains(string kind) => All.Contains(kind, StringComparer.Ordinal);
 }

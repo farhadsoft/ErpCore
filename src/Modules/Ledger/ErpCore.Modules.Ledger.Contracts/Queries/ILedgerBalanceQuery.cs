@@ -50,5 +50,11 @@ public static class LedgerSourceTypes
 
     public const string InventoryMovement = "inventory.movement";
 
+    /// <summary>
+    /// An opening stock movement or its cancellation. A type of its own, so the journal refuses to reverse such an entry by hand: that
+    /// would take the value out and leave the quantity. A report on stock movements reads this type and <see cref="InventoryMovement"/>.
+    /// </summary>
+    public const string InventoryOpening = "inventory.opening";
+
     public const string Payment = "payments.payment";
 }

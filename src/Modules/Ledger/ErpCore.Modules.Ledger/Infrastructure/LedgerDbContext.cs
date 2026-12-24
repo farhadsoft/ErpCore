@@ -127,6 +127,8 @@ internal sealed class JournalLineRow : ITenantOwned
             Credit = line.Credit,
             Currency = line.Currency.Code,
         };
+
+    public JournalLine ToLine() => new(new AccountCode(AccountCode), Debit, Credit, new Currency(Currency));
 }
 
 internal readonly record struct JournalLineRowId(Guid Value) : IStronglyTypedId

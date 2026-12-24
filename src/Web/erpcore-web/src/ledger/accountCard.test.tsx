@@ -193,6 +193,23 @@ describe('account card (ERPCO-253)', () => {
     expect(screen.queryByText(az['accountCard.reread'])).toBeNull()
   })
 
+  it('reads the next page when the button is pressed the moment the card appears', async () => {
+    const asked = pages()
+    show()
+    await chooseAccount()
+    // Before React has run the effects of the answer: clicked in the same turn as the button is drawn.
+    const observer = new MutationObserver(() => {
+      const more = screen.queryByRole('button', { name: 'Daha 1 sətir göstər' })
+      if (!more) return
+      observer.disconnect()
+      more.click()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+
+    expect(await screen.findByRole('button', { name: 'Sətir 2' })).toBeTruthy()
+    expect(asked.filter((request) => request.url.searchParams.get('offset') === '1')).toHaveLength(1)
+  })
+
   it('drops a later page that arrives after the period was changed', async () => {
     let answer: (response: Response) => void = () => {}
     const asked = pages()

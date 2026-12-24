@@ -42,6 +42,9 @@ export type PriceFacts =
   | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
   | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string }
   | { code: 'sales.price_date_not_allowed'; from: string; to: string }
+  // Not a price rule, but read the same way: a receipt dated on or before a count of one of its products (GH #786).
+  | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string }
+  | { code: 'identity.period_closed'; closedUntil: string }
 
 /*
  * The longest text taken for each name: twice what the server stores (64, 200 and 100 characters), because JavaScript counts some
@@ -55,6 +58,8 @@ const PRICE_FACTS = {
   'sales.price_change_not_allowed': { productCode: name(128), productName: name(400), listName: name(200), listPrice: price },
   'sales.price_not_in_list': { productCode: name(128), productName: name(400), listName: name(200), on: day },
   'sales.price_date_not_allowed': { from: day, to: day },
+  'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
+  'identity.period_closed': { closedUntil: day },
 }
 
 /** The price facts a problem body carries, or undefined when its code has none or any of them is missing or not well formed. */

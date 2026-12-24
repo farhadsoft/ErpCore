@@ -46,6 +46,9 @@ internal sealed class StockPostingService(
 
     private const string PostingSavepoint = "inventory_stock_posting";
 
+    /// <summary>The earliest date a receipt can be given; an earlier one is a mistyped year.</summary>
+    private static readonly DateOnly EarliestDate = new(2000, 1, 1);
+
     private static readonly Error ActorRequired = new(
         "inventory.actor_required",
         "Recording a stock movement needs the user who caused it; the event carries that user to the ledger.");
@@ -60,16 +63,24 @@ internal sealed class StockPostingService(
     {
         ArgumentNullException.ThrowIfNull(posting);
 
+        // Opening stock goes through the document path only, which asks its own right and runs its own refusals. Refused here, ahead of
+        // both branches below, so no caller of the contract can post it with or without a transaction.
+        if (posting.Kind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel)
+        {
+            return Result.Failure<StockPostingResult>(Invalid($"'{posting.Kind}' is not posted through this service.", "/kind"));
+        }
+
         var company = await CompanyAsync(cancellationToken);
         if (company.IsFailure)
         {
             return Result.Failure<StockPostingResult>(company.Error!);
         }
 
-        var (tenantId, currency, timeZone) = company.Value;
+        var (tenantId, currency, timeZone, closedUntil) = company.Value;
         if (transaction is not null)
         {
-            return Unnumbered(await PostOnCallerAsync(posting, transaction, numbering: null, tenantId, currency, timeZone, cancellationToken));
+            return Unnumbered(await PostOnCallerAsync(
+                posting, transaction, numbering: null, asOf: null, tenantId, currency, timeZone, closedUntil, cancellationToken));
         }
 
         if (await ValidateAsync(posting, cancellationToken) is { } invalid)
@@ -81,7 +92,7 @@ internal sealed class StockPostingService(
         try
         {
             var posted = Unnumbered(
-                await ExecuteAsync(posting, count: null, numbering: null, tenantId, currency, timeZone, cancellationToken));
+                await ExecuteAsync(posting, count: null, numbering: null, asOf: null, tenantId, currency, timeZone, closedUntil, cancellationToken));
             if (posted.IsFailure)
             {
                 // Disposing the transaction rolls back the locks and the partially counted balances; what this attempt tracked must not
@@ -115,12 +126,13 @@ internal sealed class StockPostingService(
     /// <summary>
     /// Posts a stock document that has a header: the movements carry <paramref name="documentId"/> and the posting takes the next number
     /// of <paramref name="series"/>. Only <see cref="StockDocumentService"/> calls it, on the transaction it owns and in which it writes
-    /// the header.
+    /// the header. <paramref name="asOf"/> is the chosen date of opening stock and null for every other kind.
     /// </summary>
     internal async Task<Result<PostedStock>> PostDocumentAsync(
         StockPosting posting,
         StockDocumentId documentId,
         string series,
+        DateOnly? asOf,
         DbTransaction transaction,
         CancellationToken cancellationToken)
     {
@@ -131,31 +143,34 @@ internal sealed class StockPostingService(
                 posting,
                 transaction,
                 new DocumentNumbering(documentId.Value, series),
+                asOf,
                 company.Value.Tenant,
                 company.Value.Currency,
                 company.Value.TimeZone,
+                company.Value.ClosedUntil,
                 cancellationToken);
     }
 
     /// <summary>
-    /// The company a posting runs in, its base currency and its time zone; a posting needs them, and the user who caused it.
+    /// The company a posting runs in, its base currency, its time zone and its closed period; a posting needs them, and the user who
+    /// caused it.
     /// </summary>
-    private async Task<Result<(TenantId Tenant, Currency Currency, string TimeZone)>> CompanyAsync(CancellationToken cancellationToken)
+    private async Task<Result<(TenantId Tenant, Currency Currency, string TimeZone, DateOnly? ClosedUntil)>> CompanyAsync(CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
-            return Result.Failure<(TenantId, Currency, string)>(TenantRequired);
+            return Result.Failure<(TenantId, Currency, string, DateOnly?)>(TenantRequired);
         }
 
         // A movement names the user who caused it, and the event carries them to the ledger (Q21 as amended).
         if (tenant.UserId is null)
         {
-            return Result.Failure<(TenantId, Currency, string)>(ActorRequired);
+            return Result.Failure<(TenantId, Currency, string, DateOnly?)>(ActorRequired);
         }
 
         return await profiles.GetCurrentAsync(cancellationToken) is { } profile
-            ? Result.Success((tenantId, profile.BaseCurrency, profile.TimeZone))
-            : Result.Failure<(TenantId, Currency, string)>(TenantRequired);
+            ? Result.Success((tenantId, profile.BaseCurrency, profile.TimeZone, profile.ClosedUntil))
+            : Result.Failure<(TenantId, Currency, string, DateOnly?)>(TenantRequired);
     }
 
     private static Result<StockPostingResult> Unnumbered(Result<PostedStock> posted) =>
@@ -179,9 +194,11 @@ internal sealed class StockPostingService(
         StockPosting posting,
         DbTransaction transaction,
         DocumentNumbering? numbering,
+        DateOnly? asOf,
         TenantId tenantId,
         Currency currency,
         string timeZone,
+        DateOnly? closedUntil,
         CancellationToken cancellationToken)
     {
         var connection = transaction.Connection
@@ -202,7 +219,7 @@ internal sealed class StockPostingService(
             var onCaller = new StockPostingService(joined, options, tenant, clock, products, profiles, outbox, idempotency, numbers);
             var posted = await onCaller.ValidateAsync(posting, cancellationToken) is { } invalid
                 ? Result.Failure<PostedStock>(invalid)
-                : await onCaller.ExecuteAsync(posting, count: null, numbering, tenantId, currency, timeZone, cancellationToken);
+                : await onCaller.ExecuteAsync(posting, count: null, numbering, asOf, tenantId, currency, timeZone, closedUntil, cancellationToken);
 
             if (posted.IsFailure)
             {
@@ -254,6 +271,7 @@ internal sealed class StockPostingService(
         StockCount count,
         Currency currency,
         string timeZone,
+        DateOnly? closedUntil,
         CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -280,7 +298,106 @@ internal sealed class StockPostingService(
             [],
             $"inventory:count:{count.Id.Value}");
         var numbering = new DocumentNumbering(DocumentId: null, StockDocumentSeries.Count);
-        return await ExecuteAsync(posting, count, numbering, tenantId, currency, timeZone, cancellationToken);
+        return await ExecuteAsync(posting, count, numbering, asOf: null, tenantId, currency, timeZone, closedUntil, cancellationToken);
+    }
+
+    /// <summary>
+    /// Takes back the stock of an opening document, on the transaction in which <see cref="StockDocumentService"/> holds the lock of its
+    /// header: one <c>opening_cancel</c> movement per movement of the document, under a new document id, with its quantity and total cost
+    /// negated and its date, so every balance returns to exactly zero. Refused if that date is in the company's closed period, or if
+    /// any of the products has moved in the warehouse since.
+    /// The movements carry no source key, so nothing a caller posted earlier can stand in the way. Nothing is saved here.
+    /// </summary>
+    internal async Task<Result<StockPostingResult>> ReverseOpeningAsync(StockDocument document, CancellationToken cancellationToken)
+    {
+        var company = await CompanyAsync(cancellationToken);
+        if (company.IsFailure)
+        {
+            return Result.Failure<StockPostingResult>(company.Error!);
+        }
+
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Opening stock is cancelled inside the caller's transaction.");
+        }
+
+        var (tenantId, currency, _, closedUntil) = company.Value;
+
+        // The cancel writes its movements and journal entries on the document's date (GH #786), so a document dated in the closed
+        // period stays as it is.
+        if (ClosedPeriod.Refusal(document.DocumentDate, closedUntil) is { } closed)
+        {
+            return Result.Failure<StockPostingResult>(closed);
+        }
+
+        var originals = await db.Movements.AsNoTracking()
+            .Where(movement => movement.DocumentId == document.Id.Value)
+            .OrderBy(movement => movement.LineNo)
+            .ToListAsync(cancellationToken);
+        var warehouse = document.WarehouseId;
+        var asked = originals.Select(movement => movement.ProductId).ToList();
+
+        // The same order as every posting takes them (Touched).
+        var balances = await LockAsync(
+            [.. asked.Order().Select(product => (warehouse.Value, product))],
+            tenantId,
+            cancellationToken);
+
+        // After the locks, so a posting of the same product that was in flight has committed and its movements are seen.
+        var moved = await MovedAsync(warehouse, asked, document.Id.Value, cancellationToken);
+        if (moved.Count > 0)
+        {
+            return Result.Failure<StockPostingResult>(await MovedErrorAsync(
+                "inventory.opening_cancel_moved",
+                "The document is not cancelled: these products have other stock movements in the warehouse",
+                "has other stock movements in this warehouse.",
+                asked,
+                moved,
+                cancellationToken));
+        }
+
+        var reversalId = Guid.CreateVersion7();
+        var movements = new List<StockMovement>(originals.Count);
+        var events = new List<StockMoved>(originals.Count);
+        foreach (var original in originals)
+        {
+            var balance = balances[(warehouse.Value, original.ProductId)];
+            balance.Apply(new StockBalanceState(balance.Quantity - original.Quantity, balance.TotalCost - original.TotalCost, 0m));
+
+            var date = original.MovementDate ?? document.DocumentDate;
+            var movement = StockMovement.Create(
+                tenantId,
+                reversalId,
+                original.LineNo,
+                StockMovementKinds.OpeningCancel,
+                warehouse,
+                original.ProductId,
+                -original.Quantity,
+                original.UnitCost,
+                -original.TotalCost,
+                original.OccurredAt,
+                date,
+                sourceKey: null,
+                tenant.UserId);
+            db.Movements.Add(movement);
+            movements.Add(movement);
+            events.Add(new StockMoved(
+                movement.Id.Value,
+                tenantId,
+                reversalId,
+                movement.Kind,
+                warehouse.Value,
+                movement.ProductId,
+                movement.Quantity,
+                new Money(movement.TotalCost, currency),
+                movement.OccurredAt,
+                SourceKey: null,
+                tenant.UserId,
+                date,
+                ReversesMovementId: original.Id.Value));
+        }
+
+        return Result.Success(new StockPostingResult(reversalId, [.. movements.Select(movement => View(movement, currency))], events));
     }
 
     /// <summary>
@@ -292,9 +409,11 @@ internal sealed class StockPostingService(
         StockPosting posting,
         StockCount? count,
         DocumentNumbering? numbering,
+        DateOnly? asOf,
         TenantId tenantId,
         Currency currency,
         string timeZone,
+        DateOnly? closedUntil,
         CancellationToken cancellationToken)
     {
         if (posting.SourceKey is { } sourceKey)
@@ -333,19 +452,45 @@ internal sealed class StockPostingService(
         var pairs = Touched(posting, lines);
         var balances = await LockAsync(pairs, tenantId, cancellationToken);
 
+        // After the locks, so a posting of the same product that was in flight has committed and its movements are seen.
+        if (posting.Kind == StockMovementKinds.Opening
+            && await AlreadyMovedAsync(posting.WarehouseId, lines, cancellationToken) is { } moved)
+        {
+            return Result.Failure<PostedStock>(moved);
+        }
+
         var documentId = numbering?.DocumentId ?? Guid.CreateVersion7();
 
         // One clock read gives the movements' instant, their date, the document date and the year of the number, so they cannot
-        // disagree around midnight or New Year. The date is the company's (GH #53).
-        var occurredAt = clock.UtcNow;
-        var documentDate = CompanyTime.Today(occurredAt, timeZone);
+        // disagree around midnight or New Year. The date is the company's (GH #53), or the one chosen for a receipt (GH #786).
+        // Opening stock has a chosen date instead: its movements and document carry it, while its number stays in the series of the
+        // year it is posted in.
+        var now = clock.UtcNow;
+        var today = CompanyTime.Today(now, timeZone);
+        var documentDate = asOf ?? posting.DocumentDate ?? today;
+        var occurredAt = asOf is { } opened ? new DateTimeOffset(opened.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : now;
+
+        // Checked under the balance locks: a count of the same product takes them too, so it is either seen here or posted after this.
+        if (posting.DocumentDate is { } chosen
+            && await DateRefusalAsync(chosen, today, posting, timeZone, cancellationToken) is { } refused)
+        {
+            return Result.Failure<PostedStock>(refused);
+        }
+
+        // Every posting and count by its document date (GH #786), chosen or not: after a change of time zone today can be a closed day.
+        var field = asOf is not null ? "/asOf" : posting.DocumentDate is not null ? "/documentDate" : null;
+        if (ClosedPeriod.Refusal(documentDate, closedUntil, field) is { } closed)
+        {
+            return Result.Failure<PostedStock>(closed);
+        }
 
         // The number comes after the balance locks, and its series row stays locked until the transaction ends. Every refusal below
         // gives it back: the caller rolls back the savepoint or the whole transaction, so the series has no gap.
         string? number = null;
         if (numbering is not null)
         {
-            var taken = await TakeNumberAsync(numbering.Series, documentDate.Year, cancellationToken);
+            // A receipt's chosen date gives the year (GH #786); opening stock is numbered in the year it is posted in.
+            var taken = await TakeNumberAsync(numbering.Series, (posting.DocumentDate ?? today).Year, cancellationToken);
             if (taken.IsFailure)
             {
                 return Result.Failure<PostedStock>(taken.Error!);
@@ -417,12 +562,12 @@ internal sealed class StockPostingService(
                     Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, -cost);
                 }
             }
-            else if (posting.Kind == StockMovementKinds.Receipt)
+            else if (posting.Kind is StockMovementKinds.Receipt or StockMovementKinds.Opening)
             {
                 var unitCost = line.UnitCost!.Value;
                 var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
                 source.Apply(after);
-                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Receipt, line.Quantity, unitCost, cost);
+                Record(source.WarehouseId, line.ProductId, posting.Kind, line.Quantity, unitCost, cost);
             }
             else if (posting.Kind == StockMovementKinds.Issue)
             {
@@ -469,7 +614,7 @@ internal sealed class StockPostingService(
                 movements.Count > 0 ? documentId : null,
                 number ?? throw new InvalidOperationException("A count is posted with a number."),
                 documentDate,
-                occurredAt);
+                now);
             if (posted.IsFailure)
             {
                 return Result.Failure<PostedStock>(posted.Error!);
@@ -487,8 +632,80 @@ internal sealed class StockPostingService(
         }
 
         var result = new StockPostingResult(documentId, [.. movements.Select(movement => View(movement, currency))], events);
-        return Result.Success(new PostedStock(result, number, documentDate, occurredAt));
+        return Result.Success(new PostedStock(result, number, documentDate, now));
     }
+
+    /// <summary>
+    /// Why a receipt cannot take the chosen date: it is after today or before 2000, or one of its products was counted in the warehouse
+    /// on that day or later. A count already holds what arrived before it, so an earlier receipt entered now would add the goods twice.
+    /// The count lines are read, not the movements: a count that matched posted none. Today is always allowed.
+    /// </summary>
+    private async Task<Error?> DateRefusalAsync(
+        DateOnly chosen,
+        DateOnly today,
+        StockPosting posting,
+        string timeZone,
+        CancellationToken cancellationToken)
+    {
+        if (chosen > today)
+        {
+            return DateRefused("inventory.date_in_future", "A receipt cannot be dated after today.");
+        }
+
+        if (chosen < EarliestDate)
+        {
+            return DateRefused("inventory.date_before_floor", "A receipt cannot be dated before 1 January 2000.");
+        }
+
+        if (chosen == today)
+        {
+            return null;
+        }
+
+        var warehouse = new WarehouseId(posting.WarehouseId);
+        var received = posting.Lines.Select(line => line.ProductId).Distinct().ToList();
+        var counted = await (
+                from line in db.CountLines
+                join count in db.Counts on line.StockCountId equals count.Id
+                where count.WarehouseId == warehouse && count.PostedAt != null && received.Contains(line.ProductId)
+                select new { line.ProductId, count.DocumentDate, count.PostedAt })
+            .ToListAsync(cancellationToken);
+
+        foreach (var productId in received)
+        {
+            // A count from before documents had dates counts on the company's day of its posting.
+            var latest = counted
+                .Where(count => count.ProductId == productId)
+                .Select(count => count.DocumentDate ?? CompanyTime.Today(count.PostedAt!.Value, timeZone))
+                .DefaultIfEmpty(DateOnly.MinValue)
+                .Max();
+            if (chosen <= latest)
+            {
+                return await CountedSinceAsync(productId, latest, cancellationToken);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<Error> CountedSinceAsync(Guid productId, DateOnly countedOn, CancellationToken cancellationToken)
+    {
+        var product = await products.GetAsync(productId, cancellationToken);
+        var label = product is null ? "this product" : $"{product.Code} {product.Name}";
+        var day = countedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return new Error(
+            "inventory.counted_since",
+            $"{label} was counted on {day}, so the count already covers this receipt.",
+            Extensions: new Dictionary<string, object?>
+            {
+                ["productCode"] = product?.Code,
+                ["productName"] = product?.Name,
+                ["countedOn"] = day,
+            });
+    }
+
+    private static Error DateRefused(string code, string message) =>
+        new(code, message, new Dictionary<string, IReadOnlyList<string>> { ["/documentDate"] = [message] });
 
     /// <summary>The next number of the series for the year, on this context's open transaction; the first document of a year creates its series.</summary>
     private async Task<Result<string>> TakeNumberAsync(string series, int year, CancellationToken cancellationToken)
@@ -547,9 +764,15 @@ internal sealed class StockPostingService(
 
     private async Task<Error?> ValidateAsync(StockPosting posting, CancellationToken cancellationToken)
     {
-        if (!StockMovementKinds.Contains(posting.Kind))
+        // A cancellation is written by the cancel itself, from the movements it reverses; it is never asked for as a posting.
+        if (!StockMovementKinds.Contains(posting.Kind) || posting.Kind == StockMovementKinds.OpeningCancel)
         {
             return Invalid($"'{posting.Kind}' is not a stock movement kind.", "/kind");
+        }
+
+        if (posting.DocumentDate is not null && posting.Kind != StockMovementKinds.Receipt)
+        {
+            return Invalid("Only a receipt takes a date; every other posting is dated today.", "/documentDate");
         }
 
         if (posting.Lines.Count == 0)
@@ -630,6 +853,11 @@ internal sealed class StockPostingService(
                 return Invalid("A receipt needs a unit cost that is not negative.", $"/lines/{index}/unitCost");
             }
 
+            if (posting.Kind == StockMovementKinds.Opening && OpeningLine(posting.Lines, index) is { } refused)
+            {
+                return refused;
+            }
+
             if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
             {
                 return ProductNotFound(line.ProductId);
@@ -644,6 +872,130 @@ internal sealed class StockPostingService(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Opening stock is what the company has: a product once, with a cost, and no digit the columns would round away (a quantity of
+    /// 0.00001 would be stored as 0).
+    /// </summary>
+    private static Error? OpeningLine(IReadOnlyList<StockPostingLine> lines, int index)
+    {
+        var line = lines[index];
+        if (line.UnitCost is not > 0)
+        {
+            return Invalid("Opening stock needs a unit cost greater than zero.", $"/lines/{index}/unitCost");
+        }
+
+        if (StockCosting.Round(line.Quantity, StockCosting.UnitDecimals) != line.Quantity)
+        {
+            return Invalid("A quantity has at most four decimal places.", $"/lines/{index}/quantity");
+        }
+
+        if (StockCosting.Round(line.UnitCost.Value, StockCosting.UnitDecimals) != line.UnitCost.Value)
+        {
+            return Invalid("A unit cost has at most four decimal places.", $"/lines/{index}/unitCost");
+        }
+
+        for (var earlier = 0; earlier < index; earlier++)
+        {
+            if (lines[earlier].ProductId == line.ProductId)
+            {
+                return Invalid("A product is entered once in opening stock.", $"/lines/{index}/productId");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Opening stock is refused for a product the warehouse has any movement of, and the refusal names every such line, so one answer
+    /// is enough to correct the document.
+    /// </summary>
+    private async Task<Error?> AlreadyMovedAsync(
+        Guid warehouseId,
+        IReadOnlyList<StockPostingLine> lines,
+        CancellationToken cancellationToken)
+    {
+        var asked = lines.Select(line => line.ProductId).ToList();
+        var moved = await MovedAsync(new WarehouseId(warehouseId), asked, ownDocumentId: null, cancellationToken);
+        return moved.Count == 0
+            ? null
+            : await MovedErrorAsync(
+                "inventory.opening_stock_moved",
+                "Opening stock is only for a product with no movement in the warehouse; these have one",
+                "already has stock movements in this warehouse.",
+                asked,
+                moved,
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Which of the products the warehouse has a movement of that still counts. A cancelled opening document and its reversal took each
+    /// other back and count for nothing, and <paramref name="ownDocumentId"/>, the opening being cancelled, is not in its own way. What
+    /// decides is that a movement exists, never its date.
+    /// </summary>
+    private async Task<HashSet<Guid>> MovedAsync(
+        WarehouseId warehouse,
+        List<Guid> asked,
+        Guid? ownDocumentId,
+        CancellationToken cancellationToken)
+    {
+        var cancelled = await db.Documents.AsNoTracking()
+            .Where(document => document.WarehouseId == warehouse && document.Kind == StockMovementKinds.Opening && document.CancelledAt != null)
+            .Select(document => new { document.Id, document.ReversalDocumentId })
+            .ToListAsync(cancellationToken);
+        var ignored = cancelled.SelectMany(document => new[] { document.Id.Value, document.ReversalDocumentId!.Value }).ToList();
+        if (ownDocumentId is { } own)
+        {
+            ignored.Add(own);
+        }
+
+        return (await db.Movements.AsNoTracking()
+                .Where(movement => movement.WarehouseId == warehouse
+                    && asked.Contains(movement.ProductId)
+                    && !ignored.Contains(movement.DocumentId))
+                .Select(movement => movement.ProductId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+    }
+
+    /// <summary>The refusal for moved products: each line that names one, by its place in the document, and the products.</summary>
+    private async Task<Error> MovedErrorAsync(
+        string code,
+        string title,
+        string perLine,
+        IReadOnlyList<Guid> lineProducts,
+        HashSet<Guid> moved,
+        CancellationToken cancellationToken)
+    {
+        var fields = new Dictionary<string, IReadOnlyList<string>>();
+        var named = new List<Dictionary<string, object?>>();
+        var labels = new List<string>();
+        foreach (var (productId, index) in lineProducts.Select((productId, index) => (productId, index)))
+        {
+            if (!moved.Contains(productId))
+            {
+                continue;
+            }
+
+            var product = await products.GetAsync(productId, cancellationToken);
+            var label = product is null ? "this product" : $"{product.Code} {product.Name}";
+            labels.Add(label);
+            fields[$"/lines/{index}/productId"] = [$"{label} {perLine}"];
+            named.Add(new Dictionary<string, object?>
+            {
+                ["productId"] = productId,
+                ["productCode"] = product?.Code,
+                ["productName"] = product?.Name,
+            });
+        }
+
+        return new Error(
+            code,
+            $"{title}: {string.Join(", ", labels)}.",
+            fields,
+            new Dictionary<string, object?> { ["products"] = named });
     }
 
     /// <summary>
@@ -727,7 +1079,7 @@ internal sealed class StockPostingService(
             warehouse => warehouse.Id == new WarehouseId(warehouseId) && warehouse.IsActive,
             cancellationToken);
 
-    private static StockMovementDto View(StockMovement movement, Currency currency) =>
+    internal static StockMovementDto View(StockMovement movement, Currency currency) =>
         new(
             movement.Id.Value,
             movement.DocumentId,
@@ -738,7 +1090,8 @@ internal sealed class StockPostingService(
             movement.Quantity,
             movement.UnitCost,
             new Money(movement.TotalCost, currency),
-            movement.OccurredAt);
+            movement.OccurredAt,
+            movement.MovementDate);
 
     private static Error AlreadyPosted(string sourceKey) =>
         new("inventory.already_posted", $"The posting '{sourceKey}' was already recorded.");
@@ -770,4 +1123,4 @@ internal sealed class StockPostingService(
 internal sealed record DocumentNumbering(Guid? DocumentId, string Series);
 
 /// <summary>A finished posting with the values its one clock read and its series gave it.</summary>
-internal sealed record PostedStock(StockPostingResult Posting, string? Number, DateOnly DocumentDate, DateTimeOffset OccurredAt);
+internal sealed record PostedStock(StockPostingResult Posting, string? Number, DateOnly DocumentDate, DateTimeOffset PostedAt);

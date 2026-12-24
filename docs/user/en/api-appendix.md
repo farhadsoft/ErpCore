@@ -13,7 +13,7 @@ Every endpoint, permission, request/response field and error code was **read fro
 - **Tenant isolation (RLS):** every request sees only the rows of the token's/cookie's company. A foreign id answers `404` (it does not confirm existence).
 - **Amounts and quantities:** every money and quantity field is a **decimal string** in JSON (`"100.00"`), never a JSON number. Sending a number is refused with `400`: sales answers `sales.amount_format`; payments and inventory refuse the body before any error code is assigned. Dates are `yyyy-MM-dd`.
 - **Error format:** RFC 7807 Problem Details; the machine-readable code travels in the `code` extension, field errors in `errors`.
-- **Repeatability:** the `Idempotency-Key` header is wired on **exactly 9 `POST` routes** on `main` (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`. A repeat with the same key replays the first answer with `Idempotent-Replay: true` for 24 hours. Other `POST` routes (such as `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) do not attach this filter.
+- **Repeatability:** the `Idempotency-Key` header is wired on **exactly 11 `POST` routes** once opening stock (parts 1 and 2) is merged; 9 on `main` before (`IdempotencyFilter`): `POST /api/payments/payments`, `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, `POST /api/sales/invoices/{id}/post`, `POST /api/inventory/receipts`, `POST /api/inventory/issues`, `POST /api/inventory/transfers`, `POST /api/inventory/counts`, `POST /api/inventory/opening-stock`, `POST /api/inventory/opening-stock/{id}/cancel`. A repeat with the same key replays the first answer with `Idempotent-Replay: true` for 24 hours. Other `POST` routes (such as `orders/{id}/invoice`, `warehouses`, `ledger/accounts`, `invitations`, `price-lists`, `parties`) do not attach this filter.
 - **Numbering:** document numbers come only from the **Numbering** module (gapless series); a number is never derived from an ID. Numbering has no separate HTTP endpoint — it is called internally during posting (`NumberSeriesServiceTests`).
 
 ---
@@ -35,12 +35,12 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 | `GET /api/sales/invoices` | `sales.read` | — (`kind`, `status`, `customerId`, `from`, `to`, `q`, `warehouseId`, `correctsInvoiceId`, `limit`, `cursor`) | `200` `InvoiceResponse[]` | Lists invoices and credit notes, newest first; `cursor` means "older than this id" |
 | `GET /api/sales/invoices/{id}` | `sales.read` | — | `200` `InvoiceResponse` | Reads one invoice/credit note |
 | `GET /api/sales/invoices/{id}/pdf` | `sales.read` | — | `200` `application/pdf` (file) | Downloads the PDF of a posted document |
-| `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Renders a draft as a PDF with a `QARALAMA` watermark and no number; a posted one answers `409` |
+| `GET /api/sales/invoices/{id}/pdf-preview` | `sales.read` | — | `200` `application/pdf` | Renders a draft as a PDF with a `QARALAMA` watermark and no number; a posted one answers `409`, and so does an invoice draft whose VAT status changed since it was saved (`sales.vat_status_changed`: open and save it) |
 | `POST /api/sales/invoices` | `sales.write` | `InvoiceBody` | `201` `InvoiceResponse` | Creates a draft invoice |
 | `PUT /api/sales/invoices/{id}` | `sales.write` | `InvoiceBody` | `200` `InvoiceResponse` | Changes a draft invoice |
 | `POST /api/sales/invoices/{id}/credit-notes` | `sales.credit` (+ `sales.credit_price` for `kind: "price"`) | `CreditNoteBody` | `201` `InvoiceResponse` | Creates a credit note (return of goods or price change) for a posted invoice |
 | `POST /api/sales/invoices/{id}/send` | `sales.send` | empty or `{}` (`to` is forbidden) | `202 Accepted` | Emails a posted document to its buyer |
-| `POST /api/sales/invoices/{id}/post` | `sales.post` (+ `sales.credit` for a credit note, + `sales.credit_price` for a price one) | — | `200` `InvoiceResponse` | Numbers the document, moves stock, publishes the ledger event |
+| `POST /api/sales/invoices/{id}/post` | `sales.post` (+ `sales.credit` for a credit note, + `sales.credit_price` for a price one) | optional `{employeeId?}` | `200` `InvoiceResponse` | Numbers the document, moves stock, publishes the ledger event |
 | `GET /api/sales/price-lists` | `sales.write` | — | `200` `[{id, name, isDefault, currency}]` | Lists the price lists a sales document may use, the default first. The cost list (Maya) is never one of them |
 | `GET /api/sales/price-lists/{id}/prices` | `sales.write` | — (`on` required, `yyyy-MM-dd`; `productId` repeated, 1–100 times) | `200` `{currency, prices: [{productId, unitPrice, validFrom}]}` | The price of each product on that date: the latest `validFrom` not after `on`. A product without a price is left out |
 
@@ -61,7 +61,7 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 ### Response bodies
 
 - **`OrderResponse`**: `id`, `customerId`, `orderDate`, `status`, `invoiceId` (Guid?, if invoiced), `lines[]` (`id`, `lineNo`, `productId`, `quantity`, `unitPrice`, `discountPercent`), `version`, `customerName`, `markedForDeletion`, `warehouseId`, `comment`, `createdBy`, `priceListId`, `priceListName`.
-- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, after posting), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`, `customerName`, `markedForDeletion`, `creditKind`, `comment`, `createdBy`, `priceListId`, `priceListName` (both empty on a credit note). Each line: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`, `newUnitPrice`. `GET /api/sales/invoices/{id}` of a posted invoice also fills `creditableQuantity` and `currentUnitPrice` on each line, from posted credit notes only. Both are null everywhere else, including the response of `…/post`, drafts and credit notes. `cost` and each line's `unitCost` need `inventory.cost.read`: without it `cost` is left out and `unitCost` is null.
+- **`InvoiceResponse`**: `id`, `kind` (`invoice` / `credit_note`), `status`, `number` (string?, after posting), `correctsInvoiceId`, `orderId`, `customerId`, `issueDate`, `saleDate`, `dueDate`, `warehouseId`, `currency`, `net`, `vat`, `gross`, `cost`, `exemptAmount`, `exemptionBasis`, `retentionUntil`, `buyerName`/`buyerTaxId`/`buyerAddress`, `sellerName`/`sellerTaxId`/`sellerAddress`, `postedAt`, `lines[]`, `version`, `customerName`, `markedForDeletion`, `creditKind`, `comment`, `createdBy`, `priceListId`, `priceListName` (both empty on a credit note), `employeeId` and `employeeName` (the employee who did the posting, with the name as it was then; empty on a draft and on a document posted before this field existed). Each line: `id`, `lineNo`, `productId`, `productName`, `productKind`, `unitCode`, `quantity`, `unitPrice`, `discountPercent`, `vatRateCode`, `vatPercent`, `net`, `vat`, `gross`, `unitCost`, `newUnitPrice`. `GET /api/sales/invoices/{id}` of a posted invoice also fills `creditableQuantity` and `currentUnitPrice` on each line, from posted credit notes only. Both are null everywhere else, including the response of `…/post`, drafts and credit notes. `cost` and each line's `unitCost` need `inventory.cost.read`: without it `cost` is left out and `unitCost` is null.
 
 ### Error codes (SalesProblems)
 
@@ -69,7 +69,7 @@ Source: `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `
 - `409`: `sales.invoice_posted`, `sales.order_invoiced`, `sales.order_already_invoiced`, `sales.stale_version`, `sales.write_contended`, `sales.vat_status_changed`, `sales.invoice_not_posted`, `inventory.insufficient_stock`, `inventory.already_posted`, `sales.exemption_basis_missing`, `sales.issue_date_out_of_order`, `sales.sale_date_out_of_range`, `sales.seller_tax_id_missing`, `sales.base_currency_invalid`, `sales.document_marked`, `sales.price_list_currency`.
 - `403`: `sales.credit_required` (posting a credit note needs `sales.credit`), `sales.credit_price_required` (a price credit note needs `sales.credit_price` to create or post), `sales.sender_unconfirmed`, `sales.owner_unconfirmed` (sending needs both emails confirmed).
 - `429`: `sales.send_rate_limited` (three sends per invoice per day, an hourly cap per company and a daily instance cap).
-- `400`: `sales.request_invalid`, `sales.amount_format`, `sales.price_list_unknown`, `sales.price_lookup_invalid`, etc. (caller input).
+- `400`: `sales.line_unit_stale` (a product's unit changed after the draft was saved), `sales.request_invalid`, `sales.amount_format`, `sales.price_list_unknown`, `sales.price_lookup_invalid`, `sales.credit_note_period_closed`, etc. (caller input).
 - `500`: `sales.document_integrity`.
 - A `to` field in the send body is refused: `sales.recipient_override_forbidden` (400) — the document goes only to the buyer's address on the invoice.
 
@@ -107,7 +107,7 @@ Source: `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/PaymentsEndpoin
 
 - `404`: `payments.invoice_not_found`.
 - `409`: `payments.exceeds_outstanding` (the payment is more than the remaining debt).
-- `400`: `payments.amount_format`, etc.
+- `400`: `payments.date_future` (a date after the company's today), `payments.amount_format`, etc.
 
 ### Tests
 
@@ -129,6 +129,8 @@ Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndp
 | `POST /api/inventory/receipts` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Receives stock at a unit cost |
 | `POST /api/inventory/issues` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Issues stock at the moving average cost |
 | `POST /api/inventory/transfers` | `inventory.write` | `StockPostingBody` | `201` `PostingResponse` | Moves stock between two warehouses |
+| `POST /api/inventory/opening-stock` | `inventory.opening` | `OpeningStockBody` | `201` document | Enters the goods the company already had, as of a date (AZ and UA companies only) |
+| `POST /api/inventory/opening-stock/{id}/cancel` | `inventory.opening` | optional `{employeeId?}` | `200` document with `reversalLines` | Takes an opening stock document back by reversal movements |
 | `GET /api/inventory/balances` | `inventory.read` | — (`warehouseId`, `productId` query) | `200` `BalanceResponse` | One product's balance in one warehouse |
 | `GET /api/inventory/stock` | `inventory.read` | — (`productId` repeated, 1–100 different ids; `warehouseId` optional) | `200` `{productId, warehouseId, quantity}[]` | Quantity on hand per warehouse, reserved goods included; zero quantities and unknown products give no row; no cost for anyone. No id: `400` `inventory.stock_products_required`; over 100: `400` `inventory.stock_too_many_products` |
 | `GET /api/inventory/movements` | `inventory.read` | — (`productId`, `warehouseId`, `from`, `to`, `limit`, `cursor`, `sourceType`, `sourceId`) | `200` `{items, nextCursor}` | Movements, newest first, keyset paging (limit 1–200, default 50); each row carries `warehouseName`; `sourceType` (`sales.invoice`/`sales.credit_note`) with `sourceId` lists one document's movements |
@@ -137,38 +139,40 @@ Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndp
 | `GET /api/inventory/settings/warehouse-code` | `inventory.read` | — | `200` `SeriesFormat` | How the codes of new warehouses look; `A-001` and up until the company saves its own rule |
 | `PUT /api/inventory/settings/warehouse-code` | `inventory.settings.manage` | `SeriesFormatInput` | `200` `SeriesFormat` | Changes that rule; existing codes stay |
 | `GET /api/inventory/settings/warehouse-code/preview` | `inventory.read` | — | `200` `{next}` | The next code by the rule; reserves nothing |
-| `GET /api/inventory/documents` | `inventory.read` | — (`kind`, `warehouseId`, `from`, `to`, `limit`, `cursor` query) | `200` `{items, nextCursor}` | Posted receipts, issues and transfers: latest document date first; `limit` 1-200, 50 by default |
-| `GET /api/inventory/documents/{id}` | `inventory.read` | — | `200` document with `lines` | One receipt, issue or transfer with its lines, quantities and costs |
+| `GET /api/inventory/documents` | `inventory.read` | — (`kind`, `warehouseId`, `from`, `to`, `limit`, `cursor` query) | `200` `{items, nextCursor}` | Posted receipts, issues, transfers and opening stock (`kind=opening`): latest document date first; `limit` 1-200, 50 by default |
+| `GET /api/inventory/documents/{id}` | `inventory.read` | — | `200` document with `lines` | One receipt, issue, transfer or opening stock document with its lines, quantities and costs |
 | `GET /api/inventory/counts` | `inventory.read` | — (`status`, `warehouseId`, `from`, `to`, `limit`, `cursor` query) | `200` `CountSummaryResponse[]` | Lists stock counts, newest first (at most 500 without `limit`). With `limit` (1-500) it pages: the `Next-Cursor` response header. |
 | `GET /api/inventory/counts/{id}` | `inventory.read` | — | `200` `CountResponse` | One count with its lines and differences |
 | `POST /api/inventory/counts` | `inventory.write` | `CountBody` | `201` `CountResponse` | Starts a stock count |
 | `PUT /api/inventory/counts/{id}/lines` | `inventory.write` | `CountLineBody[]` | `200` `CountResponse` | Replaces the lines of a draft count |
-| `POST /api/inventory/counts/{id}/post` | `inventory.write` | — | `200` `CountResponse` | Posts the count (one `count_adjustment` per non-zero difference); a line for a service product answers `400 inventory.product_not_stocked` and nothing is posted |
+| `POST /api/inventory/counts/{id}/post` | `inventory.write` | optional `{employeeId?}` | `200` `CountResponse` | Posts the count (one `count_adjustment` per non-zero difference); a line for a service product answers `400 inventory.product_not_stocked` and nothing is posted |
 
-**Roles:** `inventory.read` — Admin, Accountant, Sales, Warehouse. `inventory.write` — Admin, Warehouse (not in Accountant/Sales). `inventory.settings.manage` — Admin, Accountant. `inventory.cost.read` — Admin, Accountant, Warehouse (seeing cost). Without it, the inventory answers below leave out `unitCost`, `totalCost`, `averageCost` and `hasZeroCost`, `warnings` is empty, and the movements export has no `Unit cost`, `Total cost` and `Currency` columns.
+**Roles:** `inventory.opening` — Admin only. `inventory.read` — Admin, Accountant, Sales, Warehouse. `inventory.write` — Admin, Warehouse (not in Accountant/Sales). `inventory.settings.manage` — Admin, Accountant. `inventory.cost.read` — Admin, Accountant, Warehouse (seeing cost). Without it, the inventory answers below leave out `unitCost`, `totalCost`, `averageCost` and `hasZeroCost`, `warnings` is empty, and the movements export has no `Unit cost`, `Total cost` and `Currency` columns.
 
 ### Request / response
 
 - **`WarehouseInput`**: `code` (string), `name` (string), `isActive` (bool). **`WarehouseDto`**: `id`, `code`, `name`, `isActive`, `version`.
-- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, transfer only), `lines[]`, `sourceKey` (string, optional — prevents a double post).
+- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, transfer only), `lines[]`, `documentDate` (`yyyy-MM-dd`, optional, receipts only: today if absent), `sourceKey` (string, optional — prevents a double post), `employeeId` (Guid?, optional — the employee who did it; without it the signed-in user's own employee is used).
   - **`PostingLineBody`**: `productId` (Guid), `quantity` (decimal string), `unitCost` (decimal string, optional — required for a receipt).
+- **`OpeningStockBody`**: `warehouseId` (Guid), `asOf` (`yyyy-MM-dd`, required, from 2000-01-01 to today in the company's time zone), `lines[]` as in `StockPostingBody` (`unitCost` required, both above zero, at most 4 decimals, a product once, at most 500 lines), `sourceKey` (optional), `employeeId` (Guid?, optional). A cancelled opening document also has `cancelledAt`, `cancelledBy`, `cancelledEmployeeId`, `cancelledEmployeeName`, `reversalDocumentId` and `reversalLines` (negative quantities and costs).
 - **`InventorySettingsInput`**: `allowNegativeStock` (bool).
 - **`CountBody`**: `warehouseId` (Guid), `lines[]`. **`CountLineBody`**: `productId` (Guid), `countedQuantity` (decimal string).
-- **`PostingResponse`**: `documentId`, `movements[]`, `number`, `documentDate`, `status`, `warnings[]` (`unit_cost_zero`, `issue_cost_zero`). **`MovementResponse`**: `id`, `documentId`, `lineNo`, `kind`, `warehouseId`, `productId`, `quantity`, `unitCost`, `totalCost` (`{amount, currency}`), `occurredAt`.
+- **`PostingResponse`**: `documentId`, `movements[]`, `number`, `documentDate`, `status`, `warnings[]` (`unit_cost_zero`, `issue_cost_zero`), `employeeId`, `employeeName`. A stock document in the journal or on its own page carries `employeeId` and `employeeName` too. **`MovementResponse`**: `id`, `documentId`, `lineNo`, `kind`, `warehouseId`, `productId`, `quantity`, `unitCost`, `totalCost` (`{amount, currency}`), `occurredAt`, `documentDate`.
 - **`BalanceResponse`**: `quantity`, `totalCost`, `averageCost`, `currency`.
-- **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `number`, `documentDate`, `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`, `difference`).
+- **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `number`, `documentDate`, `employeeId`, `employeeName` (set when the count is posted), `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`, `difference`).
+- **Employee on a posting** (invoice, credit note, receipt, issue, transfer, opening stock and its cancel, stock count): the optional `employeeId` is checked before anything is written. `400` `identity.employee_unknown` (no such employee in the company), `409` `identity.employee_inactive` (the employee is deactivated). Nothing is posted and no number is taken in either case.
 
 ### Error codes (InventoryProblems)
 
 - `404`: `inventory.not_found`, `inventory.warehouse_not_found`, `inventory.product_not_found`.
-- `409`: `inventory.already_posted` (same `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.warehouse_stale`, `inventory.write_contended`, `numbering.format_stale`, `catalog.code_series_exhausted`.
+- `409`: `inventory.already_posted` (same `sourceKey`), `inventory.count_posted`, `inventory.warehouse_code_taken`, `inventory.insufficient_stock`, `inventory.counted_since` (a receipt dated on or before a posted count of one of its products), `inventory.warehouse_stale`, `inventory.write_contended`, `inventory.opening_stock_moved`, `inventory.opening_chart_unready`, `inventory.opening_cancel_moved`, `inventory.cancel_already_cancelled`, `inventory.cancel_not_opening`, `numbering.series_busy`, `numbering.format_stale`, `catalog.code_series_exhausted`.
 - `422`: `inventory.source_key_reserved` (a `sourceKey` that starts with `sales:` or `inventory:`; only sales documents and stock counts use them); `numbering.prefix_invalid`, `numbering.digits_invalid`, `numbering.start_invalid`, `numbering.code_series_disabled` (warehouse codes).
-- `400`: `inventory.posting_invalid` (quantity/cost string format), `numbering.format_incomplete` (a missing field of the warehouse code rule), etc. A count with a `countedQuantity` below zero is refused on create and on line replace; `errors` names `/lines/{i}/countedQuantity`. Zero is allowed (PR #314).
+- `400`: `inventory.date_in_future` (a receipt dated after today), `inventory.date_before_floor` (before 2000-01-01), `inventory.opening_country_unsupported` (a company outside Azerbaijan and Ukraine), a missing or out-of-range `asOf`, `inventory.posting_invalid` (quantity/cost string format), `numbering.format_incomplete` (a missing field of the warehouse code rule), etc. A count with a `countedQuantity` below zero is refused on create and on line replace; `errors` names `/lines/{i}/countedQuantity`. Zero is allowed (PR #314).
 - `413`: a code rule over 4096 bytes (`PUT /settings/warehouse-code`).
 
 ### Tests
 
-`StockPostingTests`, `CountPostingTests`, `StockConcurrencyTests`, `StockMovedOutboxTests`, `StockMovementAppendOnlyTests`, `InventoryModuleTests`.
+`OpeningStockTests` (with the cancel cases), `OpeningCancelPostingTests`, `StockPostingTests`, `CountPostingTests`, `StockConcurrencyTests`, `StockMovedOutboxTests`, `StockMovementAppendOnlyTests`, `InventoryModuleTests`.
 
 ---
 
@@ -189,7 +193,7 @@ Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`
 | `GET /api/ledger/accounts/{code}/entries` | `ledger.read` | — (`from`, `to`, `offset`, `limit` query) | `200` account card | One page of the lines of one account with running balance, and the totals of the whole period (`limit` 1-500, default 100) |
 | `GET /api/ledger/entries` | `ledger.read` | — (`sourceType`, `sourceId` query) | `200` `{items}` | The entry one sales document posted, then its reversals, oldest first; `sourceType` is `sales.invoice` or `sales.credit_note`, anything else is `400` |
 | `GET /api/ledger/entries/{id}` | `ledger.read` | — | `200` entry object | Reads one journal entry |
-| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry object | Reverses an entry with a storno entry |
+| `POST /api/ledger/entries/{id}/reverse` | `ledger.manage` | `ReverseBody` | `200` entry object | Reverses an entry with a storno entry. An opening stock entry is refused (`ledger.opening_not_reversible`): cancel the document instead |
 | `GET /api/ledger/posting-failures` | `ledger.read` | — (`unresolved` query, default true) | `200` `PostingFailureView[]` | The postings the ledger refused |
 | `POST /api/ledger/posting-failures/{id}/retry` | `ledger.manage` | — | `200` `PostingFailureView` | Re-posts after the chart was fixed |
 
@@ -209,7 +213,7 @@ Source: `src/Modules/Ledger/ErpCore.Modules.Ledger/Endpoints/LedgerEndpoints.cs`
 ### Error codes (LedgerProblems)
 
 - `404`: `ledger.account_unknown`, `ledger.entry_not_found`, `ledger.posting_failure_not_found`.
-- `409`: `ledger.already_reversed` (an entry is corrected once), `ledger.code_taken`, `ledger.write_contended` (another request mapped the same account role at the same moment; try again).
+- `409`: `ledger.already_reversed` (an entry is corrected once), `ledger.opening_not_reversible` (an opening stock entry; cancel the document), `ledger.code_taken`, `ledger.write_contended` (another request mapped the same account role at the same moment; try again).
 - `400`: `ledger.request_invalid`, etc.
 
 ### Tests
@@ -231,8 +235,9 @@ Source: `src/Modules/Identity/ErpCore.Modules.Identity/Endpoints/CompanyEndpoint
 | `PUT /api/identity/company/logo` | `identity.company.manage` | multipart, a single file field | `204` | Uploads the logo |
 | `GET /api/identity/company/session-lifetime` | `identity.company.manage` | — | `200` `{hours, minHours, maxHours}` | The company's session lifetime in hours (default 24) |
 | `PUT /api/identity/company/session-lifetime` | `identity.company.manage` | `{"hours": 1..720}` | `204` | Sets it; this company's sessions follow at once (GH #6) |
-| `GET /api/identity/company/calendar` | `.RequireAuthorization()` (any member) | — | `200` `{timeZone, today}` | The company's time zone and today's date in it; the forms and reports start from this date |
+| `GET /api/identity/company/calendar` | `.RequireAuthorization()` (any member) | — | `200` `{timeZone, today, closedUntil}` | The company's time zone and today's date in it; the forms and reports start from this date. `closedUntil` is the last closed day, or `null` |
 | `PUT /api/identity/company/time-zone` | `identity.company.manage` | `{"timeZone": …}` | `204` | Sets the company's time zone, from a fixed list; a missing or unknown one is `400` `identity.time_zone_invalid` |
+| `PUT /api/identity/company/closed-until` | `identity.company.manage` | `{"closedUntil": "yyyy-MM-dd" \| null}` | `204` | Sets the last closed day, or reopens with `null`; a day that is not before today, or a missing value, is `400` `identity.closed_until_invalid`. A document dated in the closed period is then `400` `identity.period_closed` with `closedUntil` (posting a credit note draft: `400` `sales.credit_note_period_closed`) |
 | `GET /api/identity/company/display-format` | `.RequireAuthorization()` (any member) | — | `200` `{"format": …}` (`null` when nothing is saved) | The company's number, money, percent and date format |
 | `PUT /api/identity/company/display-format` | `identity.formats.manage` | `{"format": {…}}` or `{"format": null}` | `204` | Saves or clears it |
 | `PUT /api/identity/company/legal` | `identity.company.manage` | `{iban, secondTaxId, legalForm, issueEQaime}` (`issueEQaime` required) | `204` | Saves the legal details |
@@ -329,7 +334,7 @@ Source: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints.
 | `DELETE /api/catalog/products/{id}/barcodes/{barcodeId}` | `catalog.write` | — | `204` | Removes a barcode |
 | `GET /api/catalog/price-lists` | `catalog.read` | — | `200` `PriceListView[]` | The price lists. Without `inventory.cost.read` the cost list (Maya) is left out, and the two routes below answer `404` for it |
 | `POST /api/catalog/price-lists` | `catalog.prices.post` (Admin) | `PriceListInput` | `201` `PriceListView` | Creates a list in the company's base currency |
-| `PUT /api/catalog/price-lists/{id}/items` | `catalog.write` | `PriceItemInput` | `200` `PriceItemView` | Sets a product's net price from a date |
+| `PUT /api/catalog/price-lists/{id}/items` | `catalog.prices.post` | `PriceItemInput` | `200` `PriceItemView` | Sets a product's net price from a date |
 | `GET /api/catalog/price-lists/{id}/price` | `catalog.read` | — (`productId`, `on` query) | `200` `PriceItemView` | The price valid on a date |
 
 **Roles:** `catalog.read` — Admin, Accountant, Sales, Warehouse. `catalog.write` — Admin, Accountant, Warehouse (not in Sales).
@@ -345,8 +350,8 @@ Source: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints.
 ### Error codes (CatalogProblems)
 
 - `404`: `catalog.not_found`, `catalog.price_not_found`, `catalog.vat_rate_unknown`.
-- `409`: `catalog.barcode_taken` (another product's code), `catalog.code_taken`, `catalog.vat_default_in_use`, `catalog.vat_last_rate`, `catalog.vat_rate_conflict`, `catalog.write_contended`, `numbering.format_stale`, `catalog.code_series_exhausted`.
-- `400`: `catalog.barcode_invalid` (an EAN-13/EAN-8 check digit is wrong), `catalog.vat_setting_invalid`, `catalog.vat_rate_disabled`, `numbering.format_incomplete` (a missing field of a code rule), etc.
+- `409`: `catalog.barcode_taken` (another product's code), `catalog.code_taken`, `catalog.vat_default_in_use`, `catalog.vat_last_rate`, `catalog.vat_rate_conflict`, `catalog.write_contended`, `numbering.format_stale`, `catalog.code_series_exhausted`, `numbering.series_busy` (another save is taking a code; save again).
+- `400`: `catalog.unit_in_use` (field `/unit`: the product is used, so its unit cannot change), `catalog.barcode_invalid` (an EAN-13/EAN-8 check digit is wrong), `catalog.vat_setting_invalid`, `catalog.vat_rate_disabled`, `numbering.format_incomplete` (a missing field of a code rule), etc.
 - `422`: `catalog.vat_default_must_be_enabled`, `numbering.prefix_invalid`, `numbering.digits_invalid`, `numbering.start_invalid`, `numbering.code_series_disabled`.
 - `413`: a code rule over 4096 bytes (`PUT /settings/product-code`).
 

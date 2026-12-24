@@ -103,6 +103,24 @@ internal static class IdempotentRoutes
                     new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } },
                     world.MovementsAsync);
             }),
+        new("opening-stock", "inventory", typeof(InventoryDbContext), "POST /api/inventory/opening-stock", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
+            async world =>
+            {
+                // Opening stock is only for a product the warehouse has never moved, so nothing is received first.
+                var warehouse = await world.WarehouseAsync();
+                var product = await world.ProductAsync();
+                await world.MoveToAzerbaijanAsync();
+                return new RouteCall(
+                    "/api/inventory/opening-stock",
+                    new { warehouseId = warehouse, asOf = "2026-01-01", lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } },
+                    world.MovementsAsync);
+            }),
+        new("opening-stock-cancel", "inventory", typeof(InventoryDbContext), "POST /api/inventory/opening-stock/{id:guid}/cancel", HttpStatusCode.OK, "id", "inventory.stock_documents",
+            async world =>
+            {
+                var opening = await world.OpeningAsync();
+                return new RouteCall($"/api/inventory/opening-stock/{opening}/cancel", new { }, world.MovementsAsync);
+            }),
         new("issues", "inventory", typeof(InventoryDbContext), "POST /api/inventory/issues", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
             async world =>
             {
@@ -167,6 +185,16 @@ internal sealed class RouteWorld(SalesHarness sales)
 
     public Guid Tenant => sales.Tenant.Value;
 
+    /// <summary>
+    /// Opening stock is offered in Azerbaijan and Ukraine only, and the harness signs up a Polish company. Create products first: the
+    /// harness gives them a Polish VAT rate, which an Azerbaijani company refuses.
+    /// </summary>
+    public async Task MoveToAzerbaijanAsync()
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(sales.Handler.OwnerConnectionString, Ct);
+        Assert.Equal(1, await TestDatabase.ExecuteAsync(owner, $"UPDATE identity.tenants SET country_code = 'AZ' WHERE id = '{Tenant}'", Ct));
+    }
+
     /// <summary>The first line of <see cref="PostedInvoiceAsync"/>, once it exists.</summary>
     public Guid PostedLine { get; private set; }
 
@@ -177,6 +205,19 @@ internal sealed class RouteWorld(SalesHarness sales)
     public async Task<Guid> CustomerAsync() => _customer ??= await sales.CreateCustomerAsync();
 
     public async Task<Guid> ProductAsync() => _product ??= await sales.CreateProductAsync();
+
+    /// <summary>An opening stock document of one product, in a company moved to Azerbaijan, which may enter one.</summary>
+    public async Task<Guid> OpeningAsync()
+    {
+        var warehouse = await WarehouseAsync();
+        var product = await ProductAsync();
+        await MoveToAzerbaijanAsync();
+        var response = await sales.PostJsonAsync(
+            "/api/inventory/opening-stock",
+            new { warehouseId = warehouse, asOf = "2026-01-01", lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
+    }
 
     public async Task<(Guid Warehouse, Guid Product)> StockAsync()
     {

@@ -24,7 +24,7 @@ internal interface IInventoryService
     Task<Result<StockCountView>> SetCountLinesAsync(Guid id, IReadOnlyList<CountLineInput> lines, CancellationToken cancellationToken);
 
     /// <summary>Posts one adjustment per counted difference, in one transaction with the count's own status change.</summary>
-    Task<Result<StockCountView>> PostCountAsync(Guid id, CancellationToken cancellationToken);
+    Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken);
 
     /// <summary>The company's stock counts, newest first, filtered by status, warehouse and the day they were started (UTC, inclusive).</summary>
     Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken);
@@ -72,7 +72,9 @@ internal sealed record StockCountView(
     Guid? DocumentId,
     string? Number,
     DateOnly? DocumentDate,
-    IReadOnlyList<CountLineView> Lines);
+    IReadOnlyList<CountLineView> Lines,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 /// <summary>
 /// The stock count list filter; <c>Status</c> is <c>draft</c> or <c>posted</c>, and <c>Cursor</c> is the id of the last count of the
@@ -102,7 +104,9 @@ internal sealed record StockCountSummary(
     DateTimeOffset? PostedAt,
     int LineCount,
     string? Number,
-    DateOnly? DocumentDate);
+    DateOnly? DocumentDate,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 internal sealed record CountLineView(Guid Id, Guid ProductId, decimal CountedQuantity, decimal? ExpectedQuantity);
 

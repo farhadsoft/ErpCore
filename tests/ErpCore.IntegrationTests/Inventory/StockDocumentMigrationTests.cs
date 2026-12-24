@@ -16,6 +16,8 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 {
     private const string Before = "20261215000002_AddIdempotencySweepFunction";
 
+    private const string BeforeOpening = "20261222131729_AddMovementDate";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -121,6 +123,46 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             await using var after = new NpgsqlConnection(DatabaseConnection(database));
             await after.OpenAsync(Ct);
             Assert.Equal(1L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM inventory.stock_documents WHERE number = 'MD/2026/0001'", Ct));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Opening_stock_cannot_be_reverted_while_an_opening_exists()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            await using (var owner = new NpgsqlConnection(DatabaseConnection(database)))
+            {
+                await owner.OpenAsync(Ct);
+                await TestDatabase.ExecuteAsync(
+                    owner,
+                    $"""
+                    INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, number, document_date, warehouse_id, deletion_marked, created_at, posted_at)
+                    VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'opening', 'posted', 'IQ/2026/0001', DATE '2026-12-22', '{Guid.CreateVersion7()}', false, now(), now())
+                    """,
+                    Ct);
+            }
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeOpening, role));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+
+            await using var after = new NpgsqlConnection(DatabaseConnection(database));
+            await after.OpenAsync(Ct);
+            Assert.Equal(1L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM inventory.stock_documents WHERE kind = 'opening'", Ct));
+
+            // With none left it goes back, and forward again.
+            await TestDatabase.ExecuteAsync(after, "SET session_replication_role = replica", Ct);
+            await TestDatabase.ExecuteAsync(after, "DELETE FROM inventory.stock_documents", Ct);
+            await MigrateAsync(database, BeforeOpening, role);
+            await MigrateAsync(database, target: null, role);
         }
         finally
         {

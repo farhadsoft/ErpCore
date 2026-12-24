@@ -1293,6 +1293,19 @@ fieldset.form-body {
   stroke-linejoin: round;
 }
 
+/* Cancelled opening stock: a grey ring with a minus (ERPCO-509). */
+.state-icon .state-ring,
+.state-icon .state-bar {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.state[data-state='cancelled'] {
+  color: var(--ink-2);
+}
+
 .state[data-state='posted'],
 .state[data-state='invoiced'] {
   color: var(--green);
@@ -1550,6 +1563,12 @@ fieldset.form-body {
 
 .document-fields > div > button {
   justify-self: start;
+}
+
+/* The price list's button and what it says stand under the choice, in the choice's column. */
+.document-fields > .price-list-field > :nth-child(n + 3) {
+  grid-column: 2;
+  margin: 0;
 }
 
 /* What the server has not given yet: text in the field's place, with no box to type in (GH #881). */
@@ -3156,4 +3175,38 @@ fieldset.form-body {
   font-size: var(--text-13);
   font-weight: 400;
   user-select: text;
+}
+
+/* A line under a button bar that says where else to go (ERPCO-509). */
+.form-hint {
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.form-hint button,
+.refusal-list button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* What is wrong with the one field above (ERPCO-509). */
+.field-note {
+  display: block;
+  color: var(--red);
+  font-size: var(--text-13);
+}
+
+.refusal-list p,
+.refusal-list ul {
+  margin: 0 0 var(--space-1);
 }

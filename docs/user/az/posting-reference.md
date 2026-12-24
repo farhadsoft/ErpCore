@@ -27,6 +27,7 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 | `grni` (qəbul edilmiş, qaiməsi olmayan mal) | 531 | Malsatan və podratçılara qısamüddətli kreditor borcları | Short-term payables to suppliers and contractors |
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
+| `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (`templates/charts-of-accounts/az.json`) |
 
 Şirkət rolu başqa hesaba yönəldə bilər (`PUT /api/ledger/roles/{role}`, `ledger.manage` icazəsi). Artıq yaranmış yazılışlar dəyişmir.
 
@@ -73,7 +74,7 @@ Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə n
 
 ## Əl ilə anbar mədaxili və məxarici
 
-Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: **keçirdiyiniz** gün, şirkətinizin saat qurşağı üzrə. Tarixi seçmək olmur. Təsvir: Azərbaycanda `Mal mədaxili` və ya `Mal məxarici`, digər ölkələrdə `Stock receipt` və ya `Stock issue`; hər sətir üçün ayrıca yazılış.
+Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: məxaric **keçirdiyiniz** günü alır (şirkətinizin saat qurşağı üzrə), onu seçmək olmur. Mədaxil formadakı **Tarix**i alır: əvvəlki gün seçməsəniz, bu gün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)). Təsvir: Azərbaycanda `Mal mədaxili` və ya `Mal məxarici`, digər ölkələrdə `Stock receipt` və ya `Stock issue`; hər sətir üçün ayrıca yazılış.
 
 | Sənəd | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -100,10 +101,15 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - Hesablar planı artıq olan şirkətə iki yeni hesab əlavə olunmur. Administrator onları yaradıb iki rolu təyin edənə qədər hər inventarizasiya sətri **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür ([addımlar, ingiliscə](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). Başqa səbəbdən rədd edilən inventarizasiya da həmin siyahıda görünür.
 - Yeniləmədən sonra keçirilmiş inventarizasiya «jurnalda yoxdur» rəqəmində qalırsa və siyahıda heç nə yoxdursa, administratora deyin: səbəb server jurnalındadır (log).
 
+## İlkin qalıq
+
+İlkin qalıq (`opening-stock.md`) hər sətir üçün bir yazılış yaradır, tarixi `asOf` tarixidir: debet 205 (Ukrayna: 281), kredit 000. Sətrin məbləği miqdar × vahid maya. 000 hesabı mövcud hesablar planına ilk ilkin qalıqda əlavə olunur. Yalnız AZ və UA şirkətləri keçirə bilər. Mənbə: `PostingRules.cs`, `ledger.opening_not_reversible`.
+
 ## Əks yazılış
 
 - Yalnız API ilə: `POST /api/ledger/entries/{id}/reverse`, gövdə `{ "date": "yyyy-MM-dd" }`, `ledger.manage` icazəsi.
 - **Verdiyiniz tarixlə** yeni yazılış yaranır: eyni hesablar və məbləğlər, debet və kredit yerləri dəyişmiş. Təsvir: Azərbaycanda `Storno: {köhnə mətn}`, digər ölkələrdə `Reversal: {köhnə mətn}` (ən çoxu 200 simvol). Köhnə mətn yalnız daxili identifikator idisə (köhnə ödəniş yazılışı və ya köhnə əks yazılış), mətn sadəcə `Storno` / `Reversal` olur. İlkin yazılış qalır.
+- İlkin qalıq yazılışı əl ilə əks yazılışla geri qaytarılmır (`409 ledger.opening_not_reversible`). Əvəzinə ilkin qalıq sənədini ləğv edin.
 - Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
 - Server tarixi ilkin yazılışın tarixi ilə tutuşdurmur.
 - **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi keçirilmiş, ödəniş qeydə alınmış qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
@@ -115,8 +121,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - **Müştəri sifarişləri** və keçirilməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
 - Kassa və bank sənədləri hazırlanmayıb, ona görə menyuda hələ **Pul vəsaitləri** bölməsi yoxdur. Müştəri ödənişi qaimədən qeyd edilir.
-- **Əl ilə jurnal yazılışı** və **ilkin qalıqlar:** daxil etmək üçün ekran və ya API yoxdur.
-- **Dövrün bağlanması:** hazırlanmayıb.
+- **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Malların ilkin qalığının öz sənədi var: [İlkin qalıqlar](opening-stock.md).
 
 ## Harada yoxlamaq olar
 

@@ -343,9 +343,23 @@ internal sealed class LedgerService(
             return Result.Failure<EntryView>(EntryNotFound(id));
         }
 
+        // Its document is cancelled instead: that takes the quantity back together with the value.
+        if (entry.SourceType == PostingRules.InventoryOpening)
+        {
+            return Result.Failure<EntryView>(new Error(
+                "ledger.opening_not_reversible",
+                "An opening stock entry is not reversed on its own: the value would leave the journal while the quantity stays."));
+        }
+
         if (await db.JournalEntries.AnyAsync(entity => entity.ReversesEntryId == entry.Id, cancellationToken))
         {
             return Result.Failure<EntryView>(new Error("ledger.already_reversed", "The entry is already reversed."));
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (ClosedPeriod.Refusal(date, profile?.ClosedUntil, "/date") is { } closed)
+        {
+            return Result.Failure<EntryView>(closed);
         }
 
         var lines = await db.JournalLines.AsNoTracking()
@@ -353,15 +367,8 @@ internal sealed class LedgerService(
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
 
-        var domainLines = lines
-            .Select(line => new JournalLine(
-                new AccountCode(line.AccountCode),
-                line.Debit,
-                line.Credit,
-                new Currency(line.Currency)))
-            .ToList();
+        var domainLines = lines.Select(line => line.ToLine()).ToList();
 
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
         var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
         var reversal = entry.Reverse(date, clock.UtcNow, PostingTexts.Reversal(language, entry.Description, entry.SourceEventId));
         db.JournalEntries.Add(reversal);
@@ -411,7 +418,7 @@ internal sealed class LedgerService(
         {
             PostingRules.SalesInvoice => await RetrySalesInvoiceAsync(failure.Payload, cancellationToken),
             PostingRules.SalesCreditNote => await RetryCreditNoteAsync(failure.Payload, cancellationToken),
-            PostingRules.InventoryMovement => await RetryStockAsync(failure.Payload, cancellationToken),
+            PostingRules.InventoryMovement or PostingRules.InventoryOpening => await RetryStockAsync(failure.Payload, cancellationToken),
             PostingRules.Payment => await RetryPaymentAsync(failure.Payload, cancellationToken),
             _ => Result.Failure(new Error("ledger.source_unknown", $"No retry exists for '{failure.SourceType}'.")),
         };
@@ -453,7 +460,7 @@ internal sealed class LedgerService(
     {
         var message = LedgerPayload.Deserialize<StockMoved>(payload)
             ?? throw new InvalidOperationException("A stored stock movement payload is not readable.");
-        return await posting.PostAsync(message, PostingRules.InventoryMovement, message.MovementId, PostingRules.For, cancellationToken);
+        return await posting.PostAsync(message, PostingRules.SourceTypeOf(message.Kind), message.MovementId, PostingRules.For, cancellationToken);
     }
 
     /// <summary>Every journal line up to a date, with its entry. Filtering and ordering stay on the two joined rows.</summary>

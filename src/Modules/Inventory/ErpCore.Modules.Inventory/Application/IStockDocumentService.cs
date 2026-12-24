@@ -4,13 +4,25 @@ using ErpCore.SharedKernel;
 namespace ErpCore.Modules.Inventory.Application;
 
 /// <summary>
-/// Stock documents: a receipt, issue or transfer with a header and a number of its own. Everything but Sales posts through here;
+/// Stock documents: a receipt, issue, transfer or opening stock with a header and a number of its own. Everything but Sales posts through here;
 /// Sales posts through <see cref="IStockService"/>, because its invoice is the document.
 /// </summary>
 internal interface IStockDocumentService
 {
     /// <summary>Creates the document and posts it, in one transaction this service owns.</summary>
-    Task<Result<StockDocumentView>> PostAsync(StockPosting posting, CancellationToken cancellationToken);
+    Task<Result<StockDocumentView>> PostAsync(StockPosting posting, Guid? employeeId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Creates an opening stock document dated <paramref name="asOf"/> and posts it, or refuses it before anything is written: the
+    /// date, the company's country and its chart of accounts here, the products with the posting.
+    /// </summary>
+    Task<Result<StockDocumentView>> PostOpeningAsync(StockPosting posting, DateOnly? asOf, Guid? employeeId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Cancels an opening stock document: reversal movements take its stock and journal entry back, and the document stays, marked
+    /// cancelled. Refused if it is already cancelled or a product of it has moved in the warehouse since.
+    /// </summary>
+    Task<Result<StockDocumentDetail>> CancelOpeningAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken);
 
     /// <summary>The company's stock documents, latest document date first, in keyset pages.</summary>
     Task<Result<StockDocumentList>> ListAsync(StockDocumentFilter filter, CancellationToken cancellationToken);
@@ -39,14 +51,25 @@ internal sealed record StockDocumentHeader(
     string Status,
     Guid WarehouseId,
     Guid? TargetWarehouseId,
-    string? Comment);
+    string? Comment,
+    DateTimeOffset? CancelledAt,
+    Guid? CancelledBy,
+    Guid? ReversalDocumentId,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null,
+    Guid? CancelledEmployeeId = null,
+    string? CancelledEmployeeName = null);
 
 /// <summary>A journal row. <c>HasZeroCost</c> is true where posting the document warned about a zero cost.</summary>
 internal sealed record StockDocumentRow(StockDocumentHeader Header, int LineCount, bool HasZeroCost);
 
 internal sealed record StockDocumentList(IReadOnlyList<StockDocumentRow> Items, Guid? NextCursor);
 
-internal sealed record StockDocumentDetail(StockDocumentHeader Header, IReadOnlyList<StockDocumentLineView> Lines);
+/// <summary><c>ReversalLines</c> are the movements that took a cancelled opening back, with their signs; empty on any other document.</summary>
+internal sealed record StockDocumentDetail(
+    StockDocumentHeader Header,
+    IReadOnlyList<StockDocumentLineView> Lines,
+    IReadOnlyList<StockDocumentLineView> ReversalLines);
 
 /// <summary>
 /// One line as it was entered: the quantity and the cost of an issue or a transfer are positive, and a moved product is one line, not
@@ -60,7 +83,9 @@ internal sealed record StockDocumentView(
     string Number,
     DateOnly DocumentDate,
     string Status,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 /// <summary>What a posted document may say about itself; a warning refuses nothing.</summary>
 internal static class StockDocumentWarnings

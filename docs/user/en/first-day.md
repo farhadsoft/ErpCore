@@ -60,11 +60,13 @@ If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-
    ![Product](../img/first-day/06-product.png)
 
 4. To store the selling price, open the saved product and in the **Prices** block press **Add price**.
-5. Choose the price list **Satış**, type the price without VAT and press **Save**. The lists **Maya** (cost), **Satış** and **Topdan** are there from the start. Details: [set prices](set-prices.md).
+5. Choose the price list **Satış**, type **5** as the price (without VAT) and press **Save**. The lists **Maya** (cost), **Satış** and **Topdan** are there from the start. Details: [set prices](set-prices.md).
 
-> **The app does not help yet:** a sale does not take the price from the list. You type the price on the invoice too (step 8).
+The invoice in step 8 takes this price from the list **Satış** when you choose the product.
 
 ## 6. Opening stock: goods receipt
+
+> **Goods you already had before ErpCore:** enter them with the **opening stock** document, **before** the first receipt, issue or count of that warehouse. See [opening stock](opening-stock.md). This step uses a goods receipt only to show the screens.
 
 1. Open **Warehouse > Goods receipt** and press **Create**. An empty receipt opens.
 2. Choose the **Warehouse**: type part of its name and click it in the list.
@@ -80,7 +82,7 @@ If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-
 
 The receipt has no draft. After posting it cannot be changed.
 
-> **The app does not help yet:** there is no opening-balance document. A goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. No screen clears it, because purchase invoices and supplier payments are not built. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
+> **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. No screen clears it, because purchase invoices and supplier payments are not built. The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
 
 ## 7. Customer
 
@@ -94,7 +96,7 @@ The receipt has no draft. After posting it cannot be changed.
 
 1. Open **Sales > Sales documents** and press **Create**.
 2. Choose the **Customer** and the **Warehouse**.
-3. On the line choose the **Product**. Enter **Quantity** (5) and **Price** (5, without VAT).
+3. On the line choose the **Product**. Enter **Quantity** (5). **Price** fills in from the list **Satış** (5, without VAT).
 4. Check the totals: 25.00 + VAT 4.50 = 29.50.
 
    ![Draft invoice](../img/first-day/11-invoice.png)

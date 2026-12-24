@@ -1048,6 +1048,11 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var countId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
+        // The scope's user is no login, so the employee is named; the default (the user's own) is covered by EmployeeOnDocumentTests.
+        var employeeResponse = await PostAsync("/api/identity/employees", new { name = "Counter" });
+        Assert.Equal(HttpStatusCode.Created, employeeResponse.StatusCode);
+        var employee = (await employeeResponse.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+
         await using var scope = _harness.Factory.Services.CreateAsyncScope();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
         tenantContext.Current = _tenant;
@@ -1059,11 +1064,11 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         using (SaveChangesCanceller.Arm(scope.ServiceProvider.GetRequiredService<InventoryDbContext>(), cancelled))
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                async () => await inventory.PostCountAsync(countId, cancelled.Token));
+                async () => await inventory.PostCountAsync(countId, employee, cancelled.Token));
         }
 
         // The retry reads the count as stored, a draft, and posts one adjustment.
-        var retried = await inventory.PostCountAsync(countId, Ct);
+        var retried = await inventory.PostCountAsync(countId, employee, Ct);
         Assert.True(retried.IsSuccess, retried.Error?.Message);
         Assert.Equal(2, await CommittedMovementsAsync(product));
         Assert.Equal(7m, Amount((await BalanceAsync(warehouse, product)).GetProperty("quantity")));

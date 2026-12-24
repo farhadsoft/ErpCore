@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { withTrace } from './withTrace'
 import { productText } from '../catalog/productText'
 import { LeaveDialog } from '../components/LeaveDialog'
@@ -14,16 +16,18 @@ import { ReferenceSelect } from '../documents/ReferenceSelect'
 import { useAsked } from '../documents/useAsked'
 import { WarehouseSelect } from '../documents/WarehouseSelect'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate, formatQuantity } from '../i18n/format'
+import { formatAmount, formatDate, formatMoney, formatQuantity } from '../i18n/format'
+import { addDecimals, multiplyAndRound } from '../journal/decimal'
 import { PostConfirm } from '../journal/PostConfirm'
 import { WarnIcon } from '../journal/ZeroCostNote'
 import { message, type MessageKey } from '../i18n/locale'
 import { normalizeDecimal } from '../metadata/fields'
+import { useCompanyDate } from '../today'
 import { ProblemError } from '../metadata/api'
 import { ActionKeys } from '../sales/actionKeys'
 import { getCompany } from '../settings/api'
 import { useUnsavedChanges } from '../unsaved'
-import { postStock, type PostedStock, type PostingInput, type PostingKind } from './api'
+import { postStock, type DocumentKind, type PostedStock, type PostingInput } from './api'
 import { LineCode, QuantityEntry } from './LineProduct'
 import { useInventoryFailure } from './useInventoryFailure'
 import { ProblemText } from '../components/ProblemText'
@@ -42,16 +46,32 @@ type LineDraft = {
 }
 type Choice = { id: string; label: string }
 
-/** One thing that stops the post: a field left empty, one warehouse chosen twice, or a number of a line that will not do. */
+/** One thing that stops the post: a field left empty, one warehouse chosen twice, or a number of a line that will not do.
+ * Opening stock also has a date of its own, and takes each product once. */
 type Fault =
   | { id: string; kind: 'gap'; name: string }
-  | { id: string; kind: 'sameWarehouse' }
-  | { id: string; kind: 'quantity' | 'unitCost'; line: number }
+  | { id: string; kind: 'sameWarehouse' | 'dateLate' | 'dateEarly' | 'futureDate' | 'oldDate' }
+  | { id: string; kind: 'quantity' | 'unitCost'; line: number; key: string }
+  | { id: string; kind: 'duplicate'; line: number; key: string; first: number; product: string }
+
+/** Where a link from a document leads: a section of the menu and an item in it. */
+export type OpenItem = (sectionId: string, itemId: string) => void
+
+/** The first day the server takes for opening stock. */
+const FIRST_AS_OF = '2000-01-01'
 
 const NONE: Choice = { id: '', label: '' }
 
 // A service has no stock: the server refuses it with `inventory.product_not_stocked`.
 const STOCKED = { field: 'kind', value: 'goods' }
+
+/** The earliest date the server takes for a receipt. */
+const EARLIEST_DATE = '2000-01-01'
+
+/** A receipt dated further back than this is confirmed with its own warning: the year or month may be mistyped. */
+const FAR_BACK_DAYS = 31
+
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000
 
 const blankLine = (): LineDraft => ({ key: newLineKey(), productId: '', productLabel: '', quantity: '', unitCost: '' })
 
@@ -61,7 +81,7 @@ const isZero = (value: string) => !/[1-9]/.test(value)
  * The numbers of the lines that cost 0, when the server warns of it: a receipt by its unit cost, an issue or a transfer by
  * what left the warehouse.
  */
-function freeLines(kind: PostingKind, answer: PostedStock): number[] {
+function freeLines(kind: DocumentKind, answer: PostedStock): number[] {
   const receipt = kind === 'receipt'
   if (!answer.warnings?.includes(receipt ? 'unit_cost_zero' : 'issue_cost_zero')) return []
   const perLine = receipt ? answer.movements : answer.movements.filter((movement) => movement.quantity.startsWith('-'))
@@ -73,26 +93,42 @@ function freeLines(kind: PostingKind, answer: PostedStock): number[] {
 
 // The columns keep four decimals; a fifth would be rounded away without a word.
 const DECIMAL = /^\d{1,14}(\.\d{1,4})?$/
+// Above zero, but finer than the columns keep.
+const TOO_FINE = /^(?=.*[1-9])\d+\.\d{5,}$/
 
-const TITLES: Record<PostingKind, MessageKey> = {
+const TITLES: Record<DocumentKind, MessageKey> = {
   receipt: 'nav.item.goodsReceipt',
   issue: 'nav.item.goodsIssue',
   transfer: 'nav.item.transfer',
+  opening: 'nav.item.openingStock',
 }
+
+type FormProps = { kind: DocumentKind; onClose: () => void; openItem?: OpenItem }
 
 /**
- * A new Mədaxil, Məxaric or Yerdəyişmə. The API posts at once and keeps no draft, so this is one form per document:
- * fill it, confirm, post. "New" starts the next one from scratch; "Close" and "Post and close" go back to the journal.
+ * A new Mədaxil, Məxaric, Yerdəyişmə or opening stock. The API posts at once and keeps no draft, so this is one form per
+ * document: fill it, confirm, post. "New" starts the next one from scratch; "Close" and "Post and close" go back to the journal.
  */
-export function StockPostingForm({ kind, onClose }: { kind: PostingKind; onClose: () => void }) {
+export function StockPostingForm({ kind, onClose, openItem }: FormProps) {
   const [document, setDocument] = useState(0)
-  return <PostingEditor key={document} kind={kind} onNew={() => setDocument((n) => n + 1)} onClose={onClose} />
+  return (
+    <PostingEditor key={document} kind={kind} openItem={openItem} onNew={() => setDocument((n) => n + 1)} onClose={onClose} />
+  )
 }
 
-function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () => void; onClose: () => void }) {
+function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: () => void }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
+  const { user } = useAuth()
+  const opening = kind === 'opening'
+  // The company's date, never the device's; the date offered is the first of its month.
+  const { today, retry: readToday } = useCompanyDate(undefined, opening || kind === 'receipt')
+  // `null` until the user touches the date: a receipt then shows the company's today.
+  const [typedDate, setTypedDate] = useState<string | null>(null)
+  const asOf = typedDate ?? (today ? `${today.slice(0, 8)}01` : '')
+  // Lines the server refused because their product has already moved in the warehouse.
+  const [moved, setMoved] = useState<string[]>([])
 
   const [warehouse, setWarehouse] = useState(NONE)
   const [target, setTarget] = useState(NONE)
@@ -120,27 +156,37 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
 
   const receipt = kind === 'receipt'
   const transfer = kind === 'transfer'
+  // Only a receipt has a date to choose; empty while the server has not said what today is.
+  const chosenDate = receipt ? (typedDate ?? today) : ''
+  const farBack = chosenDate !== '' && today !== '' && daysBetween(chosenDate, today) > FAR_BACK_DAYS
+  // A receipt and opening stock take the cost as typed; the others leave at the average.
+  const costed = receipt || opening
   const filled =
+    typedDate !== null ||
     warehouse.id !== '' ||
     target.id !== '' ||
     lines.some((line) => line.productId || line.quantity.trim() || line.unitCost.trim())
   useUnsavedChanges(filled && end === null)
 
   useEffect(() => {
-    if (!receipt) return
+    if (!costed) return
     const abort = new AbortController()
     getCompany(abort.signal).then(
       (company) => !abort.signal.aborted && setCurrency(company.baseCurrency),
       () => undefined,
     )
     return () => abort.abort()
-  }, [receipt])
+  }, [costed])
 
   const shown = (value: string) => formatQuantity(value, format)
   const text = (key: MessageKey) => intl.formatMessage(message(key))
 
   /** A lack-of-stock refusal speaks of the lines and the warehouse they leave: once either changes, it is no longer true. */
   function dropShortage() {
+    if (moved.length > 0) {
+      setMoved([])
+      setError(null)
+    }
     if (!short) return
     setShort(false)
     setError(null)
@@ -157,13 +203,15 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
 
   const input = (): PostingInput => ({
     warehouseId: warehouse.id,
-    targetWarehouseId: transfer ? target.id : null,
+    ...(opening ? { asOf } : { targetWarehouseId: transfer ? target.id : null }),
     lines: lines.map((line) => ({
       productId: line.productId,
       quantity: normalizeDecimal(line.quantity.trim()),
-      unitCost: receipt ? normalizeDecimal(line.unitCost.trim()) : null,
+      unitCost: costed ? normalizeDecimal(line.unitCost.trim()) : null,
     })),
     sourceKey,
+    // Only a date the user chose is sent: an untouched one is the server's today, also when midnight passed with the form open.
+    ...(receipt && typedDate ? { documentDate: typedDate } : {}),
   })
 
   /** The lines as the question before posting shows them. */
@@ -179,27 +227,54 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
         unitCost: line.unitCost ?? undefined,
       }
     }),
-    cost: receipt ? { currency } : undefined,
+    cost: costed ? { currency } : undefined,
   })
+
+  /** A line's cost as the server will round it; null while a figure is missing or will not do. */
+  const amountOf = (line: LineDraft) => {
+    const quantity = normalizeDecimal(line.quantity.trim())
+    const unitCost = normalizeDecimal(line.unitCost.trim())
+    return DECIMAL.test(quantity) && DECIMAL.test(unitCost) ? multiplyAndRound(quantity, unitCost, 2) : null
+  }
+  const money = (amount: string) => (currency ? formatMoney(amount, currency, format) : formatAmount(amount, format))
+  const amounts = lines.map(amountOf)
+  const total = amounts.every((amount) => amount !== null) ? addDecimals(amounts) : null
 
   /** What stops the post as the document stands now. */
   function faults(): Fault[] {
     const found: Fault[] = []
     const gap = (id: string, name: string) => found.push({ id, kind: 'gap', name })
+    if (opening) {
+      if (!asOf) gap('date', text('journal.column.date'))
+      else if (today && asOf > today) found.push({ id: 'dateLate', kind: 'dateLate' })
+      else if (asOf < FIRST_AS_OF) found.push({ id: 'dateEarly', kind: 'dateEarly' })
+    }
     if (!warehouse.id) gap('warehouse', text(transfer ? 'posting.from' : 'form.field.warehouse'))
     if (transfer && !target.id) gap('target', text('posting.to'))
+    if (receipt && typedDate === '') gap('date', text('journal.column.date'))
+    else if (today && chosenDate > today) found.push({ id: 'futureDate', kind: 'futureDate' })
+    else if (chosenDate && chosenDate < EARLIEST_DATE) found.push({ id: 'oldDate', kind: 'oldDate' })
     if (lines.length === 0) gap('lines', text('form.required.lines'))
     input().lines.forEach((line, index) => {
       const n = index + 1
       const { key } = lines[index]
       if (!line.productId) gap(`product:${key}`, atLine('form.line.product', n))
+      else if (opening) {
+        const first = lines.findIndex((other) => other.productId === line.productId)
+        if (first < index) {
+          found.push({ id: `duplicate:${key}`, kind: 'duplicate', line: n, key, first: first + 1, product: lines[index].productLabel })
+        }
+      }
       if (!line.quantity) gap(`quantity:${key}`, atLine('posting.quantity', n))
       else if (!DECIMAL.test(line.quantity) || !/[1-9]/.test(line.quantity)) {
-        found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n })
+        found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n, key })
       }
-      if (!receipt) return
+      if (!costed) return
       if (!line.unitCost) gap(`unitCost:${key}`, atLine('posting.unitCost', n))
-      else if (!DECIMAL.test(line.unitCost)) found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n })
+      // Opening stock has no free goods: its cost is above zero.
+      else if (!DECIMAL.test(line.unitCost) || (opening && !/[1-9]/.test(line.unitCost))) {
+        found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n, key })
+      }
     })
     if (transfer && target.id !== '' && target.id === warehouse.id) found.push({ id: 'sameWarehouse', kind: 'sameWarehouse' })
     return found
@@ -212,17 +287,50 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
   const lacking = [
     gaps.length > 0 && intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }),
     wrong.left.some((fault) => fault.kind === 'sameWarehouse') && text('posting.sameWarehouse'),
+    wrong.left.some((fault) => fault.kind === 'futureDate') && text('refusal.inventory.date_in_future'),
+    wrong.left.some((fault) => fault.kind === 'oldDate') && text('refusal.inventory.date_before_floor'),
     linesWith('quantity') && intl.formatMessage(message('posting.quantity.invalid'), { lines: linesWith('quantity') }),
     linesWith('unitCost') && intl.formatMessage(message('posting.unitCost.invalid'), { lines: linesWith('unitCost') }),
   ]
     .filter(Boolean)
     .join('. ')
-  const alert = error ?? (lacking ? { text: lacking } : null)
+  // Opening stock lists what to put right, one line each, and marks the field.
+  const toFix = opening
+    ? [
+        ...(gaps.length > 0 ? [intl.formatMessage(message('form.required'), { fields: gaps.join(', ') })] : []),
+        ...wrong.left.flatMap((fault) => {
+          switch (fault.kind) {
+            case 'dateLate':
+              return [text('openingStock.fault.dateLate')]
+            case 'dateEarly':
+              return [text('openingStock.fault.dateEarly')]
+            case 'quantity':
+              return [intl.formatMessage(message('openingStock.fault.quantity'), { line: fault.line })]
+            case 'unitCost':
+              return [intl.formatMessage(message('openingStock.fault.unitCost'), { line: fault.line })]
+            case 'duplicate':
+              return [intl.formatMessage(message('openingStock.fault.duplicate'), { ...fault })]
+            default:
+              return []
+          }
+        }),
+      ]
+    : []
+  const noteAt = (kind: 'quantity' | 'unitCost', key: string) => {
+    if (!opening || !wrong.left.some((fault) => fault.kind === kind && fault.key === key)) return null
+    const typed = normalizeDecimal(lines.find((line) => line.key === key)?.[kind].trim() ?? '')
+    return text(TOO_FINE.test(typed) ? 'openingStock.note.decimals' : 'openingStock.note.positive')
+  }
+  const lateDate = opening && wrong.left.some((fault) => fault.kind === 'dateLate')
+  const alert = error ?? (lacking && !opening ? { text: lacking } : null)
   const [holdRefusal, showRefusal] = useShownRefusal(error)
 
   /** Asks before posting; an incomplete document is told what it lacks instead. */
   function ask(action: 'post' | 'postClose') {
     setError(null)
+    // An untouched date is read again, so the form and the question show the day the server will give the receipt.
+    if (receipt && typedDate === null) readToday()
+    setMoved([])
     if (wrong.ask()) setConfirming(action)
     else showRefusal()
   }
@@ -234,6 +342,7 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
     setConfirming(null)
     setError(null)
     setShort(false)
+    setMoved([])
     setBusy(true)
     const body = input()
     try {
@@ -244,6 +353,16 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
       if (cause instanceof ProblemError && cause.code === 'inventory.already_posted') {
         setEnd('recorded')
       } else {
+        if (cause instanceof ProblemError && cause.code === 'inventory.opening_stock_moved') {
+          // The server names every such line by its place in what was sent.
+          setMoved(
+            Object.keys(cause.errors).flatMap((pointer) => {
+              const found = /^\/lines\/(\d+)\//.exec(pointer)
+              const line = found && lines[Number(found[1])]
+              return line ? [line.key] : []
+            }),
+          )
+        }
         if (cause instanceof ForbiddenError) setEnd('forbidden')
         setShort(cause instanceof ProblemError && cause.shortage !== undefined)
         const answered =
@@ -330,21 +449,91 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
         </span>
       </div>
 
+      {receipt && !recorded && (
+        <p className="form-hint">
+          {can(user, 'inventory.opening') ? (
+            <FormattedMessage
+              id="openingStock.hint.receipt"
+              values={{
+                link: (words) =>
+                  openItem ? (
+                    <button type="button" onClick={() => openItem('warehouse', 'warehouse.opening')}>
+                      {words}
+                    </button>
+                  ) : (
+                    words
+                  ),
+              }}
+            />
+          ) : (
+            text('openingStock.hint.receiptNoRight')
+          )}
+        </p>
+      )}
+
       {leaving && <LeaveDialog onLeave={onClose} onStay={() => setLeaving(false)} />}
       {confirming && (
         <PostConfirm
           details={[
             [text('confirm.detail.document'), title],
+            [text('journal.column.date'), opening || chosenDate ? formatDate(opening ? asOf : chosenDate, format) : null],
             [text(transfer ? 'posting.from' : 'form.field.warehouse'), warehouse.label],
             [text('posting.to'), transfer ? target.label : null],
           ]}
           lines={postedLines()}
-          consequence={transfer ? 'posting.confirm.transfer' : 'posting.confirm.ledger'}
+          consequence={
+            opening
+              ? 'openingStock.confirm'
+              : transfer
+                ? 'posting.confirm.transfer'
+                : farBack
+                  ? 'posting.confirm.farBack'
+                  : 'posting.confirm.ledger'
+          }
           onConfirm={() => void post(confirming === 'postClose')}
           onCancel={() => setConfirming(null)}
         />
       )}
+      {toFix.length > 0 && !error && (
+        <div role="alert" className="error refusal-list" ref={holdRefusal}>
+          <p>{text('openingStock.fix')}</p>
+          <ul>
+            {toFix.map((sentence) => (
+              <li key={sentence}>{sentence}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {moved.length > 0 && (
+        <Banner role="alert">
+          <div className="refusal-list">
+            <p>{text('openingStock.moved.intro')}</p>
+            <ul>
+              {lines.map((line, index) =>
+                moved.includes(line.key) ? (
+                  <li key={line.key}>
+                    {intl.formatMessage(message('openingStock.moved.line'), {
+                      line: index + 1,
+                      product: line.productLabel,
+                      warehouse: warehouse.label,
+                    })}
+                  </li>
+                ) : null,
+              )}
+            </ul>
+            <p>
+              {text('openingStock.moved.next')}{' '}
+              {openItem && (
+                <button type="button" onClick={() => openItem('warehouse', 'warehouse.movements')}>
+                  {text('openingStock.moved.link')}
+                </button>
+              )}
+            </p>
+          </div>
+        </Banner>
+      )}
       {alert &&
+        moved.length === 0 &&
         (short && error ? (
           <Banner role="alert" ref={holdRefusal}>
             <ProblemText said={alert} />
@@ -377,8 +566,9 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
             })}
           </Banner>
         ))}
-      {!receipt && <p className="muted">{text('posting.averageCost')}</p>}
-      {receipt && !recorded && <p className="muted">{text('posting.unitCost.hint')}</p>}
+      {!costed && <p className="muted">{text('posting.averageCost')}</p>}
+      {opening && !recorded && <p className="muted">{text('openingStock.date.hint')}</p>}
+      {costed && !recorded && <p className="muted">{text('posting.unitCost.hint')}</p>}
 
       {/* Locked while a request is out, so what is on screen stays what was sent. */}
       <fieldset className="form-body" disabled={locked}>
@@ -392,10 +582,42 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
           ) : (
             !recorded && <PendingField label={text('journal.column.number')} />
           )}
-          {date ? (
+          {opening && !recorded ? (
+            <label>
+              {text('journal.column.date')}
+              <input
+                type="date"
+                aria-label={text('journal.column.date')}
+                aria-invalid={lateDate || undefined}
+                min={FIRST_AS_OF}
+                max={today || undefined}
+                value={asOf}
+                onChange={(event) => setTypedDate(event.target.value)}
+              />
+              {lateDate && (
+                <small className="field-note">
+                  {intl.formatMessage(message('openingStock.note.dateLate'), { today: formatDate(today, format) })}
+                </small>
+              )}
+            </label>
+          ) : date ? (
             <label>
               {text('journal.column.date')}
               <input type="text" readOnly value={date} />
+            </label>
+          ) : receipt && !recorded ? (
+            <label>
+              {text('journal.column.date')}
+              <input
+                type="date"
+                value={chosenDate}
+                min={EARLIEST_DATE}
+                max={today || undefined}
+                onChange={(event) => {
+                  setError(null)
+                  setTypedDate(event.target.value)
+                }}
+              />
             </label>
           ) : (
             !recorded && <PendingField label={text('journal.column.date')} />
@@ -442,12 +664,17 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
               <th>{text('form.line.no')}</th>
               <th>{text('form.line.product')}</th>
               <th className="amount">{text('posting.quantity')}</th>
-              {receipt && <th className="amount">{text('posting.unitCost')}</th>}
+              {costed && <th className="amount">{text('posting.unitCost')}</th>}
+              {opening && <th className="amount">{text('journal.column.totalCost')}</th>}
             </tr>
           </thead>
           <tbody>
             {lines.map((line, index) => {
               const n = index + 1
+              const duplicate = wrong.left.find((fault) => fault.kind === 'duplicate' && fault.key === line.key)
+              const badQuantity = noteAt('quantity', line.key)
+              const badUnitCost = noteAt('unitCost', line.key)
+              const amount = amounts[index]
               return (
                 <tr key={line.key} {...table.rowProps(line.key)}>
                   <td data-card="index">{n}</td>
@@ -465,6 +692,12 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
                       }
                     />
                     <LineCode code={line.code} />
+                    {duplicate?.kind === 'duplicate' && (
+                      <small className="field-note">
+                        {intl.formatMessage(message('openingStock.note.duplicate'), { first: duplicate.first })}
+                      </small>
+                    )}
+                    {moved.includes(line.key) && <small className="field-note">{text('openingStock.note.moved')}</small>}
                   </td>
                   <td className="amount" data-label={text('posting.quantity')}>
                     <QuantityEntry unit={line.unit}>
@@ -472,6 +705,7 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
                         <DecimalInput
                           label={atLine('posting.quantity', n)}
                           describedBy={unitId}
+                          invalid={badQuantity !== null}
                           value={line.quantity}
                           disabled={locked}
                           show={shown}
@@ -479,16 +713,24 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
                         />
                       )}
                     </QuantityEntry>
+                    {badQuantity && <small className="field-note">{badQuantity}</small>}
                   </td>
-                  {receipt && (
+                  {costed && (
                     <td className="amount" data-label={text('posting.unitCost')}>
                       <DecimalInput
                         label={atLine('posting.unitCost', n)}
+                        invalid={badUnitCost !== null}
                         value={line.unitCost}
                         disabled={locked}
                         show={shown}
                         onChange={(unitCost) => editLine(line.key, { unitCost })}
                       />
+                      {badUnitCost && <small className="field-note">{badUnitCost}</small>}
+                    </td>
+                  )}
+                  {opening && (
+                    <td className="amount" data-label={text('journal.column.totalCost')}>
+                      {amount === null ? '—' : money(amount)}
                     </td>
                   )}
                 </tr>
@@ -497,6 +739,14 @@ function PostingEditor({ kind, onNew, onClose }: { kind: PostingKind; onNew: () 
           </tbody>
         </table>
         </div>
+        {opening && (
+          <div className="document-foot">
+            <dl className="document-totals">
+              <dt>{text('journal.column.totalCost')}</dt>
+              <dd>{total === null ? '—' : money(total)}</dd>
+            </dl>
+          </div>
+        )}
       </fieldset>
     </section>
   )

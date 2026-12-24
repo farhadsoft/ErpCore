@@ -507,6 +507,10 @@
     text-align: start;
   }
 
+  .document-fields > .price-list-field > :nth-child(n + 3) {
+    grid-column: 1;
+  }
+
   /* Nothing to press, so it takes no touch height. */
   .document-fields .field-pending {
     min-height: 0;

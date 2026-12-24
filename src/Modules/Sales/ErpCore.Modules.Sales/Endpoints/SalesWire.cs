@@ -137,7 +137,9 @@ internal static class SalesWire
             invoice.Comment,
             invoice.CreatedBy,
             invoice.PriceListId,
-            invoice.PriceListName);
+            invoice.PriceListName,
+            invoice.EmployeeId,
+            invoice.EmployeeName);
 
     public static object Response(InvoiceAvailabilityView view) => new
     {
@@ -216,6 +218,9 @@ internal sealed record OrderBody(
     Guid? PriceListId = null);
 
 internal sealed record OrderLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
+
+/// <summary>The optional body of a post: the employee who did the work. Without one the signed-in user's own employee is stamped.</summary>
+internal sealed record PostBody(Guid? EmployeeId);
 
 /// <summary>Invoicing an order: without <c>WarehouseId</c> the invoice takes the order's warehouse.</summary>
 internal sealed record InvoiceOrderBody(string? IssueDate, string? SaleDate, Guid? WarehouseId = null);
@@ -322,7 +327,9 @@ internal sealed record InvoiceResponse(
     string? Comment = null,
     Guid? CreatedBy = null,
     Guid? PriceListId = null,
-    string? PriceListName = null);
+    string? PriceListName = null,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 internal sealed record InvoiceLineResponse(
     Guid Id,

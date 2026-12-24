@@ -20,6 +20,12 @@ public sealed class InvoiceLayoutTests
 
     public static TheoryData<string> Countries => ["AZ", "UA", "PL", "DE", "US"];
 
+    public static TheoryData<string, bool> CountriesAndStatuses => new()
+    {
+        { "AZ", true }, { "UA", true }, { "PL", true }, { "DE", true }, { "US", true },
+        { "AZ", false }, { "UA", false }, { "PL", false }, { "DE", false }, { "US", false },
+    };
+
     [Theory]
     [MemberData(nameof(Countries))]
     public void Every_head_word_and_large_number_fits_its_column(string country)
@@ -39,13 +45,30 @@ public sealed class InvoiceLayoutTests
             (labels.VatRate, "23 %"), (labels.VatAmount, "99999.99"), (labels.Gross, "99999.99"),
         };
 
+        var nonPayerInvoice = new[]
+        {
+            (labels.LineNo, "999"), (labels.Quantity, "9999"), (labels.Unit, "C62"), (labels.NonPayerUnitPrice, "99999.99"),
+            (labels.Discount, "99.99"), (labels.NonPayerAmount, "99999.99"),
+        };
+        var nonPayerPriceChange = new[]
+        {
+            (labels.LineNo, "999"), (labels.Quantity, "9999"), (labels.Unit, "C62"), (labels.OldPrice, "9999.9999"),
+            (labels.NewPrice, "9999.9999"), (labels.Difference, "9999.9999"), (labels.Discount, "99.99"), (labels.NonPayerAmount, "99999.99"),
+        };
+
         // Measuring reads the process-wide font caches that a render in another test class fills.
         using var alone = InvoicePdfRenderer.Gate.EnterScope();
         using var page = new PdfSharp.Pdf.PdfDocument();
         using var graphics = XGraphics.FromPdfPage(page.AddPage());
         var head = new XFont(EmbeddedFontResolver.FamilyName, 7, XFontStyleEx.Bold);
         var cell = new XFont(EmbeddedFontResolver.FamilyName, 8, XFontStyleEx.Regular);
-        foreach (var (columns, widths) in new[] { (invoice, InvoicePdfRenderer.InvoiceWidths), (priceChange, InvoicePdfRenderer.PriceChangeWidths) })
+        foreach (var (columns, widths) in new[]
+        {
+            (invoice, InvoicePdfRenderer.InvoiceWidths),
+            (priceChange, InvoicePdfRenderer.PriceChangeWidths),
+            (nonPayerInvoice, InvoicePdfRenderer.NonPayerInvoiceWidths),
+            (nonPayerPriceChange, InvoicePdfRenderer.NonPayerPriceChangeWidths),
+        })
         {
             Assert.Equal(columns.Length, widths.Count);
             Assert.True(widths.Sum() <= 18.0 + 1e-9, $"the table is {widths.Sum()} cm wide");
@@ -84,16 +107,26 @@ public sealed class InvoiceLayoutTests
                 Assert.True(graphics.MeasureString(word, cell).Width <= room, $"{labels.Language}: '{word}' is wider than its column");
             }
         }
+
+        // A non-payer's tables have the unit in the same place and no VAT rate.
+        foreach (var widths in new[] { InvoicePdfRenderer.NonPayerInvoiceWidths, InvoicePdfRenderer.NonPayerPriceChangeWidths })
+        {
+            var room = (widths[2] - PaddingCm) * PointsPerCm;
+            foreach (var word in units.Select(labels.UnitName))
+            {
+                Assert.True(graphics.MeasureString(word, cell).Width <= room, $"{labels.Language}: '{word}' is wider than its column");
+            }
+        }
     }
 
     [Theory]
     [MemberData(nameof(Countries))]
     public void No_letter_prints_over_another_or_past_the_margin(string country)
     {
-        foreach (var priceChange in new[] { false, true })
+        foreach (var (priceChange, isVatPayer) in new[] { (false, true), (true, true), (false, false), (true, false) })
         {
             var labels = InvoiceLabels.For(country);
-            using var document = PdfDocument.Open(Render(labels, priceChange, draft: false));
+            using var document = PdfDocument.Open(Render(labels, priceChange, draft: false, isVatPayer: isVatPayer));
             foreach (var page in document.GetPages())
             {
                 var letters = page.Letters.Where(letter => !string.IsNullOrWhiteSpace(letter.Value)).ToList();
@@ -105,11 +138,11 @@ public sealed class InvoiceLayoutTests
     }
 
     [Theory]
-    [MemberData(nameof(Countries))]
-    public void The_draft_watermark_lies_whole_on_the_page(string country)
+    [MemberData(nameof(CountriesAndStatuses))]
+    public void The_draft_watermark_lies_whole_on_the_page(string country, bool isVatPayer)
     {
         var labels = InvoiceLabels.For(country);
-        using var document = PdfDocument.Open(Render(labels, priceChange: false, draft: true));
+        using var document = PdfDocument.Open(Render(labels, priceChange: false, draft: true, isVatPayer: isVatPayer));
 
         Assert.EndsWith(labels.DraftWatermark, document.Information.Title, StringComparison.Ordinal);
         foreach (var page in document.GetPages())
@@ -173,6 +206,9 @@ public sealed class InvoiceLayoutTests
                 ("return", Render(labels, priceChange: false, draft: false, title: labels.ReturnCreditTitle, corrects: "FV/2026/0001")),
                 ("price-change", Render(labels, priceChange: true, draft: false, title: labels.PriceCreditTitle, corrects: "FV/2026/0001")),
                 ("draft", Render(labels, priceChange: false, draft: true)),
+                ("non-payer-invoice", Render(labels, priceChange: false, draft: false, isVatPayer: false)),
+                ("non-payer-price-change", Render(labels, priceChange: true, draft: false, title: labels.PriceCreditTitle, corrects: "FV/2026/0001", isVatPayer: false)),
+                ("non-payer-draft", Render(labels, priceChange: false, draft: true, isVatPayer: false)),
             })
             {
                 File.WriteAllBytes(Path.Combine(folder, $"{labels.Language}-{name}.pdf"), bytes);
@@ -238,7 +274,7 @@ public sealed class InvoiceLayoutTests
         return overlaps;
     }
 
-    private static byte[] Render(InvoiceLabels labels, bool priceChange, bool draft, string? title = null, string? corrects = null, DateOnly? saleDate = null)
+    private static byte[] Render(InvoiceLabels labels, bool priceChange, bool draft, string? title = null, string? corrects = null, DateOnly? saleDate = null, bool isVatPayer = true)
     {
         decimal? newPrice = priceChange ? 0.0001m : null;
         return InvoicePdfRenderer.Render(
@@ -264,6 +300,7 @@ public sealed class InvoiceLayoutTests
                 123059.98m,
                 60.00m,
                 "art. 43 ust. 1",
+                isVatPayer,
                 draft),
             logo: null);
     }

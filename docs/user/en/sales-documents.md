@@ -54,6 +54,16 @@ On a posted invoice, **Actions** shows its journal entries and stock movements. 
 
 A posted invoice says under its totals (on a phone, under its status) whether it is **Not paid**, **Partly paid** or **Paid in full**, with the amount still to be paid and any credit notes. If more was paid than is due, it says **To give back to the buyer**; if credit notes cover it all, **Nothing to pay**. The line needs the permission to read payments. The journal does not show it yet.
 
+## Price list on an order or invoice
+
+Where the company has at least one [price list](set-prices.md#price-lists), a new order and a new invoice show **Price list** in the header, with the default list already chosen. **Not selected** leaves every price to be typed. A credit note has no price list.
+
+- Choosing a product fills in its price from the list, for the document's date. A price you typed before choosing the line's first product stays. Choosing a different product replaces the price; the same product again changes nothing.
+- A product with no price in the list leaves **Price** empty, with **No price in "…"** under it. Type the price yourself.
+- After you change the price list or the date, the prices on the lines stay. **Update prices from the list** replaces them on every line that has a price in the list; the other lines keep theirs, and the screen says how many.
+- A saved price never changes by itself when the list changes. A copy of a document keeps its list and prices.
+- Choosing a list needs `sales.write`; others see only its name.
+
 ## Comments on orders and invoices
 
 An order or an invoice can carry a comment of up to 1000 characters. Type it in **Comment**, below the lines on the order or invoice form. Credit notes have none. The journals show it in the **Comment** column.
@@ -80,7 +90,7 @@ You need `payments.write` (roles Admin and Accountant).
 
 1. Open a posted invoice.
 2. Press **Create based on** and choose **Payment receipt**.
-3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Bank** or **Cash**) and the amount, then press **Save** (Enter). You see "Payment recorded." While the payment is on its way a second Enter sends nothing.
+3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Bank** or **Cash**) and the amount, then press **Save** (Enter). You see "Payment recorded." A date after today (in the company's time zone) is refused with "The date cannot be after today." (`payments.date_future`, 400); nothing is recorded.  While the payment is on its way a second Enter sends nothing.
 
 **Sales > Payment receipts** lists the payments.
 
@@ -123,6 +133,7 @@ On a phone, **Print** does not download the file at once: the PDF opens on a scr
 | "The document was not saved: …" | The server refused the save, for example because someone else changed the draft (`sales.stale_version`) | Read the reason; reopen the draft if it changed |
 | "The document was not posted: …" | For example not enough stock, or a missing VAT exemption basis | Correct the value the reason names |
 | "The document was not posted: The issue date is after today." | The app shows this sentence for two cases: the date is after today in the company's time zone, **or** it is earlier than the latest posted invoice (for a credit note: credit note) of that year | Use today or earlier, but not before that latest date. If that latest date is after today (possible for an invoice posted before the upgrade), wait until that day |
+| "The document was not posted: A product's unit changed after this draft was saved; open the draft, check the quantity and save it again." (`sales.line_unit_stale`, 400) | The unit of a product on a line was changed after the draft was saved | Open the draft, check the quantity and save it again. |
 | "You do not have access to sales documents." | Your role has no permission | Ask an Admin |
 
 ## Related pages

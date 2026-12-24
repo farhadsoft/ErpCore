@@ -34,6 +34,7 @@ internal static class SalesProblems
                 or "sales.seller_tax_id_missing"
                 or "sales.base_currency_invalid"
                 or "sales.price_list_currency"
+                or "identity.employee_inactive"
                 or "sales.vat_status_changed" => StatusCodes.Status409Conflict,
             "sales.credit_required" or "sales.credit_price_required" => StatusCodes.Status403Forbidden,
             "sales.sender_unconfirmed" or "sales.owner_unconfirmed" => StatusCodes.Status403Forbidden,

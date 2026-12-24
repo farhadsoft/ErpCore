@@ -8,7 +8,7 @@ Create and edit product and service records: code, article, group, name, kind, u
 
 ## Prerequisites
 
-- Permissions: `catalog.read` to read, `catalog.write` to create/edit. Admin, Accountant and Warehouse have both (`StarterRoles.cs:28-81`); **the Sales role has only `catalog.read`** — writing is refused (the screenshot below).
+- Permissions: `catalog.read` to read, `catalog.write` to create/edit (setting a price needs `catalog.prices.post`, Admin only). Admin, Accountant and Warehouse have `catalog.read` and `catalog.write` (`StarterRoles.cs:28-81`); **the Sales role has only `catalog.read`** — writing is refused (the screenshot below).
 - The VAT rate must be one of the legal rates of the company's country that the company has not switched off (an Admin can do that on the **Tax** tab of **Settings > Company**, see [settings.md](settings.md); a product that uses such a rate is refused with `catalog.vat_rate_disabled`). For AZ: `18`, `0`, `zw` (VAT-exempt), `np` (not subject to VAT). For PL: `23`, `8`, `5`, `0`, `zw`, `np`. The rates are a fixed table in the code — a company cannot add its own rates.
 
 ## Steps
@@ -39,7 +39,7 @@ The card shows names and codes, then kind, unit, VAT rate and **Active**, then t
 - **Copy** (F9, a saved product): a new card filled from this one, with an empty code.
 - **Close** (Esc): returns to the list, asking first if anything was typed.
 
-**Prices** lists the price in force today in each price list, without VAT, with its currency and start date. **Add price** (Ins) asks for the price list, the price (up to 4 decimals) and the date it applies from. It needs a saved product and at least one price list.
+**Prices** lists the price in force today in each price list, without VAT, with its currency and start date. **Add price** (Ins) asks for the price list, the price (up to 4 decimals) and the date it applies from. It needs `catalog.prices.post`, a saved product and at least one price list.
 
 ## Product groups
 
@@ -73,6 +73,8 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 ## Expected result
 
 - The product appears in the list; its code must be unique.
+- **The code can be left empty.** The save gives the next code of the company's code rule (on by default), and a code you type is kept. If the rule was switched off through the API (see [API appendix](api-appendix.md)), the code is required. The code of a saved product cannot be cleared. A warehouse form still asks for its code. A file import still needs a code in every row.
+- **The unit of a used product cannot change.** A product is used once it has a stock movement, a line of a stock count (a draft too), a line of an open sales order or a line of a posted invoice. Saving with the same unit still works. To free the unit, remove the product from the draft count or open order that holds it. Otherwise create a new product.
 - The VAT rate and the unit of measure are validated: a wrong value is not saved, and the error is shown next to the field.
 - A product that is inactive or marked for deletion cannot be put on a new sales order or invoice. A new product is always created active.
 
@@ -83,6 +85,10 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 | `catalog.vat_rate_invalid` (400) | "The VAT rate is not valid." | The rate is not in the country's table. AZ: 18, 0, zw, np. |
 | `catalog.vat_rate_disabled` | "The company does not offer this VAT rate; choose another one or switch it on." | The rate is switched off on the **Tax** tab of **Settings > Company**. |
 | `catalog.unit_invalid` (400) | "The unit of measure is not valid." | The unit was not chosen from the list. |
+| `catalog.unit_in_use` (400) | "This product is on stock movements, counts, orders or posted documents, so its unit cannot change. If only a draft count or an open order holds it, remove it there; otherwise create a new product for the new unit." | The unit of a used product cannot change. Remove the product from the draft count or open order that holds it, or create a new product. |
+| `numbering.code_series_disabled` (422) | "Codes are not given automatically here; type a code." | The code was left empty, but the company's code rule is off. Type a code. |
+| `numbering.series_busy` (409) | "Another save is taking a code in this catalog; try again." | Another save was taking a code at the same time. Save again. |
+| `catalog.code_series_exhausted` (409) | "The next codes are all taken; type a code, or have the start number or the number of digits raised." | The rule has no free code left. Change the rule or type a code. |
 | `catalog.code_taken` (409) | "Another product already has this code." | Choose a different code. |
 | `catalog.group_not_empty` (409) | "The group is not empty: move its subgroups and products out first." | Move the products and subgroups elsewhere, then delete. |
 | `catalog.group_cycle` (422) | "A group cannot be moved under itself or its subgroups." | Choose another place. |

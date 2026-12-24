@@ -92,6 +92,13 @@ internal sealed class Tenant
     public string? TimeZone { get; private set; }
 
     /// <summary>
+    /// The last day of the closed period (GH #786), or null when nothing is closed. Only <c>CompanyProfileService</c> writes it, after
+    /// checking that it is before the company's today.
+    /// </summary>
+    [NotPersonalData("the last closed day of a company's books")]
+    public DateOnly? ClosedUntil { get; private set; }
+
+    /// <summary>
     /// The company's bank account as an IBAN, normalised (no spaces, upper case) and checksum-checked by the caller.
     /// Personal data: a sole trader's account identifies a person.
     /// </summary>
@@ -195,6 +202,9 @@ internal sealed class Tenant
 
         TimeZone = zone;
     }
+
+    /// <summary>Closes the books up to a day, or reopens them with null; the caller checks that the day is over.</summary>
+    public void SetClosedUntil(DateOnly? closedUntil) => ClosedUntil = closedUntil;
 
     /// <summary>Saves a validated display-format snapshot, or clears it with null.</summary>
     public void SetDisplayFormat(string? canonicalJson) => DisplayFormat = canonicalJson;

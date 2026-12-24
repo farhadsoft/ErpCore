@@ -402,11 +402,13 @@ function content(
     case 'warehouses':
       return <Warehouses key={id} />
     case 'goodsReceipt':
-      return <StockDocuments key={id} kind="receipt" />
+      return <StockDocuments key={id} kind="receipt" openItem={onOpen} />
     case 'goodsIssue':
       return <StockDocuments key={id} kind="issue" />
     case 'goodsTransfer':
       return <StockDocuments key={id} kind="transfer" />
+    case 'openingStock':
+      return <StockDocuments key={id} kind="opening" openItem={onOpen} />
     case 'stocktaking':
       return <StockCounts key={id} />
     case 'units':

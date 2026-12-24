@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Identity;
 
 namespace ErpCore.Modules.Inventory.Domain;
 
@@ -40,6 +41,13 @@ internal sealed class StockCount : ITenantOwned
 
     public DateTimeOffset? PostedAt { get; private set; }
 
+    /// <summary>The employee who counted, chosen or the signed-in user's own; fixed at posting.</summary>
+    public Guid? EmployeeId { get; private set; }
+
+    /// <summary>The employee's name as it was when the count was posted; a later rename does not change it.</summary>
+    [PersonalData]
+    public string? EmployeeName { get; private set; }
+
     public bool IsDraft => Status == StockCountStatus.Draft;
 
     public static StockCount Create(TenantId tenantId, WarehouseId warehouseId, DateTimeOffset now) =>
@@ -52,12 +60,25 @@ internal sealed class StockCount : ITenantOwned
             CreatedAt = now,
         };
 
+    /// <summary>Names the employee who counted, before the count is posted; a posted count keeps them for good.</summary>
+    public void StampEmployee(Guid employeeId, string employeeName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(employeeName);
+        EmployeeId = employeeId;
+        EmployeeName = employeeName;
+    }
+
     /// <summary>Marks the count posted, numbers it and links the movements that recorded its adjustments, if there were any.</summary>
     public Result Post(Guid? documentId, string number, DateOnly documentDate, DateTimeOffset now)
     {
         if (!IsDraft)
         {
             return Result.Failure(new Error("inventory.count_posted", "The stock count is already posted."));
+        }
+
+        if (EmployeeId is null || string.IsNullOrWhiteSpace(EmployeeName))
+        {
+            throw new InvalidOperationException("A count is posted by an employee: stamp it first.");
         }
 
         Status = StockCountStatus.Posted;

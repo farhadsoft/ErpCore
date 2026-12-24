@@ -157,6 +157,15 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("document_id");
 
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("EmployeeName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("employee_name");
+
                     b.Property<string>("Number")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
@@ -240,6 +249,23 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by");
+
+                    b.Property<Guid?>("CancelledEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_employee_id");
+
+                    b.Property<string>("CancelledEmployeeName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("cancelled_employee_name");
+
                     b.Property<string>("Comment")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -261,6 +287,15 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("document_date");
 
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("EmployeeName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("employee_name");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -279,6 +314,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.Property<Guid?>("PostedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("posted_by");
+
+                    b.Property<Guid?>("ReversalDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversal_document_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -311,9 +350,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.ToTable("stock_documents", "inventory", t =>
                         {
+                            t.HasCheckConstraint("ck_stock_documents_cancel", "(cancelled_at IS NULL AND cancelled_by IS NULL AND reversal_document_id IS NULL) OR (kind = 'opening' AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND reversal_document_id IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
 
-                            t.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'legacy')");
+                            t.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'opening', 'legacy')");
 
                             t.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
                         });

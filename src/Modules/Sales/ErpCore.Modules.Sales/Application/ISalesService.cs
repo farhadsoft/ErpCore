@@ -51,7 +51,7 @@ internal interface ISalesService
     Task<Result<InvoiceView>> SetInvoiceDeletionMarkAsync(Guid id, bool marked, CancellationToken cancellationToken);
 
     /// <summary>Numbers the document, moves the stock, snapshots the parties and publishes the event the ledger posts from.</summary>
-    Task<Result<InvoiceView>> PostAsync(Guid invoiceId, CancellationToken cancellationToken);
+    Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, CancellationToken cancellationToken);
 
     /// <summary>The company's price lists, for the list a document names.</summary>
     Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken);
@@ -224,7 +224,9 @@ internal sealed record InvoiceView(
     string? Comment = null,
     Guid? CreatedBy = null,
     Guid? PriceListId = null,
-    string? PriceListName = null);
+    string? PriceListName = null,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 internal sealed record InvoiceLineView(
     Guid Id,

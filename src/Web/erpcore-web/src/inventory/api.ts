@@ -102,13 +102,21 @@ export async function postCount(id: string): Promise<Count> {
 
 export type PostingKind = 'receipt' | 'issue' | 'transfer'
 
+/** A stored stock document: what is posted by the three forms above, and opening stock (ERPCO-509). */
+export type DocumentKind = PostingKind | 'opening'
+
 /** A posting as the API takes it; a unit cost belongs to a receipt only and is without VAT. */
 export type PostingInput = {
   warehouseId: string
-  targetWarehouseId: string | null
+  /** A transfer's destination; opening stock has no such field. */
+  targetWarehouseId?: string | null
+  /** Opening stock only: the day the balances are of (yyyy-MM-dd). Every other document is dated when it is posted. */
+  asOf?: string
   lines: { productId: string; quantity: string; unitCost: string | null }[]
   /** The document's own key: the server records it once. */
   sourceKey: string
+  /** A receipt's date (yyyy-MM-dd); without it the server dates the document today. An issue or transfer takes none. */
+  documentDate?: string
 }
 
 /** How long a posting may stay out. The server answers in well under a second; past this the answer is "unknown", not "failed". */
@@ -142,12 +150,19 @@ export type PostedStock = {
   movements: { quantity: string; unitCost?: string | null; totalCost?: { amount: string } | null }[]
 }
 
+const POST_PATHS: Record<DocumentKind, string> = {
+  receipt: 'receipts',
+  issue: 'issues',
+  transfer: 'transfers',
+  opening: 'opening-stock',
+}
+
 /** Posts stock at once: there is no draft, and nothing can be changed afterwards. */
-export async function postStock(kind: PostingKind, input: PostingInput, idempotencyKey: string): Promise<PostedStock> {
+export async function postStock(kind: DocumentKind, input: PostingInput, idempotencyKey: string): Promise<PostedStock> {
   const request = jsonRequest(input, 'POST')
   return withTimeout(async (signal) =>
     readJson<PostedStock>(
-      await apiFetch(`/api/inventory/${kind}s`, {
+      await apiFetch(`/api/inventory/${POST_PATHS[kind]}`, {
         ...request,
         headers: { ...request.headers, 'Idempotency-Key': idempotencyKey },
         signal,
@@ -156,14 +171,27 @@ export async function postStock(kind: PostingKind, input: PostingInput, idempote
   )
 }
 
+/** Takes opening stock back by reversing movements; the document and its number stay. Answers with the cancelled document. */
+export async function cancelOpeningStock(id: string, idempotencyKey: string): Promise<StockDocument> {
+  return withTimeout(async (signal) =>
+    readJson<StockDocument>(
+      await apiFetch(`/api/inventory/opening-stock/${id}/cancel`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        signal,
+      }),
+    ),
+  )
+}
+
 /*
- * The stored receipts, issues and transfers (GH #772, plan r3.1 PR C). A count has its own list above.
+ * The stored receipts, issues, transfers (GH #772, plan r3.1 PR C) and opening stock. A count has its own list above.
  */
 
 export type StockDocumentHeader = {
   id: string
   /** `legacy` is an old document whose movements do not tell its kind; no journal asks for it. */
-  kind: PostingKind | 'legacy'
+  kind: DocumentKind | 'legacy'
   /** Null on a document posted before numbering. */
   number: string | null
   documentDate: string
@@ -172,6 +200,9 @@ export type StockDocumentHeader = {
   /** A transfer's destination. */
   targetWarehouseId: string | null
   comment?: string | null
+  /** Set on cancelled opening stock only; its status stays `posted`. */
+  cancelledAt?: string | null
+  cancelledBy?: string | null
 }
 
 export type StockDocumentRow = StockDocumentHeader & { lineCount: number; hasZeroCost?: boolean }
@@ -185,10 +216,14 @@ export type StockDocumentLine = {
   totalCost?: { amount: string; currency: string } | null
 }
 
-export type StockDocument = StockDocumentHeader & { lines: StockDocumentLine[] }
+export type StockDocument = StockDocumentHeader & {
+  lines: StockDocumentLine[]
+  /** The movements that took a cancelled opening document back, with negative figures. */
+  reversalLines?: StockDocumentLine[]
+}
 
 export async function listStockDocuments(
-  kind: PostingKind,
+  kind: DocumentKind,
   range: PeriodRange,
   warehouseId: string,
   cursor: string | null,

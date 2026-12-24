@@ -76,7 +76,7 @@ export async function listPayments(range: PeriodRange, signal: AbortSignal): Pro
 
 export type Movement = {
   id: string
-  kind: 'receipt' | 'issue' | 'transfer' | 'count_adjustment'
+  kind: 'receipt' | 'issue' | 'transfer' | 'count_adjustment' | 'opening' | 'opening_cancel'
   warehouseId: string
   warehouseName: string | null
   productId: string
@@ -85,6 +85,8 @@ export type Movement = {
   unitCost?: string
   totalCost?: { amount: string; currency: string }
   occurredAt: string
+  /** The date of the movement's document; a receipt's can be earlier than the day it was posted. */
+  documentDate: string
 }
 
 /** `from` and `to` are UTC days on the server. */

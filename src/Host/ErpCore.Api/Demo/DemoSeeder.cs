@@ -317,19 +317,29 @@ internal sealed partial class DemoSeeder(
         var validFrom = Date(Today().AddDays(-90));
         var lists = (await GetAsync(client, "/api/catalog/price-lists", cancellationToken)).EnumerateArray()
             .ToDictionary(list => list.GetProperty("name").GetString()!, list => list.GetProperty("id").GetGuid(), StringComparer.Ordinal);
-        foreach (var (name, discount) in new[] { ("Satış", 0m), ("Topdan", DemoPlan.WholesaleDiscountPercent) })
+
+        // The demo history starts 90 days back; a price from the past is refused unless the company allows it (GH #775), so the switch is on only while this runs.
+        await SendAsync(client, HttpMethod.Put, "/api/catalog/price-settings", new { allowPastDates = true }, HttpStatusCode.OK, cancellationToken);
+        try
         {
-            foreach (var product in DemoPlan.Products)
+            foreach (var (name, discount) in new[] { ("Satış", 0m), ("Topdan", DemoPlan.WholesaleDiscountPercent) })
             {
-                var price = Math.Round(product.Price * (100 - discount) / 100m, 2, MidpointRounding.AwayFromZero);
-                await SendAsync(
-                    client,
-                    HttpMethod.Put,
-                    $"/api/catalog/price-lists/{lists[name]}/items",
-                    new { productId = products[product.Code], unitPrice = DecimalText.Format(price), validFrom },
-                    HttpStatusCode.OK,
-                    cancellationToken);
+                foreach (var product in DemoPlan.Products)
+                {
+                    var price = Math.Round(product.Price * (100 - discount) / 100m, 2, MidpointRounding.AwayFromZero);
+                    await SendAsync(
+                        client,
+                        HttpMethod.Put,
+                        $"/api/catalog/price-lists/{lists[name]}/items",
+                        new { productId = products[product.Code], unitPrice = DecimalText.Format(price), validFrom },
+                        HttpStatusCode.OK,
+                        cancellationToken);
+                }
             }
+        }
+        finally
+        {
+            await SendAsync(client, HttpMethod.Put, "/api/catalog/price-settings", new { allowPastDates = false }, HttpStatusCode.OK, cancellationToken);
         }
     }
 

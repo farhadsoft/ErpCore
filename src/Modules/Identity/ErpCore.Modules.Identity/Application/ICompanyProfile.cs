@@ -33,6 +33,12 @@ internal interface ICompanyProfile
     /// holds the zone in effect before and after. It decides later dates only: no stored date changes.
     /// </summary>
     Task<Result> SetTimeZoneAsync(string? zone, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets the last closed day (GH #786), before the company's today, or reopens everything with null, in the same transaction as its
+    /// audit row, which holds the old and the new value. Moving it back reopens the days after it.
+    /// </summary>
+    Task<Result> SetClosedUntilAsync(DateOnly? closedUntil, CancellationToken cancellationToken);
 }
 
 internal sealed record StoredCompanyAddress(string? Line1, string? Line2, string? City, string? PostalCode);

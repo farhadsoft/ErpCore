@@ -97,6 +97,9 @@ internal sealed class PriceListItem : ITenantOwned
 
     public DateOnly ValidFrom { get; private set; }
 
+    /// <summary>The price-setting document that wrote this row, or null for a price set by hand on the product card.</summary>
+    public PriceSettingDocumentId? SourceDocumentId { get; private set; }
+
     public static PriceListItem Create(
         TenantId tenantId,
         PriceListId priceListId,
@@ -113,6 +116,13 @@ internal sealed class PriceListItem : ITenantOwned
             ValidFrom = validFrom,
         };
 
-    /// <summary>The upsert of a price: the same (list, product, date) is the same row, so the price is replaced in place.</summary>
-    public void SetPrice(decimal unitPrice) => UnitPrice = unitPrice;
+    /// <summary>
+    /// The upsert of a price: the same (list, product, date) is the same row, so the price is replaced in place. A hand edit names no
+    /// document, so unposting a document never takes it back.
+    /// </summary>
+    public void SetPrice(decimal unitPrice)
+    {
+        UnitPrice = unitPrice;
+        SourceDocumentId = null;
+    }
 }

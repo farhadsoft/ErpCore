@@ -7,6 +7,14 @@
   "source": "Placeholder based on the Ukrainian plan of accounts (НП(С)БО); replace with a complete chart before production use.",
   "accounts": [
     {
+      "code": "000",
+      "name": {
+        "en": "Opening balances (auxiliary)",
+        "uk": "Введення початкових залишків (допоміжний)"
+      },
+      "type": "equity"
+    },
+    {
       "code": "30",
       "name": {
         "en": "Cash",
@@ -179,6 +187,7 @@
     "grni": "631",
     "cash": "301",
     "bank": "311",
+    "opening_balance": "000",
     "stock_count_gain": "719",
     "stock_count_loss": "947"
   }

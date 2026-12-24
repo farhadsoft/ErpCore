@@ -83,6 +83,9 @@ export interface InvoiceDetail extends InvoiceSummary {
   creditKind?: CreditKind | null
   /** The invoice a credit note corrects; null on an invoice. */
   correctsInvoiceId?: string | null
+  priceListId?: string | null
+  /** Sent with the id, so someone who may not list the price lists still reads its name. */
+  priceListName?: string | null
 }
 
 export type CreditKind = 'return' | 'price'
@@ -106,6 +109,39 @@ export interface InvoiceInput {
   comment?: string
   lines: { productId: string; quantity: string; unitPrice: string; discountPercent: string }[]
   version?: number
+  /** A save replaces the draft: leaving it out takes the price list off. */
+  priceListId?: string
+}
+
+/** A price list a sales document may use (`sales.write`); the server never offers the cost prices. */
+export interface PriceList {
+  id: string
+  name: string
+  isDefault: boolean
+  currency: string
+}
+
+export async function listPriceLists(signal?: AbortSignal): Promise<PriceList[]> {
+  const response = await apiFetch('/api/sales/price-lists', { signal })
+  if (!response.ok) throw await failure(response)
+  return (await response.json()) as PriceList[]
+}
+
+/** The most products the server prices in one request. */
+const PRICE_BATCH = 100
+
+/** Each product's price in a list on a date, as a decimal string; a product with no price then is not in the answer. */
+export async function lookUpPrices(listId: string, on: string, productIds: string[]): Promise<Map<string, string>> {
+  const found = new Map<string, string>()
+  for (let from = 0; from < productIds.length; from += PRICE_BATCH) {
+    const query = new URLSearchParams({ on })
+    for (const id of productIds.slice(from, from + PRICE_BATCH)) query.append('productId', id)
+    const response = await apiFetch(`/api/sales/price-lists/${encodeURIComponent(listId)}/prices?${query}`)
+    if (!response.ok) throw await failure(response)
+    const answer = (await response.json()) as { prices: { productId: string; unitPrice: string }[] }
+    for (const price of answer.prices) found.set(price.productId, price.unitPrice)
+  }
+  return found
 }
 
 async function readDetail(response: Response): Promise<InvoiceDetail> {

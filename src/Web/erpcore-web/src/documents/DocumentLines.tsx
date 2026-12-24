@@ -27,10 +27,15 @@ type Props = {
   /** Quantities and discounts without their idle zeros (the order's, GH #813). */
   trimmed?: boolean
   onChange: (lines: LineDraft[]) => void
+  /** What else changes on a line when a product is chosen on it (the price list's price). */
+  onProduct?: (line: LineDraft, productId: string) => Partial<LineDraft>
+  /** A note under a line's price. */
+  priceHint?: (line: LineDraft) => string | null
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
-export function DocumentLines({ lines, amounts, totals, currency, readOnly, refused, trimmed, onChange }: Props) {
+export function DocumentLines(props: Props) {
+  const { lines, amounts, totals, currency, readOnly, refused, trimmed, onChange, onProduct, priceHint } = props
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
@@ -93,6 +98,7 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, refu
             const unit = unitOfLine(line)
             const marked = refused && refused.field !== 'date' && refused.key === line.key ? refused.field : null
             const invalid = (field: RefusedField) => marked === field || undefined
+            const note = priceHint?.(line)
             return (
               <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked ?? undefined}>
                 <td data-card="index">{index + 1}</td>
@@ -107,7 +113,12 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, refu
                     inputProps={{ 'aria-invalid': invalid('productId') }}
                     onChange={(productId, productLabel, row, left) => {
                       const unit = row?.unitCode
-                      editLine(line.key, { productId, productLabel, ...(unit ? { stored: { productId, unitCode: unit } } : {}) })
+                      editLine(line.key, {
+                        productId,
+                        productLabel,
+                        ...(unit ? { stored: { productId, unitCode: unit } } : {}),
+                        ...onProduct?.(line, productId),
+                      })
                       if (row && !left) focusQuantity(line.key)
                     }}
                   />
@@ -130,8 +141,9 @@ export function DocumentLines({ lines, amounts, totals, currency, readOnly, refu
                     disabled={readOnly}
                     invalid={invalid('unitPrice')}
                     show={(wire) => showTyped(wire, format)}
-                    onChange={(unitPrice) => editLine(line.key, { unitPrice })}
+                    onChange={(unitPrice) => editLine(line.key, { unitPrice, unlisted: undefined })}
                   />
+                  {note && <div className="muted">{note}</div>}
                   {line.server?.newUnitPrice && <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: showTyped(line.server.newUnitPrice, format) })}</div>}
                 </td>
                 <td className="amount" data-label={intl.formatMessage(message('form.line.discount'))}>

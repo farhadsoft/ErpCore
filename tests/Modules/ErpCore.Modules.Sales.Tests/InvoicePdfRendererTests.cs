@@ -259,6 +259,107 @@ public sealed class InvoicePdfRendererTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(VatWords))]
+    public void A_non_payers_document_names_no_vat_net_or_gross(string country, string forbidden)
+    {
+        var labels = InvoiceLabels.For(country);
+        var invoice = NonPayer(labels);
+        foreach (var (name, model) in new[]
+        {
+            ("invoice", invoice),
+            ("draft", invoice with { IsDraft = true }),
+            ("return note", invoice with { Title = labels.ReturnCreditTitle, CorrectsNumber = "FV/2026/0001" }),
+            ("price note", NonPayerPriceNote(labels)),
+        })
+        {
+            var text = Squash(Letters(InvoicePdfRenderer.Render(model, logo: null)));
+            foreach (var word in forbidden.Split('|'))
+            {
+                Assert.False(text.Contains(word, StringComparison.Ordinal), $"{labels.Language} {name} prints '{word}': {text}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("AZ", "Yekun məbləğ", "Vahidinin satış qiyməti", "VÖEN")]
+    [InlineData("UA", "Всього", "Ціна", "Податковий номер")]
+    [InlineData("PL", "Razem do zapłaty", "Cena jedn.", "NIP")]
+    [InlineData("DE", "Gesamtbetrag", "Einzelpreis", "Steuernummer")]
+    [InlineData("US", "Total", "Unit price", "Tax ID")]
+    public void A_non_payers_invoice_prints_every_line_amount_and_one_total(string country, string total, string unitPrice, string taxId)
+    {
+        var text = Squash(Letters(InvoicePdfRenderer.Render(NonPayer(InvoiceLabels.For(country)), logo: null)));
+
+        Assert.Contains("60.00", text);
+        Assert.Contains("13.50", text);
+        // In Azerbaijani the amount column and the total have the same words, so the label is looked for with its sum.
+        Assert.Contains(Squash($"{total} 73.50 PLN"), text);
+        Assert.Contains(Squash($"{unitPrice} (PLN)"), text);
+        Assert.Contains(Squash($"{taxId}: 1111111111"), text);
+    }
+
+    [Fact]
+    public void A_non_payers_price_note_prints_the_prices_the_difference_and_the_amount()
+    {
+        var text = Squash(Letters(InvoicePdfRenderer.Render(NonPayerPriceNote(InvoiceLabels.English), logo: null)));
+
+        foreach (var word in new[] { "Oldprice", "Newprice", "Difference", "Amount", "20.00", "17.50", "2.50", "Total7.50PLN" })
+        {
+            Assert.Contains(word, text);
+        }
+    }
+
+    [Fact]
+    public void A_non_payers_document_prints_no_exemption()
+    {
+        var model = NonPayer(InvoiceLabels.English) with { ExemptNet = 41.17m, ExemptionBasis = "art. 113 ust. 1" };
+
+        var text = Text(InvoicePdfRenderer.Render(model, logo: null));
+
+        Assert.DoesNotContain("41.17", text);
+        Assert.DoesNotContain("art. 113", text);
+        Assert.DoesNotContain("xempt", text);
+    }
+
+    /// <summary>The words are written out, not taken from the label table: "zw" is inside "Nazwa", and "Yekun məbləğ" is on both documents.</summary>
+    public static TheoryData<string, string> VatWords => new()
+    {
+        { "AZ", "ƏDV|cəlb" },
+        { "UA", "ПДВ" },
+        { "PL", "VAT|netto|brutto" },
+        { "DE", "Netto|netto|Brutto|brutto|USt|Umsatzsteuer|Steuersatz|Steuerbetrag" },
+        { "US", "VAT|Net|Gross" },
+    };
+
+    private static InvoiceDocumentModel NonPayer(InvoiceLabels labels) => Model(new DateOnly(2026, 11, 28)) with
+    {
+        Labels = labels,
+        Title = labels.InvoiceTitle,
+        Lines =
+        [
+            new InvoiceLineModel(1, "Widget", 3m, "C62", 20.00m, 0m, 60.00m, 0m, VatCategory.NotSubject, 0m, 60.00m),
+            new InvoiceLineModel(2, "Bolt", 1m, "C62", 13.50m, 0m, 13.50m, 0m, VatCategory.NotSubject, 0m, 13.50m),
+        ],
+        VatSummary = [new VatSummaryModel(0m, VatCategory.NotSubject, 73.50m, 0m)],
+        Net = 73.50m,
+        Vat = 0m,
+        Gross = 73.50m,
+        IsVatPayer = false,
+    };
+
+    private static InvoiceDocumentModel NonPayerPriceNote(InvoiceLabels labels) => NonPayer(labels) with
+    {
+        Title = labels.PriceCreditTitle,
+        CorrectsNumber = "FV/2026/0001",
+        Lines = [new InvoiceLineModel(1, "Widget", 3m, "C62", 20.00m, 0m, 7.50m, 0m, VatCategory.NotSubject, 0m, 7.50m, 17.50m)],
+        VatSummary = [new VatSummaryModel(0m, VatCategory.NotSubject, 7.50m, 0m)],
+        Net = 7.50m,
+        Gross = 7.50m,
+    };
+
+    private static string Squash(string text) => string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
+
     private static InvoiceDocumentModel Model(DateOnly saleDate) => Model(saleDate, new DateOnly(2026, 12, 12));
 
     private static InvoiceDocumentModel Model(DateOnly saleDate, DateOnly? dueDate) => new(
@@ -279,7 +380,8 @@ public sealed class InvoicePdfRendererTests
         13.80m,
         73.80m,
         0m,
-        null);
+        null,
+        IsVatPayer: true);
 
     /// <summary>Every glyph of every page in drawing order: the rotated watermark is drawn letter by letter, so word grouping splits it.</summary>
     private static string Letters(byte[] pdf)

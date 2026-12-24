@@ -7,6 +7,14 @@
   "source": "Placeholder: simplified; codes and Azerbaijani names follow the Chart of Accounts in Ministry of Finance rules Q-15 of 09.12.2019. Replace with a complete chart before production use.",
   "accounts": [
     {
+      "code": "000",
+      "name": {
+        "en": "Opening balances (auxiliary)",
+        "az": "İlkin qalıqlar (köməkçi)"
+      },
+      "type": "equity"
+    },
+    {
       "code": "205",
       "name": {
         "en": "Goods",
@@ -98,6 +106,7 @@
     "grni": "531",
     "cash": "221",
     "bank": "223",
+    "opening_balance": "000",
     "stock_count_gain": "611",
     "stock_count_loss": "731"
   }

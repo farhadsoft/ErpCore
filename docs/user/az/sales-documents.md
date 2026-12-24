@@ -54,6 +54,16 @@ Keçirilmiş qaimədə **Hərəkətlər** onun mühasibat yazılışlarını və
 
 Keçirilmiş qaimədə yekun məbləğlərin altında (telefonda statusun altında) ödəniş vəziyyəti yazılır: **Ödənilməyib**, **Qismən ödənilib** və ya **Tam ödənilib**, ödənilməli qalıq və kredit qaimələri ilə. Artıq ödənilibsə, **Alıcıya qaytarılmalı:** göstərilir; kredit qaimələri bütün məbləği örtürsə, **Ödəniş tələb olunmur**. Bu sətri görmək üçün ödənişləri oxumaq icazəsi lazımdır. Jurnal bunu hələ göstərmir.
 
+## Sifariş və qaimədə qiymət növü
+
+Şirkətdə ən azı bir [qiymət siyahısı](set-prices.md#qiymət-siyahıları) varsa, yeni sifarişin və yeni qaimənin başlığında **Qiymət növü** sahəsi görünür və əsas siyahı artıq seçilmiş olur. **Seçilməyib** olduqda hər qiyməti özünüz yazırsınız. Kredit qaiməsində bu sahə yoxdur.
+
+- Məhsul seçəndə onun qiyməti sənədin tarixinə görə siyahıdan dolur. Sətrin ilk məhsulunu seçməzdən əvvəl yazdığınız qiymət qalır. Başqa məhsul seçsəniz, qiymət dəyişir; eyni məhsulu yenidən seçmək heç nəyi dəyişmir.
+- Siyahıda qiyməti olmayan məhsulda **Qiymət** boş qalır və altında **«…» üzrə qiymət yoxdur** yazılır. Qiyməti özünüz yazın.
+- Qiymət növünü və ya tarixi dəyişəndə sətirlərdəki qiymətlər qalır. **Qiymətləri yenilə** düyməsi siyahıda qiyməti olan hər sətrin qiymətini dəyişir; qalan sətirlər əvvəlki qiymətini saxlayır və ekran onların sayını yazır.
+- Siyahı dəyişəndə saxlanmış qiymət özü dəyişmir. Sənədin surəti siyahısını və qiymətlərini saxlayır.
+- Siyahını seçmək üçün `sales.write` lazımdır; başqaları yalnız adını görür.
+
 ## Sifariş və qaimələrdə şərh
 
 Sifariş və ya qaimədə 1000 simvoladək şərh ola bilər. Onu sifariş və ya qaimə formasında sətirlərin altındakı **Şərh** sahəsinə yazın. Kredit qaiməsində şərh yoxdur. Jurnallar onu **Şərh** sütununda göstərir.
@@ -80,7 +90,7 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 
 1. Keçirilmiş qaiməni açın.
 2. **Əsasında yarat** basıb **Ödəniş qəbzi** seçin.
-3. Pəncərədə qaimə üzrə yekun məbləğ, kredit qaimələri (yalnız varsa), ödənilən məbləğ və **Ödənilməli qalıq** göstərilir. Tarixi, üsulu (**Bank** və ya **Nağd**) və məbləği yoxlayın, sonra **Yadda saxla** (Enter) basın. "Ödəniş qeydə alındı." görünür. Ödəniş göndərilərkən ikinci Enter heç nə göndərmir.
+3. Pəncərədə qaimə üzrə yekun məbləğ, kredit qaimələri (yalnız varsa), ödənilən məbləğ və **Ödənilməli qalıq** göstərilir. Tarixi, üsulu (**Bank** və ya **Nağd**) və məbləği yoxlayın, sonra **Yadda saxla** (Enter) basın. "Ödəniş qeydə alındı." görünür. Bu gündən (şirkətin saat qurşağı ilə) sonrakı tarix "Tarix bu gündən sonra ola bilməz." ilə rədd edilir (`payments.date_future`, 400); heç nə qeydə alınmır.  Ödəniş göndərilərkən ikinci Enter heç nə göndərmir.
 
 **Satış > Ödəniş qəbzləri** ödənişlərin siyahısıdır.
 
@@ -123,6 +133,7 @@ Telefonda **Çap** faylı dərhal yükləmir: PDF ayrıca ekranda açılır, ke�
 | "Sənəd saxlanmadı: …" | Server saxlamadan imtina etdi, məsələn qaralamanı başqası dəyişib (`sales.stale_version`) | Səbəbi oxuyun; dəyişibsə, qaralamanı yenidən açın |
 | "Sənəd keçirilmədi: …" | Məsələn, anbarda kifayət qədər qalıq yoxdur və ya ƏDV azadolma əsası çatışmır | Səbəbdə adı çəkilən dəyəri düzəldin |
 | "Sənəd keçirilmədi: Verilmə tarixi bugünkü tarixdən sonradır." | Proqram bu cümləni iki halda göstərir: tarix şirkətin saat qurşağındakı bu gündən sonradır **və ya** həmin ilin son keçirilmiş qaiməsinin (kredit qaiməsi üçün: kredit qaiməsinin) tarixindən əvvəldir | Bu gün və ya daha əvvəlki, amma həmin son tarixdən əvvəl olmayan tarix yazın. O son tarix bu gündən sonradırsa (yeniləmədən əvvəl keçirilmiş qaimədə mümkündür), həmin günü gözləyin |
+| "Sənəd keçirilmədi: Bu qaralama saxlanandan sonra məhsulun ölçü vahidi dəyişib; qaralamanı açın, miqdarı yoxlayın və yenidən saxlayın." (`sales.line_unit_stale`, 400) | Sətirdəki məhsulun vahidi qaralama saxlanandan sonra dəyişib | Qaralamanı açın, miqdarı yoxlayın və yenidən saxlayın. |
 | "Satış sənədlərinə girişiniz yoxdur." | Rolunuzda icazə yoxdur | Administratora müraciət edin |
 
 ## Əlaqəli səhifələr

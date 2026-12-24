@@ -58,6 +58,11 @@ const json = (status: number, body: unknown) =>
 
 const posted = () => json(201, { documentId: 'd-1', movements: [] })
 
+const TODAY = '2026-12-22'
+
+/** What the server answers as the company's date; a test moves it to cross midnight. */
+let calendarToday = TODAY
+
 type Call = { method: string; path: string; key: string | null; body: Record<string, unknown> }
 
 /** Answers each request with the next of `answers` (the last one repeats) and keeps every call. */
@@ -66,6 +71,8 @@ function stubApi(...answers: (() => Response | Promise<Response>)[]) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      // The receipt form asks for the company's date; that read is not one of the calls a test counts.
+      if (String(input).endsWith('/api/identity/company/calendar')) return json(200, { today: calendarToday })
       // The receipt form reads the company's currency for the question before posting: not a call of the posting.
       if (String(input).includes('/api/identity/company')) return json(200, { baseCurrency: 'AZN' })
       calls.push({
@@ -225,7 +232,12 @@ describe('stock posting forms (ERPCO-249)', () => {
 
   it('retries a lost answer with the same keys, so the server records it once', async () => {
     const calls = stubApi(() => Promise.reject(new TypeError('Failed to fetch')), posted)
-    postFilled('receipt')
+    show('receipt')
+    // The date box has the company's today before the first try, so both tries send the same body.
+    await act(async () => {})
+    fill('receipt')
+    fireEvent.click(post())
+    confirm()
     expect((await screen.findByRole('alert')).textContent).toContain('Serverdən aydın cavab gəlmədi')
 
     fireEvent.click(post())
@@ -489,8 +501,9 @@ describe.each(['receipt', 'issue', 'transfer'] as const)('what a posted %s says 
     fireEvent.click(field('Məhsul (sətir 2)'))
     type(`${az['posting.quantity']} (sətir 2)`, '2,5')
     if (kind === 'receipt') type(`${az['posting.unitCost']} (sətir 2)`, '0')
-    // A new document has no number or date yet, so there is no box for either.
-    expect([box(az['journal.column.number']), box(az['journal.column.date'])]).toEqual([null, null])
+    // A new document has no number yet; only a receipt's date is chosen before posting (GH #786).
+    expect(box(az['journal.column.number'])).toBeNull()
+    expect(box(az['journal.column.date']) !== null).toBe(kind === 'receipt')
     fireEvent.click(post())
     confirm()
   }
@@ -523,6 +536,106 @@ describe.each(['receipt', 'issue', 'transfer'] as const)('what a posted %s says 
     expect(screen.getByRole('status').textContent).toBe(az['posting.done'].replace('{journal}', answer.title))
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(answer.title)
     expect(screen.queryAllByRole('alert')).toEqual([])
+  })
+})
+
+describe('the date of a goods receipt (GH #786)', () => {
+  const dateBox = () => screen.getByLabelText(az['journal.column.date']) as HTMLInputElement
+  const shownToday = () => act(async () => {})
+  afterEach(() => {
+    calendarToday = TODAY
+  })
+
+  it('reads the date again on Post and leaves an untouched one to the server', async () => {
+    const calls = stubApi(posted)
+    show('receipt')
+    await shownToday()
+    fill('receipt')
+    calendarToday = '2026-12-23'
+    await act(async () => fireEvent.click(post()))
+
+    expect(dateBox().value).toBe('2026-12-23')
+    await act(async () => confirm())
+    expect(calls[0].body).not.toHaveProperty('documentDate')
+  })
+
+  it('says which product was counted, and when', async () => {
+    stubApi(() =>
+      json(409, {
+        code: 'inventory.counted_since',
+        detail: 'x',
+        productCode: 'P-7',
+        productName: 'Çay',
+        countedOn: '2026-12-20',
+      }),
+    )
+    show('receipt')
+    await shownToday()
+    fill('receipt')
+    type(az['journal.column.date'], '2026-12-19')
+    fireEvent.click(post())
+    await act(async () => confirm())
+
+    const said = (await screen.findByRole('alert')).textContent
+    expect(said).toContain('P-7 Çay bu anbarda')
+    expect(said).toContain('inventarizasiya edilib, ona görə bu mədaxil artıq nəzərə alınıb.')
+  })
+
+  it('is the company\'s today until another is chosen, and is what gets posted', async () => {
+    const calls = stubApi(posted)
+    show('receipt')
+    await shownToday()
+    expect(dateBox().value).toBe(TODAY)
+
+    type(az['journal.column.date'], '2026-12-19')
+    fill('receipt')
+    fireEvent.click(post())
+    await act(async () => confirm())
+
+    expect(calls[0].body.documentDate).toBe('2026-12-19')
+  })
+
+  it.each(['issue', 'transfer'] as const)('is not asked for on a %s, and none is sent', async (kind) => {
+    const calls = stubApi(posted)
+    show(kind)
+    await shownToday()
+    expect(screen.queryByLabelText(az['journal.column.date'])).toBeNull()
+
+    fill(kind)
+    fireEvent.click(post())
+    await act(async () => confirm())
+
+    expect(calls[0].body).not.toHaveProperty('documentDate')
+  })
+
+  it.each([
+    ['2026-12-23', az['refusal.inventory.date_in_future']],
+    ['1999-12-31', az['refusal.inventory.date_before_floor']],
+  ])('refuses %s before asking', async (date, sentence) => {
+    const calls = stubApi(posted)
+    show('receipt')
+    await shownToday()
+    fill('receipt')
+    type(az['journal.column.date'], date)
+    fireEvent.click(post())
+
+    expect(dialog()).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain(sentence)
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each([
+    ['2026-11-21', 'posting.confirm.ledger'],
+    ['2026-11-20', 'posting.confirm.farBack'],
+  ] as const)('confirms %s with %s', async (date, key) => {
+    stubApi(posted)
+    show('receipt')
+    await shownToday()
+    fill('receipt')
+    type(az['journal.column.date'], date)
+    fireEvent.click(post())
+
+    expect(dialog()!.textContent).toContain(az[key])
   })
 })
 
@@ -569,7 +682,7 @@ describe('what is missing is said only while it is missing (GH #881)', () => {
     expect(said()).toBeNull()
   })
 
-  it.each(['receipt', 'issue', 'transfer'] as const)('says the number and date of a new %s as text, not in a box', (kind) => {
+  it.each(['issue', 'transfer'] as const)('says the number and date of a new %s as text, not in a box', (kind) => {
     stubApi(posted)
     show(kind)
 
@@ -577,5 +690,15 @@ describe('what is missing is said only while it is missing (GH #881)', () => {
       expect(screen.queryByLabelText(label)).toBeNull()
       expect(screen.getByText(label).parentElement!.textContent).toBe(label + az['form.assignedOnPost'])
     }
+  })
+
+  it('says the number of a new receipt as text, and gives its date a box', () => {
+    stubApi(posted)
+    show('receipt')
+
+    const number = az['journal.column.number']
+    expect(screen.queryByLabelText(number)).toBeNull()
+    expect(screen.getByText(number).parentElement!.textContent).toBe(number + az['form.assignedOnPost'])
+    expect(screen.getByLabelText(az['journal.column.date']).getAttribute('type')).toBe('date')
   })
 })

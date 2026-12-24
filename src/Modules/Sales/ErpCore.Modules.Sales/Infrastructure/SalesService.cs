@@ -30,6 +30,7 @@ internal sealed class SalesService(
     ITenantContext tenant,
     IClock clock,
     IPartyQuery parties,
+    IEmployeeDirectory employees,
     IProductQuery products,
     IPriceListQuery priceLists,
     IVatPolicyQuery vatPolicies,
@@ -667,6 +668,11 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(CommentTooLong);
         }
 
+        if (ClosedPeriod.Refusal(input.IssueDate, profile.ClosedUntil, "/issueDate") is { } closed)
+        {
+            return Result.Failure<InvoiceView>(closed);
+        }
+
         var invoice = Invoice.CreateDraft(
             tenantId,
             InvoiceKind.Invoice,
@@ -775,6 +781,12 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(unlisted);
         }
 
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (ClosedPeriod.Refusal(input.IssueDate, profile?.ClosedUntil, "/issueDate") is { } closed)
+        {
+            return Result.Failure<InvoiceView>(closed);
+        }
+
         var dated = invoice.SetDates(input.IssueDate, input.SaleDate, input.DueDate);
         if (dated.IsFailure)
         {
@@ -879,6 +891,12 @@ internal sealed class SalesService(
         if (policy is null || profile is null)
         {
             return Result.Failure<InvoiceView>(new Error("sales.vat_policy_missing", "The company has no VAT policy on the document's date."));
+        }
+
+        // With no date sent the note takes the corrected invoice's date (GH #786): when that day is closed, the caller names another.
+        if (ClosedPeriod.Refusal(input.IssueDate ?? corrected.IssueDate, profile.ClosedUntil, "/issueDate") is { } closed)
+        {
+            return Result.Failure<InvoiceView>(closed);
         }
 
         var requested = input.Lines ?? [];
@@ -1026,11 +1044,11 @@ internal sealed class SalesService(
         return Result.Success(await WithPriceListAsync(View(invoice, lines), cancellationToken));
     }
 
-    public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, CancellationToken cancellationToken)
+    public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, CancellationToken cancellationToken)
     {
         try
         {
-            return await PostCommandAsync(invoiceId, cancellationToken);
+            return await PostCommandAsync(invoiceId, employeeId, cancellationToken);
         }
         catch (InvalidOperationException exception) when (Contended(exception))
         {
@@ -1048,7 +1066,7 @@ internal sealed class SalesService(
         }
     }
 
-    private async Task<Result<InvoiceView>> PostCommandAsync(Guid invoiceId, CancellationToken cancellationToken)
+    private async Task<Result<InvoiceView>> PostCommandAsync(Guid invoiceId, Guid? employeeId, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -1066,6 +1084,14 @@ internal sealed class SalesService(
         if (profile is null)
         {
             return Result.Failure<InvoiceView>(TenantRequired);
+        }
+
+        // Who did the work: the chosen employee, or the signed-in user's own (made on first use, on Identity's own connection, so it is
+        // asked before the command transaction opens). An inactive or foreign employee is refused before a number is taken.
+        var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
+        if (employee.IsFailure)
+        {
+            return Result.Failure<InvoiceView>(employee.Error!);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -1107,6 +1133,19 @@ internal sealed class SalesService(
             return Refuse(invoice, new Error(
                 "sales.issue_date_out_of_order",
                 $"The issue date {invoice.IssueDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+        }
+
+        // Checked again under the row lock (GH #786): the period may have been closed since the draft was saved.
+        if (ClosedPeriod.Refusal(invoice.IssueDate, profile.ClosedUntil) is { } closed)
+        {
+            // A credit-note draft cannot be changed, so its refusal says what to do instead.
+            return Refuse(invoice, invoice.Kind == InvoiceKind.CreditNote
+                ? closed with
+                {
+                    Code = "sales.credit_note_period_closed",
+                    Message = "The credit note's date is in the closed period: create a new credit note with a later date and mark this one for deletion.",
+                }
+                : closed);
         }
 
         // Q18, the verified PL limit: the supply happened at most 60 days before the issue date (art. 106i ust. 7). DE keeps no
@@ -1379,7 +1418,7 @@ internal sealed class SalesService(
         // transaction, so the document and its lines still land or roll back together.
         await db.SaveChangesAsync(cancellationToken);
 
-        var postedInvoice = invoice.Post(next.Value, snapshots, cost, exemptAmount, retention, clock.UtcNow);
+        var postedInvoice = invoice.Post(next.Value, snapshots, cost, exemptAmount, retention, clock.UtcNow, employee.Value.Id, employee.Value.Name);
         if (postedInvoice.IsFailure)
         {
             return Refuse(invoice, postedInvoice.Error!);
@@ -1900,7 +1939,9 @@ internal sealed class SalesService(
             },
             Comment: invoice.Comment,
             CreatedBy: invoice.CreatedBy,
-            PriceListId: invoice.PriceListId);
+            PriceListId: invoice.PriceListId,
+            EmployeeId: invoice.EmployeeId,
+            EmployeeName: invoice.EmployeeName);
 
     private static string? Address(PartyAddressInfo? address) =>
         address is null ? null : JsonSerializer.Serialize(address);

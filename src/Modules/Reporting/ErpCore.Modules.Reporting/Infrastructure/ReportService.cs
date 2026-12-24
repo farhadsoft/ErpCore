@@ -544,8 +544,12 @@ internal sealed class ReportService(
         DateOnly asOf,
         CancellationToken cancellationToken)
     {
+        // An opening's entry has a source type of its own; its movements are as much stock movements as a receipt's.
         var posted = await PostedIdsAsync(LedgerSourceTypes.InventoryMovement, null, asOf, cancellationToken);
-        var failed = await ledger.FailedSourceIdsAsync(LedgerSourceTypes.InventoryMovement, cancellationToken);
+        posted.UnionWith(await PostedIdsAsync(LedgerSourceTypes.InventoryOpening, null, asOf, cancellationToken));
+        var failed = (await ledger.FailedSourceIdsAsync(LedgerSourceTypes.InventoryMovement, cancellationToken))
+            .Concat(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.InventoryOpening, cancellationToken))
+            .ToHashSet();
         var pending = report.PostableMovements.Count(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id));
 
         // Counts have their own rule, because one from before counts were posted must not read as in flight forever. A refused one

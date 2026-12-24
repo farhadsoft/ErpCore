@@ -52,7 +52,7 @@ internal static class InventoryWire
             lines.Add(new StockPostingLine(line.ProductId, quantity, unitCost));
         }
 
-        return Result.Success(new StockPosting(kind, body.WarehouseId, body.TargetWarehouseId, lines, body.SourceKey));
+        return Result.Success(new StockPosting(kind, body.WarehouseId, body.TargetWarehouseId, lines, body.SourceKey, body.DocumentDate));
     }
 
     public static Result<CountInput> ToCount(CountBody body)
@@ -87,7 +87,9 @@ internal static class InventoryWire
             posted.DocumentDate,
             posted.Status,
             // Both warnings say that a cost is 0.
-            seesCost ? posted.Warnings : []);
+            seesCost ? posted.Warnings : [],
+            posted.EmployeeId,
+            posted.EmployeeName);
 
     private static string? ReservedFor(string? sourceKey) => sourceKey switch
     {
@@ -109,8 +111,13 @@ internal static class InventoryWire
             row.Header.WarehouseId,
             row.Header.TargetWarehouseId,
             row.Header.Comment,
+            row.Header.CancelledAt,
+            row.Header.CancelledBy,
+            row.Header.ReversalDocumentId,
             row.LineCount,
-            seesCost ? row.HasZeroCost : null);
+            seesCost ? row.HasZeroCost : null,
+            row.Header.EmployeeId,
+            row.Header.EmployeeName);
 
     public static DocumentResponse Document(StockDocumentDetail document, bool seesCost) =>
         new(
@@ -122,7 +129,15 @@ internal static class InventoryWire
             document.Header.WarehouseId,
             document.Header.TargetWarehouseId,
             document.Header.Comment,
-            [.. document.Lines.Select(line => DocumentLine(line, seesCost))]);
+            document.Header.CancelledAt,
+            document.Header.CancelledBy,
+            document.Header.ReversalDocumentId,
+            [.. document.Lines.Select(line => DocumentLine(line, seesCost))],
+            document.ReversalLines.Count == 0 ? null : [.. document.ReversalLines.Select(line => DocumentLine(line, seesCost))],
+            document.Header.EmployeeId,
+            document.Header.EmployeeName,
+            document.Header.CancelledEmployeeId,
+            document.Header.CancelledEmployeeName);
 
     private static DocumentLineResponse DocumentLine(StockDocumentLineView line, bool seesCost)
     {
@@ -150,6 +165,7 @@ internal static class InventoryWire
             unitCost,
             totalCost,
             movement.OccurredAt,
+            movement.DocumentDate,
             warehouseName);
     }
 
@@ -176,10 +192,12 @@ internal static class InventoryWire
                 line.ProductId,
                 DecimalText.Format(line.CountedQuantity),
                 line.ExpectedQuantity is { } expected ? DecimalText.Format(expected) : null,
-                line.ExpectedQuantity is { } known ? DecimalText.Format(line.CountedQuantity - known) : null))]);
+                line.ExpectedQuantity is { } known ? DecimalText.Format(line.CountedQuantity - known) : null))],
+            count.EmployeeId,
+            count.EmployeeName);
 
     public static CountSummaryResponse CountSummary(StockCountSummary count) =>
-        new(count.Id, count.WarehouseId, count.Status, count.DocumentId, count.CreatedAt, count.PostedAt, count.LineCount, count.Number, count.DocumentDate);
+        new(count.Id, count.WarehouseId, count.Status, count.DocumentId, count.CreatedAt, count.PostedAt, count.LineCount, count.Number, count.DocumentDate, count.EmployeeId, count.EmployeeName);
 
     private static Error? Parse(string? text, string what, string field, out decimal value) =>
         DecimalText.TryParse(text, out value)
@@ -195,9 +213,19 @@ internal sealed record StockPostingBody(
     Guid WarehouseId,
     Guid? TargetWarehouseId,
     IReadOnlyList<PostingLineBody>? Lines,
-    string? SourceKey);
+    string? SourceKey,
+    Guid? EmployeeId = null,
+    DateOnly? DocumentDate = null);
+
+/// <summary>The optional body of a count posting: the employee who counted; without one, the signed-in user's own.</summary>
+internal sealed record CountPostBody(Guid? EmployeeId);
 
 internal sealed record PostingLineBody(Guid ProductId, string? Quantity, string? UnitCost);
+
+/// <summary>The body of opening stock. Only this body has a date: a receipt, issue or transfer is dated when it is posted.</summary>
+internal sealed record OpeningStockBody(Guid WarehouseId, DateOnly? AsOf, IReadOnlyList<PostingLineBody>? Lines, string? SourceKey, Guid? EmployeeId = null);
+
+internal sealed record OpeningCancelBody(Guid? EmployeeId);
 
 /// <summary>The body of a count creation: <c>{"warehouseId":"…","lines":[{"productId":"…","countedQuantity":"7"}]}</c>.</summary>
 internal sealed record CountBody(Guid WarehouseId, IReadOnlyList<CountLineBody>? Lines);
@@ -211,7 +239,9 @@ internal sealed record PostingResponse(
     string Number,
     DateOnly DocumentDate,
     string Status,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 internal sealed record MovementResponse(
     Guid Id,
@@ -224,6 +254,7 @@ internal sealed record MovementResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCost,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost,
     DateTimeOffset OccurredAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DocumentDate,
     string? WarehouseName = null);
 
 /// <summary>A stock document in the journal; <c>number</c> is null on a document older than the numbering.</summary>
@@ -236,8 +267,13 @@ internal sealed record DocumentRowResponse(
     Guid WarehouseId,
     Guid? TargetWarehouseId,
     string? Comment,
+    DateTimeOffset? CancelledAt,
+    Guid? CancelledBy,
+    Guid? ReversalDocumentId,
     int LineCount,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasZeroCost);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasZeroCost,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 internal sealed record DocumentResponse(
     Guid Id,
@@ -248,7 +284,15 @@ internal sealed record DocumentResponse(
     Guid WarehouseId,
     Guid? TargetWarehouseId,
     string? Comment,
-    IReadOnlyList<DocumentLineResponse> Lines);
+    DateTimeOffset? CancelledAt,
+    Guid? CancelledBy,
+    Guid? ReversalDocumentId,
+    IReadOnlyList<DocumentLineResponse> Lines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DocumentLineResponse>? ReversalLines,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null,
+    Guid? CancelledEmployeeId = null,
+    string? CancelledEmployeeName = null);
 
 internal sealed record DocumentLineResponse(
     int LineNo,
@@ -276,7 +320,9 @@ internal sealed record CountResponse(
     Guid? DocumentId,
     string? Number,
     DateOnly? DocumentDate,
-    IReadOnlyList<CountLineResponse> Lines);
+    IReadOnlyList<CountLineResponse> Lines,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
 /// <summary>One counted line. The expected quantity and the difference (counted minus expected) are known once the count is posted.</summary>
 internal sealed record CountLineResponse(Guid Id, Guid ProductId, string CountedQuantity, string? ExpectedQuantity, string? Difference);
@@ -290,4 +336,6 @@ internal sealed record CountSummaryResponse(
     DateTimeOffset? PostedAt,
     int LineCount,
     string? Number,
-    DateOnly? DocumentDate);
+    DateOnly? DocumentDate,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);

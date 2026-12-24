@@ -64,7 +64,15 @@ internal static class PostingRules
 
     public const string InventoryMovement = LedgerSourceTypes.InventoryMovement;
 
+    public const string InventoryOpening = LedgerSourceTypes.InventoryOpening;
+
     public const string Payment = LedgerSourceTypes.Payment;
+
+    public static bool IsOpening(string movementKind) =>
+        movementKind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel;
+
+    /// <summary>The source type a stock movement's entry is stored under; the posting and its retry must agree on it.</summary>
+    public static string SourceTypeOf(string movementKind) => IsOpening(movementKind) ? InventoryOpening : InventoryMovement;
 
     public static Result<JournalPosting> For(SalesInvoicePosted posted, Chart chart, Currency baseCurrency)
     {
@@ -189,22 +197,30 @@ internal static class PostingRules
     /// <summary>
     /// A warehouse movement: a receipt puts stock in at goods-received-not-invoiced, an issue takes it out at cost of goods sold. A
     /// sales-driven movement is ignored here, because the sales event already carries that cost and posting both would double it.
-    /// A count adjustment books the difference against its own gain or loss role, the side following the sign of the cost.
-    /// Transfers are not posted: they net to zero inside the one inventory account.
+    /// Opening stock goes against the opening balances account and never against goods received, which would be a debt to a supplier
+    /// that does not exist; its cancellation mirrors the stored entry (<see cref="ForOpeningCancel"/>). A count adjustment books the
+    /// difference against its own gain or loss role, the side following the sign of the cost. Transfers are not posted: they net to
+    /// zero inside the one inventory account.
     /// </summary>
     public static Result<JournalPosting> For(StockMoved moved, Chart chart, Currency baseCurrency)
     {
+        // Never by today's role mapping: without the opening's own entry there is nothing to mirror.
+        if (moved.Kind == StockMovementKinds.OpeningCancel)
+        {
+            return ForOpeningCancel(moved, [], baseCurrency, chart.Language);
+        }
+
         if (moved.TotalCost.Currency != baseCurrency)
         {
             return Mismatch(moved.TotalCost.Currency, baseCurrency);
         }
 
         // An event stored before the company's date travelled with it (a failed posting retried later) keeps the UTC date.
-        var date = moved.DocumentDate ?? DateOnly.FromDateTime(moved.OccurredAt.UtcDateTime);
+        var date = DateOf(moved);
         var description = moved.Kind == StockMovementKinds.CountAdjustment
             ? PostingTexts.Count(chart.Language, surplus: moved.TotalCost.Amount > 0m)
             : PostingTexts.Stock(chart.Language, moved.Kind);
-        return Build(date, InventoryMovement, moved.MovementId, description, moved.TotalCost.Currency, lines =>
+        return Build(date, SourceTypeOf(moved.Kind), moved.MovementId, description, moved.TotalCost.Currency, lines =>
         {
             if (moved.SourceKey?.StartsWith("sales:", StringComparison.Ordinal) == true)
             {
@@ -214,6 +230,25 @@ internal static class PostingRules
             var amount = Math.Abs(moved.TotalCost.Amount);
             if (amount == 0m)
             {
+                return Result.Success();
+            }
+
+            if (IsOpening(moved.Kind))
+            {
+                var held = chart.Resolve("inventory");
+                if (held.IsFailure)
+                {
+                    return Refuse(held);
+                }
+
+                var opening = chart.Resolve("opening_balance");
+                if (opening.IsFailure)
+                {
+                    return Refuse(opening);
+                }
+
+                lines.Add(JournalLine.DebitOf(held.Value, amount, moved.TotalCost.Currency));
+                lines.Add(JournalLine.CreditOf(opening.Value, amount, moved.TotalCost.Currency));
                 return Result.Success();
             }
 
@@ -279,6 +314,47 @@ internal static class PostingRules
             return Result.Success();
         });
     }
+
+    /// <summary>
+    /// The cancellation of an opening movement: the lines its entry stored, with the sides swapped, so the accounts it was booked to
+    /// are the accounts it leaves, whatever the roles point at now. While that entry is not posted the cancellation is refused and
+    /// waits among the posting failures, to be retried after the opening's own.
+    /// </summary>
+    public static Result<JournalPosting> ForOpeningCancel(
+        StockMoved moved,
+        IReadOnlyList<JournalLine> booked,
+        Currency baseCurrency,
+        string language)
+    {
+        if (moved.TotalCost.Currency != baseCurrency)
+        {
+            return Mismatch(moved.TotalCost.Currency, baseCurrency);
+        }
+
+        var date = DateOf(moved);
+        var description = PostingTexts.Stock(language, moved.Kind);
+        return Build(date, InventoryOpening, moved.MovementId, description, moved.TotalCost.Currency, lines =>
+        {
+            // A movement without a value booked nothing, so there is nothing to take back.
+            if (moved.TotalCost.Amount == 0m)
+            {
+                return Result.Success();
+            }
+
+            if (booked.Count == 0)
+            {
+                return Result.Failure(new Error(
+                    "ledger.original_entry_missing",
+                    "The entry of the opening stock being cancelled is not posted. Retry the opening's posting first, then this one."));
+            }
+
+            lines.AddRange(booked.Select(line => line.Mirror()));
+            return Result.Success();
+        });
+    }
+
+    private static DateOnly DateOf(StockMoved moved) =>
+        moved.DocumentDate ?? DateOnly.FromDateTime(moved.OccurredAt.UtcDateTime);
 
     /// <summary>A failed role resolution is the refusal, reported as the chart names it: unmapped, or mapped to an inactive account.</summary>
     private static Result Refuse(Result<AccountCode> resolved) => Result.Failure(resolved.Error!);

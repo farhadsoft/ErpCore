@@ -7,17 +7,17 @@ Məhsulun qiyməti harada daxil edilir və satış hansı qiyməti götürür.
 ## Qısa cavab
 
 - Qiymətlər **məhsul kartında**, **Qiymətlər** blokunda, hər qiymət siyahısı üçün ayrıca daxil edilir.
-- Satış qiyməti qiymət siyahısından **götürmür**. Qiyməti sifarişin və ya qaimənin hər sətrində özünüz yazırsınız.
+- Satış sifarişi və ya qaiməsi məhsul seçiləndə qiyməti seçilmiş siyahıdan götürür ([sifariş və qaimədə qiymət növü](sales-documents.md#sifariş-və-qaimədə-qiymət-növü)). Üstündən başqa qiymət yaza bilərsiniz.
 
 ## İlkin şərtlər
 
 - Yadda saxlanılmış məhsul ([məhsullar](products.md)).
-- Qiyməti saxlamaq üçün `catalog.write` lazımdır (ilkin rollardan Administrator, Mühasib, Anbar). Satış rolu qiymətləri görür, amma server onun dəyişikliyini rədd edir.
+- Qiyməti saxlamaq üçün `catalog.prices.post` lazımdır (ilkin rollardan yalnız Administrator). Mühasib, Anbar və Satış rolları qiymətləri görür, amma server onların dəyişikliyini rədd edir. Qiymət bu gündən (UTC) əvvəl başlaya bilməz, şirkət keçmiş tarixlərə icazə verməyibsə.
 
 ## Qiymət siyahıları
 
 1. **Satış > Qiymət siyahıları** bəndini açın.
-2. Siyahıda hər qiymət siyahısının **Ad** və **Valyuta** sütunları görünür. Şəkil üç standart siyahı yaranmazdan əvvəl çəkilib.
+2. Siyahıda hər qiymət siyahısının **Ad** və **Valyuta** sütunları görünür.
 
    ![](../img/set-prices/03-price-lists.png)
 
@@ -69,8 +69,8 @@ Siyahının adını dəyişmək və onu silmək olmur.
 
 | Sənəd | Qiymət haradan gəlir |
 |---|---|
-| Müştəri sifarişi | Sətirdə yazdığınız qiymət |
-| Əl ilə daxil edilən satış qaiməsi | Sətirdə yazdığınız qiymət |
+| Müştəri sifarişi | Məhsul seçiləndə seçilmiş qiymət siyahısından; üzərindən yazmaq olar |
+| Əl ilə daxil edilən satış qaiməsi | Məhsul seçiləndə seçilmiş qiymət siyahısından; üzərindən yazmaq olar |
 | Sifarişdən yaradılan qaimə | Sifarişin qiymətləri |
 | Kredit qaiməsi | Qaimədəki qiymət, qiymət azaldılmasında isə yazdığınız yeni qiymət |
 

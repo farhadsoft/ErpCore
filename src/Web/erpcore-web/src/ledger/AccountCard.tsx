@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { DocumentDialog } from '../documents/DocumentDialog'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
@@ -58,9 +58,10 @@ export function AccountCard({ initial }: { initial?: CardChoice }) {
   )
 
   const report = card.data
-  // A later page belongs to the first page on screen: when that goes, its request is dropped with it.
+  // A later page belongs to the first page on screen: when that goes, its request is dropped with it. A layout effect,
+  // so the old one is dropped as the new card is drawn: a plain effect could run after a press on it and drop that one.
   const pending = useRef<AbortController | null>(null)
-  useEffect(() => () => pending.current?.abort(), [report])
+  useLayoutEffect(() => () => pending.current?.abort(), [report])
   // The request that was read again because the journal moved, so that the screen can say why the lines are gone.
   const [reread, setReread] = useState<string | null>(null)
   const request = JSON.stringify([code, range])

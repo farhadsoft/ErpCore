@@ -60,11 +60,13 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
    ![Məhsul](../img/first-day/06-product.png)
 
 4. Satış qiymətini saxlamaq üçün yadda saxlanılmış məhsulu açın və **Qiymətlər** blokunda **Qiymət əlavə et** basın.
-5. **Satış** siyahısını seçin, qiyməti ƏDV-siz yazın və **Yadda saxla** basın. **Maya** (maya dəyəri), **Satış** və **Topdan** siyahıları əvvəldən var. Ətraflı: [qiymətlərin təyin edilməsi](set-prices.md).
+5. **Satış** siyahısını seçin, qiymət kimi **5** yazın (ƏDV-siz) və **Yadda saxla** basın. **Maya** (maya dəyəri), **Satış** və **Topdan** siyahıları əvvəldən var. Ətraflı: [qiymətlərin təyin edilməsi](set-prices.md).
 
-> **Proqram hələ burada kömək etmir:** satış qiyməti siyahıdan götürmür. Qiyməti qaimədə də yazırsınız (8-ci addım).
+8-ci addımdakı qaimə məhsulu seçəndə bu qiyməti **Satış** siyahısından götürür.
 
 ## 6. İlkin qalıq: mədaxil
+
+> **ErpCore-dan əvvəl olan mallar:** onları **ilkin qalıq** sənədi ilə, həmin anbarın ilk mədaxilindən, məxaricindən və ya inventarizasiyasından **əvvəl** daxil edin. [İlkin qalıqlar](opening-stock.md) səhifəsinə baxın. Bu addım mədaxili yalnız ekranları göstərmək üçün işlədir.
 
 1. **Anbar > Mədaxil** açın və **Yarat** basın. Boş mədaxil açılır.
 2. **Anbar** seçin: adının bir hissəsini yazın və siyahıda üstünə klikləyin.
@@ -80,7 +82,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 Mədaxilin qaralaması yoxdur. Keçirildikdən sonra dəyişdirmək olmur.
 
-> **Proqram hələ burada kömək etmir:** ilkin qalıq sənədi yoxdur. Mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Onu bağlayan ekran yoxdur, çünki alış qaiməsi və təchizatçıya ödəniş hazır deyil. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
+> **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Onu bağlayan ekran yoxdur, çünki alış qaiməsi və təchizatçıya ödəniş hazır deyil. İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
 
 ## 7. Müştəri
 
@@ -94,7 +96,7 @@ Mədaxilin qaralaması yoxdur. Keçirildikdən sonra dəyişdirmək olmur.
 
 1. **Satış > Satış sənədləri** açın və **Yarat** basın.
 2. **Müştəri** və **Anbar** seçin.
-3. Sətirdə **Məhsul** seçin. **Miqdar** (5) və **Qiymət** (5, ƏDV-siz) daxil edin.
+3. Sətirdə **Məhsul** seçin. **Miqdar** (5) daxil edin. **Qiymət** **Satış** siyahısından dolur (5, ƏDV-siz).
 4. Yekunu yoxlayın: 25,00 + ƏDV 4,50 = 29,50.
 
    ![Qaralama qaimə](../img/first-day/11-invoice.png)

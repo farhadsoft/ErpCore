@@ -29,6 +29,7 @@ public sealed class LedgerModule : IModule
         services.AddScoped<ILedgerPosting, LedgerPostingService>();
         services.AddScoped<ILedgerService, LedgerService>();
         services.AddScoped<ILedgerBalanceQuery, LedgerBalanceQuery>();
+        services.AddScoped<IOpeningStockReadiness, OpeningStockReadiness>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/ledger").ScopeRefused().MapLedger();

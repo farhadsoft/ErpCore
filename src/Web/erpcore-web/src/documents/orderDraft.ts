@@ -16,10 +16,12 @@ export function orderDraft(order: OrderDetail | null, today = ''): Draft {
     issueDate: order.orderDate,
     warehouseId: order.warehouseId ?? '',
     comment: order.comment ?? '',
+    priceListId: order.priceListId ?? '',
     saleDate: '',
     lines: order.lines.map((line) => ({
       key: newLineKey(),
       productId: line.productId,
+      lastProductId: line.productId,
       productLabel: line.productName ?? '',
       stored: line.unitCode ? { productId: line.productId, unitCode: line.unitCode } : null,
       quantity: line.quantity,
@@ -38,6 +40,7 @@ export function orderInput(draft: Draft, version?: number): OrderInput {
     ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
     lines: inputOf(draft).lines,
     ...(version === undefined ? {} : { version }),
+    ...(draft.priceListId ? { priceListId: draft.priceListId } : {}),
   }
 }
 
