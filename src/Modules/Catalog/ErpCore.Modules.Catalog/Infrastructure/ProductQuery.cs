@@ -102,6 +102,44 @@ internal sealed class ProductQuery(CatalogDbContext db) : IProductQuery
             .ToDictionaryAsync(product => product.Id.Value, product => product.UnitCode, cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, ProductLabel>> GetLabelsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, ProductLabel>();
+        }
+
+        var wanted = ids.Select(id => new ProductId(id)).ToArray();
+        return await db.Products
+            .AsNoTracking()
+            .Where(product => wanted.Contains(product.Id))
+            .Select(product => new { product.Id, product.Name, product.Code, product.UnitCode })
+            .ToDictionaryAsync(
+                product => product.Id.Value,
+                product => new ProductLabel(product.Name, product.Code, product.UnitCode),
+                cancellationToken);
+    }
+
+    public async Task<Guid?> FindByBarcodeAsync(string code, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        var wanted = code.Trim();
+        if (!Barcodes.CanBeStored(wanted))
+        {
+            return null;
+        }
+
+        var found = await db.Barcodes
+            .AsNoTracking()
+            .Where(barcode => barcode.Code == wanted)
+            .Select(barcode => new { barcode.ProductId })
+            .FirstOrDefaultAsync(cancellationToken);
+        return found?.ProductId.Value;
+    }
+
     public async Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);

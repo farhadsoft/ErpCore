@@ -270,11 +270,24 @@ public sealed partial class LocationScopeTests
             ["POST /payments/refunds/{id:guid}/reverse"] = async () =>
             {
                 await PostsWithKeyAsync("other", $"/api/payments/refunds/{other.Refund}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.refund_not_found");
+
+                // Own invoice, but the money left the other shop's till. Cash is dated by the server, so the undo takes that date.
+                var given = await BffHarness.PostJsonAsync(company.Client, "/api/payments/refunds", RefundBody(own.Returned, otherWarehouse), Key());
+                Assert.Equal(HttpStatusCode.Created, given.StatusCode);
+                var row = await given.Content.ReadFromJsonAsync<JsonElement>(Ct);
+                await PostsWithKeyAsync(
+                    "through the other shop's till",
+                    $"/api/payments/refunds/{row.GetProperty("id").GetGuid()}/reverse",
+                    UndoBody(row.GetProperty("paymentDate").GetString()!),
+                    HttpStatusCode.Forbidden,
+                    OutOfScope);
                 await PostsWithKeyAsync("own", $"/api/payments/refunds/{own.Refund}/reverse", UndoBody(), HttpStatusCode.Created);
             },
             ["POST /payments/payments/{id:guid}/reverse"] = async () =>
             {
                 await PostsAsync("other", $"/api/payments/payments/{other.Payment}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.payment_not_found");
+                var taken = await CreatedAsync(company.Client, "/api/payments/payments", PaymentBody(own.Posted, otherWarehouse));
+                await PostsAsync("through the other shop's till", $"/api/payments/payments/{taken}/reverse", UndoBody(), HttpStatusCode.Forbidden, OutOfScope);
                 await PostsAsync("own", $"/api/payments/payments/{own.Payment}/reverse", UndoBody(), HttpStatusCode.Created);
             },
         };
@@ -312,6 +325,11 @@ public sealed partial class LocationScopeTests
             HttpStatusCode.Forbidden,
             OutOfScope,
             await BffHarness.PostJsonAsync(idle.Browser, "/api/sales/orders", OrderBody(ownWarehouse, customer, product)));
+
+        // With the member's shop closed, the company's only active till is the other shop's: it is not taken without being named either.
+        var closed = await company.PutJsonAsync($"/api/inventory/warehouses/{ownWarehouse}", new { code = "SHOPA", name = "Shop A", isActive = false });
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        await AssertProblemAsync(HttpStatusCode.Forbidden, OutOfScope, await BffHarness.PostJsonAsync(member, "/api/payments/payments", PaymentBody(own.Posted)));
     }
 
     /// <summary>One shop's documents: a paid invoice with a return and money given back, a posted and paid invoice, two drafts of goods, a draft of a service and three open orders.</summary>
@@ -389,7 +407,7 @@ public sealed partial class LocationScopeTests
     private static object RefundBody(Guid invoice, Guid? till = null, string? day = null) =>
         new { invoiceId = invoice, amount = "5.00", method = day is null ? "cash" : "bank", refundDate = day, warehouseId = till };
 
-    private static object UndoBody() => new { date = Day, reason = "Typed twice" };
+    private static object UndoBody(string date = Day) => new { date, reason = "Typed twice" };
 
     private static Dictionary<string, string> Key() => new() { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") };
 

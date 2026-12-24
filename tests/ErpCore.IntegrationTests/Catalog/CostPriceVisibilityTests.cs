@@ -30,7 +30,7 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
         await host.EnsureStartedAsync(postgres);
         _company = await host.OpenCompanyAsync("cost-price");
         _cost = (await ReadAsync(_company.Browser, "/api/catalog/price-lists")).EnumerateArray()
-            .Single(list => list.GetProperty("name").GetString() == "Maya")
+            .Single(list => list.GetProperty("name").GetString() == "Cost")
             .GetProperty("id")
             .GetGuid();
         _product = await CreateProductAsync();
@@ -49,6 +49,10 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
     [InlineData("price")]
     [InlineData("set price")]
     [InlineData("export")]
+    [InlineData("fill")]
+    [InlineData("fill without price")]
+    [InlineData("copy from")]
+    [InlineData("current prices")]
     public async Task The_cost_list_exists_only_for_a_member_who_may_see_cost(string route)
     {
         using var without = await MemberWithAsync(Reader);
@@ -57,8 +61,8 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
         switch (route)
         {
             case "list":
-                Assert.Equal(["Satış", "Topdan"], await NamesAsync(without));
-                Assert.Equal(["Satış", "Maya", "Topdan"], await NamesAsync(with));
+                Assert.Equal(["Sales", "Wholesale"], await NamesAsync(without));
+                Assert.Equal(["Sales", "Cost", "Wholesale"], await NamesAsync(with));
                 break;
             case "price":
                 await RefusedAsync(await without.GetAsync(PricePath, Ct), "catalog.price_not_found");
@@ -69,9 +73,23 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
                 Assert.Equal(Price, (await ReadAsync(_company.Browser, PricePath)).GetProperty("unitPrice").GetString());
                 Assert.Equal(HttpStatusCode.OK, (await SetPriceAsync(with, "8")).StatusCode);
                 break;
+            case "fill":
+                await SameAsUnknownListAsync(without, with, "fill?mode=all&priceListId={0}&on=2026-06-01");
+                break;
+            case "fill without price":
+                await SameAsUnknownListAsync(without, with, "fill?mode=without-price&priceListId={0}&on=2025-06-01", priced: false);
+                break;
+            case "copy from":
+                var sale = (await ReadAsync(with, "/api/catalog/price-lists")).EnumerateArray()
+                    .Single(list => list.GetProperty("name").GetString() == "Sales").GetProperty("id").GetGuid();
+                await SameAsUnknownListAsync(without, with, $"fill?mode=copy&priceListId={sale}&fromListId={{0}}&on=2026-06-01");
+                break;
+            case "current prices":
+                await SameAsUnknownListAsync(without, with, $"current-prices?productId={_product}&priceListId={{0}}&on=2026-06-01");
+                break;
             default:
-                Assert.DoesNotContain("Maya", await TextAsync(without, "/api/catalog/price-lists/export?format=csv"), StringComparison.Ordinal);
-                Assert.Contains("Maya", await TextAsync(with, "/api/catalog/price-lists/export?format=csv"), StringComparison.Ordinal);
+                Assert.DoesNotContain("Cost", await TextAsync(without, "/api/catalog/price-lists/export?format=csv"), StringComparison.Ordinal);
+                Assert.Contains("Cost", await TextAsync(with, "/api/catalog/price-lists/export?format=csv"), StringComparison.Ordinal);
                 break;
         }
     }
@@ -113,6 +131,17 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
 
         var created = await BffHarness.PostJsonAsync(_company.Browser, "/api/catalog/price-lists", new { name = "Aksiya", isDefault = false });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    }
+
+    /// <summary>The cost list and an id nobody has get one answer without the permission; with it the route answers the cost price.</summary>
+    private async Task SameAsUnknownListAsync(HttpClient without, HttpClient with, string route, bool priced = true)
+    {
+        string Path(Guid list) => "/api/catalog/price-setting/" + string.Format(System.Globalization.CultureInfo.InvariantCulture, route, list);
+        await RefusedAsync(await without.GetAsync(Path(_cost), Ct), "catalog.not_found");
+        await RefusedAsync(await without.GetAsync(Path(Guid.NewGuid()), Ct), "catalog.not_found");
+        var shown = await TextAsync(with, Path(_cost));
+        Assert.Contains(_product.ToString(), shown, StringComparison.Ordinal);
+        Assert.Equal(priced, shown.Contains(Price, StringComparison.Ordinal));
     }
 
     private string PricePath => $"/api/catalog/price-lists/{_cost}/price?productId={_product}&on=2026-06-01";

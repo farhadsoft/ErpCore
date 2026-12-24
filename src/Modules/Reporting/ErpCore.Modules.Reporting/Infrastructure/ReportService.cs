@@ -42,7 +42,7 @@ internal sealed class ReportService(
         var currency = await CurrencyAsync(cancellationToken);
         // The ledger's journal lines carry account codes only, so the reconciliation is over the whole period: filtering by customer
         // or product narrows the rows and the totals, never the comparison. The filtered case carries a note saying exactly that.
-        var allLines = (await sales.PostedLinesAsync(query.From, query.To, cancellationToken)).ToList();
+        var allLines = (await sales.PostedLinesAsync(query.From, query.To, warehouseIds: null, cancellationToken)).ToList();
         if (allLines.Any(line => !string.Equals(line.Currency, currency.Code, StringComparison.Ordinal)))
         {
             return Result.Failure<SalesReportView>(MixedCurrency);
@@ -123,6 +123,12 @@ internal sealed class ReportService(
         var view = query.Grouping is { } grouping
             ? await ByWarehouseAsync(query, grouping, report, source, ProductName, units, reconciliation, cancellationToken)
             : ByProductOnly(query, report, source, ProductName, units, reconciliation);
+        if (reconciliation is not null)
+        {
+            // Beside the ledger check: the parts by goods state against the balances, as they are now (plan 58).
+            view = view with { PartsCheck = await stock.CheckPartsAsync(cancellationToken) };
+        }
+
         return Result.Success(query.WithCost ? view : view.WithoutCost());
     }
 
@@ -310,7 +316,7 @@ internal sealed class ReportService(
         if (query.IncludeSales)
         {
             // One read for the whole year of trend, so the KPI and the bar chart cannot disagree.
-            var lines = await sales.PostedLinesAsync(monthStart.AddMonths(-11), monthEnd, cancellationToken);
+            var lines = await sales.PostedLinesAsync(monthStart.AddMonths(-11), monthEnd, warehouseIds: null, cancellationToken);
             if (lines.Any(line => !string.Equals(line.Currency, currency.Code, StringComparison.Ordinal)))
             {
                 return Result.Failure<DashboardView>(MixedCurrency);

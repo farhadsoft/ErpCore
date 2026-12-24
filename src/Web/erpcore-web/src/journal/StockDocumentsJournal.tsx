@@ -29,10 +29,13 @@ export function StockDocumentsJournal({
   kind,
   onOpen,
   onCreate,
+  onImport,
 }: {
   kind: DocumentKind
   onOpen: (id: string) => void
   onCreate: () => void
+  /** Opening stock only: the documents made from a file. */
+  onImport?: () => void
 }) {
   const intl = useIntl()
   const format = useDisplayFormat()
@@ -53,6 +56,7 @@ export function StockDocumentsJournal({
   const current = journal.rows.find((row) => row.id === selected)
   const actions: JournalActions = {
     create: { kind: 'live', onClick: onCreate },
+    ...(onImport && { importFile: { kind: 'live' as const, onClick: onImport } }),
     open: current
       ? { kind: 'live', onClick: () => onOpen(current.id) }
       : { kind: 'off', reason: intl.formatMessage(message('journal.reason.select')) },

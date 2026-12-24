@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Inventory.Application;
@@ -18,6 +17,11 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
     private static readonly Error NotFound = new("inventory.state_not_found", "No state has that id.");
 
     private static readonly Error NewIsFixed = new("inventory.state_new_fixed", "New is built in and cannot be changed.");
+
+    private static readonly Error InUse = Field(
+        "inventory.state_in_use",
+        "Goods in this state are still in stock, so it cannot be deactivated.",
+        "/isActive");
 
     private static readonly Error Stale = new("inventory.state_stale", "The state changed since it was read; reload it and try again.");
 
@@ -93,6 +97,12 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
         }
 
         var (name, canBeSold, isActive) = read.Value;
+        if (state.IsActive && !isActive
+            && await db.BalanceParts.AnyAsync(part => part.StateId == stateId && part.Quantity != 0, cancellationToken))
+        {
+            return Result.Failure<StockStateDto>(InUse);
+        }
+
         state.Update(name, canBeSold, isActive, clock.UtcNow);
         try
         {
@@ -117,7 +127,7 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
     {
         // A name prints on documents later, so it holds no control or invisible formatting character (a right-to-left override, say).
         var name = input.Name?.Trim() ?? string.Empty;
-        if (name.EnumerateRunes().Any(Hidden))
+        if (StockText.HasHidden(name))
         {
             return Refused("A state name cannot hold control or invisible characters.", "/name");
         }
@@ -143,12 +153,6 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
             ? Result.Success((name, canBeSold, isActive))
             : Refused("Say whether the state is active.", "/isActive");
     }
-
-    private static bool Hidden(Rune rune) => Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control
-        or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
-
-        // A noncharacter such as U+FFFE would make Normalize throw.
-        or UnicodeCategory.OtherNotAssigned;
 
     private static Result<(string, bool, bool)> Refused(string message, string field) =>
         Result.Failure<(string, bool, bool)>(Field("inventory.state_invalid", message, field));

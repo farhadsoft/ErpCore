@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Reporting.Application;
 using ErpCore.SharedKernel;
 
@@ -110,7 +112,7 @@ internal static class ReportingWire
             totalReserved = Quantity(view.TotalReserved),
             totalFree = Quantity(view.TotalFree),
             nextCursor = view.NextCursor,
-            reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation),
+            reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation, view.PartsCheck),
         }
         : new
         {
@@ -145,7 +147,7 @@ internal static class ReportingWire
             totalReserved = Quantity(view.TotalReserved),
             totalFree = Quantity(view.TotalFree),
             nextCursor = view.NextCursor,
-            reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation),
+            reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation, view.PartsCheck),
         } as object;
 
     /// <summary>A stock value, or null for a caller who may not read costs.</summary>
@@ -212,21 +214,38 @@ internal static class ReportingWire
             },
     };
 
-    private static object Reconciliation(ReconciliationView view) => new
-    {
-        matches = view.Matches,
-        subLedger = DecimalText.Amount(view.SubLedger),
-        ledger = DecimalText.Amount(view.Ledger),
-        difference = DecimalText.Amount(view.Difference),
-        pendingPostings = view.PendingPostings,
-        unresolvedFailures = view.UnresolvedFailures,
-        notPostedToLedger = DecimalText.Amount(view.NotPostedToLedger),
-        currency = view.Currency,
-        note = view.Note,
-    };
+    private static ReconciliationResponse Reconciliation(ReconciliationView view, StockPartsCheck? parts = null) => new(
+        view.Matches,
+        DecimalText.Amount(view.SubLedger),
+        DecimalText.Amount(view.Ledger),
+        DecimalText.Amount(view.Difference),
+        view.PendingPostings,
+        view.UnresolvedFailures,
+        DecimalText.Amount(view.NotPostedToLedger),
+        view.Currency,
+        view.Note,
+        parts is null ? null : new PartsCheckResponse(parts.Matches, parts.Mismatched));
 
     private static Result Parse(string? value) =>
         value is null || DateOnly.TryParseExact(value, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
             ? Result.Success()
             : Result.Failure(new Error("reporting.request_invalid", $"A date is {DateFormat}."));
 }
+
+/// <summary>
+/// A report's comparison with the ledger. <c>partsCheck</c> is the stock report's alone, and only of a company that uses goods states:
+/// whether the parts by state add up to the balances.
+/// </summary>
+internal sealed record ReconciliationResponse(
+    bool Matches,
+    string SubLedger,
+    string Ledger,
+    string Difference,
+    int PendingPostings,
+    int UnresolvedFailures,
+    string NotPostedToLedger,
+    string Currency,
+    string? Note,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PartsCheckResponse? PartsCheck);
+
+internal sealed record PartsCheckResponse(bool Matches, int Mismatched);

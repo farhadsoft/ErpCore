@@ -69,6 +69,10 @@ Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (na
 |---|---|---|---|
 | **Cash** | 221 | 211 | The amount paid |
 | **Bank** | 223 | 211 | The amount paid |
+| **Card** | 223 | 211 | The amount paid (a card goes to the bank account) |
+| **Money given back, cash** | 211 | 221 | The amount given back |
+| **Money given back, card or bank** | 211 | 223 | The amount given back |
+| **Reversal of a payment or refund** | The credit account of the original | The debit account of the original | The original amount |
 
 A payment is recorded against one posted sales invoice and cannot exceed what is still owed. A payment is never edited. One recorded by mistake is reversed in **Sales > Payment receipts** with **Reverse** (permission `payments.reverse`; API: `POST /api/payments/payments/{id}/reverse`), on the date you give: the same accounts and amount with debit and credit swapped. Money given back is reversed the same way (`POST /api/payments/refunds/{id}/reverse`).
 

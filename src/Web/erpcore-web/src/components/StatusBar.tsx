@@ -51,6 +51,7 @@ const pageKeys = () =>
     // These two have rows with keys of their own: nothing to open or select there.
     onScreen('main .members').length > 0 ? 'members' : '',
     onScreen('main .audit').length > 0 ? 'audit' : '',
+    onScreen('main [data-deletes-draft]').length > 0 ? 'drafts' : '',
     ...['F9', ...FORM_KEYS.map(([key]) => key)].filter((key) => onScreen(`main [aria-keyshortcuts="${key}"]`).length > 0),
   ].join(' ')
 
@@ -89,7 +90,7 @@ export function StatusBar({ email }: StatusBarProps) {
     if (keys.includes('Insert')) hints.push(['Ins', 'status.create'])
     if (rows) hints.push(['Enter', 'status.openRow'])
     if (keys.includes('F9')) hints.push(['F9', 'status.copyRow'])
-    if (keys.includes('Delete')) hints.push(['Del', 'status.markRow'])
+    if (keys.includes('Delete')) hints.push(['Del', keys.includes('drafts') ? 'status.deleteDraft' : 'status.markRow'])
     if (keys.includes('Control+Enter')) hints.push(['Ctrl+Enter', 'status.generate'])
     if (keys.includes('Control+S')) hints.push(['Ctrl+S', 'status.save'])
   }

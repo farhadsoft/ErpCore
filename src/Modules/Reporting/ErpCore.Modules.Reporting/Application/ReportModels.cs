@@ -1,3 +1,5 @@
+using ErpCore.Modules.Inventory.Contracts;
+
 namespace ErpCore.Modules.Reporting.Application;
 
 /// <summary>What a report may group by: the month of the document, the customer, or the product.</summary>
@@ -90,7 +92,8 @@ internal sealed record StockReportView(
     StockGrouping? Grouping = null,
     IReadOnlyList<StockGroupTotal>? Groups = null,
     decimal? TotalReserved = null,
-    string? TotalUnit = null)
+    string? TotalUnit = null,
+    StockPartsCheck? PartsCheck = null)
 {
     /// <summary>The label of reservations whose order names no warehouse; the web shows its own translation.</summary>
     public const string NoWarehouse = "No warehouse";
@@ -105,6 +108,7 @@ internal sealed record StockReportView(
         Groups = Groups is null ? null : [.. Groups.Select(group => group with { Value = null })],
         TotalValue = null,
         Reconciliation = null,
+        PartsCheck = null,
     };
 }
 

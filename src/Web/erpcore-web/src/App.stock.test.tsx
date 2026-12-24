@@ -73,6 +73,7 @@ async function newReceipt() {
 
 function fill() {
   fireEvent.change(warehouse(), { target: { value: 'w-1' } })
+  fireEvent.click(screen.getByLabelText(az['form.field.supplier']))
   fireEvent.click(screen.getByLabelText('Məhsul (sətir 1)'))
   type(`${az['posting.quantity']} (sətir 1)`, '2')
   type(`${az['posting.unitCost']} (sətir 1)`, '1')

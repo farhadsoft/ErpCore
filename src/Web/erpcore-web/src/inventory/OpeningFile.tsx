@@ -1,0 +1,416 @@
+import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
+import { ForbiddenError } from '../auth/apiFetch'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { LeaveDialog } from '../components/LeaveDialog'
+import { ProblemText } from '../components/ProblemText'
+import { Banner } from '../components/states'
+import { usePhone } from '../components/usePhone'
+import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
+import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { useEmployeeChoice } from '../employees/useEmployeeChoice'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate, formatMoney, formatQuantity } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { addDecimals } from '../journal/decimal'
+import { ProblemError } from '../metadata/api'
+import { ActionKeys } from '../sales/actionKeys'
+import { useCompanyDate } from '../today'
+import { useUnsavedChanges } from '../unsaved'
+import {
+  downloadOpeningTemplate,
+  FileRefusal,
+  loadOpeningFile,
+  previewOpeningFile,
+  type OpeningLoad,
+  type OpeningPreview,
+  type OpeningUpload,
+} from './openingFileApi'
+import { FileRows, LoadedDocuments, WarehouseTotals } from './OpeningFileTables'
+import { useOpeningFileText } from './openingFileText'
+import { withTrace } from './withTrace'
+
+/** The first day the server takes for opening stock. */
+const FIRST_AS_OF = '2000-01-01'
+
+/** The server's bound on the body; a larger file is not sent. */
+const MAX_BYTES = 2 * 1024 * 1024
+
+const TYPES: Record<string, string> = {
+  csv: 'text/csv',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
+
+/** `id` is new for every choice, so the same file chosen again is checked again and loaded under its own key. */
+type Chosen = OpeningUpload & { id: number; name: string }
+
+/**
+ * Opening stock from a file (ERPCO-511). A chosen file is checked at once and nothing is written; "Load" writes every new row
+ * or none of them.
+ */
+export function OpeningFile({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
+  const [round, setRound] = useState(0)
+  // Kept here, so the next file starts with the date chosen for the last one.
+  const [typedDate, setTypedDate] = useState<string | null>(null)
+  return (
+    <FileLoad
+      key={round}
+      typedDate={typedDate}
+      setTypedDate={setTypedDate}
+      onClose={onClose}
+      onOpen={onOpen}
+      onAnother={() => setRound((n) => n + 1)}
+    />
+  )
+}
+
+function FileLoad({
+  typedDate,
+  setTypedDate,
+  onClose,
+  onOpen,
+  onAnother,
+}: {
+  typedDate: string | null
+  setTypedDate: (date: string) => void
+  onClose: () => void
+  onOpen: (id: string) => void
+  onAnother: () => void
+}) {
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const phone = usePhone()
+  const { reason, headerProblem } = useOpeningFileText()
+  const { today } = useCompanyDate()
+  const asOf = typedDate ?? (today ? `${today.slice(0, 8)}01` : '')
+  const late = today !== '' && asOf > today
+  const early = asOf !== '' && asOf < FIRST_AS_OF
+  const dated = asOf !== '' && !late && !early
+
+  const [file, setFile] = useState<Chosen | null>(null)
+  const [fileFault, setFileFault] = useState<MessageKey | null>(null)
+  const picks = useRef(0)
+  const [attempt, setAttempt] = useState(0)
+  const key = file && dated ? `${file.id}|${asOf}|${attempt}` : null
+  const [checked, setChecked] = useState<{ key: string; preview?: OpeningPreview; failed?: unknown } | null>(null)
+  const current = checked !== null && checked.key === key ? checked : null
+  const preview = current?.preview
+
+  const [keys] = useState(() => new ActionKeys())
+  const sending = useRef(false)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // A load that got no answer: the file may be in stock or not.
+  const [unknown, setUnknown] = useState(false)
+  const [failure, setFailure] = useState<Said | null>(null)
+  const [result, setResult] = useState<OpeningLoad | null>(null)
+  const [templateFailure, setTemplateFailure] = useState<Said | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const form = useRef<HTMLElement>(null)
+  const employee = useEmployeeChoice(result === null)
+  useUnsavedChanges(busy || unknown)
+
+  useEffect(() => {
+    if (!key || !file) return
+    const abort = new AbortController()
+    previewOpeningFile(file, asOf, abort.signal).then(
+      (answer) => !abort.signal.aborted && setChecked({ key, preview: answer }),
+      (failed: unknown) => !abort.signal.aborted && setChecked({ key, failed }),
+    )
+    return () => abort.abort()
+    // The key names the file, the date and the try.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  const text = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(id), values)
+  const count = (value: number) => formatQuantity(String(value), format)
+
+  /** What was said about the last file or date is not true of the next one. */
+  function changed() {
+    setFailure(null)
+    setUnknown(false)
+  }
+
+  async function choose(picked: File) {
+    const id = ++picks.current
+    changed()
+    setFile(null)
+    setFileFault(null)
+    const type = TYPES[picked.name.split('.').pop()?.toLowerCase() ?? '']
+    if (!type) return setFileFault('openingFile.wrongType')
+    if (picked.size > MAX_BYTES) return setFileFault('openingFile.tooLarge')
+    try {
+      const bytes = await picked.arrayBuffer()
+      if (picks.current === id) setFile({ id, name: picked.name, bytes, type })
+    } catch {
+      if (picks.current === id) setFileFault('openingFile.refusal.unreadable')
+    }
+  }
+
+  async function template() {
+    setTemplateFailure(null)
+    try {
+      await downloadOpeningTemplate(intl.locale)
+    } catch (cause) {
+      setTemplateFailure(withTrace(reason(cause), cause))
+    }
+  }
+
+  async function load() {
+    if (sending.current || !file) return
+    sending.current = true
+    setConfirming(false)
+    setFailure(null)
+    setBusy(true)
+    const { employeeId } = employee
+    try {
+      const action = `${file.id}|${asOf}|${employeeId ?? ''}`
+      setResult(await keys.run(action, (idempotencyKey) => loadOpeningFile(file, asOf, employeeId, idempotencyKey)))
+      setUnknown(false)
+    } catch (cause) {
+      if (!employee.refused(cause)) {
+        const answered =
+          cause instanceof ForbiddenError ||
+          (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
+        setUnknown(!answered)
+        // A row went bad after the check: check again, so the table says which.
+        if (cause instanceof ProblemError && cause.code === 'metadata.import_rows_invalid') setAttempt((n) => n + 1)
+        const said = inSentence(reason(cause), (words) =>
+          text(answered ? 'openingFile.loadError' : 'openingFile.unknownOutcome', { reason: words }),
+        )
+        setFailure(withTrace(said, cause))
+      }
+    }
+    sending.current = false
+    setBusy(false)
+  }
+
+  const offReason = !file
+    ? text('openingFile.off.noFile')
+    : !preview
+      ? text('openingFile.off.unchecked')
+      : preview.counts.invalid > 0
+        ? text('openingFile.blocked')
+        : preview.counts.new === 0
+          ? text('openingFile.nothing')
+          : null
+
+  const leave = () => {
+    if (busy) return
+    if (unknown) setLeaving(true)
+    else onClose()
+  }
+
+  useDocumentKeys(form, {
+    postClose: busy || result || offReason ? undefined : () => setConfirming(true),
+    // Nothing is kept as a draft; the key is still taken, so the page is never "saved".
+    save: () => {},
+    close: leave,
+  })
+
+  const totalOf = (amounts: (string | undefined)[]) =>
+    amounts.every((amount) => amount !== undefined) ? addDecimals(amounts as string[]) : null
+  const total = preview ? totalOf(preview.warehouses.map((warehouse) => warehouse.totalCost)) : null
+
+  const title = text('openingFile.title')
+  const loaded = !!result && result.documents.length > 0
+  const columns = current?.failed instanceof FileRefusal ? current.failed.columns : []
+  const checkFailure =
+    current && current.failed !== undefined
+      ? withTrace(
+          inSentence(reason(current.failed), (words) => text('openingFile.checkFailed', { reason: words })),
+          current.failed,
+        )
+      : null
+
+  return (
+    <section className="records document" aria-busy={busy} ref={form}>
+      <DocumentHeading
+        title={title}
+        status={{ state: loaded ? 'posted' : 'draft', text: text(loaded ? 'sales.status.posted' : 'sales.status.draft') }}
+        unsaved={busy || unknown}
+      />
+
+      <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
+        {result ? (
+          <button type="button" className="journal-button primary" onClick={onAnother}>
+            {text('openingFile.another')}
+          </button>
+        ) : (
+          <span className="document-primary">
+            {phone && <EmployeeBar choice={employee} />}
+            <FormButton
+              text={text('openingFile.load')}
+              shortcut="postClose"
+              primary
+              offReason={offReason}
+              busy={busy}
+              onClick={() => setConfirming(true)}
+            />
+          </span>
+        )}
+        <span className="posting-progress muted" aria-live="polite">
+          {busy ? text('openingFile.loading') : ''}
+        </span>
+        <span className="journal-toolbar-end">
+          <FormButton text={text('form.close')} shortcut="close" busy={busy} onClick={leave} />
+        </span>
+      </div>
+
+      {!result && <EmployeeDialogs choice={employee} />}
+      {leaving && <LeaveDialog onLeave={onClose} onStay={() => setLeaving(false)} />}
+      {confirming && file && preview && (
+        <ConfirmDialog
+          title={text('openingFile.confirm.title')}
+          details={[
+            [text('journal.column.date'), formatDate(asOf, format)],
+            [text('openingFile.confirm.file'), file.name],
+            [text('employee.label'), employee.name],
+          ]}
+          totals={[
+            [text('openingFile.confirm.rows'), count(preview.counts.new)],
+            [text('journal.column.totalCost'), total === null ? null : formatMoney(total, preview.currency, format)],
+          ]}
+          message={text('openingFile.confirm.message')}
+          confirmLabel={text('openingFile.load')}
+          cancelLabel={text('form.close')}
+          onConfirm={() => void load()}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+      {failure && (
+        <p role="alert" className="error">
+          <ProblemText said={failure} />
+        </p>
+      )}
+
+      {result ? (
+        <>
+          <p role="status">{text(loaded ? 'openingFile.done' : 'openingFile.doneNone')}</p>
+          {(result.counts.existing > 0 || result.counts.empty > 0) && (
+            <p className="muted">
+              {text('openingFile.skipped', { existing: count(result.counts.existing), empty: count(result.counts.empty) })}
+            </p>
+          )}
+          {loaded && (
+            <>
+              <Banner>{text('openingFile.checkTotals')}</Banner>
+              <LoadedDocuments documents={result.documents} currency={result.currency} onOpen={onOpen} />
+              {result.totalCost !== undefined && (
+                <p>
+                  {text('journal.column.totalCost')}: <strong>{formatMoney(result.totalCost, result.currency, format)}</strong>
+                </p>
+              )}
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted">{text('openingFile.intro')}</p>
+          <p className="muted">{text('openingFile.limit')}</p>
+          <p>
+            <button type="button" className="journal-button" onClick={() => void template()}>
+              {text('openingFile.template')}
+            </button>
+          </p>
+          {templateFailure && (
+            <p role="alert" className="error">
+              <ProblemText said={templateFailure} />
+            </p>
+          )}
+
+          {/* Locked while the load is out, so what is on screen stays what was sent. */}
+          <fieldset className="form-body" disabled={busy}>
+            <div className="document-fields">
+              <label>
+                {text('journal.column.date')}
+                <input
+                  type="date"
+                  aria-label={text('journal.column.date')}
+                  aria-invalid={late || early || undefined}
+                  min={FIRST_AS_OF}
+                  max={today || undefined}
+                  value={asOf}
+                  onChange={(event) => {
+                    changed()
+                    setTypedDate(event.target.value)
+                  }}
+                />
+                {late && <small className="field-note">{text('openingStock.note.dateLate', { today: formatDate(today, format) })}</small>}
+                {early && <small className="field-note">{text('openingStock.fault.dateEarly')}</small>}
+              </label>
+              {!phone && <EmployeeSelect choice={employee} />}
+            </div>
+            <p className="muted">{text('openingFile.date.hint')}</p>
+            <p>
+              {/* The browser words its own file button in its own language, so the label is the button and the input is only hidden. */}
+              <label className="journal-button settings-file">
+                {text('openingFile.choose')}
+                <input
+                  className="visually-hidden"
+                  type="file"
+                  accept=".xlsx,.csv"
+                  onChange={(event) => {
+                    const picked = event.target.files?.[0]
+                    // Cleared, so the same file can be chosen again once it is corrected.
+                    event.target.value = ''
+                    if (picked) void choose(picked)
+                  }}
+                />
+              </label>{' '}
+              {file && <span className="muted">{text('openingFile.chosen', { name: file.name })}</span>}
+            </p>
+          </fieldset>
+
+          {fileFault && (
+            <p role="alert" className="error">
+              {text(fileFault)}
+            </p>
+          )}
+          {key && !current && (
+            <p role="status" className="muted">
+              {text('openingFile.checking')}
+            </p>
+          )}
+          {checkFailure && (
+            <div role="alert" className="error refusal-list">
+              <p>
+                <ProblemText said={checkFailure} />
+              </p>
+              {columns.length > 0 && (
+                <ul>
+                  {columns.map((problem, index) => (
+                    <li key={index}>{headerProblem(problem)}</li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" className="journal-button" onClick={() => setAttempt((n) => n + 1)}>
+                {text('journal.retry')}
+              </button>
+            </div>
+          )}
+          {preview && current && (
+            <>
+              <p role="status">
+                {text('openingFile.summary', {
+                  total: count(preview.counts.total),
+                  new: count(preview.counts.new),
+                  existing: count(preview.counts.existing),
+                  empty: count(preview.counts.empty),
+                  invalid: count(preview.counts.invalid),
+                })}
+              </p>
+              {preview.counts.rounded > 0 && <p className="muted">{text('openingFile.rounded', { count: count(preview.counts.rounded) })}</p>}
+              {(preview.counts.invalid > 0 || preview.counts.new === 0) && (
+                <Banner role="alert">{text(preview.counts.invalid > 0 ? 'openingFile.blocked' : 'openingFile.nothing')}</Banner>
+              )}
+              {preview.warehouses.length > 0 && <WarehouseTotals warehouses={preview.warehouses} currency={preview.currency} />}
+              <FileRows key={current.key} rows={preview.rows} currency={preview.currency} />
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

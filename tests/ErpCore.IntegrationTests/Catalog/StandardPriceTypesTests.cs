@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Tenancy;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.Modules.Catalog.Infrastructure;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Ledger.Infrastructure;
 using ErpCore.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,7 +11,7 @@ using Npgsql;
 namespace ErpCore.IntegrationTests.Catalog;
 
 /// <summary>
-/// The standard price types (GH #775): a company gets Maya, Satış and Topdan at sign-up or at the next start, a list it already has under
+/// The standard price types (GH #775): a company gets Cost, Sales and Wholesale at sign-up or at the next start, a list it already has under
 /// a standard name is taken over with its id, and its own default is never moved. The host runs as <c>erpcore_app</c>, so row-level
 /// security holds in every case. One host per class, companies of its own per Fact.
 /// </summary>
@@ -19,7 +20,7 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
 {
     private static readonly TimeSpan Bound = TestTimeouts.Scaled(TimeSpan.FromSeconds(30));
 
-    private static readonly string[] Standard = ["Maya|cost|False", "Satış|sale|True", "Topdan|wholesale|False"];
+    private static readonly string[] Standard = ["Cost|cost|False", "Sales|sale|True", "Wholesale|wholesale|False"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -39,6 +40,32 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
         Assert.Equal(
             ["Created|", "Created|", "Created|"],
             await StringsAsync($"SELECT action || '|' || coalesce(user_id::text, '') FROM audit.entries WHERE tenant_id = '{company.Value}' AND entity_type = 'PriceList'"));
+    }
+
+    [Theory]
+    [InlineData("AZ", "AZN", "Maya|cost|False", "Satış|sale|True", "Topdan|wholesale|False")]
+    [InlineData("PL", "PLN", "Cost|cost|False", "Sales|sale|True", "Wholesale|wholesale|False")]
+    [InlineData("UA", "UAH", "Cost|cost|False", "Sales|sale|True", "Wholesale|wholesale|False")]
+    [InlineData("DE", "EUR", "Cost|cost|False", "Sales|sale|True", "Wholesale|wholesale|False")]
+    public async Task The_names_follow_the_language_of_the_companys_book(string country, string currency, params string[] expected)
+    {
+        var company = await SignUpAsync(country, currency);
+
+        Assert.Equal(expected, await ListsAsync(company));
+        Assert.Equal(expected[0].StartsWith("Maya", StringComparison.Ordinal), ChartProvisioner.Language(country) == "az");
+    }
+
+    [Fact]
+    public async Task An_Azerbaijani_companys_own_list_with_an_English_name_is_not_taken_over()
+    {
+        var company = await SignUpAsync("AZ", "AZN");
+        var own = new Row("Cost");
+        await ReplaceListsAsync(company, own);
+
+        await Runner.RunAsync(company, Ct);
+
+        Assert.Equal(["Cost||False", "Maya|cost|False", "Satış|sale|True", "Topdan|wholesale|False"], await ListsAsync(company));
+        Assert.DoesNotContain(own.Id, await KindIdsAsync(company, "cost"));
     }
 
     [Fact]
@@ -140,13 +167,14 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
     public async Task The_lists_the_old_button_made_are_taken_over_with_their_ids()
     {
         var company = await SignUpAsync();
+        // The names every company got before GH #1121, a Polish one too: they stay as stored, and only the missing list gets the new name.
         var sale = new Row("Satış", IsDefault: true);
         var wholesale = new Row("Topdan");
         await ReplaceListsAsync(company, sale, wholesale);
 
         await Runner.RunAsync(company, Ct);
 
-        Assert.Equal(Standard, await ListsAsync(company));
+        Assert.Equal(["Cost|cost|False", "Satış|sale|True", "Topdan|wholesale|False"], await ListsAsync(company));
         Assert.Equal([sale.Id], await KindIdsAsync(company, "sale"));
         Assert.Equal([wholesale.Id], await KindIdsAsync(company, "wholesale"));
     }
@@ -160,7 +188,7 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
 
         await Runner.RunAsync(company, Ct);
 
-        Assert.Equal(["Maya|cost|False", "Pərakəndə||True", "Satış|sale|False", "Topdan|wholesale|False"], await ListsAsync(company));
+        Assert.Equal(["Cost|cost|False", "Pərakəndə||True", "Sales|sale|False", "Wholesale|wholesale|False"], await ListsAsync(company));
         Assert.Contains(own.Id, await IdsAsync(company));
     }
 
@@ -168,12 +196,12 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
     public async Task A_default_list_named_Maya_stays_an_ordinary_one_and_a_cost_list_is_added_beside_it()
     {
         var company = await SignUpAsync();
-        var own = new Row("Maya", IsDefault: true);
+        var own = new Row("Cost", IsDefault: true);
         await ReplaceListsAsync(company, own);
 
         await Runner.RunAsync(company, Ct);
 
-        Assert.Equal(["Maya|cost|False", "Maya||True", "Satış|sale|False", "Topdan|wholesale|False"], await ListsAsync(company));
+        Assert.Equal(["Cost|cost|False", "Cost||True", "Sales|sale|False", "Wholesale|wholesale|False"], await ListsAsync(company));
         Assert.DoesNotContain(own.Id, await KindIdsAsync(company, "cost"));
     }
 
@@ -181,11 +209,11 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
     public async Task Of_two_lists_with_a_standard_name_the_default_wins_and_else_the_oldest()
     {
         var company = await SignUpAsync();
-        var olderSale = new Row("Satış", Day: 1);
-        var defaultSale = new Row("Satış", IsDefault: true, Day: 2);
+        var olderSale = new Row("Sales", Day: 1);
+        var defaultSale = new Row("Sales", IsDefault: true, Day: 2);
         // The older one has the later id (its time part is an hour ahead), so neither the insertion order nor the id can pick it.
-        var newerWholesale = new Row("Topdan", Day: 4);
-        var olderWholesale = new Row("Topdan", Day: 3) { Id = Guid.CreateVersion7(DateTimeOffset.UtcNow.AddHours(1)) };
+        var newerWholesale = new Row("Wholesale", Day: 4);
+        var olderWholesale = new Row("Wholesale", Day: 3) { Id = Guid.CreateVersion7(DateTimeOffset.UtcNow.AddHours(1)) };
         await ReplaceListsAsync(company, olderSale, defaultSale, newerWholesale, olderWholesale);
 
         await Runner.RunAsync(company, Ct);
@@ -240,7 +268,7 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
         await transaction.CommitAsync(Ct);
         await run.WaitAsync(Bound, Ct);
 
-        Assert.Equal(["Maya|cost|False", "Pərakəndə||True", "Satış|sale|False", "Topdan|wholesale|False"], await ListsAsync(company));
+        Assert.Equal(["Cost|cost|False", "Pərakəndə||True", "Sales|sale|False", "Wholesale|wholesale|False"], await ListsAsync(company));
     }
 
     [Fact]
@@ -261,7 +289,7 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
     [Theory]
     [InlineData("UPDATE catalog.price_lists SET is_default = (standard_kind = 'cost') WHERE tenant_id = '{0}' AND standard_kind = 'cost'", "ck_price_lists_cost_not_default")]
     [InlineData("UPDATE catalog.price_lists SET standard_kind = 'retail' WHERE tenant_id = '{0}' AND standard_kind = 'sale'", "ck_price_lists_standard_kind")]
-    [InlineData("INSERT INTO catalog.price_lists (id, tenant_id, name, is_default, currency, standard_kind, created_at, updated_at) VALUES (gen_random_uuid(), '{0}', 'Maya', false, 'PLN', 'cost', now(), now())", "ux_price_lists_tenant_standard_kind")]
+    [InlineData("INSERT INTO catalog.price_lists (id, tenant_id, name, is_default, currency, standard_kind, created_at, updated_at) VALUES (gen_random_uuid(), '{0}', 'Cost', false, 'PLN', 'cost', now(), now())", "ux_price_lists_tenant_standard_kind")]
     public async Task The_database_refuses_a_default_cost_list_an_unknown_kind_and_a_second_list_of_a_kind(string sql, string constraint)
     {
         var company = await SignUpAsync();
@@ -272,7 +300,8 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
         Assert.Equal(constraint, refused.ConstraintName);
     }
 
-    private Task<TenantId> SignUpAsync() => host.Harness.SignUpAsync($"standard-{Guid.NewGuid():N}@example.com");
+    private Task<TenantId> SignUpAsync(string country = "PL", string currency = "PLN") =>
+        host.Harness.SignUpAsync($"standard-{Guid.NewGuid():N}@example.com", country: country, currency: currency);
 
     private StandardPriceTypesStartup StartUp() =>
         host.Harness.Factory.Services.GetServices<IHostedService>().OfType<StandardPriceTypesStartup>().Single();

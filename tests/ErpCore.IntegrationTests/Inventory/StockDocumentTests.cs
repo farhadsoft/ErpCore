@@ -428,17 +428,17 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
             Ct));
         Assert.Equal(PostgresErrorCodes.RestrictViolation, deleteRefused.SqlState);
 
-        // The comment and the deletion mark stay changeable on a posted document.
+        // The deletion mark stays changeable on a posted document; its comment does not (GH #81).
         await TestDatabase.ExecuteAsync(
             app,
-            $"UPDATE inventory.stock_documents SET comment = 'checked', deletion_marked = true WHERE id = '{document}'",
+            $"UPDATE inventory.stock_documents SET deletion_marked = true WHERE id = '{document}'",
             Ct);
         await using var read = await OwnerAsync();
         Assert.Equal(
             1L,
             await TestDatabase.CountAsync(
                 read,
-                $"SELECT count(*) FROM inventory.stock_documents WHERE id = '{document}' AND comment = 'checked' AND deletion_marked",
+                $"SELECT count(*) FROM inventory.stock_documents WHERE id = '{document}' AND deletion_marked",
                 Ct));
     }
 

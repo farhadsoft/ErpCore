@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useShellKey } from '../components/shellKeys'
 import { message } from '../i18n/locale'
@@ -141,10 +141,13 @@ export function useLineTable({
 export function LineToolbar({
   table,
   removeName,
+  children,
 }: {
   table: ReturnType<typeof useLineTable>
   /** The delete button's full name, which says which line goes. */
   removeName: string
+  /** The form's own buttons over its lines, after add and delete. */
+  children?: ReactNode
 }) {
   const intl = useIntl()
   if (table.readOnly) return null
@@ -165,6 +168,7 @@ export function LineToolbar({
         {intl.formatMessage(message('form.line.delete'))}
         <kbd aria-hidden="true">Del</kbd>
       </button>
+      {children}
       {table.position && (
         <span className="muted line-position">
           {intl.formatMessage(message('form.line.position'), { n: table.position.n, total: table.position.total })}

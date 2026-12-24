@@ -124,6 +124,12 @@ export type PostingInput = {
   sourceKey: string
   /** A receipt's date (yyyy-MM-dd); without it the server dates the document today. An issue or transfer takes none. */
   documentDate?: string
+  /** A receipt only: who the goods came from. */
+  supplierId?: string
+  /** A receipt only: the number on the supplier's own paper, at most 64 characters. */
+  supplierDocumentNumber?: string
+  /** A receipt or an issue only, at most 500 characters; it cannot be changed after posting. */
+  comment?: string
   /** Who the document names (ERPCO-548); without it the server takes the signed-in user's own record. */
   employeeId?: string
 }
@@ -137,13 +143,17 @@ export const POST_TIMEOUT_MS = 30_000
  * their retry is safe; `setCountLines` is a PUT that replaces the lines, so repeating it is harmless; posting a count has
  * no key, which is why its caller looks the count up again before it says anything (`reloadCount`).
  */
-async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS)
+  const stop = () => controller.abort()
+  outer?.addEventListener('abort', stop)
+  if (outer?.aborted) stop()
+  const timer = setTimeout(stop, POST_TIMEOUT_MS)
   try {
     return await run(controller.signal)
   } finally {
     clearTimeout(timer)
+    outer?.removeEventListener('abort', stop)
   }
 }
 
@@ -231,6 +241,9 @@ export type StockDocumentLine = {
 }
 
 export type StockDocument = StockDocumentHeader & {
+  /** A receipt's supplier, by name only, and the number on the supplier's paper. */
+  supplierName?: string | null
+  supplierDocumentNumber?: string | null
   lines: StockDocumentLine[]
   /** The movements that took a cancelled opening document back, with negative figures. */
   reversalLines?: StockDocumentLine[]

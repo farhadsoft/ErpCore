@@ -175,6 +175,9 @@ internal sealed class SalesOrderLine : ITenantOwned
 
     public decimal DiscountPercent { get; private set; }
 
+    /// <summary>The price document whose price this line took (GH #775); server-only, handed on to the invoice line.</summary>
+    public Guid? PriceDocumentId { get; private set; }
+
     public static SalesOrderLine Create(TenantId tenantId, SalesOrderId orderId, int lineNo, OrderLineDraft draft) =>
         new()
         {
@@ -186,8 +189,9 @@ internal sealed class SalesOrderLine : ITenantOwned
             Quantity = draft.Quantity,
             UnitPrice = draft.UnitPrice,
             DiscountPercent = draft.DiscountPercent,
+            PriceDocumentId = draft.PriceDocumentId,
         };
 }
 
 /// <summary>One order line as it arrives: no money is computed for an order, only for the invoice it becomes.</summary>
-internal sealed record OrderLineDraft(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+internal sealed record OrderLineDraft(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent, Guid? PriceDocumentId = null);

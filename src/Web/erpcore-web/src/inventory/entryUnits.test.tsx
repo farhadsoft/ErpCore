@@ -16,6 +16,7 @@ const products = vi.hoisted(() => ({
   'p-tea': { name: 'Çay', code: 'CAY', unit: 'C62' },
   'p-flour': { name: 'Un', code: 'UN', unit: 'KGM' },
   'p-washer': { name: 'Şayba', code: null, unit: 'C62' },
+  's-1': { name: 'Alfa MMC', code: null, unit: '' },
 }))
 
 vi.mock('../auth/AuthProvider', () => ({
@@ -151,6 +152,7 @@ describe('a stock document being entered (GH #967)', () => {
         warnings: ['unit_cost_zero'],
       })
     show(<StockPostingForm kind="receipt" onClose={() => {}} />)
+    type(az['form.field.supplier'], 's-1')
     type(az['form.field.warehouse'], 'w-1')
     type(at(az['form.line.product']), 'p-tea')
     type(at(az['posting.quantity']), '5')

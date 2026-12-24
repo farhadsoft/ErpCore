@@ -123,8 +123,7 @@ internal sealed class CatalogService(
             return Result.Failure<IReadOnlyList<BarcodeView>>(new Error("catalog.barcode_required", "Name the barcode to find (code)."));
         }
 
-        // No stored code is longer or holds a NUL, which PostgreSQL refuses as text; the screen asks this for any typed text.
-        if (wanted.Length > Barcodes.MaxLength || wanted.Contains('\0'))
+        if (!Barcodes.CanBeStored(wanted))
         {
             return Result.Success<IReadOnlyList<BarcodeView>>([]);
         }
@@ -143,7 +142,7 @@ internal sealed class CatalogService(
             .AsNoTracking()
             .OrderByDescending(list => list.IsDefault)
             .ThenBy(list => EF.Functions.Collate(list.Name, "C"))
-            .Select(list => new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency))
+            .Select(list => new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency, list.StandardKind))
             .ToListAsync(cancellationToken);
         return Result.Success<IReadOnlyList<PriceListView>>(lists);
     }
@@ -190,7 +189,7 @@ internal sealed class CatalogService(
                 "Another price list became the default at the same time; try again."));
         }
 
-        return Result.Success(new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency));
+        return Result.Success(new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency, list.StandardKind));
     }
 
     public async Task<Result<PriceItemView>> UpsertPriceItemAsync(

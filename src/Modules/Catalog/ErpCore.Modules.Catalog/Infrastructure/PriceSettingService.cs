@@ -27,9 +27,10 @@ internal sealed class PriceSettingService(
     INumberSeriesService numbers,
     IEnumerable<IPriceDocumentDependants> dependants) : IPriceSettingService
 {
-    private const int MaxLists = 20;
+    /// <summary>The most price lists and products a document holds; a fill answers with the same limits (<see cref="PriceFillService"/>).</summary>
+    internal const int MaxLists = 20;
 
-    private const int MaxLines = 5_000;
+    internal const int MaxLines = 5_000;
 
     private const int MaxCells = 20_000;
 
@@ -407,12 +408,17 @@ internal sealed class PriceSettingService(
 
         var total = 0;
         var named = new List<string>();
+        var namedIds = new List<string>();
+        var namedKinds = new List<string>();
         foreach (var answerer in dependants)
         {
             // At most ten are named over all answerers; each one is still asked, because the total needs its answer.
             var answer = await answerer.PostedAsync(document.Id.Value, 10 - named.Count, cancellationToken);
             total += answer.Total;
             named.AddRange(answer.Items.Select(item => $"{item.Kind} {item.Number}, {item.Date:dd.MM.yyyy}"));
+            // The same documents in the same order, beside the text, so the screen can link each one (decision 3 of the plan).
+            namedIds.AddRange(answer.Items.Select(item => item.Id.ToString()));
+            namedKinds.AddRange(answer.Items.Select(item => item.Kind));
         }
 
         if (total > 0)
@@ -420,7 +426,12 @@ internal sealed class PriceSettingService(
             return Result.Failure<PriceSettingView>(new Error(
                 "catalog.price_setting.in_use",
                 $"{total} posted document(s) stand on this document's prices.",
-                new Dictionary<string, IReadOnlyList<string>> { ["/documents"] = named }));
+                new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["/documents"] = named,
+                    ["/documentIds"] = namedIds,
+                    ["/documentKinds"] = namedKinds,
+                }));
         }
 
         foreach (var (_, line, cell) in written)

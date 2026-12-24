@@ -336,7 +336,7 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
         if (path == "list")
         {
             var names = (await GetAsync("/api/sales/price-lists")).EnumerateArray().Select(list => list.GetProperty("name").GetString());
-            Assert.Equal(["Satış", "Topdan"], names);
+            Assert.Equal(["Sales", "Wholesale"], names);
             return;
         }
 
@@ -374,7 +374,7 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
     /// <summary>The company's cost list, with a price for the product in force.</summary>
     private async Task<Guid> PricedCostListAsync()
     {
-        var cost = Id((await GetAsync("/api/catalog/price-lists")).EnumerateArray().Single(list => list.GetProperty("name").GetString() == "Maya"));
+        var cost = Id((await GetAsync("/api/catalog/price-lists")).EnumerateArray().Single(list => list.GetProperty("name").GetString() == "Cost"));
         await SetPriceAsync(cost, _product, "4", "2026-12-01");
         return cost;
     }

@@ -1,0 +1,854 @@
+import { useEffect, useRef, useState } from 'react'
+import { Button, Menu, MenuItem, MenuTrigger, Popover, Text } from 'react-aria-components'
+import { useIntl } from 'react-intl'
+import { useAuth } from '../../auth/AuthProvider'
+import { can } from '../../auth/session'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { LeaveDialog } from '../../components/LeaveDialog'
+import { ProblemText } from '../../components/ProblemText'
+import { LoadError, Skeleton } from '../../components/states'
+import { useWindowState } from '../../components/windowContext'
+import { DocumentHeading, FormButton, useDocumentKeys } from '../../documents/DocumentChrome'
+import { LineToolbar, useLineTable } from '../../documents/LineTable'
+import { useAsked } from '../../documents/useAsked'
+import { useFailureText } from '../../documents/useFailureText'
+import { useDisplayFormat } from '../../i18n/displayFormat'
+import { formatDate } from '../../i18n/format'
+import { message, type MessageKey } from '../../i18n/locale'
+import type { Said } from '../../i18n/useProblemTitle'
+import { getJson, type PriceList } from '../../journal/api'
+import { PostConfirm } from '../../journal/PostConfirm'
+import { useMemberNames } from '../../journal/useMemberNames'
+import { ProblemError } from '../../metadata/api'
+import { useCompanyToday } from '../../today'
+import { useUnsavedChanges } from '../../unsaved'
+import { PriceListDialog } from '../PriceListDialog'
+import {
+  changePosting,
+  currentPrices,
+  CURRENT_CHUNK,
+  deletePriceDocument,
+  fillProducts,
+  getPriceDocument,
+  getPriceSettings,
+  savePriceDocument,
+  type FillRequest,
+  type PriceDocument,
+  type PriceDocumentStatus,
+  type PriceSettings,
+} from './api'
+import { FillDialog, type FillKind } from './FillDialog'
+import {
+  addProducts,
+  applyPercent,
+  cellKey,
+  copyPrices,
+  currentOf,
+  emptyRow,
+  inputOf,
+  rowFaults,
+  rowsOf,
+  sentRows,
+  withList,
+  withoutCells,
+  writesAPrice,
+  type Current,
+  type PriceRow,
+} from './grid'
+import { PercentDialog } from './PercentDialog'
+import { PriceTable } from './PriceTable'
+import type { OpenRecord } from './PriceSetting'
+import { STATE_OF } from './PriceSettingJournal'
+
+/** The most price types one document has. */
+const MAX_LISTS = 20
+
+const STATUS_TEXT: Record<PriceDocumentStatus, MessageKey> = {
+  draft: 'sales.status.draft',
+  posted: 'sales.status.posted',
+  unposted: 'journal.status.cancelled',
+}
+
+/** What the form holds: the document as the server last answered it, and what has been typed since. */
+type Draft = {
+  id: string | null
+  number: string | null
+  status: PriceDocumentStatus
+  createdBy: string | null
+  version?: number
+  /** `null` until a date is typed: a new document takes the company's today. */
+  date: string | null
+  comment: string
+  zeroPricesOff: boolean
+  listIds: string[]
+  /** The names the document came with, for a price type the list read does not have. */
+  listNames: Record<string, string>
+  rows: PriceRow[]
+}
+
+type Question =
+  | { kind: 'post'; close: boolean }
+  | { kind: 'unpost' }
+  | { kind: 'delete' }
+  | { kind: 'leave' }
+  | { kind: 'percent' }
+  | { kind: 'fill'; fill: FillKind }
+  | { kind: 'list' }
+
+type Refused = { code: string; lines: string[] }
+
+const dayBefore = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10)
+}
+
+/**
+ * One price setting document (GH #775). A draft is saved, changed and deleted; posting writes its prices and gives it a number,
+ * unposting takes them back. A posted or unposted document is read only.
+ */
+export function PriceSettingForm({
+  id,
+  copyFrom,
+  onClose,
+  onCopy,
+  openItem,
+}: {
+  id: string | null
+  /** The document a new draft starts as a copy of. */
+  copyFrom?: string
+  onClose: () => void
+  onCopy: (id: string) => void
+  openItem?: OpenRecord
+}) {
+  const intl = useIntl()
+  const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const format = useDisplayFormat()
+  const { user } = useAuth()
+  const { visit } = useWindowState()
+  const failureText = useFailureText()
+  const members = useMemberNames(true)
+  const companyToday = useCompanyToday()
+  const mayWrite = can(user, 'catalog.write')
+  const mayPost = can(user, 'catalog.prices.post')
+
+  const lastKey = useRef(0)
+  const newKey = () => `row-${++lastKey.current}`
+  const removedAt = useRef<Record<string, number>>({})
+  const pressed = useRef(false)
+  const form = useRef<HTMLElement>(null)
+
+  const [lists, setLists] = useState<PriceList[]>([])
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [changed, setChanged] = useState(false)
+  const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [question, setQuestion] = useState<Question | null>(null)
+  const [failure, setFailure] = useState<Said | null>(null)
+  const [note, setNote] = useState<MessageKey | null>(null)
+  const [goneRows, setGoneRows] = useState<number[]>([])
+  const [refused, setRefused] = useState<Refused | null>(null)
+  /** The date the server refused as past; changing the date, or switching past dates on, lifts the refusal. */
+  const [refusedDate, setRefusedDate] = useState<string | null>(null)
+  const [settings, setSettings] = useState<PriceSettings | null>(null)
+  const [read, setRead] = useState<{ of: string; values: Current }>({ of: '', values: {} })
+  const [readError, setReadError] = useState<{ cause: unknown } | null>(null)
+  const [readAttempt, setReadAttempt] = useState(0)
+
+  function fromDocument(document: PriceDocument): Draft {
+    return {
+      id: document.id,
+      number: document.number,
+      status: document.status,
+      createdBy: document.createdBy,
+      version: document.version,
+      date: document.documentDate,
+      comment: document.comment ?? '',
+      zeroPricesOff: document.zeroPricesOff,
+      listIds: document.lists.map((list) => list.priceListId),
+      listNames: Object.fromEntries(document.lists.map((list) => [list.priceListId, list.name])),
+      rows: rowsOf(document, newKey),
+    }
+  }
+
+  useEffect(() => {
+    const abort = new AbortController()
+    const source = id ?? copyFrom
+    Promise.all([
+      getJson<PriceList[]>('/api/catalog/price-lists', abort.signal),
+      source ? getPriceDocument(source, abort.signal) : null,
+    ]).then(
+      ([found, document]) => {
+        if (abort.signal.aborted) return
+        setLists(found)
+        setLoadError(null)
+        if (!document) {
+          setDraft({
+            id: null,
+            number: null,
+            status: 'draft',
+            createdBy: user?.userId ?? null,
+            date: null,
+            comment: '',
+            zeroPricesOff: true,
+            listIds: found.slice(0, MAX_LISTS).map((list) => list.id),
+            listNames: {},
+            rows: [emptyRow(newKey())],
+          })
+        } else if (id === null) {
+          const copy = fromDocument(document)
+          setDraft({
+            ...copy,
+            id: null,
+            number: null,
+            status: 'draft',
+            createdBy: user?.userId ?? null,
+            version: undefined,
+            date: null,
+          })
+          setChanged(true)
+        } else {
+          setDraft(fromDocument(document))
+        }
+      },
+      (cause) => !abort.signal.aborted && setLoadError({ cause }),
+    )
+    return () => abort.abort()
+    // Read once per form, and again only on retry: a later read must not replace what was typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt])
+
+  // The setting may have been changed while the window was away.
+  useEffect(() => {
+    const abort = new AbortController()
+    getPriceSettings(abort.signal).then(
+      (found) => {
+        if (abort.signal.aborted) return
+        setSettings(found)
+        if (found.allowPastDates) setRefusedDate(null)
+      },
+      // Without it the server still refuses a past date at posting.
+      () => undefined,
+    )
+    return () => abort.abort()
+  }, [visit])
+
+  const isDraft = draft === null || draft.status === 'draft'
+  const readOnly = !isDraft || !mayWrite
+  const date = draft?.date ?? companyToday
+  const rows = draft?.rows ?? []
+  const listIds = draft?.listIds ?? []
+  // Prices may have changed elsewhere while the window was away, so a return reads them again.
+  const readOf = `${date}|${visit}`
+  const values: Current = read.of === readOf ? read.values : {}
+  const unread = isDraft
+    ? [...new Set(sentRows(rows).map((row) => row.productId))].filter((productId) =>
+        listIds.some((listId) => values[cellKey(productId, listId)] === undefined),
+      )
+    : []
+  const unreadKey = `${readOf}|${listIds.join()}|${unread.join()}`
+
+  useEffect(() => {
+    if (!date || listIds.length === 0 || unread.length === 0) return
+    const abort = new AbortController()
+    const chunks = Array.from({ length: Math.ceil(unread.length / CURRENT_CHUNK) }, (_, index) =>
+      unread.slice(index * CURRENT_CHUNK, (index + 1) * CURRENT_CHUNK),
+    )
+    Promise.all(
+      chunks.map((chunk) =>
+        currentPrices(chunk, listIds, date, abort.signal).then((found) => currentOf(chunk, listIds, found)),
+      ),
+    ).then(
+      (found) => {
+        if (abort.signal.aborted) return
+        setReadError(null)
+        setRead((now) => ({ of: readOf, values: Object.assign({}, now.of === readOf ? now.values : {}, ...found) }))
+      },
+      (cause) => !abort.signal.aborted && setReadError({ cause }),
+    )
+    return () => abort.abort()
+    // `unreadKey` says which date, visit, price types and products are still unread.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unreadKey, readAttempt])
+
+  useUnsavedChanges(changed && !readOnly)
+
+  const faults = useAsked(rowFaults(rows, listIds))
+
+  function edit(change: (now: Draft) => Partial<Draft>) {
+    setDraft((now) => (now ? { ...now, ...change(now) } : now))
+    setChanged(true)
+    setNote(null)
+  }
+
+  const editRow = (key: string, change: (row: PriceRow) => PriceRow) =>
+    edit((now) => ({ rows: now.rows.map((row) => (row.key === key ? change(row) : row)) }))
+
+  const table = useLineTable({
+    keys: rows.map((row) => row.key),
+    readOnly,
+    onAdd: () => {
+      const key = newKey()
+      edit((now) => ({ rows: [...now.rows, emptyRow(key)] }))
+    },
+    onRemove: (key) => edit((now) => ({ rows: now.rows.filter((row) => row.key !== key) })),
+  })
+
+  const past = companyToday !== '' && date !== '' && date < companyToday
+  // The server counts the day in UTC, so only a date it refuses on any reading is refused before it is asked.
+  const tooEarly = past && settings !== null && !settings.allowPastDates && date < dayBefore(companyToday)
+  const dateRefused = !readOnly && (tooEarly || (date !== '' && refusedDate === date))
+
+  const listName = (listId: string) =>
+    lists.find((list) => list.id === listId)?.name ?? draft?.listNames[listId] ?? t('sales.missing')
+
+  function explain(cause: unknown) {
+    if (cause instanceof ProblemError) {
+      if (cause.code === 'catalog.price_date_past') return setRefusedDate(date)
+      if (cause.code === 'catalog.price_setting.price_changed_later') {
+        const lines = Object.entries(cause.errors).map(([path, reasons]) => {
+          const [, row, listId] = /^\/lines\/(\d+)\/cells\/(.+)$/.exec(path) ?? []
+          const product = rows[Number(row)]?.name ?? t('sales.missing')
+          return `${product} — ${listName(listId ?? '')}: ${reasons.map(replacedText).join(', ')}`
+        })
+        return setRefused({ code: cause.code, lines })
+      }
+      if (cause.code === 'catalog.price_setting.in_use') {
+        return setRefused({ code: cause.code, lines: cause.errors['/documents'] ?? [] })
+      }
+      // The server counts the rows it was sent, which leave out the empty ones.
+      const sent = sentRows(rows)
+      const gone = Object.keys(cause.errors).flatMap((path) => {
+        const match = /^\/lines\/(\d+)\/productId$/.exec(path)
+        const row = match && sent[Number(match[1])]
+        return row ? [rows.indexOf(row) + 1] : []
+      })
+      if (gone.length > 0) return setGoneRows(gone)
+    }
+    setFailure(failureText(cause))
+  }
+
+  function replacedText(reason: string): string {
+    const byDocument = /^replaced by document (.+)$/.exec(reason)
+    if (byDocument) return t('priceSetting.replaced.document', { number: byDocument[1] })
+    return t(reason === 'the row was removed' ? 'priceSetting.replaced.removed' : 'priceSetting.replaced.card')
+  }
+
+  /** One request at a time, the form locked while it runs. */
+  async function run(work: () => Promise<void>) {
+    if (pressed.current) return
+    pressed.current = true
+    setBusy(true)
+    setFailure(null)
+    setNote(null)
+    setGoneRows([])
+    try {
+      await work()
+    } catch (cause) {
+      explain(cause)
+    } finally {
+      pressed.current = false
+      setBusy(false)
+    }
+  }
+
+  function apply(document: PriceDocument) {
+    setDraft(fromDocument(document))
+    setChanged(false)
+  }
+
+  const save = (now: Draft) =>
+    savePriceDocument(
+      now.id,
+      inputOf({ documentDate: date, comment: now.comment, zeroPricesOff: now.zeroPricesOff }, now.listIds, now.rows, now.version),
+    )
+
+  function saveDraft() {
+    if (!draft || !date || !faults.ask()) return
+    void run(async () => apply(await save(draft)))
+  }
+
+  function askPost(close: boolean) {
+    if (!draft || !date || !faults.ask()) return
+    if (!writesAPrice(draft.rows, draft.listIds, draft.zeroPricesOff)) {
+      setFailure({ text: t('priceSetting.nothingToPost') })
+      return
+    }
+    setFailure(null)
+    setQuestion({ kind: 'post', close })
+  }
+
+  function post(close: boolean) {
+    setQuestion(null)
+    if (!draft) return
+    void run(async () => {
+      let documentId = draft.id
+      if (changed || documentId === null) {
+        const saved = await save(draft)
+        // Kept even when posting is refused: the draft is on the server now.
+        apply(saved)
+        documentId = saved.id
+      }
+      apply(await changePosting(documentId, 'post'))
+      if (close) onClose()
+    })
+  }
+
+  function unpost() {
+    setQuestion(null)
+    const documentId = draft?.id
+    if (!documentId) return
+    void run(async () => apply(await changePosting(documentId, 'unpost')))
+  }
+
+  function remove() {
+    setQuestion(null)
+    const documentId = draft?.id
+    if (!documentId) return
+    void run(async () => {
+      await deletePriceDocument(documentId)
+      setChanged(false)
+      onClose()
+    })
+  }
+
+  function fill(request: FillRequest, keepTyped: boolean) {
+    setQuestion(null)
+    void run(async () => {
+      const found = await fillProducts(request)
+      edit((now) => ({
+        rows:
+          request.mode === 'copy'
+            ? copyPrices(now.rows, found, request.priceListIds[0], keepTyped, newKey)
+            : addProducts(now.rows, found, newKey),
+      }))
+      if (found.length === 0) setNote('priceSetting.fill.none')
+    })
+  }
+
+  function listCreated() {
+    setQuestion(null)
+    const known = new Set(lists.map((list) => list.id))
+    void run(async () => {
+      const found = await getJson<PriceList[]>('/api/catalog/price-lists')
+      setLists(found)
+      const added = found.filter((list) => !known.has(list.id)).map((list) => list.id)
+      edit((now) => ({ listIds: [...now.listIds, ...added].slice(0, MAX_LISTS) }))
+    })
+  }
+
+  const requestClose = () => (changed && !readOnly ? setQuestion({ kind: 'leave' }) : onClose())
+
+  useDocumentKeys(form, {
+    postClose: !readOnly && mayPost && !dateRefused && !busy ? () => askPost(true) : undefined,
+    save: !readOnly && !busy ? saveDraft : undefined,
+    close: requestClose,
+  })
+
+  if (!draft) {
+    return (
+      <section className="records document" ref={form}>
+        {loadError ? (
+          <LoadError
+            text={failureText(loadError.cause).text}
+            cause={loadError.cause}
+            onRetry={() => {
+              setLoadError(null)
+              setAttempt((now) => now + 1)
+            }}
+          />
+        ) : (
+          <Skeleton />
+        )}
+        <button type="button" className="journal-button" onClick={onClose}>
+          {t('form.close')}
+        </button>
+      </section>
+    )
+  }
+
+  const settled = !isDraft
+  const title = draft.number
+    ? t('priceSetting.title.numbered', { number: draft.number })
+    : t('priceSetting.title.draft')
+  const missingLists = lists.filter((list) => !draft.listIds.includes(list.id))
+  const full = draft.listIds.length >= MAX_LISTS
+  const currency = lists[0]?.currency ?? ''
+  const responsible = draft.createdBy
+    ? (members.get(draft.createdBy) ?? (draft.createdBy === user?.userId ? user.email : t('sales.missing')))
+    : t('sales.missing')
+  const invalid = new Set(faults.left.map((fault) => fault.id))
+  const dateOff = dateRefused ? t('priceSetting.date.off') : null
+  const count = sentRows(draft.rows).length
+  const filling = busy || readOnly || draft.listIds.length === 0 || !date
+
+  return (
+    <section className="records document" ref={form} aria-busy={busy}>
+      <DocumentHeading
+        title={title}
+        date={date ? formatDate(date, format) : null}
+        status={{ state: STATE_OF[draft.status], text: t(STATUS_TEXT[draft.status]) }}
+        unsaved={changed && !readOnly}
+      />
+      <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={t('journal.toolbar')}>
+        {!readOnly && mayPost && (
+          <FormButton
+            text={t('priceSetting.postClose')}
+            shortcut="postClose"
+            primary={!dateRefused}
+            offReason={dateOff}
+            busy={busy}
+            onClick={() => askPost(true)}
+          />
+        )}
+        {!readOnly && (
+          <FormButton
+            text={t('record.save')}
+            shortcut="save"
+            primary={!mayPost || dateRefused}
+            busy={busy}
+            onClick={saveDraft}
+          />
+        )}
+        {!readOnly && mayPost && (
+          <FormButton text={t('priceSetting.post')} offReason={dateOff} busy={busy} onClick={() => askPost(false)} />
+        )}
+        {!readOnly && draft.id && (
+          <>
+            <span className="journal-separator" aria-hidden="true" />
+            <FormButton text={t('priceSetting.delete')} busy={busy} onClick={() => setQuestion({ kind: 'delete' })} />
+          </>
+        )}
+        {draft.status === 'posted' && mayPost && (
+          <FormButton text={t('priceSetting.unpost')} busy={busy} onClick={() => setQuestion({ kind: 'unpost' })} />
+        )}
+        {settled && mayWrite && draft.id && (
+          <FormButton
+            text={t('priceSetting.copy')}
+            primary={draft.status === 'unposted'}
+            busy={busy}
+            onClick={() => draft.id && onCopy(draft.id)}
+          />
+        )}
+        <span className="journal-toolbar-end">
+          <FormButton text={t('form.close')} shortcut="close" busy={busy} onClick={requestClose} />
+        </span>
+      </div>
+
+      {draft.status === 'unposted' && <p className="form-hint">{t('priceSetting.unposted.note')}</p>}
+      {failure && (
+        <p role="alert" className="error">
+          <ProblemText said={failure} />
+        </p>
+      )}
+      {(faults.left.length > 0 || goneRows.length > 0) && (
+        <div role="alert" className="error refusal-list">
+          <ul>
+            {faults.left.map((fault) => (
+              <li key={fault.id}>{t(`priceSetting.fault.${fault.kind}`, { n: fault.row })}</li>
+            ))}
+            {goneRows.map((row) => (
+              <li key={`gone-${row}`}>{t('priceSetting.fault.gone', { n: row })}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <fieldset className="form-body" disabled={busy}>
+        <div className="document-fields">
+          <label>
+            <span>{t('journal.column.number')}</span>
+            <input type="text" readOnly value={draft.number ?? t('sales.missing')} />
+          </label>
+          <label>
+            <span>{t('journal.column.date')}</span>
+            {readOnly ? (
+              <input type="text" readOnly value={date ? formatDate(date, format) : ''} />
+            ) : (
+              <input
+                type="date"
+                required
+                value={date}
+                aria-invalid={dateRefused || undefined}
+                onChange={(event) => {
+                  const typed = event.target.value
+                  edit(() => ({ date: typed }))
+                }}
+              />
+            )}
+          </label>
+          <label>
+            <span>{t('journal.column.responsible')}</span>
+            <input type="text" readOnly value={responsible} />
+          </label>
+          <div role="group" aria-label={t('priceSetting.priceTypes')}>
+            <span>{t('priceSetting.priceTypes')}</span>
+            <span className="price-types">
+              {draft.listIds.map((listId, index) =>
+                readOnly ? (
+                  <span key={listId} className="price-type">
+                    {listName(listId)}
+                  </span>
+                ) : (
+                  <button
+                    key={listId}
+                    type="button"
+                    className="journal-button price-type"
+                    aria-label={t('priceSetting.priceType.remove', { name: listName(listId) })}
+                    onClick={() => {
+                      removedAt.current[listId] = index
+                      edit((now) => ({
+                        listIds: now.listIds.filter((other) => other !== listId),
+                        rows: withoutCells(now.rows, listId),
+                      }))
+                    }}
+                  >
+                    {listName(listId)} <span aria-hidden="true">×</span>
+                  </button>
+                ),
+              )}
+              {!readOnly && (missingLists.length > 0 || mayPost) && (
+                <MenuTrigger>
+                  <Button className="journal-button" isDisabled={full}>{`${t('priceSetting.priceType.add')} ▾`}</Button>
+                  <Popover className="menu-popover" placement="bottom start">
+                    <Menu
+                      className="menu"
+                      onAction={(key) => {
+                        if (key === 'new') return setQuestion({ kind: 'list' })
+                        const listId = String(key)
+                        edit((now) => ({ listIds: withList(now.listIds, listId, removedAt.current[listId]) }))
+                      }}
+                    >
+                      {missingLists.map((list) => (
+                        <MenuItem key={list.id} id={list.id} className="menu-item" textValue={list.name}>
+                          <Text slot="label">{list.name}</Text>
+                        </MenuItem>
+                      ))}
+                      {mayPost && (
+                        <MenuItem id="new" className="menu-item" textValue={t('priceSetting.priceType.new')}>
+                          <Text slot="label">{t('priceSetting.priceType.new')}</Text>
+                        </MenuItem>
+                      )}
+                    </Menu>
+                  </Popover>
+                </MenuTrigger>
+              )}
+            </span>
+          </div>
+          <label>
+            <span>{t('journal.column.comment')}</span>
+            <input
+              type="text"
+              maxLength={1000}
+              readOnly={readOnly}
+              value={draft.comment}
+              onChange={(event) => {
+                const comment = event.target.value
+                edit(() => ({ comment }))
+              }}
+            />
+          </label>
+          <label className="journal-toggle">
+            <input
+              type="checkbox"
+              checked={draft.zeroPricesOff}
+              disabled={readOnly}
+              onChange={(event) => {
+                const zeroPricesOff = event.target.checked
+                edit(() => ({ zeroPricesOff }))
+              }}
+            />
+            {t('priceSetting.zeroPricesOff')}
+          </label>
+        </div>
+
+        {dateRefused && (
+          <div role="alert" className="error">
+            <p>{t('priceSetting.date.refused', { date: formatDate(companyToday, format) })}</p>
+            <button type="button" className="journal-button" onClick={() => edit(() => ({ date: companyToday }))}>
+              {t('priceSetting.date.today')}
+            </button>
+            {openItem && can(user, 'catalog.settings.manage') && can(user, 'identity.company.manage') && (
+              <button type="button" className="inline-action" onClick={() => openItem('settings', 'settings.company', 'prices')}>
+                {t('priceSetting.date.openSetting')}
+              </button>
+            )}
+          </div>
+        )}
+        {!readOnly && past && !dateRefused && settings?.allowPastDates && (
+          <p className="form-hint">{t('priceSetting.date.pastNote', { date: formatDate(date, format) })}</p>
+        )}
+
+        <p className="muted">{t(settled ? 'priceSetting.hint.settled' : 'priceSetting.hint', { currency })}</p>
+        {readError && (
+          <LoadError
+            text={failureText(readError.cause).text}
+            cause={readError.cause}
+            onRetry={() => {
+              setReadError(null)
+              setReadAttempt((now) => now + 1)
+            }}
+          />
+        )}
+        {note && (
+          <p role="status" className="form-hint">
+            {t(note)}
+          </p>
+        )}
+
+        <h3>{t('priceSetting.products', { n: count })}</h3>
+        <div className="line-panel">
+          <LineToolbar
+            // The table's header has two rows, so the column of the current cell is not named.
+            table={{ ...table, position: table.position && { ...table.position, column: null } }}
+            removeName={t('form.line.remove', { product: draft.rows.find((row) => row.key === table.current)?.name ?? '' })}
+          >
+            <MenuTrigger>
+              <Button className="journal-button" isDisabled={filling}>{`${t('priceSetting.fill')} ▾`}</Button>
+              <Popover className="menu-popover" placement="bottom start">
+                <Menu
+                  className="menu"
+                  onAction={(key) => {
+                    if (key === 'all') fill({ mode: 'all', priceListIds: draft.listIds, on: date }, true)
+                    else setQuestion({ kind: 'fill', fill: key as FillKind })
+                  }}
+                >
+                  <MenuItem id="group" className="menu-item" textValue={t('priceSetting.fill.group')}>
+                    <Text slot="label">{`${t('priceSetting.fill.group')}…`}</Text>
+                    <Text slot="description">{t('priceSetting.fill.group.note')}</Text>
+                  </MenuItem>
+                  <MenuItem id="all" className="menu-item" textValue={t('priceSetting.fill.all')}>
+                    <Text slot="label">{t('priceSetting.fill.all')}</Text>
+                  </MenuItem>
+                  <MenuItem id="without-price" className="menu-item" textValue={t('priceSetting.fill.withoutPrice')}>
+                    <Text slot="label">{`${t('priceSetting.fill.withoutPrice')}…`}</Text>
+                  </MenuItem>
+                  <MenuItem id="copy" className="menu-item" textValue={t('priceSetting.fill.copy')}>
+                    <Text slot="label">{`${t('priceSetting.fill.copy')}…`}</Text>
+                  </MenuItem>
+                </Menu>
+              </Popover>
+            </MenuTrigger>
+            <button
+              type="button"
+              className="journal-button"
+              // Changing by % starts from the current price of an empty cell, so it waits for them.
+              disabled={filling || count === 0 || unread.length > 0}
+              onClick={() => setQuestion({ kind: 'percent' })}
+            >
+              {t('priceSetting.percent.open')}
+            </button>
+          </LineToolbar>
+          <PriceTable
+            table={table}
+            rows={draft.rows}
+            listIds={draft.listIds}
+            listName={listName}
+            current={values}
+            readOnly={readOnly}
+            settled={settled}
+            zeroPricesOff={draft.zeroPricesOff}
+            invalid={invalid}
+            onProduct={(key, productId, name, unit) => editRow(key, (row) => ({ ...row, productId, name, unit }))}
+            onPrice={(key, listId, value) => editRow(key, (row) => ({ ...row, cells: { ...row.cells, [listId]: value } }))}
+          />
+        </div>
+      </fieldset>
+
+      {question?.kind === 'post' && (
+        <PostConfirm
+          details={[
+            [t('priceSetting.document'), title],
+            [t('journal.column.date'), formatDate(date, format)],
+            [t('priceSetting.priceTypes'), draft.listIds.map(listName).join(', ')],
+            [t('priceSetting.column.products'), count],
+          ]}
+          consequence="priceSetting.post.consequence"
+          onConfirm={() => post(question.close)}
+          onCancel={() => setQuestion(null)}
+        />
+      )}
+      {question?.kind === 'unpost' && (
+        <ConfirmDialog
+          title={t('priceSetting.unpost.title')}
+          details={[
+            [t('priceSetting.document'), title],
+            [t('journal.column.date'), formatDate(date, format)],
+          ]}
+          message={t('priceSetting.unpost.consequence')}
+          confirmLabel={t('priceSetting.unpost')}
+          cancelLabel={t('journal.confirm.cancel')}
+          onConfirm={unpost}
+          onCancel={() => setQuestion(null)}
+        />
+      )}
+      {question?.kind === 'delete' && (
+        <ConfirmDialog
+          title={t('priceSetting.delete.title')}
+          details={[
+            [t('journal.column.date'), formatDate(date, format)],
+            [t('journal.column.comment'), draft.comment],
+          ]}
+          message={t('priceSetting.delete.message')}
+          confirmLabel={t('journal.confirm.yes')}
+          cancelLabel={t('journal.confirm.no')}
+          onConfirm={remove}
+          onCancel={() => setQuestion(null)}
+        />
+      )}
+      {question?.kind === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setQuestion(null)} />}
+      {question?.kind === 'percent' && (
+        <PercentDialog
+          rows={draft.rows}
+          current={values}
+          listIds={draft.listIds}
+          listName={listName}
+          preferred={lists.find((list) => list.isDefault)?.id}
+          onApply={(cells) => {
+            setQuestion(null)
+            edit((now) => ({ rows: applyPercent(now.rows, cells) }))
+          }}
+          onClose={() => setQuestion(null)}
+        />
+      )}
+      {question?.kind === 'fill' && (
+        <FillDialog
+          kind={question.fill}
+          listIds={draft.listIds}
+          allLists={lists}
+          listName={listName}
+          date={date}
+          onFill={fill}
+          onClose={() => setQuestion(null)}
+        />
+      )}
+      {question?.kind === 'list' && (
+        <PriceListDialog
+          first={lists.length === 0}
+          hasDefault={lists.some((list) => list.isDefault)}
+          onClose={() => setQuestion(null)}
+          onSaved={listCreated}
+        />
+      )}
+      {refused && (
+        <ConfirmDialog
+          title={t('priceSetting.unpost.refused')}
+          list={
+            <ul className="refusal-lines">
+              {refused.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          }
+          message={t(
+            refused.code === 'catalog.price_setting.in_use'
+              ? 'record.refusal.catalog.price_setting.in_use'
+              : 'record.refusal.catalog.price_setting.price_changed_later',
+          )}
+          cancelLabel={t('dialog.close')}
+          onCancel={() => setRefused(null)}
+        />
+      )}
+    </section>
+  )
+}

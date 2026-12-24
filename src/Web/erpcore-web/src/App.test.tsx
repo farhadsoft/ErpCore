@@ -172,7 +172,7 @@ describe('App shell (GH #213 PR A)', () => {
   it.each([
     ['Satış', 'Müştəri sifarişləri', 'orders'],
     ['Satış', 'Ödəniş qəbzləri', 'payments'],
-    ['Satış', 'Qiymət siyahıları', 'priceLists'],
+    ['Satış', 'Qiymət növləri', 'priceLists'],
     ['Anbar', 'Anbarlar', 'warehouses'],
     ['Anbar', 'İnventarizasiya', 'counts'],
     ['Anbar', 'Anbar hərəkətləri', 'movements'],

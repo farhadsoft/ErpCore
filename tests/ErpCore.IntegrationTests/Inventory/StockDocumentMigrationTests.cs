@@ -18,6 +18,10 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 
     private const string BeforeOpening = "20261222131729_AddMovementDate";
 
+    private const string BeforeStateParts = "20261224053627_AddStockStates";
+
+    private const string BeforeSupplier = "20261224132351_AddGoodsStateParts";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -132,6 +136,48 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
     }
 
     [Fact]
+    public async Task Reverting_the_supplier_drops_its_columns_and_keeps_the_guard()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"""
+                INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, number, document_date, warehouse_id, deletion_marked, created_at, posted_at, supplier_id, supplier_name, comment)
+                VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'receipt', 'posted', 'MD/2026/0001', DATE '2026-12-22', '{Guid.CreateVersion7()}', false, now(), now(), '{Guid.CreateVersion7()}', 'Alfa MMC', 'note')
+                """,
+                Ct);
+
+            await MigrateAsync(database, BeforeSupplier, role);
+
+            Assert.Equal(
+                0L,
+                await TestDatabase.CountAsync(
+                    owner,
+                    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'inventory' AND table_name = 'stock_documents' AND column_name LIKE 'supplier%'",
+                    Ct));
+
+            // The guard before the supplier: the comment is free again, the number is not. One that still named the columns would fail on both.
+            await TestDatabase.ExecuteAsync(owner, "UPDATE inventory.stock_documents SET comment = 'other'", Ct);
+            var refused = await Assert.ThrowsAsync<PostgresException>(
+                () => TestDatabase.ExecuteAsync(owner, "UPDATE inventory.stock_documents SET number = 'MD/2026/0002'", Ct));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+
+            await MigrateAsync(database, target: null, role);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
     public async Task Opening_stock_cannot_be_reverted_while_an_opening_exists()
     {
         var role = await CreateRoleAsync();
@@ -162,6 +208,42 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             await TestDatabase.ExecuteAsync(after, "SET session_replication_role = replica", Ct);
             await TestDatabase.ExecuteAsync(after, "DELETE FROM inventory.stock_documents", Ct);
             await MigrateAsync(database, BeforeOpening, role);
+            await MigrateAsync(database, target: null, role);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Goods_states_cannot_be_reverted_while_stock_is_in_another_state_than_New()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            var tenant = Guid.CreateVersion7();
+            await using var after = new NpgsqlConnection(DatabaseConnection(database));
+            await after.OpenAsync(Ct);
+            foreach (var state in (Guid[])[tenant, Guid.CreateVersion7()])
+            {
+                await TestDatabase.ExecuteAsync(
+                    after,
+                    "INSERT INTO inventory.stock_balance_parts (id, tenant_id, warehouse_id, product_id, state_id, quantity) "
+                    + $"VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{tenant}', '{tenant}', '{state}', 1)",
+                    Ct);
+            }
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeStateParts, role));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+            Assert.Equal(2L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM inventory.stock_balance_parts", Ct));
+
+            // With only New left it goes back, and forward again.
+            await TestDatabase.ExecuteAsync(after, "DELETE FROM inventory.stock_balance_parts WHERE state_id <> tenant_id", Ct);
+            await MigrateAsync(database, BeforeStateParts, role);
             await MigrateAsync(database, target: null, role);
         }
         finally

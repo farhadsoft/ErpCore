@@ -76,8 +76,9 @@ internal sealed class InvoiceReads
         public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             real.PostedAsync(from, until, cancellationToken);
 
-        public Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
-            real.PostedLinesAsync(from, until, cancellationToken);
+        public Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(
+            DateOnly? from, DateOnly? until, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
+            real.PostedLinesAsync(from, until, warehouseIds, cancellationToken);
 
         public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
             string text,

@@ -34,7 +34,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![4-ci addım](../img/first-week/0208-07-qiymet.png)
 
-5. **Alış > Təchizatçılar**: Nümunə Təchizatçı MMC. **Ölkə** mütləqdir.
+5. **Alış > Təchizatçılar**: Nümunə Təchizatçı MMC. **Ölkə** mütləqdir. Bazardan da mal alırsınızsa, "Bazar" adlı daha bir təchizatçı yaradın və belə mədaxillərdə onu seçin.
 
    ![5-ci addım](../img/first-week/0208-08-techizatci.png)
 
@@ -42,13 +42,13 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![6-ci addım](../img/first-week/0208-09-alici.png)
 
-7. **Tənzimləmələr > İstifadəçilər və rollar**: satıcını **Satış** rolu ilə dəvət edin. Satıcı dəvəti qəbul etməlidir. Satıcının **Satış** rolu ödəniş qəbzi və qaytarma yarada bilmir; bunları Administrator edir.
+7. **Tənzimləmələr > İstifadəçilər və rollar**: satıcını **Satış** rolu ilə dəvət edin. Satıcı dəvəti qəbul etməlidir. Satıcının **Satış** rolu ödəniş qəbzi və qaytarma yarada bilir. Mal qaytarılmadan qiymətin endirilməsi və ödənişin əks yazılışı Administrator və ya Mühasib üçündür.
 
    ![7-ci addım](../img/first-week/0208-10-devet.png)
 
 ### 8 fevral: mədaxil
 
-1. **Anbar > Mədaxil > Yarat**. **Anbar**: Mağaza 1. Sətirlər (miqdar × maya dəyəri): Çay 20 × 6, Qəhvə 10 × 9, Şəkər 20 × 5. Məhsulu siyahıdan seçin.
+1. **Anbar > Mədaxil > Yarat**. **Anbar**: Mağaza 1. **Təchizatçı**: Nümunə Təchizatçı MMC. Sətirlər (miqdar × maya dəyəri): Çay 20 × 6, Qəhvə 10 × 9, Şəkər 20 × 5. Məhsulu siyahıdan seçin.
 
    ![1-ci addım](../img/first-week/0208-11-medaxil.png)
 
@@ -72,7 +72,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![1-ci addım](../img/first-week/0209-01-satis.png)
 
-2. **Təsdiqlə**, **Bəli**. Sonra **Əsasında yarat > Ödəniş qəbzi**. **Üsul**: **Nağd** seçin (əvvəlcədən **Bank** durur). **Məbləğ** 70. **Yadda saxla**.
+2. **Təsdiqlə**, **Bəli**. Sonra **Əsasında yarat > Ödəniş qəbzi**. **Üsul**: **Nağd** əvvəlcədən durur. Birdən çox aktiv anbar olanda pəncərə **Kassa**-nı da soruşur: mağazanın öz kassasını saxlayın. **Məbləğ** 70. **Yadda saxla**.
 
    ![2-ci addım](../img/first-week/0209-02-odenis.png)
 

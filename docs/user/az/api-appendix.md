@@ -160,7 +160,7 @@ Mənbə: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEnd
 ### Sorğu / cavab
 
 - **`WarehouseInput`**: `code` (string), `name` (string), `isActive` (bool). **`WarehouseDto`**: `id`, `code`, `name`, `isActive`, `version`.
-- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, yalnız transfer), `lines[]`, `documentDate` (`yyyy-MM-dd`, opsional, yalnız receipt üçün: verilməsə, bu gün), `sourceKey` (string, opsional — təkrar təsdiqləmənin qarşısını alır), `employeeId` (Guid?, opsional — işi görən işçi; verilməsə daxil olmuş istifadəçinin öz işçi qeydi götürülür).
+- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, yalnız transfer), `lines[]`, `documentDate` (`yyyy-MM-dd`, opsional, yalnız receipt üçün: verilməsə, bu gün), `sourceKey` (string, opsional — təkrar təsdiqləmənin qarşısını alır), `employeeId` (Guid?, opsional — işi görən işçi; verilməsə daxil olmuş istifadəçinin öz işçi qeydi götürülür), `supplierId` (Guid?, opsional, yalnız receipt), `supplierDocumentNumber` (string, opsional, yalnız receipt, ən çox 64 simvol), `comment` (string, opsional, yalnız receipt və issue, ən çox 500 simvol). Hər iki mətndə idarəetmə və görünməyən format simvolları olmaz (`400` `inventory.posting_invalid`).
   - **`PostingLineBody`**: `productId` (Guid), `quantity` (onluq sətr), `unitCost` (onluq sətr, opsional — receipt üçün lazımdır).
 - **`OpeningStockBody`**: `warehouseId` (Guid), `asOf` (`yyyy-MM-dd`, məcburi, 2000-01-01-dən şirkətin bugünkü tarixinə qədər), `lines[]` (`unitCost` məcburi, hər ikisi sıfırdan böyük, 4 onluqdan çox olmaz, məhsul bir dəfə, ən çox 500 sətr), `sourceKey` (opsional), `employeeId` (Guid?, opsional). Ləğv edilmiş sənəddə `cancelledAt`, `cancelledBy`, `cancelledEmployeeId`, `cancelledEmployeeName`, `reversalDocumentId` və `reversalLines` də olur.
 - **`InventorySettingsInput`**: `allowNegativeStock` (bool).
@@ -169,6 +169,7 @@ Mənbə: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEnd
 - **`BalanceResponse`**: `quantity`, `totalCost`, `averageCost`, `currency`.
 - **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `number`, `documentDate`, `employeeId`, `employeeName` (sayma təsdiqlənəndə yazılır), `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`, `difference`).
 - **Təsdiqləmədə işçi** (qaimə, kredit-not, mədaxil, məxaric, transfer, ilkin qalıq və onun ləğvi, inventarizasiya): opsional `employeeId` heç nə yazılmamışdan əvvəl yoxlanılır. `400` `identity.employee_unknown` (şirkətdə belə işçi yoxdur), `409` `identity.employee_inactive` (işçi deaktiv edilib). Hər iki halda heç nə təsdiqlənmir və nömrə götürülmür.
+- **Mədaxildə təchizatçı**: `400` `inventory.supplier_unknown` (şirkətdə belə tərəfdaş yoxdur), `400` `inventory.not_a_supplier` (tərəfdaş təchizatçı kimi qeyd olunmayıb), `409` `inventory.supplier_inactive` (təchizatçı aktiv deyil). Heç nə təsdiqlənmir və nömrə götürülmür. `GET /api/inventory/documents/{id}` cavabında `supplierName` (təchizatçının təsdiqləmə anındakı adı) və `supplierDocumentNumber` var, təchizatçının id-si yoxdur.
 
 ### Xəta kodları (InventoryProblems)
 
@@ -351,7 +352,7 @@ Mənbə: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints
 
 - **ƏDV dərəcəsi**: `code`, `percent`, `category`, `label`, `validFrom`, `validTo`, `isEnabled`, `isDefault`. Dərəcələr ölkəyə görə kodda sabitdir. Bağlanmış dərəcəni məhsula vermək olmur (`catalog.vat_rate_disabled`); dərəcəni artıq daşıyan sənədlər dəyişmir.
 - **`BarcodeInput`**: `code` (string), `kind` (string — `ean13`, `ean8`, `code128`). **`BarcodeView`**: `id`, `productId`, `code`, `kind`.
-- **`PriceListInput`**: `name` (string), `isDefault` (bool — default edilən siyahı əvvəlki defaultu təmizləyir; şirkət başına ən çox bir default). **`PriceListView`**: `id`, `name`, `isDefault`, `currency`.
+- **`PriceListInput`**: `name` (string), `isDefault` (bool — default edilən siyahı əvvəlki defaultu təmizləyir; şirkət başına ən çox bir default). **`PriceListView`**: `id`, `name`, `isDefault`, `currency`, `standardKind` (`cost`, `sale` və ya `wholesale`; şirkətin özü əlavə etdiyi siyahıda null).
 - **`PriceItemInput`**: `productId` (Guid), `unitPrice` (onluq sətr), `validFrom` (string tarix, opsional). **`PriceItemView`**: `id`, `priceListId`, `productId`, `unitPrice`, `validFrom`.
 - **`SeriesFormatInput`** və **`SeriesFormat`** (məhsul və anbar kodları): `prefix` (0-16 hərf, rəqəm və `- _ . /`, hərf və ya rəqəmlə başlayır), `digits` (1-9), `yearPart` (bool — prefiksdən sonra şirkətin ili, hər il ayrıca say), `startValue` (1-999999999), `enabled` (bool), `version` (oxunmuş versiya; hazır qayda üçün 0). Hamısı məcburidir. Hələlik qayda yalnız növbəti kodu göstərir: məhsul və anbar yenə də əl ilə yazılmış kodla saxlanılır.
 

@@ -72,6 +72,12 @@ internal sealed partial class StockPostingService(
             return Result.Failure<StockPostingResult>(Invalid($"'{posting.Kind}' is not posted through this service.", "/kind"));
         }
 
+        // These are kept on a header, and a posting from here has none: refused, so nothing a caller sends is lost without a word.
+        if (posting.SupplierId is not null || posting.SupplierDocumentNumber is not null || posting.Comment is not null)
+        {
+            return Result.Failure<StockPostingResult>(Invalid("Only a stock document takes a supplier or a comment.", "/supplierId"));
+        }
+
         var company = await CompanyAsync(cancellationToken);
         if (company.IsFailure)
         {
@@ -371,12 +377,26 @@ internal sealed partial class StockPostingService(
                 cancellationToken));
         }
 
+        // Opening stock came in as New, so it is New that must still hold it: the total may be there in another state.
+        var rules = await RulesAsync(tenantId, cancellationToken);
+        var parts = await PartsAsync([.. asked.Select(product => (warehouse.Value, product))], tenantId, rules, cancellationToken);
+        foreach (var original in originals)
+        {
+            var balance = balances[(warehouse.Value, original.ProductId)];
+            if (parts.IsSplit(balance) && parts.Available(balance, state: null) < original.Quantity)
+            {
+                return Result.Failure<StockPostingResult>(
+                    await ShortAsync(parts, balance, state: null, original.Quantity, cancellationToken));
+            }
+        }
+
         var reversalId = Guid.CreateVersion7();
         var movements = new List<StockMovement>(originals.Count);
         var events = new List<StockMoved>(originals.Count);
         foreach (var original in originals)
         {
             var balance = balances[(warehouse.Value, original.ProductId)];
+            parts.Move(balance, state: null, -original.Quantity);
             balance.Apply(new StockBalanceState(balance.Quantity - original.Quantity, balance.TotalCost - original.TotalCost, 0m));
 
             var date = original.MovementDate ?? document.DocumentDate;
@@ -447,12 +467,14 @@ internal sealed partial class StockPostingService(
             }
         }
 
-        var allowNegative = await db.Settings
-            .Where(settings => settings.TenantId == tenantId)
-            .Select(settings => settings.AllowNegativeStock)
-            .FirstOrDefaultAsync(cancellationToken);
+        var rules = await RulesAsync(tenantId, cancellationToken);
+        var allowNegative = rules.AllowNegative;
+        if (await StateRefusalAsync(posting.Kind, posting.Lines, tenantId, rules.UseStates, cancellationToken) is { } wrongState)
+        {
+            return Result.Failure<PostedStock>(wrongState);
+        }
 
-        var lines = posting.Lines;
+        var lines = EmptyForNew(posting.Lines, tenantId);
         if (count is not null)
         {
             var adjusted = await AdjustAsync(count, cancellationToken);
@@ -466,6 +488,7 @@ internal sealed partial class StockPostingService(
 
         var pairs = Touched(posting, lines);
         var balances = await LockAsync(pairs, tenantId, cancellationToken);
+        var parts = await PartsAsync(pairs, tenantId, rules, cancellationToken);
 
         // After the locks, so a posting of the same product that was in flight has committed and its movements are seen.
         if (posting.Kind == StockMovementKinds.Opening
@@ -518,7 +541,14 @@ internal sealed partial class StockPostingService(
         var events = new List<StockMoved>(lines.Count);
         var lineNo = 1;
 
-        void Record(WarehouseId warehouse, Guid productId, string kind, decimal quantity, decimal unitCost, decimal totalCost)
+        void Record(
+            WarehouseId warehouse,
+            Guid productId,
+            string kind,
+            decimal quantity,
+            decimal unitCost,
+            decimal totalCost,
+            Guid? state = null)
         {
             var movement = StockMovement.Create(
                 tenantId,
@@ -533,7 +563,8 @@ internal sealed partial class StockPostingService(
                 occurredAt,
                 documentDate,
                 posting.SourceKey,
-                tenant.UserId);
+                tenant.UserId,
+                state is { } added ? new StockStateId(added) : null);
             db.Movements.Add(movement);
             movements.Add(movement);
             events.Add(new StockMoved(
@@ -561,18 +592,20 @@ internal sealed partial class StockPostingService(
                 {
                     var unitCost = source.State.AverageUnitCost;
                     var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
+                    parts.Move(source, state: null, line.Quantity);
                     source.Apply(after);
                     Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, cost);
                 }
                 else
                 {
-                    if (IsShort(source, -line.Quantity, allowNegative))
+                    if (IsShort(parts.Available(source, state: null), -line.Quantity, allowNegative, state: null))
                     {
-                        return Result.Failure<PostedStock>(await InsufficientAsync(line.ProductId, source.Quantity, -line.Quantity, cancellationToken));
+                        return Result.Failure<PostedStock>(await ShortAsync(parts, source, state: null, -line.Quantity, cancellationToken));
                     }
 
                     var unitCost = source.State.AverageUnitCost;
                     var (after, cost) = StockCosting.Issue(source.State, -line.Quantity);
+                    parts.Move(source, state: null, line.Quantity);
                     source.Apply(after);
                     Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, -cost);
                 }
@@ -581,36 +614,40 @@ internal sealed partial class StockPostingService(
             {
                 var unitCost = line.UnitCost!.Value;
                 var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
+                parts.Move(source, state: null, line.Quantity);
                 source.Apply(after);
                 Record(source.WarehouseId, line.ProductId, posting.Kind, line.Quantity, unitCost, cost);
             }
             else if (posting.Kind == StockMovementKinds.Issue)
             {
-                if (IsShort(source, line.Quantity, allowNegative))
+                if (IsShort(parts.Available(source, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
-                    return Result.Failure<PostedStock>(await InsufficientAsync(line.ProductId, source.Quantity, line.Quantity, cancellationToken));
+                    return Result.Failure<PostedStock>(await ShortAsync(parts, source, line.StateId, line.Quantity, cancellationToken));
                 }
 
                 var unitCost = source.State.AverageUnitCost;
                 var (after, cost) = StockCosting.Issue(source.State, line.Quantity);
+                parts.Move(source, line.StateId, -line.Quantity);
                 source.Apply(after);
-                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Issue, -line.Quantity, unitCost, -cost);
+                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Issue, -line.Quantity, unitCost, -cost, line.StateId);
             }
             else
             {
                 var target = balances[(posting.TargetWarehouseId!.Value, line.ProductId)];
-                if (IsShort(source, line.Quantity, allowNegative))
+                if (IsShort(parts.Available(source, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
-                    return Result.Failure<PostedStock>(await InsufficientAsync(line.ProductId, source.Quantity, line.Quantity, cancellationToken));
+                    return Result.Failure<PostedStock>(await ShortAsync(parts, source, line.StateId, line.Quantity, cancellationToken));
                 }
 
                 var unitCost = source.State.AverageUnitCost;
                 var (afterSource, cost) = StockCosting.Issue(source.State, line.Quantity);
+                parts.Move(source, line.StateId, -line.Quantity);
                 source.Apply(afterSource);
-                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Transfer, -line.Quantity, unitCost, -cost);
+                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Transfer, -line.Quantity, unitCost, -cost, line.StateId);
 
+                parts.Move(target, line.StateId, line.Quantity);
                 target.Apply(StockCosting.ReceiveAtCost(target.State, line.Quantity, cost));
-                Record(target.WarehouseId, line.ProductId, StockMovementKinds.Transfer, line.Quantity, StockCosting.Round(cost / line.Quantity, StockCosting.UnitDecimals), cost);
+                Record(target.WarehouseId, line.ProductId, StockMovementKinds.Transfer, line.Quantity, StockCosting.Round(cost / line.Quantity, StockCosting.UnitDecimals), cost, line.StateId);
             }
         }
 
@@ -618,7 +655,8 @@ internal sealed partial class StockPostingService(
         if (movements.Any(movement => !StockLimits.InRange(movement.Quantity) || !StockLimits.InRange(movement.UnitCost)
                 || Math.Abs(movement.TotalCost) > StockLimits.Total)
             || balances.Values.Any(balance => !StockLimits.InRange(balance.Quantity) || !StockLimits.InRange(balance.LastUnitCost)
-                || Math.Abs(balance.TotalCost) > StockLimits.Total))
+                || Math.Abs(balance.TotalCost) > StockLimits.Total)
+            || parts.All.Any(part => !StockLimits.InRange(part.Quantity)))
         {
             return Result.Failure<PostedStock>(StockLimits.BalanceOutOfRange());
         }
@@ -777,6 +815,45 @@ internal sealed partial class StockPostingService(
         return Result.Success<IReadOnlyList<StockPostingLine>>(adjustments);
     }
 
+    /// <summary>What the header of a document can take: a receipt a supplier and their number, a receipt and an issue a comment.</summary>
+    private static Error? HeaderRefusal(StockPosting posting)
+    {
+        var receipt = posting.Kind == StockMovementKinds.Receipt;
+        if (posting.SupplierId is not null && !receipt)
+        {
+            return Invalid("Only a receipt takes a supplier.", "/supplierId");
+        }
+
+        if (posting.SupplierDocumentNumber is not null && !receipt)
+        {
+            return Invalid("Only a receipt takes the supplier's document number.", "/supplierDocumentNumber");
+        }
+
+        if (posting.Comment is not null && !receipt && posting.Kind != StockMovementKinds.Issue)
+        {
+            return Invalid("Only a receipt or an issue takes a comment.", "/comment");
+        }
+
+        return TextRefusal(posting.SupplierDocumentNumber, StockLimits.SupplierDocumentNumberLength, "/supplierDocumentNumber")
+            ?? TextRefusal(posting.Comment, StockLimits.CommentLength, "/comment");
+    }
+
+    /// <summary>A text a document cannot keep: too long, or with a control or invisible character (a NUL, a right-to-left override).</summary>
+    private static Error? TextRefusal(string? text, int max, string field)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (text.Length > max)
+        {
+            return Invalid($"The text is at most {max} characters.", field);
+        }
+
+        return StockText.HasHidden(text) ? Invalid("The text cannot hold control or invisible characters.", field) : null;
+    }
+
     private async Task<Error?> ValidateAsync(StockPosting posting, CancellationToken cancellationToken)
     {
         // A cancellation is written by the cancel itself, from the movements it reverses; it is never asked for as a posting.
@@ -788,6 +865,11 @@ internal sealed partial class StockPostingService(
         if (posting.DocumentDate is not null && posting.Kind != StockMovementKinds.Receipt)
         {
             return Invalid("Only a receipt takes a date; every other posting is dated today.", "/documentDate");
+        }
+
+        if (HeaderRefusal(posting) is { } refusedHeader)
+        {
+            return refusedHeader;
         }
 
         if (posting.Lines.Count == 0)
@@ -1071,33 +1153,58 @@ internal sealed partial class StockPostingService(
         return balances.ToDictionary(balance => (balance.WarehouseId.Value, balance.ProductId));
     }
 
-    /// <summary>The negative-stock rule: refused when the issue would take the balance below zero, unless the company allows it.</summary>
-    private static bool IsShort(StockBalance balance, decimal quantity, bool allowNegative) =>
-        !allowNegative && balance.Quantity - quantity < 0;
-
     /// <summary>
     /// The refusal names the product by its code and name, never by its id, and carries the product and both quantities as
     /// extensions (<c>productId</c>, <c>productCode</c>, <c>productName</c>, <c>available</c>, <c>requested</c>, the quantities as
     /// invariant text without trailing zeros) so the SPA can say it in the user's language and the company's display format. The product
     /// is read through the company-scoped catalog query, so only the current company's product can be named.
     /// </summary>
-    private async Task<Error> InsufficientAsync(Guid productId, decimal available, decimal requested, CancellationToken cancellationToken)
+    private async Task<Error> InsufficientAsync(
+        Guid productId,
+        decimal available,
+        decimal requested,
+        CancellationToken cancellationToken,
+        StateShortage? states = null)
     {
         var product = await products.GetAsync(productId, cancellationToken);
         var label = product is null ? "this product" : $"{product.Code} {product.Name}";
         var availableText = Quantity(available);
         var requestedText = Quantity(requested);
+        var extensions = new Dictionary<string, object?>
+        {
+            ["productId"] = productId,
+            ["productCode"] = product?.Code,
+            ["productName"] = product?.Name,
+            ["available"] = availableText,
+            ["requested"] = requestedText,
+        };
+        var inState = string.Empty;
+        var elsewhere = string.Empty;
+        if (states is not null)
+        {
+            inState = $" in state {states.Name}";
+            if (states.Others.Count > 0)
+            {
+                elsewhere = $" Also in stock: {string.Join(", ", states.Others.Select(other => $"{other.Name} {Quantity(other.Quantity)}"))}.";
+            }
+
+            // New has no id here either: empty, as on a line.
+            extensions["stateId"] = states.State;
+            extensions["stateName"] = states.Name;
+            extensions["otherStates"] = states.Others
+                .Select(other => new Dictionary<string, object?>
+                {
+                    ["stateId"] = other.State,
+                    ["stateName"] = other.Name,
+                    ["quantity"] = Quantity(other.Quantity),
+                })
+                .ToList();
+        }
+
         return new Error(
             "inventory.insufficient_stock",
-            $"Only {availableText} of {label} in stock; {requestedText} requested.",
-            Extensions: new Dictionary<string, object?>
-            {
-                ["productId"] = productId,
-                ["productCode"] = product?.Code,
-                ["productName"] = product?.Name,
-                ["available"] = availableText,
-                ["requested"] = requestedText,
-            });
+            $"Only {availableText} of {label}{inState} in stock; {requestedText} requested.{elsewhere}",
+            Extensions: extensions);
     }
 
     private static string Quantity(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
@@ -1119,7 +1226,8 @@ internal sealed partial class StockPostingService(
             movement.UnitCost,
             new Money(movement.TotalCost, currency),
             movement.OccurredAt,
-            movement.MovementDate);
+            movement.MovementDate,
+            movement.StateId?.Value);
 
     private static Error AlreadyPosted(string sourceKey) =>
         new("inventory.already_posted", $"The posting '{sourceKey}' was already recorded.");

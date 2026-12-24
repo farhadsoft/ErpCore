@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
@@ -62,6 +62,10 @@ export type OpenItem = (sectionId: string, itemId: string) => void
 
 /** The first day the server takes for opening stock. */
 const FIRST_AS_OF = '2000-01-01'
+
+/** What the server's columns hold. */
+const SUPPLIER_NUMBER_MAX = 64
+const COMMENT_MAX = 500
 
 const NONE: Choice = { id: '', label: '' }
 
@@ -135,6 +139,10 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
 
   const [warehouse, setWarehouse] = useState(NONE)
   const [target, setTarget] = useState(NONE)
+  const [supplier, setSupplier] = useState(NONE)
+  const [supplierNumber, setSupplierNumber] = useState('')
+  const [comment, setComment] = useState('')
+  const ids = useId()
   const [lines, setLines] = useState<LineDraft[]>(() => [blankLine()])
   const [confirming, setConfirming] = useState<'post' | 'postClose' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -162,6 +170,10 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
 
   const receipt = kind === 'receipt'
   const transfer = kind === 'transfer'
+  // The server takes a comment on these two only.
+  const commented = receipt || kind === 'issue'
+  // The list of suppliers needs a right of its own; without it the receipt is posted without a supplier.
+  const picksSupplier = receipt && can(user, 'parties.read')
   // Only a receipt has a date to choose; empty while the server has not said what today is.
   const chosenDate = receipt ? (typedDate ?? today) : ''
   const farBack = chosenDate !== '' && today !== '' && daysBetween(chosenDate, today) > FAR_BACK_DAYS
@@ -171,6 +183,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     typedDate !== null ||
     warehouse.id !== '' ||
     target.id !== '' ||
+    supplier.id !== '' ||
+    supplierNumber.trim() !== '' ||
+    comment.trim() !== '' ||
     lines.some((line) => line.productId || line.quantity.trim() || line.unitCost.trim())
   useUnsavedChanges(filled && end === null)
 
@@ -218,6 +233,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     sourceKey,
     // Only a date the user chose is sent: an untouched one is the server's today, also when midnight passed with the form open.
     ...(receipt && typedDate ? { documentDate: typedDate } : {}),
+    ...(supplier.id ? { supplierId: supplier.id } : {}),
+    ...(supplierNumber.trim() ? { supplierDocumentNumber: supplierNumber.trim() } : {}),
+    ...(comment.trim() ? { comment: comment.trim() } : {}),
     ...(employee.employeeId ? { employeeId: employee.employeeId } : {}),
   })
 
@@ -258,6 +276,8 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     }
     if (!warehouse.id) gap('warehouse', text(transfer ? 'posting.from' : 'form.field.warehouse'))
     if (transfer && !target.id) gap('target', text('posting.to'))
+    // It cannot be added after posting. The server takes a receipt without one: from other clients and from a member who has no list to pick from.
+    if (picksSupplier && !supplier.id) gap('supplier', text('form.field.supplier'))
     if (receipt && typedDate === '') gap('date', text('journal.column.date'))
     else if (today && chosenDate > today) found.push({ id: 'futureDate', kind: 'futureDate' })
     else if (chosenDate && chosenDate < EARLIEST_DATE) found.push({ id: 'oldDate', kind: 'oldDate' })
@@ -490,6 +510,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
             [text('journal.column.date'), opening || chosenDate ? formatDate(opening ? asOf : chosenDate, format) : null],
             [text(transfer ? 'posting.from' : 'form.field.warehouse'), warehouse.label],
             [text('posting.to'), transfer ? target.label : null],
+            [text('form.field.supplier'), supplier.label || null],
+            [text('form.field.supplierDocument'), supplierNumber.trim() || null],
+            [text('form.field.comment'), comment.trim() || null],
             [text('employee.label'), employee.name],
           ]}
           lines={postedLines()}
@@ -582,6 +605,17 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       {opening && !recorded && <p className="muted">{text('openingStock.date.hint')}</p>}
       {costed && !recorded && <p className="muted">{text('posting.unitCost.hint')}</p>}
 
+      {picksSupplier && !recorded && (
+        <p className="muted" id={`${ids}supplier`}>
+          {text('posting.supplier.hint')}
+        </p>
+      )}
+      {commented && !recorded && (
+        <p className="muted" id={`${ids}comment`}>
+          {text('form.field.comment.hint')}
+        </p>
+      )}
+
       {/* Locked while a request is out, so what is on screen stays what was sent. */}
       <fieldset className="form-body" disabled={locked}>
         <div className="document-fields">
@@ -658,6 +692,45 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                 disabled={locked}
                 activeOnly
                 onChange={(id, label) => setTarget({ id, label })}
+              />
+            </label>
+          )}
+          {picksSupplier && (
+            <label>
+              {text('form.field.supplier')}
+              <ReferenceSelect
+                entity="supplier"
+                ariaLabel={text('form.field.supplier')}
+                value={supplier.id}
+                label={supplier.label}
+                disabled={locked}
+                onChange={(id, label) => {
+                  setError(null)
+                  setSupplier({ id, label })
+                }}
+              />
+            </label>
+          )}
+          {receipt && (
+            <label>
+              {text('form.field.supplierDocument')}
+              <input
+                type="text"
+                maxLength={SUPPLIER_NUMBER_MAX}
+                value={supplierNumber}
+                onChange={(event) => setSupplierNumber(event.target.value)}
+              />
+            </label>
+          )}
+          {commented && (
+            <label>
+              {text('form.field.comment')}
+              <input
+                type="text"
+                maxLength={COMMENT_MAX}
+                aria-describedby={recorded ? undefined : `${ids}comment`}
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
               />
             </label>
           )}

@@ -82,14 +82,29 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
     public async Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(
         DateOnly? from,
         DateOnly? until,
+        IReadOnlyCollection<Guid>? warehouseIds,
         CancellationToken cancellationToken)
     {
         // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
         var query = from line in db.InvoiceLines.AsNoTracking()
                     join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
+                    join corrected in db.Invoices.AsNoTracking() on invoice.CorrectsInvoiceId equals (InvoiceId?)corrected.Id into originals
+                    from original in originals.DefaultIfEmpty()
                     where invoice.Status == InvoiceStatus.Posted
-                    select new { line, invoice.Kind, invoice.CreditKind, invoice.CustomerId, invoice.IssueDate, InvoiceId = invoice.Id, invoice.Currency };
+                    select new
+                    {
+                        line,
+                        invoice.Kind,
+                        invoice.CreditKind,
+                        invoice.CustomerId,
+                        invoice.IssueDate,
+                        InvoiceId = invoice.Id,
+                        invoice.Currency,
+                        invoice.WarehouseId,
+                        invoice.SaleDate,
+                        OriginalSaleDate = original == null ? (DateOnly?)null : original.SaleDate,
+                    };
 
         if (from is { } start)
         {
@@ -99,6 +114,12 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
         if (until is { } end)
         {
             query = query.Where(row => row.IssueDate <= end);
+        }
+
+        if (warehouseIds is not null)
+        {
+            var shops = warehouseIds.ToArray();
+            query = query.Where(row => shops.Contains(row.WarehouseId));
         }
 
         var rows = await query
@@ -122,7 +143,10 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
             row.line.VatAmount,
             row.line.GrossAmount,
             row.Currency,
-            row.line.UnitCode))];
+            row.line.UnitCode,
+            row.WarehouseId == Guid.Empty ? null : row.WarehouseId,
+            row.SaleDate,
+            row.OriginalSaleDate))];
     }
 
     public async Task<IReadOnlySet<Guid>> InWarehousesAsync(

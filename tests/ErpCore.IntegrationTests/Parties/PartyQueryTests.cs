@@ -44,6 +44,7 @@ public sealed class PartyQueryTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal("Acme Sp. z o.o.", party.Name);
         Assert.Equal("1111111111", party.TaxId);
         Assert.True(party.IsCustomer);
+        Assert.False(party.IsSupplier);
         Assert.True(party.IsActive);
         Assert.Equal("Invoice 1", party.Address?.Line1);
     }

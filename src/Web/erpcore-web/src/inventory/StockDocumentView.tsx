@@ -161,6 +161,10 @@ function Posted({
           ['posting.to', warehouseName(document.targetWarehouseId)],
         ] as [MessageKey, string][])
       : ([['form.field.warehouse', warehouseName(document.warehouseId)]] as [MessageKey, string][])),
+    ...(document.supplierName ? ([['form.field.supplier', document.supplierName]] as [MessageKey, string][]) : []),
+    ...(document.supplierDocumentNumber
+      ? ([['form.field.supplierDocument', document.supplierDocumentNumber]] as [MessageKey, string][])
+      : []),
     // A document posted before the name was recorded has none.
     ...(document.employeeName ? ([['employee.label', document.employeeName]] as [MessageKey, string][]) : []),
   ]

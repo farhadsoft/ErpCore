@@ -499,7 +499,17 @@ internal sealed class InvoiceLine : ITenantOwned
             GrossAmount = draft.Gross,
             CorrectsLineId = draft.CorrectsLineId,
             NewUnitPrice = draft.NewUnitPrice,
+            PriceDocumentId = draft.PriceDocumentId,
         };
+
+    /// <summary>
+    /// The price document whose price this line took (GH #775): set when the line is saved with a price list whose price in force it
+    /// equals, and cleared at posting when that document is no longer posted. Server-only; no view or body carries it.
+    /// </summary>
+    public Guid? PriceDocumentId { get; private set; }
+
+    /// <summary>Forgets the mark: the line keeps its price, and nothing depends on the document any more.</summary>
+    public void ClearPriceDocument() => PriceDocumentId = null;
 
     /// <summary>Records the cost the stock posting reported for this line; only a goods line has one.</summary>
     public void SetUnitCost(decimal? unitCost) => UnitCost = unitCost;
@@ -529,4 +539,5 @@ internal sealed record LineDraft(
     decimal Vat,
     decimal Gross,
     InvoiceLineId? CorrectsLineId = null,
-    decimal? NewUnitPrice = null);
+    decimal? NewUnitPrice = null,
+    Guid? PriceDocumentId = null);

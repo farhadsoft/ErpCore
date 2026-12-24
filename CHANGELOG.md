@@ -2,6 +2,30 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.6] - 2026-12-24
+
+### Added
+
+- **Price setting on screen.** **Sales > Price setting** (under **Catalogs**) lists price-setting documents and opens one as a table of products by price list: fill it from a product group, all products, the products without a price or another price list, change prices by percent, then save, post, unpost, copy into a new draft or delete a draft. Posting needs `catalog.prices.post` (Admin only by default). **Settings > Prices** holds the switch that lets a document carry a past date. In Azerbaijani a price list is now called **Qiymət növü**.
+- **A posted invoice holds the price document it priced from.** While a posted invoice took its price from a price-setting document, that document cannot be unposted (`409 catalog.price_setting.in_use`, naming up to 10 invoices to a member who may read sales; under a shop limit, only those of the member's shops). Drafts, orders and credit notes never block. Invoices posted before the upgrade do not block. One additive migration (Sales): two nullable columns on the order and invoice lines.
+- **A goods receipt names its supplier.** A new receipt takes the **Supplier**, the **Supplier's document number** (64 characters) and a **Comment** (500); a goods issue takes a **Comment**. The form asks for the supplier; the API still takes a receipt without one. The supplier's name is copied onto the receipt at posting. The comment of a posted stock document cannot be changed. One additive migration (Inventory).
+- **Opening stock from a file, on screen.** **Warehouse > Documents > Opening stock > Load from file** (`inventory.opening`): download the template, choose an `.xlsx` or `.csv` file (at most 2,000 rows and 2 MB) and a date; the file is checked at once and nothing is written, then **Load** posts one document per warehouse, all or nothing.
+- **API: fill a price-setting document.** `GET /api/catalog/price-setting/fill` and `GET /api/catalog/price-setting/current-prices` (`catalog.read`, write nothing).
+
+### Changed
+
+- **A closed period is said under the date** when **Give money back** or **Reverse** is refused, with the day the books are closed to.
+- **Database change with nothing to see on screen:** the tables and columns the stock core needs to keep goods in different states. One additive migration (Inventory); no screen or route uses it yet.
+
+### Fixed
+
+- **A new company outside Azerbaijan gets the price lists "Cost", "Sales" and "Wholesale".** Before, every company got "Maya", "Satış" and "Topdan". A company in Azerbaijan still gets those, and an existing company keeps its names. `GET /api/catalog/price-lists` also returns `standardKind` (`cost`, `sale`, `wholesale`, or null for a list the company added).
+- **A member limited to some shops cannot undo money of another shop's till** (`403 access.out_of_scope`). A limit still cannot be saved, so nobody can meet this yet.
+
+### Documentation
+
+- New: what is new in 0.1.6 (az, en); English pictures for the English pages Getting started and First day.
+
 ## [0.1.5] - 2026-12-24
 
 ### Changed

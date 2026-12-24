@@ -23,7 +23,7 @@ Where a product's price is entered, and which price a sale takes.
 
 A price list is in the company's base currency, and its prices are without VAT.
 
-Every company has three standard lists. Their names are the same in every language.
+Every company has three standard lists. Their names do not change with the language of the screen. A company in Azerbaijan gets the names below. A company in any other country gets **Cost**, **Sales** and **Wholesale**; if it was created before this change, it keeps the names it has.
 
 | List | For | Who sees it |
 |---|---|---|

@@ -42,7 +42,7 @@ internal sealed record PriceItemInput(Guid ProductId, string? UnitPrice, DateOnl
 
 internal sealed record BarcodeView(Guid Id, Guid ProductId, string Code, string Kind);
 
-internal sealed record PriceListView(Guid Id, string Name, bool IsDefault, string Currency);
+internal sealed record PriceListView(Guid Id, string Name, bool IsDefault, string Currency, string? StandardKind);
 
 /// <summary>One price: the amount as the decimal string the caller reads and sends, never a JSON number.</summary>
 internal sealed record PriceItemView(Guid Id, Guid PriceListId, Guid ProductId, string UnitPrice, string ValidFrom);

@@ -49,6 +49,9 @@ internal sealed class StockMovement : ITenantOwned
 
     public Guid? CreatedBy { get; private set; }
 
+    /// <summary>The goods state the quantity came from or went to (plan 58); empty means New.</summary>
+    public StockStateId? StateId { get; private set; }
+
     public static StockMovement Create(
         TenantId tenantId,
         Guid documentId,
@@ -62,7 +65,8 @@ internal sealed class StockMovement : ITenantOwned
         DateTimeOffset occurredAt,
         DateOnly movementDate,
         string? sourceKey,
-        Guid? userId) =>
+        Guid? userId,
+        StockStateId? stateId = null) =>
         new()
         {
             Id = StockMovementId.New(),
@@ -79,6 +83,7 @@ internal sealed class StockMovement : ITenantOwned
             MovementDate = movementDate,
             SourceKey = sourceKey,
             CreatedBy = userId,
+            StateId = stateId,
         };
 }
 
@@ -132,6 +137,11 @@ internal sealed class InventorySettings : ITenantOwned
     public TenantId TenantId { get; private set; }
 
     public bool AllowNegativeStock { get; private set; }
+
+    /// <summary>
+    /// The company switch "Goods have states" (plan 58), off by default. No route sets it yet: it ships with the screens (plan 58, PR S4).
+    /// </summary>
+    public bool UseStates { get; private set; }
 
     public static InventorySettings Create(TenantId tenantId, bool allowNegativeStock) =>
         new()

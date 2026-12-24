@@ -46,12 +46,8 @@ public sealed class StockDocumentReadTests(PostgresFixture postgres, SharedHost 
         var first = await _company.CreateProductAsync("P-1");
         var second = await _company.CreateProductAsync("P-2");
         var receipt = await PostAsync("receipts", new { warehouseId = source, lines = new[] { Received(first, "10", "4"), Received(second, "5", "2") } });
-        var issue = await PostAsync("issues", new { warehouseId = source, lines = new[] { Moved(first, "3") } });
+        var issue = await PostAsync("issues", new { warehouseId = source, lines = new[] { Moved(first, "3") }, comment = "broken box" });
         var transfer = await PostAsync("transfers", new { warehouseId = source, targetWarehouseId = target, lines = new[] { Moved(first, "2"), Moved(second, "1") } });
-        await using (var owner = await OwnerAsync())
-        {
-            await TestDatabase.ExecuteAsync(owner, $"UPDATE inventory.stock_documents SET comment = 'broken box' WHERE id = '{issue}'", Ct);
-        }
 
         var page = await GetAsync(Documents);
 

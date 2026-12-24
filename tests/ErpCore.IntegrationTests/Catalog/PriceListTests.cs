@@ -137,6 +137,21 @@ public sealed class PriceListTests(PostgresFixture postgres, SharedHost host) : 
                 Ct));
     }
 
+    [Fact]
+    public async Task A_list_says_which_standard_one_it_is_and_the_companys_own_says_none()
+    {
+        var own = await CreatePriceListAsync("Sales", isDefault: false);
+
+        var lists = (await Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct)).EnumerateArray().ToList();
+
+        Assert.Equal(
+            ["cost", "sale", "wholesale"],
+            lists.Select(list => list.GetProperty("standardKind").GetString()).OfType<string>().Order(StringComparer.Ordinal));
+        Assert.Equal(
+            JsonValueKind.Null,
+            lists.Single(list => list.GetProperty("id").GetGuid() == own).GetProperty("standardKind").ValueKind);
+    }
+
     // These tests set prices on fixed past dates; the date rule (GH #775) is tested in PriceSettingTests.
     private async Task<HttpResponseMessage> SetPriceAsync(Guid list, Guid product, string unitPrice, string validFrom)
     {

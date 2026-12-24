@@ -39,6 +39,36 @@ On a new **Goods receipt** form a hint points here for goods that were already t
 
 Source: `navigation.ts`, `StockPostingForm.tsx`, `OpeningDocument.tsx`, `StockDocuments.tsx`, `locales/en.json` (`openingStock.*`); tests `openingStock.test.tsx`.
 
+## Load from a file
+
+For many products, load a file instead of typing the documents. It needs the permission `inventory.opening`. The warehouses and products must exist already.
+
+1. Open **Warehouse > Documents > Opening stock** and press **Load from file**.
+2. Press **Download the template**. It is an Excel file with the columns **Warehouse**, **Code**, **Quantity**, **Unit cost (excl. VAT)** and **Name**, and a sheet that explains them. One row is one product in one warehouse. **Warehouse** and **Code** are the codes of a warehouse and a product you already have. **Name** is only for your own reading.
+3. Fill it in. An `.xlsx` or a UTF-8 `.csv` file is accepted. A file holds at most 2,000 rows and 2 MB. If you have more, load the next file after it.
+4. Choose the **Date**: the day the balances are of, the same for the whole file. The screen offers the 1st of the month.
+5. Press **Choose file**. The file is checked at once and **nothing is written**.
+6. Read the check:
+   - A summary counts the rows: to load, already loaded, with no stock and with errors. Numbers with more than 4 decimals are rounded, and those rows are counted too.
+   - **By warehouse: compare with your old records** shows, for each warehouse, the number of lines and the total cost. Compare them with your old records.
+   - **Rows of the file** says what happens to each row and, for a row with an error, why. **Show only rows with errors** hides the rest.
+7. Press **Load** and confirm. One document is made for each warehouse, all of them or none. A document made from a file can have up to 2,000 lines.
+8. The screen lists the documents made, each with its number. **Load the next file** starts again.
+
+How the rows are treated:
+
+- A row with an empty quantity or 0 is skipped, unless an opening document already holds that product in that warehouse: then it is refused as a row that differs (below).
+- A row that is already loaded with the same quantity and cost is skipped, so the same file can be loaded again.
+- A row that differs from what an opening document already holds is refused, and the document's number is named. Cancel that document and load the file again. If the document cannot be cancelled because one of its products has moved, correct a quantity with a stock count; for a wrong cost ask the accountant.
+- Nothing can be loaded while any row has an error. Correct the file and choose it again.
+- Without the permission `inventory.cost.read` no cost is shown.
+
+Check the totals before the first sale. One wrong row means cancelling the whole document, and a document cannot be cancelled once one of its products has moved (see [Cancel a wrong document](#cancel-a-wrong-document)).
+
+If the server gives no clear answer, the screen says the file may or may not have been loaded. Press **Load** again without changing the file or the date: what was saved is not added twice.
+
+Source: `OpeningFile.tsx`, `OpeningFileTables.tsx`, `locales/en.json` (`openingFile.*`), `OpeningFileCheck.cs`, `OpeningFileReader.cs`, `OpeningStockTemplate.cs`; tests `openingFile.test.tsx`.
+
 ## Through the API
 
 This works today (once parts 1 and 2 are merged). It needs the permission `inventory.opening`.
@@ -115,8 +145,8 @@ On screen the cancelled document shows a note: "The document was cancelled …. 
 
 ## Known limits
 
-- One warehouse per document, at most 500 lines. A warehouse with more products needs several documents.
-- Loading from an Excel or CSV file is not available.
+- One warehouse per document. A document typed on screen has at most 500 lines; one made from a file at most 2,000.
+- A file holds at most 2,000 rows and 2 MB.
 - If you already entered old stock as a goods receipt, this document does not remove the supplier debt. It is also refused for that product, because the product has a movement. A goods receipt cannot be cancelled yet.
 - Customer debts, supplier debts, cash and bank balances are not entered here.
 

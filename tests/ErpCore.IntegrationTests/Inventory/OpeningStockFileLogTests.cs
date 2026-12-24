@@ -87,6 +87,12 @@ public sealed class OpeningStockFileLogTests(PostgresFixture postgres) : IClassF
         public Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             inner.GetUnitCodesAsync(ids, cancellationToken);
 
+        public Task<IReadOnlyDictionary<Guid, ProductLabel>> GetLabelsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            inner.GetLabelsAsync(ids, cancellationToken);
+
+        public Task<Guid?> FindByBarcodeAsync(string code, CancellationToken cancellationToken) =>
+            inner.FindByBarcodeAsync(code, cancellationToken);
+
         public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
             inner.SearchAsync(text, limit, cancellationToken);
     }

@@ -163,7 +163,11 @@ internal sealed partial class StockPostingService
                 tenant.UserId,
                 posting.Now,
                 posting.EmployeeId,
-                posting.EmployeeName));
+                posting.EmployeeName,
+                supplierId: null,
+                supplierName: null,
+                supplierDocumentNumber: null,
+                comment: null));
             documents.Add(new OpeningFileDocument(id.Value, number.Value, warehouse.Value, lines.First().Warehouse!.Code, lineNo, total));
         }
 

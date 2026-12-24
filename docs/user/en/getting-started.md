@@ -4,7 +4,7 @@
 
 Register your company in ErpCore, confirm your email address and sign in for the first time. All screenshots on this page were taken on the fictitious AZ company **"Az Demo Trading MMC"** (AZN, VÖEN 1234567890, owner@az-demo.example.com).
 
-**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts. The screenshots show the Azerbaijani pages.
+**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts.
 
 ## Prerequisites
 
@@ -19,7 +19,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 1. **Open the sign-up page:** `/Account/SignUp` (heading: "Create company and account"). The empty form looks like this:
 
-   ![](../img/getting-started/01-signup-empty.png)
+   ![](../img/en/getting-started/01-signup-empty.png)
 
 2. **Fill in the form.** The fields and the values used in the screenshot:
    - "Company name": `Az Demo Trading MMC`
@@ -29,29 +29,29 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
    - "Your email": `owner@az-demo.example.com`
    - "Password (at least 12 characters)": `Demo!Passw0rd#1`
 
-   ![](../img/getting-started/02-signup-filled.png)
+   ![](../img/en/getting-started/02-signup-filled.png)
 
 3. **Press the "Create account" button.** The form is replaced by the heading "Check your email", the message "Check your email: the message holds the link that activates the account." and "The link is valid for 24 hours.", with the links **No email? Send it again** and **Back to sign in**.
 
-   ![](../img/getting-started/03-signup-done.png)
+   ![](../img/en/getting-started/03-signup-done.png)
 
 4. **Open the confirmation link from the email.** The link leads to the `/Account/ConfirmEmail` page and shows the heading "Email confirmed", the message "Your email address is confirmed. You can sign in now." and a **Sign in** button. If the link does not work, the heading is "Confirmation failed" and **Send a new link** opens the resend page. Signing in is not possible without confirmation.
 
-   ![](../img/getting-started/04-email-confirmed.png)
+   ![](../img/en/getting-started/04-email-confirmed.png)
 
    The demo setup has no real SMTP: messages are written to the application log and the link is taken from there. In production the email is actually sent. The link must never be shared with anyone. Opening it again after confirmation only shows that the address is confirmed.
 
 5. **Sign in on the login page:** `/Account/Login` (heading "Sign in"). Fill in the "Email" and "Password" fields and press "Sign in". Before you reach the SPA you pass through the `/bff/login` redirect.
 
-   ![](../img/getting-started/05-login.png)
+   ![](../img/en/getting-started/05-login.png)
 
 6. **The first screen.** After sign-in the app opens **Sales > Sales documents**, the [document journal](sales-documents.md), with the top bar and the section bar above it ([navigation](navigation.md)).
 
-   ![](../img/getting-started/06-first-screen.png)
+   ![](../img/en/getting-started/06-first-screen.png)
 
 7. **Log out.** Click your user button at the top right (a circle with the first letter of your e-mail) and choose **"Log out"** in the menu that opens — you return to the login page. Before PR #201 "Log out" was its own button in the session bar.
 
-   ![](../img/getting-started/07-logged-out.png)
+   ![](../img/en/getting-started/07-logged-out.png)
 
 ## Expected result
 

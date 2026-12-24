@@ -69,6 +69,10 @@ Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə n
 |---|---|---|---|
 | **Nağd** | 221 | 211 | Ödənilən məbləğ |
 | **Bank** | 223 | 211 | Ödənilən məbləğ |
+| **Kart** | 223 | 211 | Ödənilən məbləğ (kart bank hesabına gedir) |
+| **Qaytarılan pul, nağd** | 211 | 221 | Qaytarılan məbləğ |
+| **Qaytarılan pul, kart və ya bank** | 211 | 223 | Qaytarılan məbləğ |
+| **Ödənişin və ya qaytarmanın əks yazılışı** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ |
 
 Ödəniş bir təsdiqlənmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin əks yazılışı **Satış > Ödəniş qəbzləri** siyahısında **Əks yazılış et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da əks yazılışı eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
 

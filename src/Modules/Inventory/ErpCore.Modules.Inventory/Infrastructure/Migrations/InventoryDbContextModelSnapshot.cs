@@ -86,6 +86,12 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<bool>("UseStates")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("use_states");
+
                     b.HasKey("Id")
                         .HasName("pk_settings");
 
@@ -137,6 +143,43 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasDatabaseName("ux_stock_balances_tenant_warehouse_product");
 
                     b.ToTable("stock_balances", "inventory");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockBalancePart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("StateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("state_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_balance_parts");
+
+                    b.HasIndex("TenantId", "WarehouseId", "ProductId", "StateId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_balance_parts_tenant_warehouse_product_state");
+
+                    b.ToTable("stock_balance_parts", "inventory");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockCount", b =>
@@ -325,6 +368,20 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("status");
 
+                    b.Property<string>("SupplierDocumentNumber")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("supplier_document_number");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("supplier_name");
+
                     b.Property<Guid?>("TargetWarehouseId")
                         .HasColumnType("uuid")
                         .HasColumnName("target_warehouse_id");
@@ -339,6 +396,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_stock_documents");
+
+                    b.HasIndex("TenantId", "SupplierId")
+                        .HasDatabaseName("ix_stock_documents_tenant_supplier")
+                        .HasFilter("supplier_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "Kind", "Number")
                         .IsUnique()
@@ -357,6 +418,8 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'opening', 'legacy')");
 
                             t.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
+
+                            t.HasCheckConstraint("ck_stock_documents_supplier", "(kind = 'receipt' OR (supplier_id IS NULL AND supplier_document_number IS NULL)) AND (supplier_id IS NULL) = (supplier_name IS NULL)");
                         });
                 });
 
@@ -405,6 +468,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("source_key");
+
+                    b.Property<Guid?>("StateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("state_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")

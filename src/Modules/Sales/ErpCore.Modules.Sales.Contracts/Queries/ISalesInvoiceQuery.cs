@@ -17,8 +17,13 @@ public interface ISalesInvoiceQuery
     /// <summary>
     /// The lines of those documents, with the document's date, customer and kind, so a report groups without a second read. A line's
     /// amounts are positive on a credit note too: the document's <see cref="PostedDocumentInfo.Kind"/> says which way they count.
+    /// <paramref name="warehouseIds"/> keeps the documents of those warehouses, and an empty set keeps none; null keeps every document.
     /// </summary>
-    Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(
+        DateOnly? from,
+        DateOnly? until,
+        IReadOnlyCollection<Guid>? warehouseIds,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// At most <paramref name="limit"/> invoices and credit notes of the current company whose number contains
@@ -79,7 +84,12 @@ public sealed record PostedDocumentInfo(
     decimal Vat,
     decimal Gross);
 
-/// <summary>One line of a posted document, as stored at posting (the product's name is the snapshot, not a live reference).</summary>
+/// <summary>
+/// One line of a posted document, as stored at posting (the product's name is the snapshot, not a live reference).
+/// <see cref="Quantity"/> is 0 on a credit note that only lowers a price. <see cref="WarehouseId"/> is the shop, or null when the
+/// document names none. <see cref="OriginalSaleDate"/> is the sale date of the invoice a credit note corrects, null on an invoice: a
+/// return is priced on the day of its sale, not on its own <see cref="SaleDate"/>.
+/// </summary>
 public sealed record PostedLineInfo(
     Guid InvoiceId,
     string Kind,
@@ -93,7 +103,10 @@ public sealed record PostedLineInfo(
     decimal Vat,
     decimal Gross,
     string Currency,
-    string UnitCode);
+    string UnitCode,
+    Guid? WarehouseId,
+    DateOnly SaleDate,
+    DateOnly? OriginalSaleDate);
 
 /// <summary>The two kinds a posted document can be; the reports sum a credit note negative.</summary>
 public static class SalesDocumentKinds

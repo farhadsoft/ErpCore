@@ -33,8 +33,8 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
         await host.EnsureStartedAsync(postgres);
         _company = await host.OpenCompanyAsync("price-setting");
         var lists = (await ReadAsync(Admin, "/api/catalog/price-lists")).EnumerateArray().ToList();
-        _retail = lists.Single(list => list.GetProperty("name").GetString() == "Satış").GetProperty("id").GetGuid();
-        _cost = lists.Single(list => list.GetProperty("name").GetString() == "Maya").GetProperty("id").GetGuid();
+        _retail = lists.Single(list => list.GetProperty("name").GetString() == "Sales").GetProperty("id").GetGuid();
+        _cost = lists.Single(list => list.GetProperty("name").GetString() == "Cost").GetProperty("id").GetGuid();
         _product = await CreateProductAsync();
     }
 
@@ -389,7 +389,7 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
         var draft = (await CreateAsync(Body(null, [_retail], "1"))).GetProperty("id").GetGuid();
         var other = await host.OpenCompanyAsync("price-setting-other");
         var foreign = (await ReadAsync(other.Browser, "/api/catalog/price-lists")).EnumerateArray()
-            .First(list => list.GetProperty("name").GetString() == "Satış").GetProperty("id").GetGuid();
+            .First(list => list.GetProperty("name").GetString() == "Sales").GetProperty("id").GetGuid();
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
 
         var refused = await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(

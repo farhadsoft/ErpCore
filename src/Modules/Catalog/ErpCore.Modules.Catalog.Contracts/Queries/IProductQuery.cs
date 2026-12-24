@@ -36,11 +36,26 @@ public interface IProductQuery
     Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
     /// <summary>
+    /// What a report row shows of a product, for many products in one query: a report names, orders and searches its rows by these. An
+    /// id the company does not have is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, ProductLabel>> GetLabelsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The product that carries exactly this barcode in the current company, spaces at the ends aside; null when none does. A part of a
+    /// barcode finds nothing.
+    /// </summary>
+    Task<Guid?> FindByBarcodeAsync(string code, CancellationToken cancellationToken);
+
+    /// <summary>
     /// At most <paramref name="limit"/> products of the current company whose code or name contains <paramref name="text"/>,
     /// case-insensitively, by code. The global search box reads its products here.
     /// </summary>
     Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken);
 }
+
+/// <summary>The labels of one product on a report: its name, code and unit code as they are now.</summary>
+public sealed record ProductLabel(string Name, string Code, string UnitCode);
 
 /// <summary>
 /// One product a search found: what a result row shows and the id it opens. A product marked for deletion is still found, and

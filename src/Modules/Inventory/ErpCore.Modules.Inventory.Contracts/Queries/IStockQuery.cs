@@ -13,6 +13,12 @@ public interface IStockQuery
     /// movement stored without one.
     /// </summary>
     Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the parts of the balances by goods state (plan 58) add up to the balances, company-wide and as they are now. Null when
+    /// the company has not switched goods states on and holds no part.
+    /// </summary>
+    Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Where the balance and the costing rules meet: the quantity, the cost still in stock and the moving average unit cost.</summary>
@@ -37,6 +43,12 @@ public sealed record StockAsOfReport(
     Money NotPostedValue,
     IReadOnlyList<PostableMovement> PostableMovements,
     IReadOnlyList<CountMovement> CountMovements);
+
+/// <summary><see cref="Mismatched"/> counts the products in a warehouse whose parts do not add up to the balance.</summary>
+public sealed record StockPartsCheck(int Mismatched)
+{
+    public bool Matches => Mismatched == 0;
+}
 
 /// <summary>One warehouse's holding of one product at a date.</summary>
 public sealed record StockAsOfRow(Guid WarehouseId, Guid ProductId, decimal Quantity, Money Value);

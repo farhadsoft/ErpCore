@@ -415,6 +415,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .HasColumnType("numeric(18,4)")
                         .HasColumnName("new_unit_price");
 
+                    b.Property<Guid?>("PriceDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_document_id");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
@@ -583,6 +587,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
+
+                    b.Property<Guid?>("PriceDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_document_id");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")

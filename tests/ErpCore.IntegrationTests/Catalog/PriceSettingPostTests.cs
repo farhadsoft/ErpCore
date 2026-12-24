@@ -40,8 +40,8 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
     private async Task ReadListsAsync()
     {
         var lists = (await ReadAsync(Admin, "/api/catalog/price-lists")).EnumerateArray().ToList();
-        _retail = lists.Single(list => list.GetProperty("name").GetString() == "Satış").GetProperty("id").GetGuid();
-        _cost = lists.Single(list => list.GetProperty("name").GetString() == "Maya").GetProperty("id").GetGuid();
+        _retail = lists.Single(list => list.GetProperty("name").GetString() == "Sales").GetProperty("id").GetGuid();
+        _cost = lists.Single(list => list.GetProperty("name").GetString() == "Cost").GetProperty("id").GetGuid();
     }
 
     public ValueTask DisposeAsync()

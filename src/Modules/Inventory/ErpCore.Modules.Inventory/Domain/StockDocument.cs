@@ -48,7 +48,7 @@ internal static class StockDocumentSeries
 
 /// <summary>
 /// The header of a receipt, an issue, a transfer or opening stock; its id is the document id its movements carry. Once posted, its number, kind, date,
-/// warehouses and status cannot change and the row cannot be deleted: the trigger <c>guard_stock_documents</c> refuses it for every role.
+/// warehouses, supplier, comment and status cannot change and the row cannot be deleted: the trigger <c>guard_stock_documents</c> refuses it for every role.
 /// A document older than the headers has no number, and the kind <c>legacy</c> when its movements did not tell which one it was.
 /// </summary>
 internal sealed class StockDocument : ITenantOwned
@@ -76,7 +76,20 @@ internal sealed class StockDocument : ITenantOwned
     /// <summary>The receiving warehouse of a transfer; the other kinds have none.</summary>
     public WarehouseId? TargetWarehouseId { get; private set; }
 
-    /// <summary>Free text, so it may name a person.</summary>
+    /// <summary>
+    /// The supplier the goods of a receipt came from (GH #81): a party of the same company, checked at posting.
+    /// </summary>
+    public Guid? SupplierId { get; private set; }
+
+    /// <summary>The supplier's name as it was at posting, so a posted receipt reads the same after the contact is renamed.</summary>
+    [PersonalData]
+    public string? SupplierName { get; private set; }
+
+    /// <summary>The number on the supplier's own paper, as typed. Free text, so it may name a person.</summary>
+    [PersonalData]
+    public string? SupplierDocumentNumber { get; private set; }
+
+    /// <summary>Free text, so it may name a person. Fixed at posting.</summary>
     [PersonalData]
     public string? Comment { get; private set; }
 
@@ -139,7 +152,11 @@ internal sealed class StockDocument : ITenantOwned
         Guid? userId,
         DateTimeOffset postedAt,
         Guid employeeId,
-        string employeeName) =>
+        string employeeName,
+        Guid? supplierId,
+        string? supplierName,
+        string? supplierDocumentNumber,
+        string? comment) =>
         new()
         {
             Id = id,
@@ -156,5 +173,9 @@ internal sealed class StockDocument : ITenantOwned
             PostedAt = postedAt,
             EmployeeId = employeeId,
             EmployeeName = employeeName,
+            SupplierId = supplierId,
+            SupplierName = supplierName,
+            SupplierDocumentNumber = supplierDocumentNumber,
+            Comment = comment,
         };
 }

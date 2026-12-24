@@ -12,7 +12,7 @@ Təsdiqlənmiş qaimədə mal geri qayıtmadan qiyməti azaltmaq üçün ayrıca
 |---|---|---|
 | Administrator | bəli | bəli |
 | Mühasib | bəli | bəli |
-| Satış | yox | yox |
+| Satış | bəli | yox |
 | Anbar | yox | yox |
 
 Yaratmaq və təsdiqləmək üçün eyni icazə lazımdır. Təsdiqləmək üçün bundan əlavə adi təsdiqləmə icazəsi də lazımdır.
@@ -32,12 +32,14 @@ Bu icazəni ayrıca vermək olmur: proqramda rolların icazələrini dəyişən 
 
 ## İcazəsi olmayan nə görür
 
-**Satış** rolu (kassa):
+**Anbar** rolu satış sənədlərini ümumiyyətlə görmür, ona görə ona kredit qaiməsi təklif olunmur.
+
+Satış sənədlərini görə bilən, amma kredit qaiməsi icazəsi olmayan öz rolunuz:
 
 1. Təsdiqlənmiş qaimədə **Əsasında yarat** menyusunda kredit qaiməsi bəndi yoxdur: nə mal, nə də xidmət üçün. Forma açılmır, ona görə yadda saxlayanda heç nə rədd edilmir.
 2. Təsdiqlənmiş qaimədə bu bildiriş görünür: «Təsdiqlənmiş sənəd dəyişdirilə bilməz; düzəliş kredit qaiməsi ilə edilir. Onu mühasib və ya administrator yarada bilər.»
 
-Kimsə kredit qaiməsi icazəsinə malikdir, amma qiymət icazəsinə malik deyil (hazır rollarda belə hal yoxdur):
+**Satış** rolu (kassa) və kredit qaiməsi icazəsi olan, amma qiymət icazəsi olmayan hər kəs:
 
 - yalnız **Malın qaytarılması** yazır;
 - yalnız xidmətlərdən ibarət qaimədə kredit qaiməsi təklif olunmur;

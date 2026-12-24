@@ -196,6 +196,18 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     expect(server.sent[1].key).not.toBe(server.sent[0].key)
   })
 
+  it('puts a closed period at the date, with the day the books are closed to', async () => {
+    api([row('p-1')], () => json({ title: 'Refused', code: 'identity.period_closed', closedUntil: '2026-01-31' }, 400))
+    show()
+    const dialog = await open()
+    await fill(dialog)
+    submit(dialog)
+
+    const text = await within(dialog).findByText(/Dövr 31\.01\.2026 tarixinədək bağlıdır/)
+    expect(text.id).toBe('reverse-date-error')
+    expect(dateOf(dialog).getAttribute('aria-invalid')).toBe('true')
+  })
+
   it('repeats an undo whose answer was lost under the same key, also from a reopened dialog', async () => {
     const server = api([row('p-1')], (attempt) => (attempt === 1 ? json({ title: 'Down' }, 500) : json(row('p-undo'), 201)))
     show()

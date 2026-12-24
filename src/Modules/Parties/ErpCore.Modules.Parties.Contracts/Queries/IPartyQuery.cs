@@ -43,6 +43,7 @@ public sealed record PartyInfo(
     string Country,
     string? Email,
     bool IsCustomer,
+    bool IsSupplier,
     bool IsActive,
     PartyAddressInfo? Address);
 

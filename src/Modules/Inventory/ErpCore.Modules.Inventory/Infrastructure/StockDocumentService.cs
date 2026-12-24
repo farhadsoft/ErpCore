@@ -5,6 +5,7 @@ using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Parties.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -31,6 +32,7 @@ internal sealed class StockDocumentService(
     IOpeningStockReadiness ledger,
     IClock clock,
     IEmployeeDirectory employees,
+    IPartyQuery parties,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency) : IStockDocumentService
 {
@@ -60,6 +62,11 @@ internal sealed class StockDocumentService(
         DateOnly? asOf,
         CancellationToken cancellationToken)
     {
+        var supplier = await SupplierNameAsync(posting, cancellationToken);
+        if (supplier.IsFailure)
+        {
+            return Result.Failure<StockDocumentView>(supplier.Error!);
+        }
 
         // The employee is settled before the transaction: the own record is saved on Identity's connection, and a refusal leaves no number taken.
         var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
@@ -106,7 +113,11 @@ internal sealed class StockDocumentService(
                 tenant.UserId,
                 postedAt,
                 employee.Value.Id,
-                employee.Value.Name));
+                employee.Value.Name,
+                posting.SupplierId,
+                supplier.Value,
+                posting.SupplierDocumentNumber,
+                posting.Comment));
 
             foreach (var stockMoved in result.Events)
             {
@@ -126,6 +137,29 @@ internal sealed class StockDocumentService(
             throw;
         }
     }
+
+    /// <summary>
+    /// The name of the receipt's supplier, copied onto the document, or why it cannot be there; no name without a supplier. Another company's party reads as unknown. A supplier sent with any other kind is
+    /// refused by the posting itself.
+    /// </summary>
+    private async Task<Result<string?>> SupplierNameAsync(StockPosting posting, CancellationToken cancellationToken)
+    {
+        if (posting.Kind != StockMovementKinds.Receipt || posting.SupplierId is not { } supplierId)
+        {
+            return Result.Success<string?>(null);
+        }
+
+        return await parties.GetAsync(supplierId, cancellationToken) switch
+        {
+            null => SupplierRefused("inventory.supplier_unknown", "No supplier has that id."),
+            { IsSupplier: false } => SupplierRefused("inventory.not_a_supplier", "This contact is not marked as a supplier."),
+            { IsActive: false } => SupplierRefused("inventory.supplier_inactive", "This supplier is not active."),
+            { Name: var name } => Result.Success<string?>(name),
+        };
+    }
+
+    private static Result<string?> SupplierRefused(string code, string message) =>
+        Result.Failure<string?>(new Error(code, message, new Dictionary<string, IReadOnlyList<string>> { ["/supplierId"] = [message] }));
 
     public async Task<Result<StockDocumentDetail>> CancelOpeningAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken)
     {
@@ -333,13 +367,15 @@ internal sealed class StockDocumentService(
                 movement.ProductId,
                 sign * movement.Quantity,
                 movement.UnitCost,
-                new Money(sign * movement.TotalCost, currency)))],
+                new Money(sign * movement.TotalCost, currency),
+                movement.StateId?.Value))],
             [.. reversal.Select((movement, index) => new StockDocumentLineView(
                 index + 1,
                 movement.ProductId,
                 movement.Quantity,
                 movement.UnitCost,
-                movement.TotalCost))]);
+                movement.TotalCost,
+                movement.StateId))]);
     }
 
     private static Result<StockDocumentDetail> NotFound() =>
@@ -361,7 +397,9 @@ internal sealed class StockDocumentService(
             document.EmployeeId,
             document.EmployeeName,
             document.CancelledEmployeeId,
-            document.CancelledEmployeeName);
+            document.CancelledEmployeeName,
+            document.SupplierName,
+            document.SupplierDocumentNumber);
 
     private static Result<T> Invalid<T>(string field, string message) =>
         Result.Failure<T>(new Error(

@@ -15,7 +15,12 @@ import type { Payment } from './api'
 import { PAYMENT_METHODS } from './paymentText'
 
 /** The refusals that belong to the date field. */
-const ON_DATE = ['payments.date_invalid', 'payments.reverse_date_early', 'payments.reverse_date_future']
+const ON_DATE = [
+  'payments.date_invalid',
+  'payments.reverse_date_early',
+  'payments.reverse_date_future',
+  'identity.period_closed',
+]
 /** The row is not what the list shows: pressing again cannot help, and the list is read again. */
 const STALE = [
   'payments.already_reversed',

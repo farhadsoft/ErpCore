@@ -23,7 +23,7 @@ Məhsulun qiyməti harada daxil edilir və satış hansı qiyməti götürür.
 
 Qiymət siyahısı şirkətin əsas valyutasındadır, qiymətləri ƏDV-sizdir.
 
-Hər şirkətin üç standart siyahısı var. Adlar bütün dillərdə eynidir.
+Hər şirkətin üç standart siyahısı var. Adlar ekranın dilindən asılı olaraq dəyişmir. Azərbaycandakı şirkət aşağıdakı adları alır. Başqa ölkədəki şirkət **Cost**, **Sales** və **Wholesale** adlarını alır; bu dəyişiklikdən əvvəl yaradılıbsa, mövcud adları qalır.
 
 | Siyahı | Nə üçündür | Kim görür |
 |---|---|---|

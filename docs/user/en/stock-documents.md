@@ -27,6 +27,8 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 2. Choose the **Warehouse**. A transfer asks for **From warehouse** and **To warehouse**, which must differ. Only active warehouses are offered.
 3. On each line choose a **Product** (goods only) and enter the **Quantity** (above zero, at most 4 decimals). **Add line** adds more, up to 500 lines. You can also type in a **Warehouse** or **Product** box: a whole name or code is taken when you press Enter or leave the box. A part of a name is not taken: the box is shown empty with "Not chosen: “…”. Pick from the list." The product's code then stands under it, and its unit beside the quantity box.
 4. On a receipt also enter **Unit cost without VAT**, in the company's base currency. An issue or a transfer uses the average cost of the source warehouse.
+5. On a receipt also choose the **Supplier**: the form does not post without one. A member who cannot read partners has no such box and posts without a supplier. The **Supplier's document number** (up to 64 characters) is optional. For market purchases, an Admin or Accountant creates one supplier named "Bazar" once under **Purchases > Suppliers**; choose it on such receipts.
+6. A receipt and an issue have a **Comment** (up to 500 characters). Do not enter personal data: the supplier, their number and the comment cannot be changed after posting.
 
    ![](../img/stock-documents/01-receipt.png)
 
@@ -102,6 +104,7 @@ Creating, saving and posting a count is described in [warehouses and stocktaking
 A posted document opens read only, with the note "A posted stock document cannot be changed."
 
 - It shows the number, the date, the warehouse or warehouses, the lines and the comment, if there is one.
+- A receipt also shows its supplier, by the name it had at posting, and the supplier's document number, if they were given. Everyone who can open the receipt sees the supplier's name, including Sales; the cost keeps its own right.
 - It shows the unit cost and **Total cost** of the lines, and the total at the foot. On a receipt the unit cost column is **Unit cost without VAT**; on an issue or a transfer it is **Unit cost**.
 - **Close** returns to the journal. A posted stock document has no **Print**, **Create based on** or **Actions** yet.
 
@@ -143,7 +146,7 @@ The count list has **Number** and **Date** columns, and a posted count shows bot
 ## Not on screen yet
 
 - A saved draft on a receipt, issue or transfer.
-- A comment field on the new receipt, issue and transfer forms.
+- A comment field on the new transfer form.
 - **Copy**, **Print**, **Create based on** and **Mark for deletion** for stock documents.
 
 ## Known limits

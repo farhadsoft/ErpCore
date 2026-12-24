@@ -28,11 +28,12 @@ import {
   watchSystemTheme,
   type ThemeChoice,
 } from './theme'
-import { STUDIO_ENTITIES, firstLiveItem, type Destination, type NavItem, type Section } from './navigation'
+import { STUDIO_ENTITIES, firstLiveItem, type Destination, type NavItem, type Section, type SettingsTab } from './navigation'
 import { useNavigation } from './useNavigation'
 import { DashboardPage } from './pages/DashboardPage'
 import { EntityPage } from './pages/EntityPage'
 import { PriceListsJournal, UnitsJournal, VatRatesJournal } from './journal/CatalogJournals'
+import { PriceSetting } from './catalog/priceSetting/PriceSetting'
 import { MovementsJournal, PaymentsJournal } from './journal/RegisterJournals'
 import { SalesDocuments } from './documents/SalesDocuments'
 import { SalesOrders } from './documents/SalesOrders'
@@ -417,6 +418,8 @@ function content(
       return <VatRatesJournal key={id} />
     case 'priceLists':
       return <PriceListsJournal key={id} />
+    case 'priceSetting':
+      return <PriceSetting key={id} openItem={onOpen} />
     case 'studio':
       return null
     case 'audit':
@@ -428,7 +431,8 @@ function content(
     case 'accounts':
       return <ChartOfAccounts key={id} />
     case 'settings':
-      return <SettingsPage key={id} initialTab={dest.settingsTab} />
+      // A screen that refuses because of a setting opens Settings on that tab.
+      return <SettingsPage key={openedKey ?? id} initialTab={(record?.id as SettingsTab | undefined) ?? dest.settingsTab} />
     default:
       return <EntityPage key={openedKey ?? dest.entity} entity={dest.entity ?? 'customer'} initialRecordId={record?.id} />
   }

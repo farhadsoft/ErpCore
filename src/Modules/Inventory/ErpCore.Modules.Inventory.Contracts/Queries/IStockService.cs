@@ -21,7 +21,7 @@ namespace ErpCore.Modules.Inventory.Contracts;
 /// </summary>
 public interface IStockService
 {
-    /// <summary>Posts <paramref name="posting"/>. The kinds <c>opening</c> and <c>opening_cancel</c> are refused here.</summary>
+    /// <summary>Posts <paramref name="posting"/>. The kinds <c>opening</c> and <c>opening_cancel</c>, a supplier and a comment are refused here.</summary>
     Task<Result<StockPostingResult>> PostAsync(
         StockPosting posting,
         DbTransaction? transaction,
@@ -32,6 +32,9 @@ public interface IStockService
 /// The movements to post. <see cref="SourceKey"/> is the idempotency key: posting the same key twice answers
 /// <c>inventory.already_posted</c> the second time and changes nothing. <see cref="DocumentDate"/> is the date the user chose for a
 /// receipt (GH #786), no later than the company's today; without one the posting is dated today, and every other kind takes none.
+/// <see cref="SupplierId"/> and <see cref="SupplierDocumentNumber"/> say who the goods of a receipt came from and the number on their
+/// paper (GH #81); a receipt and an issue take a <see cref="Comment"/>. All three are written on the header of a stock document, so
+/// <see cref="IStockService"/>, which writes none, refuses them.
 /// </summary>
 public sealed record StockPosting(
     string Kind,
@@ -39,10 +42,17 @@ public sealed record StockPosting(
     Guid? TargetWarehouseId,
     IReadOnlyList<StockPostingLine> Lines,
     string? SourceKey,
-    DateOnly? DocumentDate = null);
+    DateOnly? DocumentDate = null,
+    Guid? SupplierId = null,
+    string? SupplierDocumentNumber = null,
+    string? Comment = null);
 
-/// <summary>One product and its quantity; <see cref="UnitCost"/> is required for a receipt and ignored otherwise.</summary>
-public sealed record StockPostingLine(Guid ProductId, decimal Quantity, decimal? UnitCost);
+/// <summary>
+/// One product and its quantity; <see cref="UnitCost"/> is required for a receipt and ignored otherwise. <see cref="StateId"/> is the
+/// goods state an issue or a transfer takes from (plan 58); empty, or the company's own id, is New. Every other posting is New, and a
+/// company that has not switched goods states on names none (<c>inventory.states_off</c>).
+/// </summary>
+public sealed record StockPostingLine(Guid ProductId, decimal Quantity, decimal? UnitCost, Guid? StateId = null);
 
 /// <summary>The posted document, its movements, and the events the caller publishes when it owns the transaction.</summary>
 public sealed record StockPostingResult(

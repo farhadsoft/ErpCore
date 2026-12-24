@@ -24,6 +24,7 @@ const REACHABLE = [
   'payments',
   'postingFailures',
   'priceLists',
+  'priceSetting',
   'records:customer',
   'records:product',
   'records:supplier',

@@ -6,10 +6,11 @@ import { NoPermission } from '../components/states'
 import { message } from '../i18n/locale'
 import { StockDocumentsJournal } from '../journal/StockDocumentsJournal'
 import type { DocumentKind } from './api'
+import { OpeningFile } from './OpeningFile'
 import { StockDocumentView } from './StockDocumentView'
 import { StockPostingForm, type OpenItem } from './StockPostingForm'
 
-type View = { mode: 'list' } | { mode: 'new' } | { mode: 'view'; id: string }
+type View = { mode: 'list' } | { mode: 'new' } | { mode: 'file' } | { mode: 'view'; id: string }
 
 /** Mədaxil, Məxaric, Yerdəyişmə and opening stock: the journal, a new document, and a posted one. */
 export function StockDocuments({ kind, openItem }: { kind: DocumentKind; openItem?: OpenItem }) {
@@ -29,6 +30,7 @@ export function StockDocuments({ kind, openItem }: { kind: DocumentKind; openIte
   }
 
   if (view.mode === 'new') return <StockPostingForm kind={kind} openItem={openItem} onClose={toList} />
+  if (view.mode === 'file') return <OpeningFile onClose={toList} onOpen={(id) => setView({ mode: 'view', id })} />
   if (view.mode === 'view') {
     return <StockDocumentView kind={kind} id={view.id} openItem={openItem} onCreate={toNew} onClose={toList} />
   }
@@ -37,6 +39,7 @@ export function StockDocuments({ kind, openItem }: { kind: DocumentKind; openIte
       kind={kind}
       onCreate={toNew}
       onOpen={(id) => setView({ mode: 'view', id })}
+      onImport={kind === 'opening' ? () => setView({ mode: 'file' }) : undefined}
     />
   )
 }

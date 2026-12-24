@@ -20,7 +20,12 @@ const NOTHING = /^-?0*(\.0*)?$/
 
 /** Where a refusal is said: under the field it is about, with the figure that bounds it, or at the foot of the window. */
 const AMOUNT_REFUSALS = ['payments.exceeds_overpaid', 'payments.amount_invalid', 'payments.amount_format']
-const DATE_REFUSALS = ['payments.date_invalid', 'payments.refund_date_future', 'payments.refund_date_early']
+const DATE_REFUSALS = [
+  'payments.date_invalid',
+  'payments.refund_date_future',
+  'payments.refund_date_early',
+  'identity.period_closed',
+]
 /** Refusals that say the figures on screen are old. */
 const STALE = ['payments.exceeds_overpaid', 'payments.refund_date_early', 'payments.refund_later_document']
 

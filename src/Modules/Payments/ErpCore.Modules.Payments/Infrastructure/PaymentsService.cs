@@ -225,6 +225,12 @@ internal sealed class PaymentsService(
             return Result.Failure<PaymentView>(PaymentNotFound);
         }
 
+        // The undo changes the total of the till the money went through, which need not be the invoice's shop.
+        if (original.WarehouseId is { } till && !await SeesAsync(till, cancellationToken))
+        {
+            return Result.Failure<PaymentView>(OutOfScope);
+        }
+
         if (original.ReversesPaymentId is not null)
         {
             return Result.Failure<PaymentView>(NotReversible);
@@ -311,6 +317,12 @@ internal sealed class PaymentsService(
         if (original is null || !await SeesInvoiceAsync(original.InvoiceId, cancellationToken))
         {
             return Result.Failure<PaymentView>(RefundNotFound);
+        }
+
+        // The undo changes the total of the till the money went through, which need not be the invoice's shop.
+        if (original.WarehouseId is { } till && !await SeesAsync(till, cancellationToken))
+        {
+            return Result.Failure<PaymentView>(OutOfScope);
         }
 
         if (original.ReversesRefundId is not null)

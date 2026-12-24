@@ -63,7 +63,7 @@ describe('a price refusal in the app language', () => {
 
   it('says which date has no price, in the company date format', async () => {
     expect(await said(MISSING)).toContain('has no price for "Yağ filtri" on 2026-12-22.')
-    expect(await said(MISSING, 'az')).toContain('«Satış» qiymət siyahısında 22.12.2026 tarixinə «Yağ filtri» üçün qiymət yoxdur.')
+    expect(await said(MISSING, 'az')).toContain('«Satış» qiymət növündə 22.12.2026 tarixinə «Yağ filtri» üçün qiymət yoxdur.')
   })
 
   it('names both dates of a range, and one date when they are the same', async () => {

@@ -499,7 +499,8 @@ internal sealed class InventoryService(
                 new Money(movement.TotalCost, profile?.BaseCurrency ?? new Currency("XXX")),
                 movement.OccurredAt,
                 // A movement from before documents had dates belongs to the UTC day of its instant, as the filter above has it.
-                movement.MovementDate ?? CompanyTime.Today(movement.OccurredAt, CompanyTime.Utc)))
+                movement.MovementDate ?? CompanyTime.Today(movement.OccurredAt, CompanyTime.Utc),
+                movement.StateId?.Value))
             .ToList();
 
         var next = rows.Count > take ? rows[take - 1].Id.Value : (Guid?)null;

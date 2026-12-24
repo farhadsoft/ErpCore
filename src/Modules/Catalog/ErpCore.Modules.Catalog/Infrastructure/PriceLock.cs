@@ -21,4 +21,18 @@ internal static class PriceLock
 
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({Prefix + tenantId.Value}))", cancellationToken);
     }
+
+    /// <summary>
+    /// The same lock, taken shared: an invoice posting holds it to commit, so a price document cannot be unposted (exclusive) while an
+    /// invoice that names it is being posted, and any number of postings can still run side by side.
+    /// </summary>
+    public static async Task TakeSharedAsync(CatalogDbContext db, TenantId tenantId, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The price lock is taken inside the write's transaction.");
+        }
+
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtext({Prefix + tenantId.Value}))", cancellationToken);
+    }
 }

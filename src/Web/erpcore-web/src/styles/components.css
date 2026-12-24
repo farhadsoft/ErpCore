@@ -1588,6 +1588,21 @@ fieldset.form-body {
   color: var(--muted);
 }
 
+/* A checkbox in the field grid: in the column of the boxes, with its name beside it (not the label column of a pair). */
+.document-fields > label.journal-toggle {
+  display: flex;
+  padding-inline-start: calc(104px + var(--space-2));
+  text-align: start;
+}
+
+/* The price types of a price setting document: one button or name each, wrapping in the field's column. */
+.document-fields .price-types {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .document-fields input[readonly] {
   background: var(--sunken);
 }

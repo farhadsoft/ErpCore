@@ -172,6 +172,20 @@ describe('the money-back window', () => {
     expect(dialog.querySelector('.field-refusal')).toBeNull()
   })
 
+  it('says under the date that the period is closed, with the day the books are closed to', async () => {
+    const { dialog } = await open({
+      refund: () => json(400, { title: 'Refused.', code: 'identity.period_closed', closedUntil: '2026-01-31' }),
+    })
+    set(method(dialog), 'bank')
+    set(amount(dialog), '10')
+    fireEvent.click(give(dialog))
+
+    await within(dialog).findByText(/Dövr 31\.01\.2026 tarixinədək bağlıdır/)
+    expect(dialog.querySelector('.field-refusal')?.textContent).toContain('31.01.2026')
+    expect(date(dialog).getAttribute('aria-invalid')).toBe('true')
+    expect(amount(dialog).getAttribute('aria-invalid')).toBeNull()
+  })
+
   it('cannot be sent while a document of the invoice is dated after today, and says from when', async () => {
     const { api, dialog } = await open({ receivable: () => json(200, owes({ latestDocumentDate: '2999-03-04' })) })
     expect(dialog.textContent).toContain('bu gündən sonrakı tarixli ödəniş')

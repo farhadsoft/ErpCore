@@ -10,4 +10,8 @@ internal static class PriceListVisibility
 {
     public static IQueryable<PriceList> WithoutCost(this IQueryable<PriceList> lists) =>
         lists.Where(list => list.StandardKind != StandardPriceKinds.Cost);
+
+    /// <summary>The cost list alone, for the one read that is allowed to answer with it (<see cref="CostPriceListQuery"/>).</summary>
+    public static IQueryable<PriceList> OnlyCost(this IQueryable<PriceList> lists) =>
+        lists.Where(list => list.StandardKind == StandardPriceKinds.Cost);
 }

@@ -39,6 +39,36 @@ Yeni **Mədaxil** formasında əvvəldən anbarda olan mallar üçün bura işar
 
 Mənbə: `navigation.ts`, `StockPostingForm.tsx`, `OpeningDocument.tsx`, `StockDocuments.tsx`, `locales/az.json` (`openingStock.*`); testlər `openingStock.test.tsx`. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 
+## Fayldan yükləmək
+
+Məhsul çoxdursa, sənədləri əl ilə yazmaq əvəzinə faylı yükləyin. `inventory.opening` icazəsi lazımdır. Anbarlar və məhsullar əvvəlcədən yaradılmış olmalıdır.
+
+1. **Anbar > Sənədlər > İlkin qalıqlar** açın və **Fayldan yüklə** basın.
+2. **Şablonu endir** basın. Bu, **Anbar**, **Kod**, **Miqdar**, **Maya dəyəri (ƏDV-siz)** və **Ad** sütunları olan Excel faylıdır; ayrıca vərəq onları izah edir. Bir sətir bir anbardakı bir məhsuldur. **Anbar** və **Kod** artıq olan anbarın və məhsulun kodudur. **Ad** yalnız sizin oxumağınız üçündür.
+3. Doldurun. `.xlsx` və ya UTF-8 `.csv` faylı qəbul edilir. Bir faylda ən çox 2000 sətir və 2 MB ola bilər. Daha çoxdursa, ondan sonra növbəti faylı yükləyin.
+4. **Tarix** seçin: qalıqların aid olduğu gün, bütün fayl üçün eynidir. Ekran ayın 1-ni təklif edir.
+5. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
+6. Yoxlamanın nəticəsini oxuyun:
+   - Xülasə sətirləri sayır: yüklənəcək, artıq yüklənib, qalıq yoxdur və səhvi olan. 4-dən çox onluq rəqəmi olan ədədlər yuvarlaqlaşdırılır, belə sətirlər də sayılır.
+   - **Anbarlar üzrə: köhnə uçotunuzla tutuşdurun** hər anbar üçün sətirlərin sayını və ümumi maya dəyərini göstərir. Onları köhnə uçotunuzla tutuşdurun.
+   - **Faylın sətirləri** hər sətirlə nə olacağını, səhv varsa səbəbini göstərir. **Yalnız səhvi olan sətirləri göstər** qalanlarını gizlədir.
+7. **Yüklə** basın və təsdiq edin. Hər anbar üçün bir sənəd yaradılır: ya hamısı, ya heç biri. Fayldan yaradılan sənəddə 2000-ə qədər sətir ola bilər.
+8. Ekran yaradılan sənədləri nömrələri ilə göstərir. **Növbəti faylı yüklə** yenidən başlayır.
+
+Sətirlərlə necə davranılır:
+
+- Miqdarı boş və ya 0 olan sətir ötürülür. Lakin həmin anbarda həmin məhsul artıq ilkin qalıq sənədində yazılıbsa, sətir fərqli sətir kimi rədd edilir (aşağıda).
+- Eyni miqdar və maya dəyəri ilə artıq yüklənmiş sətir ötürülür, ona görə eyni faylı yenidən yükləmək olar.
+- İlkin qalıq sənədindəkindən fərqli olan sətir rədd edilir və sənədin nömrəsi göstərilir. Həmin sənədi ləğv edib faylı yenidən yükləyin. Sənədin bir məhsulu artıq hərəkət etdiyi üçün onu ləğv etmək olmursa, miqdarı sayım ilə düzəldin; maya dəyəri səhvdirsə, mühasibə müraciət edin.
+- Bir sətirdə səhv olduqca heç nə yüklənmir. Faylı düzəldin və yenidən seçin.
+- `inventory.cost.read` icazəsi olmadan maya dəyəri göstərilmir.
+
+İlk satışdan əvvəl yekunları yoxlayın. Bir səhv sətir bütün sənədi ləğv etmək deməkdir, məhsullarından biri hərəkət edəndən sonra isə sənədi ləğv etmək olmur ([Səhv sənədi ləğv etmək](#səhv-sənədi-ləğv-etmək)).
+
+Server aydın cavab verməzsə, ekran faylın yüklənib-yüklənmədiyini bilmədiyini yazır. Faylı və tarixi dəyişmədən **Yüklə** düyməsini yenidən basın: yazılanlar ikinci dəfə əlavə edilmir.
+
+Mənbə: `OpeningFile.tsx`, `OpeningFileTables.tsx`, `locales/az.json` (`openingFile.*`), `OpeningFileCheck.cs`, `OpeningFileReader.cs`, `OpeningStockTemplate.cs`; testlər `openingFile.test.tsx`. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
+
 ## API ilə
 
 Bu bugün işləyir (1-ci və 2-ci hissə birləşdirildikdən sonra). `inventory.opening` icazəsi lazımdır.
@@ -115,8 +145,8 @@ Ləğv edilmiş sənəddə ekran qeyd göstərir: "Sənəd … tarixində ləğv
 
 ## Məlum məhdudiyyətlər
 
-- Bir sənəd bir anbar üçündür, ən çox 500 sətir. Məhsulu daha çox olan anbar üçün bir neçə sənəd lazımdır.
-- Excel və ya CSV faylından yükləmə yoxdur.
+- Bir sənəd bir anbar üçündür. Ekranda yazılan sənəddə ən çox 500, fayldan yaradılan sənəddə ən çox 2000 sətir olur.
+- Bir faylda ən çox 2000 sətir və 2 MB ola bilər.
 - Köhnə qalığı artıq mədaxil kimi daxil etmisinizsə, bu sənəd təchizatçıya borcu silmir. Həmin məhsul üçün sənəd rədd ediləcək, çünki məhsulun hərəkəti var. Mədaxili hələlik ləğv etmək olmur.
 - Müştəri borcları, təchizatçılara borclar, kassa və bank qalıqları burada daxil edilmir.
 

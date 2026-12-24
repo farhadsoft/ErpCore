@@ -309,20 +309,21 @@ internal sealed partial class DemoSeeder(
             cancellationToken);
 
     /// <summary>
-    /// Fills the standard price types the company got when it was made: Satış at the products' prices and Topdan below them, both from
-    /// before the first invoice. Maya stays empty.
+    /// Fills the standard price types the company got when it was made: sale at the products' prices and wholesale below them, both from
+    /// before the first invoice. Cost stays empty. The lists are found by kind, because their names follow the company's country.
     /// </summary>
     private async Task SetPricesAsync(HttpClient client, Dictionary<string, Guid> products, CancellationToken cancellationToken)
     {
         var validFrom = Date(Today().AddDays(-90));
         var lists = (await GetAsync(client, "/api/catalog/price-lists", cancellationToken)).EnumerateArray()
-            .ToDictionary(list => list.GetProperty("name").GetString()!, list => list.GetProperty("id").GetGuid(), StringComparer.Ordinal);
+            .Where(list => list.GetProperty("standardKind").ValueKind == JsonValueKind.String)
+            .ToDictionary(list => list.GetProperty("standardKind").GetString()!, list => list.GetProperty("id").GetGuid(), StringComparer.Ordinal);
 
         // The demo history starts 90 days back; a price from the past is refused unless the company allows it (GH #775), so the switch is on only while this runs.
         await SendAsync(client, HttpMethod.Put, "/api/catalog/price-settings", new { allowPastDates = true }, HttpStatusCode.OK, cancellationToken);
         try
         {
-            foreach (var (name, discount) in new[] { ("Satış", 0m), ("Topdan", DemoPlan.WholesaleDiscountPercent) })
+            foreach (var (kind, discount) in new[] { ("sale", 0m), ("wholesale", DemoPlan.WholesaleDiscountPercent) })
             {
                 foreach (var product in DemoPlan.Products)
                 {
@@ -330,7 +331,7 @@ internal sealed partial class DemoSeeder(
                     await SendAsync(
                         client,
                         HttpMethod.Put,
-                        $"/api/catalog/price-lists/{lists[name]}/items",
+                        $"/api/catalog/price-lists/{lists[kind]}/items",
                         new { productId = products[product.Code], unitPrice = DecimalText.Format(price), validFrom },
                         HttpStatusCode.OK,
                         cancellationToken);

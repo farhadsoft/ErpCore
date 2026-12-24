@@ -22,6 +22,7 @@ const products = vi.hoisted(() => ({
   'p-oil': { name: 'Yağ 5W-30', code: 'YG-1', unit: 'LTR' },
   'p-washer': { name: 'Şayba', code: null, unit: 'C62' },
   'p-bare': { name: 'Vahidsiz mal', code: null, unit: null },
+  's-1': { name: 'Alfa MMC', code: null, unit: null },
 }))
 
 vi.mock('../auth/AuthProvider', () => ({
@@ -142,6 +143,7 @@ async function ask(kind: PostingKind, ...lines: Typed[]) {
   show(<StockPostingForm kind={kind} onClose={() => {}} />)
   type(kind === 'transfer' ? az['posting.from'] : az['form.field.warehouse'], 'w-1')
   if (kind === 'transfer') type(az['posting.to'], 'w-2')
+  if (kind === 'receipt') type(az['form.field.supplier'], 's-1')
   lines.forEach(([product, quantity, unitCost], index) => {
     if (index > 0) fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
     const at = `(sətir ${index + 1})`
@@ -183,6 +185,7 @@ describe('the question before a receipt is posted (GH #968)', () => {
     expect(facts()).toEqual([
       [az['confirm.detail.document'], az['nav.item.goodsReceipt']],
       [az['form.field.warehouse'], 'Əsas anbar'],
+      [az['form.field.supplier'], 'Alfa MMC'],
     ])
     expect(headings()).toEqual([
       az['form.line.no'],

@@ -2,7 +2,10 @@ using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Contracts;
 
-/// <summary>One row of <c>inventory.stock_movements</c>: signed quantity and signed total cost, the unit cost positive.</summary>
+/// <summary>
+/// One row of <c>inventory.stock_movements</c>: signed quantity and signed total cost, the unit cost positive. <see cref="StateId"/> is
+/// the goods state of the quantity (plan 58); empty means New.
+/// </summary>
 public sealed record StockMovementDto(
     Guid Id,
     Guid DocumentId,
@@ -14,4 +17,5 @@ public sealed record StockMovementDto(
     decimal UnitCost,
     Money TotalCost,
     DateTimeOffset OccurredAt,
-    DateOnly? DocumentDate = null);
+    DateOnly? DocumentDate = null,
+    Guid? StateId = null);

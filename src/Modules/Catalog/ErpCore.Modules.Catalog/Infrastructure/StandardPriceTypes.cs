@@ -8,9 +8,9 @@ using Npgsql;
 namespace ErpCore.Modules.Catalog.Infrastructure;
 
 /// <summary>
-/// Gives a company the standard price types it lacks (GH #775): Maya (cost), Satış (sale) and Topdan (wholesale). Safe to run any
-/// number of times and at once: the work runs under one lock per company, and everything is read after the lock is held. It never clears
-/// or moves a default the company chose.
+/// Gives a company the standard price types it lacks (GH #775): cost, sale and wholesale, named in the language of its book
+/// (<see cref="StandardPriceKinds"/>). Safe to run any number of times and at once: the work runs under one lock per company, and
+/// everything is read after the lock is held. It never clears or moves a default the company chose.
 /// </summary>
 internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext tenant, IClock clock, ITenantProfileQuery profiles)
 {
@@ -41,7 +41,7 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
         {
             try
             {
-                await AddMissingAsync(company, profile.BaseCurrency.Code, cancellationToken);
+                await AddMissingAsync(company, profile.CountryCode, profile.BaseCurrency.Code, cancellationToken);
                 return;
             }
             catch (DbUpdateException exception) when (attempt < Attempts && DefaultTaken(exception))
@@ -52,7 +52,7 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
         }
     }
 
-    private async Task AddMissingAsync(TenantId company, string currency, CancellationToken cancellationToken)
+    private async Task AddMissingAsync(TenantId company, string countryCode, string currency, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({LockPrefix + company.Value}))", cancellationToken);
@@ -66,14 +66,14 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
                 continue;
             }
 
-            if (Adoptable(lists, kind) is { } own)
+            if (Adoptable(lists, kind, countryCode) is { } own)
             {
                 own.BecomeStandard(kind.Code, now);
                 continue;
             }
 
             var isDefault = kind.Code == StandardPriceKinds.Sale && !lists.Any(list => list.IsDefault);
-            db.PriceLists.Add(PriceList.CreateStandard(company, kind, isDefault, currency, now));
+            db.PriceLists.Add(PriceList.CreateStandard(company, kind, countryCode, isDefault, currency, now));
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -84,9 +84,9 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
     /// The list the company already has under the standard name: its default one, else the oldest. A default list is never taken as the
     /// cost list, because that would hide it from the people who sell by it.
     /// </summary>
-    private static PriceList? Adoptable(List<PriceList> lists, StandardPriceKind kind) =>
+    private static PriceList? Adoptable(List<PriceList> lists, StandardPriceKind kind, string countryCode) =>
         lists
-            .Where(list => list.StandardKind is null && string.Equals(list.Name, kind.Name, StringComparison.Ordinal))
+            .Where(list => list.StandardKind is null && kind.IsNamed(list.Name, countryCode))
             .Where(list => kind.Code != StandardPriceKinds.Cost || !list.IsDefault)
             .OrderByDescending(list => list.IsDefault)
             .ThenBy(list => list.CreatedAt)

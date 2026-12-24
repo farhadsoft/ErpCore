@@ -27,6 +27,8 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 2. **Anbar** seçin. Yerdəyişmədə **Haradan (anbar)** və **Haraya (anbar)** seçilir; onlar fərqli olmalıdır. Yalnız aktiv anbarlar təklif olunur.
 3. Hər sətirdə **Məhsul** seçin (yalnız mallar) və **Miqdar** daxil edin (sıfırdan böyük, ən çox 4 onluq rəqəm). **Sətir əlavə et** yeni sətir açır, ən çox 500 sətir. **Anbar** və ya **Məhsul** xanasına yazmaq da olar: adı və ya kodu tam yazıb Enter basanda və ya xanadan çıxanda o seçilir. Adın bir hissəsi qəbul olunmur: xana boş qalır və altında "Seçilməyib: “…”. Siyahıdan seçin." yazılır. Seçilən məhsulun altında kodu, miqdar xanasının yanında isə vahidi görünür.
 4. Mədaxildə **Vahidin maya dəyəri (ƏDV-siz)** də şirkətin əsas valyutasında daxil edilir. Məxaric və yerdəyişmə mənbə anbarın orta maya dəyəri ilə gedir.
+5. Mədaxildə **Təchizatçı** da seçilir: onsuz forma təsdiqləmir. Tərəfdaşlara baxmaq icazəsi olmayan istifadəçidə bu xana yoxdur və mədaxil təchizatçısız təsdiqlənir. **Təchizatçının sənəd nömrəsi** (ən çox 64 simvol) məcburi deyil. Bazardan alınan mallar üçün Administrator və ya Mühasib **Alış > Təchizatçılar** bölməsində bir dəfə "Bazar" adlı təchizatçı yaradır; belə mədaxildə onu seçin.
+6. Mədaxil və məxaricdə **Şərh** var (ən çox 500 simvol). Şəxsi məlumat yazmayın: təsdiqləndikdən sonra təchizatçı, onun sənəd nömrəsi və şərh dəyişdirilmir.
 
    ![](../img/stock-documents/01-receipt.png)
 
@@ -102,6 +104,7 @@ Server işləyərkən düymələr sırasında "Təsdiqlənir… Gözləyin." yaz
 Təsdiqlənmiş sənəd yalnız oxumaq üçün açılır və "Təsdiqlənmiş anbar sənədi dəyişdirilə bilməz." yazılır.
 
 - Nömrə, tarix, anbar (yerdəyişmədə iki anbar), sətirlər və varsa şərh görünür.
+- Mədaxildə göstərilibsə, təchizatçı (təsdiqləmə anındakı adı ilə) və onun sənəd nömrəsi də görünür. Təchizatçının adını mədaxili aça bilən hər kəs, o cümlədən Satış rolu görür; maya dəyəri üçün ayrıca icazə qalır.
 - Sətirlərin vahid maya dəyəri və **Ümumi maya dəyəri**, aşağıda isə yekun göstərilir. Mədaxildə vahid sütunu **Vahidin maya dəyəri (ƏDV-siz)**, məxaric və yerdəyişmədə isə **Vahidin maya dəyəri** adlanır.
 - **Bağla** jurnala qaytarır. Təsdiqlənmiş anbar sənədində **Çap**, **Əsasında yarat** və **Hərəkətlər** düymələri hələ yoxdur.
 
@@ -143,7 +146,7 @@ Server təsdiqlənən hər mədaxil, məxaric, yerdəyişmə və inventarizasiya
 ## Hələ ekranda yoxdur
 
 - Mədaxil, məxaric və yerdəyişmədə saxlanılan qaralama.
-- Yeni mədaxil, məxaric və yerdəyişmə formalarında şərh xanası.
+- Yeni yerdəyişmə formasında şərh xanası.
 - Anbar sənədləri üçün **Kopyala**, **Çap**, **Əsasında yarat** və **Silinməyə işarələ**.
 
 ## Məlum məhdudiyyətlər

@@ -32,8 +32,10 @@ public sealed class CatalogModule : IModule
         services.AddScoped<IVatRateSettingsService, VatRateSettingsService>();
         services.AddScoped<IProductQuery, ProductQuery>();
         services.AddScoped<IPriceListQuery, PriceListQuery>();
+        services.AddScoped<ICostPriceListQuery, CostPriceListQuery>();
         services.AddScoped<StandardPriceTypes>();
         services.AddScoped<IPriceSettingService, PriceSettingService>();
+        services.AddScoped<IPriceFillService, PriceFillService>();
         services.AddSingleton<StandardPriceTypesRunner>();
         services.AddSingleton<ICompanyCreatedHandler>(provider => provider.GetRequiredService<StandardPriceTypesRunner>());
         services.AddHostedService<StandardPriceTypesStartup>();

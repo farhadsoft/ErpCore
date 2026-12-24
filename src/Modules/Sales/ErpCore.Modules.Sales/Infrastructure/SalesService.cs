@@ -251,7 +251,8 @@ internal sealed class SalesService(
         }
 
         await db.Orders.AddAsync(order.Value, cancellationToken);
-        var rows = DraftRows(order.Value, input.Lines!);
+        var created = input.Lines!.Select(line => (line.ProductId, line.UnitPrice)).ToList();
+        var rows = DraftRows(order.Value, input.Lines!, await MarksAsync(input.PriceListId, input.OrderDate, created, [], cancellationToken));
         await db.OrderLines.AddRangeAsync(rows, cancellationToken);
         var view = await NamedAsync(OrderViewOf(order.Value, rows), cancellationToken);
         await idempotency.RecordAsync(db, view);
@@ -308,6 +309,7 @@ internal sealed class SalesService(
             return Result.Failure<OrderView>(CommentTooLong);
         }
 
+        var previousList = order.PriceListId;
         var changed = order.SetCustomer(input.CustomerId, input.OrderDate, input.WarehouseId, input.Comment, input.PriceListId);
         if (changed.IsFailure)
         {
@@ -319,10 +321,17 @@ internal sealed class SalesService(
         try
         {
             var existing = await db.OrderLines.Where(line => line.OrderId == order.Id).ToListAsync(cancellationToken);
+
+            // The old lines are read before they go: a kept line keeps its mark (GH #775).
+            var prior = previousList == input.PriceListId
+                ? existing.Select(line => (line.ProductId, line.UnitPrice, line.PriceDocumentId)).ToList()
+                : [];
+            var updated = (input.Lines ?? []).Select(line => (line.ProductId, line.UnitPrice)).ToList();
+            var marks = await MarksAsync(input.PriceListId, input.OrderDate, updated, prior, cancellationToken);
             db.OrderLines.RemoveRange(existing);
             await db.SaveChangesAsync(cancellationToken);
 
-            var rows = DraftRows(order, input.Lines ?? []);
+            var rows = DraftRows(order, input.Lines ?? [], marks);
             await db.OrderLines.AddRangeAsync(rows, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -425,7 +434,9 @@ internal sealed class SalesService(
                 Comment: order.Comment,
                 PriceListId: order.PriceListId),
             order.Id,
-            cancellationToken);
+            cancellationToken,
+            // The order's marks travel inside the server, never in the body: the same lines, the same prices (GH #775).
+            passedMarks: [.. orderLines.Select(line => line.PriceDocumentId)]);
         if (invoice.IsFailure)
         {
             return invoice;
@@ -672,7 +683,11 @@ internal sealed class SalesService(
     /// Creates the draft; an invoice made from an order names it (<paramref name="orderId"/>), so the document structure leads back
     /// from the invoice to its order as well as forward from the order.
     /// </summary>
-    private async Task<Result<InvoiceView>> CreateInvoiceAsync(InvoiceInput input, SalesOrderId? orderId, CancellationToken cancellationToken)
+    private async Task<Result<InvoiceView>> CreateInvoiceAsync(
+        InvoiceInput input,
+        SalesOrderId? orderId,
+        CancellationToken cancellationToken,
+        IReadOnlyList<Guid?>? passedMarks = null)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -750,7 +765,13 @@ internal sealed class SalesService(
         invoice.Value.SetTotals(priced.Value.Totals);
         await db.Invoices.AddAsync(invoice.Value, cancellationToken);
         var lines = priced.Value.Lines;
-        var rows = lines.Select((line, index) => InvoiceLine.Create(tenantId, invoice.Value.Id, index + 1, line)).ToList();
+        var marks = passedMarks ?? await MarksAsync(
+            input.PriceListId,
+            input.IssueDate,
+            [.. lines.Select(line => (line.ProductId, line.UnitPrice))],
+            [],
+            cancellationToken);
+        var rows = lines.Select((line, index) => InvoiceLine.Create(tenantId, invoice.Value.Id, index + 1, line with { PriceDocumentId = marks[index] })).ToList();
         await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
         var view = await WithPriceListAsync(View(invoice.Value, rows), cancellationToken);
         await idempotency.RecordAsync(db, view);
@@ -870,6 +891,7 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(CommentTooLong);
         }
 
+        var previousInvoiceList = invoice.PriceListId;
         invoice.SetComment(input.Comment);
         invoice.SetPriceList(input.PriceListId);
         invoice.SetVatStatus(priced.Value.IsVatPayer);
@@ -880,11 +902,23 @@ internal sealed class SalesService(
         // statements share the transaction opened above.
         try
         {
-            db.InvoiceLines.RemoveRange(await db.InvoiceLines.Where(line => line.InvoiceId == invoice.Id).ToListAsync(cancellationToken));
+            var existing = await db.InvoiceLines.Where(line => line.InvoiceId == invoice.Id).ToListAsync(cancellationToken);
+
+            // The old lines are read before they go: a kept line keeps its mark whatever the date is now (GH #775).
+            var prior = previousInvoiceList == input.PriceListId
+                ? existing.Select(line => (line.ProductId, line.UnitPrice, line.PriceDocumentId)).ToList()
+                : [];
+            var marks = await MarksAsync(
+                input.PriceListId,
+                input.IssueDate,
+                [.. priced.Value.Lines.Select(line => (line.ProductId, line.UnitPrice))],
+                prior,
+                cancellationToken);
+            db.InvoiceLines.RemoveRange(existing);
             await db.SaveChangesAsync(cancellationToken);
 
             var rows = priced.Value.Lines
-                .Select((line, index) => InvoiceLine.Create(invoice.TenantId, invoice.Id, index + 1, line))
+                .Select((line, index) => InvoiceLine.Create(invoice.TenantId, invoice.Id, index + 1, line with { PriceDocumentId = marks[index] }))
                 .ToList();
             await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
@@ -1385,6 +1419,23 @@ internal sealed class SalesService(
 
         invoice.SetExemptionBasis(exemptAmount > 0m ? invoice.ExemptionBasis : null);
 
+        // GH #775: an invoice keeps the mark of a price document only while that document is posted. The company's price lock is taken
+        // shared here, after this invoice's row lock and before a number is taken, and held to the commit, so no unposting can slip in
+        // between this answer and the status change; a document unposted a moment earlier has its mark cleared and the line keeps its
+        // price. A credit note carries no mark.
+        if (invoice.Kind == InvoiceKind.Invoice)
+        {
+            var marked = lines.Where(line => line.PriceDocumentId is not null).Select(line => line.PriceDocumentId!.Value).Distinct().ToList();
+            if (marked.Count > 0)
+            {
+                var stillPosted = await priceLists.PinAsync(marked, dbTransaction, cancellationToken);
+                foreach (var line in lines.Where(line => line.PriceDocumentId is { } mark && !stillPosted.Contains(mark)))
+                {
+                    line.ClearPriceDocument();
+                }
+            }
+        }
+
         var series = invoice.Kind == InvoiceKind.CreditNote ? "KOR" : "FV";
         var ensured = await numbers.EnsureAsync(series, series, invoice.IssueDate.Year, dbTransaction, cancellationToken);
         if (ensured.IsFailure)
@@ -1846,12 +1897,68 @@ internal sealed class SalesService(
                 line.DiscountPercent is < 0m or > 100m ? $"line {index + 1}: discount" : null,
             }).OfType<string>()];
 
-    private static List<SalesOrderLine> DraftRows(SalesOrder order, IReadOnlyList<OrderLineInput>? lines) =>
+    private static List<SalesOrderLine> DraftRows(SalesOrder order, IReadOnlyList<OrderLineInput>? lines, IReadOnlyList<Guid?> marks) =>
         [.. (lines ?? []).Select((line, index) => SalesOrderLine.Create(
             order.TenantId,
             order.Id,
             index + 1,
-            new OrderLineDraft(line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m)))];
+            new OrderLineDraft(line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m, marks[index])))];
+
+    /// <summary>
+    /// The price document each line of a saved document took its price from (GH #775), one entry per line in order, null for none. A line
+    /// is marked when the document has a price list and the line's unit price equals the price in force in that list on the document's
+    /// date, and that price row was written by a price document: a price typed on the product card, or a different price, marks nothing.
+    /// <paramref name="prior"/> is what the document held before this save (only when its list is unchanged): a new line with the same
+    /// product and unit price as a marked old line takes that line's mark whatever the date is now, each old line once; only the other
+    /// lines are compared with the prices in force. Update deletes and re-inserts the lines, so the caller reads the old ones first.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid?>> MarksAsync(
+        Guid? priceListId,
+        DateOnly date,
+        List<(Guid ProductId, decimal UnitPrice)> lines,
+        List<(Guid ProductId, decimal UnitPrice, Guid? Mark)> prior,
+        CancellationToken cancellationToken)
+    {
+        var marks = new Guid?[lines.Count];
+        if (priceListId is not { } list || lines.Count == 0)
+        {
+            return marks;
+        }
+
+        var unused = prior.Where(old => old.Mark is not null).ToList();
+        var open = new List<int>();
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var carried = unused.FindIndex(old => old.ProductId == lines[index].ProductId && old.UnitPrice == lines[index].UnitPrice);
+            if (carried >= 0)
+            {
+                marks[index] = unused[carried].Mark;
+                unused.RemoveAt(carried);
+            }
+            else
+            {
+                open.Add(index);
+            }
+        }
+
+        if (open.Count == 0)
+        {
+            return marks;
+        }
+
+        var prices = await priceLists.PricesAsync(list, [.. open.Select(index => lines[index].ProductId).Distinct()], date, cancellationToken);
+        foreach (var index in open)
+        {
+            if (prices.TryGetValue(lines[index].ProductId, out var price)
+                && price.SourceDocumentId is { } document
+                && price.UnitPrice == lines[index].UnitPrice)
+            {
+                marks[index] = document;
+            }
+        }
+
+        return marks;
+    }
 
     private async Task<Dictionary<Guid, List<SalesOrderLine>>> LinesOfAsync(
         IReadOnlyList<SalesOrderId> orderIds,

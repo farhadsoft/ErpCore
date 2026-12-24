@@ -31,6 +31,8 @@ public sealed class SalesModule : IModule
         services.AddScoped<IInvoiceDocuments, InvoiceDocuments>();
         services.AddScoped<IInvoiceSender, InvoiceSender>();
         services.AddScoped<IVatStatusReader, VatStatusReader>();
+        // Catalog asks this before it unposts a price document (GH #775); it takes every answerer registered.
+        services.AddScoped<IPriceDocumentDependants, InvoicePriceDependants>();
         services.AddOptions<SendOptions>()
             .Bind(config.GetSection(SendOptions.Section))
             .Validate(options => options.PerTenantPerHour > 0 && options.GlobalDailyCap > 0, "Sales:Send caps must be positive.")

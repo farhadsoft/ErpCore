@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Routing;
 
 namespace ErpCore.Modules.Catalog.Endpoints;
 
-/// <summary>The price-setting document (draft side) and the company's back-dating switch (GH #775, PR B1).</summary>
+/// <summary>The price-setting document, its fill reads and the company's back-dating switch (GH #775).</summary>
 internal static class PriceSettingEndpoints
 {
     public static RouteGroupBuilder MapPriceSetting(this RouteGroupBuilder group)
@@ -82,6 +82,37 @@ internal static class PriceSettingEndpoints
             .RequirePermission(CatalogPermissions.PricesPost)
             .WithSummary("Unposts a posted document, once")
             .WithDescription("409 price_changed_later when a later price replaced one of its rows, 409 in_use when a posted document stands on it; nothing is changed then.");
+
+        group.MapGet("/price-setting/fill", async (
+                string? mode,
+                Guid? groupId,
+                Guid[]? priceListId,
+                Guid? fromListId,
+                DateOnly? on,
+                IPriceFillService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.FillAsync(new PriceFillQuery(mode, groupId, priceListId ?? [], fromListId, on), cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.Read)
+            .WithSummary("Reads the products a fill adds to a price document, with their prices on a date")
+            .WithDescription("`mode` is group (`groupId`, subgroups included), all, without-price (no price in at least one chosen list) or copy (`fromListId`; `fromPrice` is the price to copy). `priceListId` is repeated, 1 to 20 times, and `on` is yyyy-MM-dd. A list without a price is left out, never zero. More than 5000 products is a 422. Nothing is written.");
+
+        group.MapGet("/price-setting/current-prices", async (
+                Guid? documentId,
+                Guid[]? productId,
+                Guid[]? priceListId,
+                DateOnly? on,
+                IPriceFillService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.CurrentPricesAsync(new CurrentPricesQuery(documentId, productId ?? [], priceListId ?? [], on), cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.Read)
+            .WithSummary("Reads the prices in force on a date for the products of a price document")
+            .WithDescription("Name a stored document (`documentId`) or repeat `productId`, 1 to 100 times; `priceListId` is repeated, 1 to 20 times. The answer comes from the price lists, never from the draft's new prices; an unknown product is left out.");
 
         group.MapGet("/price-settings", async (IPriceSettingService service, CancellationToken cancellationToken) =>
             {

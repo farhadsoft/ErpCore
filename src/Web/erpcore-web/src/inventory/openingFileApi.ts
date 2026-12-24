@@ -1,0 +1,139 @@
+import { apiFetch } from '../auth/apiFetch'
+import { saveBlob, serverFileName } from '../download'
+import { ProblemError, readProblem } from '../metadata/api'
+import { withTimeout } from './api'
+
+/* Opening stock from a file (ERPCO-511): the template, the check that writes nothing, and the load. */
+
+export type OpeningRowError = {
+  /** The column's name (`warehouse`, `code`, `quantity`, `unitCost`), where the fault is one cell's. */
+  field?: string | null
+  /** The column's place in the file, counted from 1. */
+  column?: number | null
+  code: string
+  message: string
+  /** The rows that repeat one another. */
+  rows?: number[] | null
+  documentNumber?: string | null
+}
+
+export type OpeningOutcome = 'new' | 'existing' | 'empty' | 'invalid'
+
+/** A server that does not show costs to this user leaves every cost out. */
+export type OpeningRow = {
+  row: number
+  outcome: OpeningOutcome
+  warehouseCode?: string | null
+  productCode?: string | null
+  productName?: string | null
+  quantity?: string | null
+  unitCost?: string
+  totalCost?: string
+  rounded: boolean
+  documentNumber?: string | null
+  errors: OpeningRowError[]
+}
+
+export type OpeningCounts = { total: number; new: number; existing: number; empty: number; invalid: number; rounded: number }
+
+export type OpeningWarehouseTotals = {
+  id: string
+  code: string
+  name: string
+  lineCount: number
+  totalCost?: string
+  existingLineCount: number
+  existingTotalCost?: string
+}
+
+export type OpeningPreview = {
+  asOf: string
+  currency: string
+  counts: OpeningCounts
+  warehouses: OpeningWarehouseTotals[]
+  rows: OpeningRow[]
+}
+
+export type OpeningDocumentSummary = {
+  id: string
+  number: string
+  warehouseId: string
+  warehouseCode: string
+  lineCount: number
+  totalCost?: string
+}
+
+export type OpeningLoad = {
+  asOf: string
+  currency: string
+  counts: OpeningCounts
+  documents: OpeningDocumentSummary[]
+  totalCost?: string
+}
+
+/** One wrong name in the first row of a file; `column` is null when the column is not there at all. */
+export type HeaderProblem = { column?: number | null; header?: string | null; field?: string | null; problem: string }
+
+/** A refused file, with what its problem body says about the file: `ProblemError` carries nothing else of a body. */
+export class FileRefusal extends ProblemError {
+  readonly columns: HeaderProblem[]
+  /** Which of the file's bounds was passed, and the bound. */
+  readonly bound: { name: string; max: number } | null
+
+  constructor(problem: ProblemError, body: { columns?: unknown; limit?: unknown; max?: unknown } | null) {
+    super(problem.status, problem.message, problem.code, problem.errors, undefined, {}, undefined, problem.traceId, problem.price)
+    this.columns = Array.isArray(body?.columns) ? (body.columns as HeaderProblem[]) : []
+    this.bound = typeof body?.limit === 'string' && typeof body.max === 'number' ? { name: body.limit, max: body.max } : null
+  }
+}
+
+async function readAnswer<T>(response: Response): Promise<T> {
+  if (response.ok) return (await response.json()) as T
+  const body = (await response.clone().json().catch(() => null)) as ConstructorParameters<typeof FileRefusal>[1]
+  throw new FileRefusal(await readProblem(response), body)
+}
+
+/** A chosen file as it is sent: its bytes are read once, so the load sends what was checked. */
+export type OpeningUpload = { bytes: ArrayBuffer; type: string }
+
+const PATH = '/api/inventory/opening-stock/import'
+
+export async function downloadOpeningTemplate(language: string): Promise<void> {
+  const response = await apiFetch(`${PATH}/template?language=${encodeURIComponent(language)}`)
+  if (!response.ok) throw await readProblem(response)
+  saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? 'opening-stock.xlsx')
+}
+
+export async function previewOpeningFile(upload: OpeningUpload, asOf: string, abort: AbortSignal): Promise<OpeningPreview> {
+  return withTimeout(
+    async (signal) =>
+      readAnswer<OpeningPreview>(
+        await apiFetch(`${PATH}?${new URLSearchParams({ asOf })}`, {
+          method: 'POST',
+          headers: { 'Content-Type': upload.type },
+          body: upload.bytes,
+          signal,
+        }),
+      ),
+    abort,
+  )
+}
+
+export async function loadOpeningFile(
+  upload: OpeningUpload,
+  asOf: string,
+  employeeId: string | null | undefined,
+  idempotencyKey: string,
+): Promise<OpeningLoad> {
+  const query = new URLSearchParams({ asOf, ...(employeeId ? { employeeId } : {}) })
+  return withTimeout(async (signal) =>
+    readAnswer<OpeningLoad>(
+      await apiFetch(`${PATH}/apply?${query}`, {
+        method: 'POST',
+        headers: { 'Content-Type': upload.type, 'Idempotency-Key': idempotencyKey },
+        body: upload.bytes,
+        signal,
+      }),
+    ),
+  )
+}

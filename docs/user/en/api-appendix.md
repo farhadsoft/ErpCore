@@ -160,7 +160,7 @@ Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndp
 ### Request / response
 
 - **`WarehouseInput`**: `code` (string), `name` (string), `isActive` (bool). **`WarehouseDto`**: `id`, `code`, `name`, `isActive`, `version`.
-- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, transfer only), `lines[]`, `documentDate` (`yyyy-MM-dd`, optional, receipts only: today if absent), `sourceKey` (string, optional — prevents a double post), `employeeId` (Guid?, optional — the employee who did it; without it the signed-in user's own employee is used).
+- **`StockPostingBody`**: `warehouseId` (Guid), `targetWarehouseId` (Guid?, transfer only), `lines[]`, `documentDate` (`yyyy-MM-dd`, optional, receipts only: today if absent), `sourceKey` (string, optional — prevents a double post), `employeeId` (Guid?, optional — the employee who did it; without it the signed-in user's own employee is used), `supplierId` (Guid?, optional, receipts only), `supplierDocumentNumber` (string, optional, receipts only, at most 64 characters), `comment` (string, optional, receipts and issues only, at most 500 characters). Neither text may hold a control or invisible formatting character (`400` `inventory.posting_invalid`).
   - **`PostingLineBody`**: `productId` (Guid), `quantity` (decimal string), `unitCost` (decimal string, optional — required for a receipt).
 - **`OpeningStockBody`**: `warehouseId` (Guid), `asOf` (`yyyy-MM-dd`, required, from 2000-01-01 to today in the company's time zone), `lines[]` as in `StockPostingBody` (`unitCost` required, both above zero, at most 4 decimals, a product once, at most 500 lines), `sourceKey` (optional), `employeeId` (Guid?, optional). A cancelled opening document also has `cancelledAt`, `cancelledBy`, `cancelledEmployeeId`, `cancelledEmployeeName`, `reversalDocumentId` and `reversalLines` (negative quantities and costs).
 - **`InventorySettingsInput`**: `allowNegativeStock` (bool).
@@ -169,6 +169,7 @@ Source: `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndp
 - **`BalanceResponse`**: `quantity`, `totalCost`, `averageCost`, `currency`.
 - **`CountResponse`**: `id`, `warehouseId`, `status`, `documentId`, `number`, `documentDate`, `employeeId`, `employeeName` (set when the count is posted), `lines[]` (`id`, `productId`, `countedQuantity`, `expectedQuantity`, `difference`).
 - **Employee on a posting** (invoice, credit note, receipt, issue, transfer, opening stock and its cancel, stock count): the optional `employeeId` is checked before anything is written. `400` `identity.employee_unknown` (no such employee in the company), `409` `identity.employee_inactive` (the employee is deactivated). Nothing is posted and no number is taken in either case.
+- **Supplier on a receipt**: `400` `inventory.supplier_unknown` (no such partner in the company), `400` `inventory.not_a_supplier` (the partner is not marked as a supplier), `409` `inventory.supplier_inactive`. Nothing is posted and no number is taken. `GET /api/inventory/documents/{id}` answers with `supplierName` (the name the supplier had at posting) and `supplierDocumentNumber`, never the supplier's id.
 
 ### Error codes (InventoryProblems)
 
@@ -351,7 +352,7 @@ Source: `src/Modules/Catalog/ErpCore.Modules.Catalog/Endpoints/CatalogEndpoints.
 
 - **VAT rate**: `code`, `percent`, `category`, `label`, `validFrom`, `validTo`, `isEnabled`, `isDefault`. The rates are fixed in the code per country. A product that takes a switched-off rate is refused (`catalog.vat_rate_disabled`); documents that already carry the rate are not changed.
 - **`BarcodeInput`**: `code` (string), `kind` (string — `ean13`, `ean8`, `code128`). **`BarcodeView`**: `id`, `productId`, `code`, `kind`.
-- **`PriceListInput`**: `name` (string), `isDefault` (bool — making a list default clears the previous default; at most one per company). **`PriceListView`**: `id`, `name`, `isDefault`, `currency`.
+- **`PriceListInput`**: `name` (string), `isDefault` (bool — making a list default clears the previous default; at most one per company). **`PriceListView`**: `id`, `name`, `isDefault`, `currency`, `standardKind` (`cost`, `sale` or `wholesale`; null for a list the company added).
 - **`PriceItemInput`**: `productId` (Guid), `unitPrice` (decimal string), `validFrom` (string date, optional). **`PriceItemView`**: `id`, `priceListId`, `productId`, `unitPrice`, `validFrom`.
 - **`SeriesFormatInput`** and **`SeriesFormat`** (product and warehouse codes): `prefix` (0-16 letters, digits and `- _ . /`, starting with a letter or a digit), `digits` (1-9), `yearPart` (bool — the company's year after the prefix, and a count of its own each year), `startValue` (1-999999999), `enabled` (bool), `version` (the one read; 0 for the built-in rule). All are required. For now the rule only answers the preview: a product or a warehouse is still saved with a typed code.
 

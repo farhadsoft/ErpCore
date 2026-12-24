@@ -14,6 +14,15 @@ internal static class StockLimits
     /// <summary>The <c>source_key varchar(100)</c> column.</summary>
     public const int SourceKeyLength = 100;
 
+    /// <summary>The <c>supplier_name varchar(200)</c> column, as long as a contact's name.</summary>
+    public const int SupplierNameLength = 200;
+
+    /// <summary>The <c>supplier_document_number varchar(64)</c> column.</summary>
+    public const int SupplierDocumentNumberLength = 64;
+
+    /// <summary>The <c>comment varchar(500)</c> column.</summary>
+    public const int CommentLength = 500;
+
     /// <summary>Lines per posting and per count; the same cap an invoice has.</summary>
     public const int Lines = 500;
 

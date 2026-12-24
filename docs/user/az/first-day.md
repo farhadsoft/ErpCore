@@ -68,15 +68,16 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 > **ErpCore-dan əvvəl olan mallar:** onları **ilkin qalıq** sənədi ilə, həmin anbarın ilk mədaxilindən, məxaricindən və ya inventarizasiyasından **əvvəl** daxil edin. [İlkin qalıqlar](opening-stock.md) səhifəsinə baxın. Bu addım mədaxili yalnız ekranları göstərmək üçün işlədir.
 
-1. **Anbar > Mədaxil** açın və **Yarat** basın. Boş mədaxil açılır.
-2. **Anbar** seçin: adının bir hissəsini yazın və siyahıda üstünə klikləyin.
-3. Sətirdə **Məhsul** seçin. **Miqdar** (100) və **Vahidin maya dəyəri (ƏDV-siz)** (3) daxil edin.
+1. Mədaxil malın kimdən gəldiyini soruşur, ona görə əvvəlcə təchizatçı yaradın. **Alış > Təchizatçılar** açın, **Yarat** basın, **Ad** (`Çay Ticarət MMC`) daxil edin, **Ölkə** seçin və **Yadda saxla** basın.
+2. **Anbar > Mədaxil** açın və **Yarat** basın. Boş mədaxil açılır.
+3. **Anbar** seçin: adının bir hissəsini yazın və siyahıda üstünə klikləyin. **Təchizatçı** da eyni qayda ilə seçilir.
+4. Sətirdə **Məhsul** seçin. **Miqdar** (100) və **Vahidin maya dəyəri (ƏDV-siz)** (3) daxil edin.
 
-4. **Təsdiqlə** basın. "Sənəd təsdiqlənsin?" sualına **Bəli** deyin.
+5. **Təsdiqlə** basın. "Sənəd təsdiqlənsin?" sualına **Bəli** deyin.
 
    ![Təsdiq](../img/first-day/09-post-confirm.png)
 
-   Təsdiqləndikdən sonra forma belə görünür:
+   Təsdiqləndikdən sonra forma belə görünür (şəkil **Təchizatçı** xanası əlavə olunmazdan əvvəl çəkilib):
 
    ![Mədaxil](../img/first-day/08-receipt.png)
 

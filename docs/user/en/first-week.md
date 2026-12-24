@@ -32,7 +32,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 4](../img/first-week/0208-07-qiymet.png)
 
-5. **Purchases > Suppliers**: Nümunə Təchizatçı MMC. **Country** is required.
+5. **Purchases > Suppliers**: Nümunə Təchizatçı MMC. **Country** is required. If you also buy at the market, create one more supplier named "Bazar" and choose it on those receipts.
 
    ![step 5](../img/first-week/0208-08-techizatci.png)
 
@@ -40,13 +40,13 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 6](../img/first-week/0208-09-alici.png)
 
-7. **Settings > Users and roles**: invite the seller with the **Sales** role. The seller must accept the invitation. The seller's **Sales** role cannot record a payment receipt or a return; the Administrator does those.
+7. **Settings > Users and roles**: invite the seller with the **Sales** role. The seller must accept the invitation. The seller's **Sales** role can record a payment receipt and create a return. Lowering a price with no goods back, and reversing a payment, are for the Administrator or Accountant.
 
    ![step 7](../img/first-week/0208-10-devet.png)
 
 ### The receipt
 
-1. **Warehouse > Goods receipt > Create**. **Warehouse**: Mağaza 1. Lines (quantity × cost): Tea 20 × 6, Coffee 10 × 9, Sugar 20 × 5. Pick each product from the list.
+1. **Warehouse > Goods receipt > Create**. **Warehouse**: Mağaza 1. **Supplier**: Nümunə Təchizatçı MMC. Lines (quantity × cost): Tea 20 × 6, Coffee 10 × 9, Sugar 20 × 5. Pick each product from the list.
 
    ![step 1](../img/first-week/0208-11-medaxil.png)
 
@@ -70,7 +70,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 1](../img/first-week/0209-01-satis.png)
 
-2. **Post**, **Yes**. Then **Create based on > Payment receipt**. **Method**: choose **Cash** (**Bank** is preset). **Amount** 70. **Save**.
+2. **Post**, **Yes**. Then **Create based on > Payment receipt**. **Method**: **Cash** is preset. With more than one active warehouse the window also asks for the **Till**: keep the shop's own. **Amount** 70. **Save**.
 
    ![step 2](../img/first-week/0209-02-odenis.png)
 

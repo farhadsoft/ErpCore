@@ -24,6 +24,7 @@ export type View =
   | 'units'
   | 'vatRates'
   | 'priceLists'
+  | 'priceSetting'
   | 'studio'
   | 'audit'
   | 'employees'
@@ -35,7 +36,7 @@ export type View =
 export type ReportTab = 'sales' | 'stock' | 'receivables'
 
 /** The tabs of the Settings page (`SettingsPage` `initialTab`). */
-export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse' | 'session'
+export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse' | 'prices' | 'session'
 
 /** Where a live item leads. An item without a destination is a screen still being built: it is not shown. */
 export type Destination = {
@@ -141,6 +142,8 @@ export const SECTIONS: readonly Section[] = [
           item('sales.customers', 'nav.item.customers', customers, 'parties.read'),
           item('sales.products', 'nav.item.products', products, 'catalog.read'),
           item('sales.prices', 'nav.item.priceLists', { view: 'priceLists' }, 'catalog.read'),
+          // Drafting needs a catalog write, so a seller, who only reads prices, is not shown it (GH #775).
+          item('sales.priceSetting', 'nav.item.priceSetting', { view: 'priceSetting' }, 'catalog.write'),
         ],
       },
       {

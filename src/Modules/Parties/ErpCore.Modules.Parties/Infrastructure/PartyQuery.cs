@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ErpCore.Modules.Parties.Infrastructure;
 
-/// <summary>The <c>IPartyQuery</c> the sales module asks before it puts a buyer on a document, and the reports ask for their labels.</summary>
+/// <summary>The <c>IPartyQuery</c> the sales module asks before it puts a buyer on a document, inventory before it puts a supplier on a receipt, and the reports ask for their labels.</summary>
 internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery
 {
     public async Task<PartyInfo?> GetAsync(Guid id, CancellationToken cancellationToken)
@@ -31,6 +31,7 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery
             party.Country,
             party.Email,
             party.IsCustomer,
+            party.IsSupplier,
             party.IsActive,
             address is null
                 ? null

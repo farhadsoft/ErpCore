@@ -49,11 +49,23 @@ internal static class InventoryWire
                 unitCost = cost;
             }
 
-            lines.Add(new StockPostingLine(line.ProductId, quantity, unitCost));
+            lines.Add(new StockPostingLine(line.ProductId, quantity, unitCost, line.StateId));
         }
 
-        return Result.Success(new StockPosting(kind, body.WarehouseId, body.TargetWarehouseId, lines, body.SourceKey, body.DocumentDate));
+        return Result.Success(new StockPosting(
+            kind,
+            body.WarehouseId,
+            body.TargetWarehouseId,
+            lines,
+            body.SourceKey,
+            body.DocumentDate,
+            body.SupplierId,
+            Text(body.SupplierDocumentNumber),
+            Text(body.Comment)));
     }
+
+    /// <summary>A typed text without the spaces around it; an empty one is none.</summary>
+    private static string? Text(string? typed) => string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
 
     public static Result<CountInput> ToCount(CountBody body)
     {
@@ -137,12 +149,14 @@ internal static class InventoryWire
             document.Header.EmployeeId,
             document.Header.EmployeeName,
             document.Header.CancelledEmployeeId,
-            document.Header.CancelledEmployeeName);
+            document.Header.CancelledEmployeeName,
+            document.Header.SupplierName,
+            document.Header.SupplierDocumentNumber);
 
     private static DocumentLineResponse DocumentLine(StockDocumentLineView line, bool seesCost)
     {
         var (unitCost, totalCost) = Cost(line.UnitCost, line.TotalCost, seesCost);
-        return new(line.LineNo, line.ProductId, DecimalText.Format(line.Quantity), unitCost, totalCost);
+        return new(line.LineNo, line.ProductId, DecimalText.Format(line.Quantity), unitCost, totalCost, line.StateId);
     }
 
     /// <summary>The one place that writes the cost of a movement or a document line.</summary>
@@ -166,7 +180,8 @@ internal static class InventoryWire
             totalCost,
             movement.OccurredAt,
             movement.DocumentDate,
-            warehouseName);
+            warehouseName,
+            movement.StateId);
     }
 
     public static BalanceResponse Balance(StockBalanceDto balance, bool seesCost) =>
@@ -215,12 +230,15 @@ internal sealed record StockPostingBody(
     IReadOnlyList<PostingLineBody>? Lines,
     string? SourceKey,
     Guid? EmployeeId = null,
-    DateOnly? DocumentDate = null);
+    DateOnly? DocumentDate = null,
+    Guid? SupplierId = null,
+    string? SupplierDocumentNumber = null,
+    string? Comment = null);
 
 /// <summary>The optional body of a count posting: the employee who counted; without one, the signed-in user's own.</summary>
 internal sealed record CountPostBody(Guid? EmployeeId);
 
-internal sealed record PostingLineBody(Guid ProductId, string? Quantity, string? UnitCost);
+internal sealed record PostingLineBody(Guid ProductId, string? Quantity, string? UnitCost, Guid? StateId = null);
 
 /// <summary>The body of opening stock. Only this body has a date: a receipt, issue or transfer is dated when it is posted.</summary>
 internal sealed record OpeningStockBody(Guid WarehouseId, DateOnly? AsOf, IReadOnlyList<PostingLineBody>? Lines, string? SourceKey, Guid? EmployeeId = null);
@@ -255,7 +273,8 @@ internal sealed record MovementResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost,
     DateTimeOffset OccurredAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DocumentDate,
-    string? WarehouseName = null);
+    string? WarehouseName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StateId = null);
 
 /// <summary>A stock document in the journal; <c>number</c> is null on a document older than the numbering.</summary>
 internal sealed record DocumentRowResponse(
@@ -275,6 +294,10 @@ internal sealed record DocumentRowResponse(
     Guid? EmployeeId = null,
     string? EmployeeName = null);
 
+/// <summary>
+/// One stock document. A receipt names its supplier to everyone who may read it (decision 51), by name only: the id would lead to the
+/// contact, which has a right of its own.
+/// </summary>
 internal sealed record DocumentResponse(
     Guid Id,
     string Kind,
@@ -292,14 +315,17 @@ internal sealed record DocumentResponse(
     Guid? EmployeeId = null,
     string? EmployeeName = null,
     Guid? CancelledEmployeeId = null,
-    string? CancelledEmployeeName = null);
+    string? CancelledEmployeeName = null,
+    string? SupplierName = null,
+    string? SupplierDocumentNumber = null);
 
 internal sealed record DocumentLineResponse(
     int LineNo,
     Guid ProductId,
     string Quantity,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCost,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StateId = null);
 
 /// <summary>A money value on the wire: the amount as a decimal string, then its currency code.</summary>
 internal sealed record MoneyResponse(string Amount, string Currency);

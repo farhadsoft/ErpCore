@@ -643,7 +643,7 @@ public sealed class ReportServiceTests
         new(From, To, SalesGrouping.Customer, null, null, limit, null);
 
     private static PostedLineInfo Line(Guid invoice, Guid customer, decimal net) =>
-        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN", "C62");
+        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN", "C62", Main, new DateOnly(2026, 1, 15), null);
 
     private static PostedLineInfo PriceChange(decimal net) =>
         Line(Guid.NewGuid(), Customer, net) with { Kind = SalesDocumentKinds.CreditNote, ProductId = Widget, Quantity = 0m };
@@ -669,7 +669,8 @@ public sealed class ReportServiceTests
                     line.Gross)),
             ]);
 
-        public Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<PostedLineInfo>> PostedLinesAsync(
+            DateOnly? from, DateOnly? until, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
             Task.FromResult(lines);
 
         public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
@@ -719,6 +720,9 @@ public sealed class ReportServiceTests
                 Money.Zero(new Currency("PLN")),
                 [],
                 counts));
+
+        public Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<StockPartsCheck?>(null);
     }
 
     private sealed class FixedClock : IClock
@@ -776,6 +780,11 @@ public sealed class ReportServiceTests
 
         public Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Gold && goldUnit is not null ? goldUnit : "C62"));
+
+        public Task<IReadOnlyDictionary<Guid, ProductLabel>> GetLabelsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Guid?> FindByBarcodeAsync(string code, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ProductSearchHit>>([]);

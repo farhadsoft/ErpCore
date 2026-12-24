@@ -87,6 +87,26 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))]);
     }
 
+    public async Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken)
+    {
+        var switchedOn = await db.Settings.AnyAsync(settings => settings.UseStates, cancellationToken);
+        if (!switchedOn && !await db.BalanceParts.AnyAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        var mismatched = await db.BalanceParts
+            .GroupBy(part => new { part.WarehouseId, part.ProductId })
+            .Select(group => new { group.Key.WarehouseId, group.Key.ProductId, Quantity = group.Sum(part => part.Quantity) })
+            .Join(
+                db.Balances,
+                parts => new { parts.WarehouseId, parts.ProductId },
+                balance => new { balance.WarehouseId, balance.ProductId },
+                (parts, balance) => new { Parts = parts.Quantity, Balance = balance.Quantity })
+            .CountAsync(row => row.Parts != row.Balance, cancellationToken);
+        return new StockPartsCheck(mismatched);
+    }
+
     private async Task<Currency> BaseCurrencyAsync(CancellationToken cancellationToken) =>
         (await profiles.GetCurrentAsync(cancellationToken)
             ?? throw new InvalidOperationException("A stock balance is read inside a company.")).BaseCurrency;

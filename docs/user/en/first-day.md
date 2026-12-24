@@ -1,6 +1,6 @@
 # First day with ErpCore
 
-One page for a new shop owner: from sign-up to the first posted invoice, the payment and the debt. Every step was tried in a browser on a demo installation built from the current code on 22 December 2026. The screenshots show the Azerbaijani interface. The shop and the people are invented.
+One page for a new shop owner: from sign-up to the first posted invoice, the payment and the debt. Every step was tried in a browser on a demo installation built from the current code on 22 December 2026. The shop and the people are invented.
 
 **Who can do it:** the person who creates the company. That person gets the **Admin** role.
 
@@ -15,11 +15,11 @@ One page for a new shop owner: from sign-up to the first posted invoice, the pay
 
 3. Press **Create account**.
 
-   ![Sign-up form](../img/first-day/01-signup.png)
+   ![Sign-up form](../img/en/first-day/01-signup.png)
 
 4. You see "Check your email". The link in the email works for 24 hours.
 
-   ![Check your email](../img/first-day/02-check-email.png)
+   ![Check your email](../img/en/first-day/02-check-email.png)
 
 5. Open the link, then press **Sign in**.
 
@@ -33,31 +33,31 @@ If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-
 2. Fill in **Name**, **Tax ID**, **Phone**, **Address** and **City**. Fill in both **Address** and **City**.
 3. Press **Save**. These are the seller details printed on documents.
 
-   ![Company data](../img/first-day/03-company.png)
+   ![Company data](../img/en/first-day/03-company.png)
 
 ## 3. VAT rate
 
 1. On the same screen open the **Tax** tab.
-2. All rates are ticked as **Offered**. A new company has no default. Choose **VAT 18%** as **Default** (or the rate you use).
+2. All rates are ticked as **Offered**. A new company has no default. Choose **ƏDV 18%** (VAT 18%) as **Default** (or the rate you use). The rate names are Azerbaijani data, also in the English interface.
 3. Press **Save**.
 
-   ![VAT rates](../img/first-day/04-vat.png)
+   ![VAT rates](../img/en/first-day/04-vat.png)
 
 ## 4. Warehouse
 
 1. Open **Warehouse > Warehouses** and create a new one with the **Insert** key.
-2. Enter **Code** (`MAG`) and **Name**.
+2. Enter **Code** (`MAG`) and **Name** (`Shop warehouse` in the picture).
 3. Press **Save**.
 
-   ![Warehouse](../img/first-day/05-warehouse.png)
+   ![Warehouse](../img/en/first-day/05-warehouse.png)
 
 ## 5. First product and its price
 
 1. Open **Warehouse > Products** and press **Create** (**Insert** key).
-2. Enter **Name** and **Code**. Choose **Kind** (Goods), **Unit** and **VAT rate**.
+2. Enter **Name** (`Green tea 100 g`) and **Code** (`TEA-001`). Choose **Kind** (Goods), **Unit** (Piece) and **VAT rate** (ƏDV 18%).
 3. Press **Save**.
 
-   ![Product](../img/first-day/06-product.png)
+   ![Product](../img/en/first-day/06-product.png)
 
 4. To store the selling price, open the saved product and in the **Prices** block press **Add price**.
 5. Choose the price list **Satış**, type **5** as the price (without VAT) and press **Save**. The lists **Maya** (cost), **Satış** and **Topdan** are there from the start. Details: [set prices](set-prices.md).
@@ -68,29 +68,33 @@ The invoice in step 8 takes this price from the list **Satış** when you choose
 
 > **Goods you already had before ErpCore:** enter them with the **opening stock** document, **before** the first receipt, issue or count of that warehouse. See [opening stock](opening-stock.md). This step uses a goods receipt only to show the screens.
 
-1. Open **Warehouse > Goods receipt** and press **Create**. An empty receipt opens.
-2. Choose the **Warehouse**: type part of its name and click it in the list.
-3. On the line choose the **Product**. Enter **Quantity** (100) and **Unit cost without VAT** (3).
+1. A receipt asks who the goods came from, so create a supplier first. Open **Purchases > Suppliers**, press **Create**, enter **Name** (`Tea Trade LLC`), choose **Country** and press **Save**.
+2. Open **Warehouse > Goods receipt** and press **Create**. An empty receipt opens.
 
-4. Press **Post**. Answer **Yes** to "Post the document?".
+   The first time you open a new document, the app may ask **Your name**. Enter your first and last name and press **Save**, or press **Later**: the part of your email before `@` is then used. The pictures were taken after **Later**, so **Employee** reads `owner`.
 
-   ![Confirmation](../img/first-day/09-post-confirm.png)
+3. Choose the **Warehouse**: type part of its name and click it in the list. Choose the **Supplier** the same way.
+4. On the line choose the **Product**. Enter **Quantity** (100) and **Unit cost without VAT** (3).
 
-   After posting the form looks like this:
+5. Press **Post**. Answer **Yes** to "Post the document?".
 
-   ![Goods receipt](../img/first-day/08-receipt.png)
+   ![Confirmation](../img/en/first-day/09-post-confirm.png)
 
-The receipt has no draft. After posting it cannot be changed.
+   After posting the form looks like this (the picture is from before the **Supplier** box was added):
+
+   ![Goods receipt](../img/en/first-day/08-receipt.png)
+
+A receipt cannot be saved as a draft. After posting it cannot be changed.
 
 > **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. No screen clears it, because purchase invoices and supplier payments are not built. The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
 
 ## 7. Customer
 
 1. Open **Sales > Customers** and press **Create**.
-2. Enter **Name**. Choose **Kind** (Individual) and **Country**.
+2. Enter **Name** (`Kamran Aliyev` in the picture). Choose **Kind** (Individual) and **Country**.
 3. Press **Save**.
 
-   ![Customer](../img/first-day/10-customer.png)
+   ![Customer](../img/en/first-day/10-customer.png)
 
 ## 8. Invoice
 
@@ -99,11 +103,11 @@ The receipt has no draft. After posting it cannot be changed.
 3. On the line choose the **Product**. Enter **Quantity** (5). **Price** fills in from the list **Satış** (5, without VAT).
 4. Check the totals: 25.00 + VAT 4.50 = 29.50.
 
-   ![Draft invoice](../img/first-day/11-invoice.png)
+   ![Draft invoice](../img/en/first-day/11-invoice.png)
 
 5. Press **Post** and answer **Yes**. The invoice gets a number. Correct a mistake with a credit note.
 
-   ![Posted invoice](../img/first-day/12-posted.png)
+   ![Posted invoice](../img/en/first-day/12-posted.png)
 
 ## 9. Payment
 
@@ -111,7 +115,7 @@ The receipt has no draft. After posting it cannot be changed.
 2. Choose **Method** (**Cash**, **Card** or **Bank**) and enter the amount (20).
 3. Press **Save**.
 
-   ![Payment](../img/first-day/13-payment.png)
+   ![Payment](../img/en/first-day/13-payment.png)
 
 > **Check the amount first:** a saved payment cannot be edited. Admin and Accountant can take a wrong one back with **Reverse** ([Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake)). Do not correct it with **Give money back**: that records money really given to the buyer.
 
@@ -120,7 +124,7 @@ The receipt has no draft. After posting it cannot be changed.
 1. Open **Reports > Receivables**.
 2. The customer owes 9.50 AZN.
 
-   ![Receivables](../img/first-day/14-debt.png)
+   ![Receivables](../img/en/first-day/14-debt.png)
 
 > **The app does not help yet:** the customer card does not show the debt. Use this report.
 

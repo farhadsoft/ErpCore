@@ -58,14 +58,18 @@ internal sealed record StockDocumentHeader(
     Guid? EmployeeId = null,
     string? EmployeeName = null,
     Guid? CancelledEmployeeId = null,
-    string? CancelledEmployeeName = null);
+    string? CancelledEmployeeName = null,
+    string? SupplierName = null,
+    string? SupplierDocumentNumber = null);
 
 /// <summary>A journal row. <c>HasZeroCost</c> is true where posting the document warned about a zero cost.</summary>
 internal sealed record StockDocumentRow(StockDocumentHeader Header, int LineCount, bool HasZeroCost);
 
 internal sealed record StockDocumentList(IReadOnlyList<StockDocumentRow> Items, Guid? NextCursor);
 
-/// <summary><c>ReversalLines</c> are the movements that took a cancelled opening back, with their signs; empty on any other document.</summary>
+/// <summary>
+/// <c>ReversalLines</c> are the movements that took a cancelled opening back, with their signs; empty on any other document.
+/// </summary>
 internal sealed record StockDocumentDetail(
     StockDocumentHeader Header,
     IReadOnlyList<StockDocumentLineView> Lines,
@@ -75,7 +79,13 @@ internal sealed record StockDocumentDetail(
 /// One line as it was entered: the quantity and the cost of an issue or a transfer are positive, and a moved product is one line, not
 /// one per warehouse. A <c>legacy</c> document keeps the signs of its movements, because nothing says which way it went.
 /// </summary>
-internal sealed record StockDocumentLineView(int LineNo, Guid ProductId, decimal Quantity, decimal UnitCost, Money TotalCost);
+internal sealed record StockDocumentLineView(
+    int LineNo,
+    Guid ProductId,
+    decimal Quantity,
+    decimal UnitCost,
+    Money TotalCost,
+    Guid? StateId = null);
 
 /// <summary>A posted stock document. The posting's id is the document's id.</summary>
 internal sealed record StockDocumentView(
