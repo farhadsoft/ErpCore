@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\Catalog\ErpCore.Modules.Catalog.Contracts\ErpCore.Modules.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\..\Inventory\ErpCore.Modules.Inventory.Contracts\ErpCore.Modules.Inventory.Contracts.csproj" />
     <ProjectReference Include="..\..\Parties\ErpCore.Modules.Parties.Contracts\ErpCore.Modules.Parties.Contracts.csproj" />
+    <ProjectReference Include="..\..\Ledger\ErpCore.Modules.Ledger.Contracts\ErpCore.Modules.Ledger.Contracts.csproj" />
     <ProjectReference Include="..\..\Identity\ErpCore.Modules.Identity.Contracts\ErpCore.Modules.Identity.Contracts.csproj" />
   </ItemGroup>
 

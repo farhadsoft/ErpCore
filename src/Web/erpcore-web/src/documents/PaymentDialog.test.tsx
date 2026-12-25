@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
 import { ActionKeys } from '../sales/actionKeys'
 import { PaymentDialog } from './PaymentDialog'
 import { json, stubApi, wrap } from './testing'
@@ -24,15 +25,18 @@ async function open({
   pay = () => json(201, { id: 'pay-1' }),
   warehouseId = 'w-1',
   outstanding = '23.60',
+  receivable,
 }: {
   warehouses?: () => Response
   pay?: () => Response
   warehouseId?: string | null
   outstanding?: string
+  receivable?: () => Response
 } = {}) {
   const api = stubApi({
-    'GET /api/payments/receivables/i-1': () =>
-      json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '0.00', outstanding, currency: 'AZN' }),
+    'GET /api/payments/receivables/i-1':
+      receivable ??
+      (() => json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '0.00', outstanding, currency: 'AZN' })),
     [`GET ${WAREHOUSES}`]: warehouses,
     [`POST ${PAYMENTS}`]: pay,
   })
@@ -163,6 +167,55 @@ describe('the till', () => {
     save(dialog)
     await within(dialog).findByText('Ödəniş qeydə alınmadı: Bu kassadan burada istifadə etmək olmaz. Başqasını seçin.')
     expect(till(dialog)).toBeNull()
+  })
+})
+
+describe('a lost answer', () => {
+  const owed = (paid: string, outstanding: string) => () =>
+    json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid, outstanding, currency: 'AZN' })
+
+  it.each([
+    ['the network broke', () => { throw new TypeError('Failed to fetch') }],
+    ['the server failed', () => json(500, { title: 'Boom' })],
+  ])('says it is not known whether it was recorded when %s, reads the figures again and keeps the key', async (_name, lose) => {
+    let figures = owed('0.00', '23.60')
+    let answer: () => Response = () => {
+      figures = owed('23.60', '0.00')
+      return lose()
+    }
+    const { api, dialog, paid } = await open({ receivable: () => figures(), pay: () => answer() })
+    save(dialog)
+    await within(dialog).findByText(az['lost.checkFigures'])
+    const said = within(dialog).getByRole('alert').textContent
+    expect(said).toContain(az['lost.unknown'])
+    expect(said).not.toContain('qeydə alınmadı')
+    expect(dialog.querySelector('.dialog-summary-total')?.textContent).toContain('0,00')
+    expect(dialog.querySelector('.dialog-summary-total')?.textContent).not.toContain('23,60')
+    expect(amount(dialog).value).toBe('23,60')
+
+    answer = () => json(201, { id: 'pay-1' })
+    save(dialog)
+    await waitFor(() => expect(paid).toHaveBeenCalled())
+    const [first, second] = api.sent('POST', PAYMENTS)
+    expect(second.key).toBe(first.key)
+  })
+
+  it('shows no old figures when they cannot be read again', async () => {
+    let offline = false
+    const { dialog } = await open({
+      receivable: () => {
+        if (offline) throw new TypeError('Failed to fetch')
+        return owed('0.00', '23.60')()
+      },
+      pay: () => {
+        offline = true
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    save(dialog)
+    await within(dialog).findByText(az['lost.checkList'])
+    await waitFor(() => expect(dialog.querySelector('.dialog-summary')).toBeNull())
+    expect(within(dialog).getByRole('alert').textContent).toContain(az['lost.unknown'])
   })
 })
 

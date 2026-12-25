@@ -123,6 +123,36 @@
   gap: var(--space-2);
 }
 
+/* The selling limit of a member (ERPCO-687): the two choices are those of the warehouses dialog. */
+.member-limit-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--space-3);
+}
+
+@media (max-width: 600px) {
+  .member-limit-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.member-scope .member-limit-fields label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+
+.member-limit-fields small {
+  font-size: var(--text-13);
+}
+
+.member-limit-rules {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  font-size: var(--text-13);
+}
+
 .member-state[data-status='active'] {
   color: var(--green);
 }

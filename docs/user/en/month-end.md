@@ -14,11 +14,11 @@ In the examples the month is December: first day 1 December, last day 31 Decembe
 
 The **Accountant** role cannot post stock documents or counts. Ask a person who can (for example the **Admin**) to do steps 1 and 2.
 
-1. Count stock and post the counts.
-2. Post every goods receipt, goods issue and transfer of the month. A goods issue and a transfer take the date of the day you post them. For a goods receipt you can choose an earlier day, so that a late entry still falls in the month ([limits](stock-documents.md#date-of-a-goods-receipt)).
+1. Before you count, post every goods receipt, goods issue and transfer of goods that have already moved. A receipt posted after the count for goods already counted adds them twice. On the count day the program accepts it; from the next day it refuses a date on or before the count day, but not a later one. A goods issue and a transfer take the date of the day you post them. For a goods receipt you can choose an earlier day, so that a late entry still falls in the month ([limits](stock-documents.md#date-of-a-goods-receipt)). Post the sales invoices and returns of goods that have already left or come back, too: stock does not change until they are posted. The count form names the unposted ones ([stocktaking](stocktaking.md#invoices-and-returns-that-are-not-posted-yet)).
+2. Then count stock and post the counts on the last day of the month: a count takes the day you post it, so one posted the next morning belongs to the new month, in stock and in the journal. Post what moves after the count on the same day.
 3. Open **Sales > Sales documents** and filter by status **Draft**. Post the invoices and credit notes that belong to the month. **Post each one on the day it is dated, if you can** ([why](#where-a-difference-comes-from)).
 4. Record the payments that came in. Give each its real payment date.
-5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. Fix the cause and choose **Retry all**; if you do not see the button, ask your administrator. An empty list does not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
+5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. Fix the cause and choose **Retry all**; if you do not see the button, ask your administrator. The second list, **Documents without a journal entry**, should be empty too; if it is not, tell your administrator. Empty lists do not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
 
 ## 2. Is the journal balanced?
 
@@ -37,13 +37,15 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 | 2 | **Reports > Receivables**, **As of** = last day, no customer: **Total** row, **Total** column | Account 211 | Period with no start, end = last day |
 | 3 | **Reports > Sales analysis**, **From** and **To** = the month, no customer or product: **Total**, **Net** | Account 601, credit minus debit (the screen shows it with a minus) | The month only |
 | 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
-| 5 | **Sales > Payment receipts**, period = the month: the **Cash** payments added up, without **Money returned** | Account 221, **Debit** | The month only |
-| 6 | The same list: the **Bank** and **Card** payments added up, without **Money returned** | Account 223, **Debit** | The month only |
+| 5 | **Sales > Payment receipts**, period = the month: all **Cash** rows added up with their signs, minus the month's cash expenses | Account 221, debit minus credit | The month only |
+| 6 | The same list: all **Bank** and **Card** rows added up with their signs, minus the month's bank expenses | Account 223, debit minus credit | The month only |
 
 Notes:
 
 - Checks 1 and 2 read **Closing balance**. Checks 3 to 6 read **Turnover**.
-- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add only the rows with `payment` in the **Kind** column: a `refund` row is money given back, its amount is negative, and it stands in **Credit**, not in **Debit**. In the file the method reads `cash`, `card` or `bank`.
+- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method, `payment` and `refund`, with the sign it has in the file. In the file the method reads `cash`, `card` or `bank`.
+- An undo is a row of its own with the opposite sign, and it stands on the other side of the account. So compare debit **minus** credit: **Debit** alone does not agree after any undo.
+- The month's expenses are the total in **Cash and bank > Expenses**, period = the month, **Paid from** = **Till (cash)** for check 5 and **Bank** for check 6. An expense not in the journal yet, or whose posting failed, is in that total but not in the account: the line under the totals says how much.
 - Account 531 grows with every goods receipt. Nothing clears it, because purchase invoices and supplier payments are not built. No report shows the same figure.
 - Account 701 is the cost of what was sold or issued. No report shows the same figure.
 - To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
@@ -67,7 +69,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 |---|---|---|
 | **Stock counts posted before counts were written to the journal.** | Stock and account 205 | Explain it (below). There is no screen to enter the entry. |
 | **An invoice or credit note dated before the day it was posted**, across the month end. The journal takes the document's date. Stock moves on the day of posting. Example: dated 31 December, posted 2 January. | Stock and account 205, as of 31 December | Note the document and the cost of its goods (**Account card**, account 205). The difference disappears in reports as of the posting day or later. |
-| **A payment dated before its invoice's date**, across the month end. Example: invoice dated 2 January, payment dated 31 December. | Receivables: the report's total is higher than account 211 by that payment, as of 31 December. **No message shows.** | Note the payment. |
+| **A payment or a credit note dated before its invoice's date**, across the month end. Example: invoice dated 2 January, payment dated 31 December. A credit note can no longer be dated before its invoice; one posted earlier stays. | Receivables: the report's total is higher than account 211 by that amount, as of 31 December. The report shows **Sub-ledger and ledger differ by X**. | Note the payment or the credit note. |
 | **A posting that failed or is still running** | Any check | See the message table above. |
 | **An entry reversed by hand** (API only). Only the journal changes. | Any check | Ask who reversed it. **Account card** shows the line. |
 
@@ -85,7 +87,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 
 - Opening balances of accounts and manual journal entries.
 - A VAT report or return.
-- Purchases, supplier payments, cash and bank documents.
+- Purchases, supplier payments, cash orders and bank statements. Expenses have a screen: [expenses](expenses.md).
 - Editing a recorded payment. A wrong one is taken back with **Reverse** (Admin and Accountant): [Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake).
 - A download of the trial balance or the account card. Use **Print**.
 

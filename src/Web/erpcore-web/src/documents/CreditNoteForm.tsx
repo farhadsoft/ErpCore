@@ -15,7 +15,7 @@ import { useUnsavedChanges } from '../unsaved'
 import { DecimalInput } from './DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
 import { showTyped } from './draft'
-import { useCompanyToday } from '../today'
+import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
@@ -52,7 +52,7 @@ export function CreditNoteForm({
 
   const [kind, setKind] = useState<CreditKind>('return')
   const [issueDate, setIssueDate] = useState('')
-  useCompanyToday((today) => setIssueDate((typed) => typed || today))
+  const ownDay = useOwnDayOnly(useCompanyToday((today) => setIssueDate((typed) => typed || today)))
   // Typed per kind and line, so a quantity never turns into a price when the kind is switched.
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [leaving, setLeaving] = useState(false)
@@ -147,7 +147,7 @@ export function CreditNoteForm({
         <div className="document-fields">
           <label>
             {intl.formatMessage(message('form.field.issueDate'))}
-            <input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
+            <input type="date" min={invoice.issueDate} {...ownDay} value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
           </label>
           <EmployeeSelect choice={employee} warehouseId={invoice.warehouseId} />
         </div>

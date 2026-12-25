@@ -30,6 +30,8 @@ export interface OrderInvoice {
 
 export interface OrderDetail {
   id: string
+  /** Given at the order's first save; it never changes. */
+  number?: string | null
   customerId: string
   customerName: string | null
   orderDate: string

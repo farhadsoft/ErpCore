@@ -170,10 +170,28 @@ internal sealed partial class LedgerPostingService(
             message.ReversalDate,
             cancellationToken);
 
+    Task<Result> ILedgerPosting.PostAsync(CustomerOpeningDebtRecorded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.OpeningReceivable, message.DebtId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(CustomerOpeningDebtReversed message, CancellationToken cancellationToken) =>
+        PostOpeningDebtReversalAsync(message, cancellationToken);
+
+    /// <summary>A debt taken back: its own entry, mirrored.</summary>
+    public Task<Result> PostOpeningDebtReversalAsync(CustomerOpeningDebtReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.OpeningReceivable,
+            message.OriginalDebtId,
+            PostingRules.OpeningReceivableReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
     /// <summary>The roles a chart imported before they existed is given, inside the transaction of the entry that needs them.</summary>
     private static IReadOnlyList<string> RequiredRoles(object? message) => message switch
     {
         StockMoved moved when PostingRules.IsOpening(moved.Kind) => [ChartProvisioner.OpeningBalanceRole],
+        CustomerOpeningDebtRecorded => [ChartProvisioner.OpeningBalanceRole],
         ExpenseRecorded expense => [PostingRules.ExpenseRole(expense.Category)],
         AdvanceReceived or AdvanceRefunded or AdvanceApplied => [PostingRules.CustomerAdvances],
         _ => [],

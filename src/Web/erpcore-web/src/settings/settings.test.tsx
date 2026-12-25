@@ -322,6 +322,43 @@ describe('Company tab', () => {
     expect(server.closedUntil).toBe('2026-11-30')
   })
 
+  it('asks before the closing date moves back, which opens days again, and not when it moves forward', async () => {
+    server.closedUntil = '2026-11-30'
+    await openSettings('Company')
+    const day = await closingBox()
+
+    change(day, '2026-10-31')
+    click('Save closing date')
+    expect(await screen.findByText(/Move the closing date back to 2026-10-31\?/)).toBeTruthy()
+    click('No')
+    expect(server.calls).toEqual([])
+    expect(day.value).toBe('2026-10-31')
+
+    click('Save closing date')
+    await screen.findByText(/Move the closing date back to/)
+    click('Yes')
+    await waitFor(() => expect(server.closedUntil).toBe('2026-10-31'))
+
+    change(day, '2026-12-01')
+    click('Save closing date')
+    await waitFor(() => expect(server.closedUntil).toBe('2026-12-01'))
+    expect(screen.queryByText(/Move the closing date back to/)).toBeNull()
+  })
+
+  it('asks by the closing date that is stored now, not by the one read when the page opened', async () => {
+    server.closedUntil = '2026-11-30'
+    await openSettings('Company')
+    const day = await closingBox()
+    server.closedUntil = '2026-12-15' // somebody else saved a later date meanwhile
+    change(day, '2026-12-05')
+    click('Save closing date')
+
+    expect(await screen.findByText(/Move the closing date back to 2026-12-05\?/)).toBeTruthy()
+    click('No')
+    expect(server.calls).toEqual([])
+    expect(server.closedUntil).toBe('2026-12-15')
+  })
+
   it('warns about an unresolved posting failure before closing, and not without one (GH #786)', async () => {
     await openSettings('Company')
     await closingBox()

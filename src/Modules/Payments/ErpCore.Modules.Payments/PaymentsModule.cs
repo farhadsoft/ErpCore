@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Payments.Endpoints;
@@ -28,6 +29,7 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<ExpenseArticleService>();
         services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
         services.AddScoped<IReceivableQuery, ReceivableQuery>();
+        services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles();

@@ -28,6 +28,21 @@ Anbarların siyahısını aparmaq, məhsulu mədaxil, məxaric və yerdəyişmə
 4. Qaralamanı saxlamaq üçün **Yadda saxla** basın. Əlaqə kəsildiyi üçün saxlama alınmasa, təkrar cəhddən əvvəl siyahıya baxın: qaralama artıq yarana bilər. Heç nə dəyişmədən **Yadda saxla** yenidən basılanda ikinci qaralama yaranmır.
 5. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir). Sualda sətirlər və onların sayı göstərilir.
 
+### Hələ təsdiqlənməmiş satış və qaytarma sənədləri
+
+Sayımda anbar və məhsul olan kimi proqram həmin anbarın sayılan məhsulu saxlayan təsdiqlənməmiş satış və qaytarma qaimələrini axtarır və sətirlərin yuxarısında göstərir: növ, tarix, müştəri və hər sayılan məhsulun miqdarı. Məhsullar dəyişəndə, sayıma qayıdanda və təsdiqləmə sualından əvvəl yenidən yoxlayır. Qiymət və məbləğ göstərilmir.
+
+Uzun siyahı yığılır (5 qaimə, telefonda 3); **Daha … qaimə göstər** qalanını açır. Ən yeni 20 qaimə sadalanır, daha köhnələrin yalnız sayı yazılır. **Aç** sənədi ayrıca pəncərədə açır, sayım olduğu kimi qalır. Satışları görmək hüququ olmayan üzvdə (məsələn, Anbar rolu) **Aç** yoxdur: satıcıya və ya administratora müraciət edin.
+
+Təsdiqləmə sualı yalnız qaimələrin sayını yazır. Bu xəbərdarlıqdır: inventarizasiyanı yenə təsdiqləmək olar. Amma sənədi təsdiqlənməmiş, malı isə artıq verilmiş və ya qaytarılmış olanda mal əskik və ya artıq sayılır, sənəd sonradan təsdiqlənəndə isə ikinci dəfə hesaba alınır. Ona görə:
+
+- belə sənədi inventarizasiyanı təsdiqləməzdən əvvəl təsdiqlətdirin. Sayım bundan əvvəl saxlanmışdısa, inventarizasiya rədd edilir: işarələnmiş sətirlərdə **Yenidən sayıldı** basın ([aşağıda](#saydıqdan-sonra-qalıq-dəyişibsə));
+- baş tutmayacaq sənəd silinməyə işarələnir və bundan sonra göstərilmir;
+- mal hələ verilməyibsə və ya gətirilməyibsə, sayımı təsdiqləyə bilərsiniz;
+- yalnız qiyməti düzəldən kredit qaiməsi mal hərəkəti deyil və göstərilmir.
+
+Proqram yoxlayana qədər **Bəli** gözləyir. Yoxlaya bilməsə, bunu yazır, sətirlərin yuxarısındakı **Yenidən yoxla** bir də cəhd edir. Yoxlamadan da təsdiqləmək olar.
+
 ### Saydıqdan sonra qalıq dəyişibsə
 
 Proqram hər məhsulun uçot üzrə qalığını məhsul qaralamada ilk dəfə saxlananda yadda saxlayır. Sətrin miqdarını sonradan düzəltmək bunu dəyişmir. Sayımdan sonra qalıq dəyişibsə (satış, mədaxil, yerdəyişmə), təsdiqləmə rədd edilir, heç nə yazılmır və sətirlər işarələnir. Məhsulu yenidən sayın, miqdarı yazın və həmin sətirdə **Yenidən sayıldı** basın. Bu yeniləmədən əvvəl saxlanmış qaralamalarda qalıq yoxdur, ona görə onlar da yenidən sayılmalıdır.

@@ -302,7 +302,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
               onOpenOrder?.(row.orderId!)
             }}
           >
-            {intl.formatMessage(message('journal.column.order'))}
+            {row.orderNumber ?? intl.formatMessage(message('journal.column.order'))}
           </button>
         ) : (
           missing

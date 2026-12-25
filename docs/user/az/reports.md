@@ -113,7 +113,7 @@ Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.
 
 Bunlar ayrıca iki ekrandır. **Satış** tabının məhsul üzrə qruplaşdırılması deyil.
 
-- **Məhsul üzrə satış** üçün `reporting.sales` lazımdır (Administrator, Mühasib, Satış).
+- **Məhsul üzrə satış** üçün `reporting.sales` lazımdır (Administrator, Mühasib, Satış, Satıcı-menecer).
 - **Məhsul üzrə gəlir** üçün `reporting.sales` və `inventory.cost.read` lazımdır (Administrator, Mühasib).
 - **CSV** və **XLSX** üçün əlavə olaraq `reporting.export` lazımdır (Administrator, Mühasib).
 - Yerlərlə məhdudlaşdırılmış üzv hesabatı aça bilmir: **Bu hesabata baxmaq icazəniz yoxdur.**
@@ -161,6 +161,17 @@ Ekran bir dəfəyə 100 sətir göstərir; **Daha 100 sətir göstər** növbət
 3. Səbəb aradan qaldırılandan sonra **Hamısını təkrar et** düyməsini basın (`ledger.manage` icazəsi lazımdır). Şirkətin bütün açıq yazılışları ən köhnədən başlayaraq yenidən jurnala yazılır. Sonra ekran neçəsinin yazıldığını, neçəsinin açıq qaldığını göstərir; açıq qalanların səbəbi siyahıdadır.
 
 Minlərlə sətir olanda bu bir qədər çəkir. Yarımçıq qalsa, yazılanlar yazılmış qalır: qalanı üçün düyməni yenidən basın. Siyahıda sənədin nömrəsi yox, mənbənin daxili ID-si göstərilir.
+
+### Jurnal yazılışı olmayan sənədlər
+
+Eyni səhifədəki ikinci siyahıdır. Həmişə boş olmalıdır. Orada 15 dəqiqədən çox əvvəl qeydə alınmış, amma nə jurnalda, nə də yuxarıdakı siyahıda olan sənədlər göstərilir: onları heç nə rədd etməyib, yazılışı sadəcə gəlib çatmayıb. Administratora xəbər verin. **Hamısını təkrar et** düyməsi onlara təsir etmir.
+
+Ən çoxu 200 ən köhnə sənəd göstərilir, ümumi say cədvəlin üstündədir. Yazılışı olmamalı olan sənədlər siyahıya düşmür: anbarlararası köçürmə, maya dəyəri sıfır olan mal, sıfır məbləğli faktura.
+
+İnventarizasiyalar üçün məhdudiyyət var:
+
+- Jurnaldakı ən köhnə inventarizasiyadan əvvəlki inventarizasiya göstərilmir. İnventarizasiyalar əvvəllər jurnala yazılmırdı, ona görə köhnələri xəta deyil.
+- Jurnalında heç bir inventarizasiya olmayan şirkətə inventarizasiya barədə xəbərdarlıq edilmir. İlk inventarizasiyanın yazılışı çatmasa, bu siyahı onu göstərmir. İlk inventarizasiyadan sonra yazılışı **Hesab kartı** səhifəsində özünüz yoxlayın.
 
 ## Tez-tez rast gəlinən xətalar
 

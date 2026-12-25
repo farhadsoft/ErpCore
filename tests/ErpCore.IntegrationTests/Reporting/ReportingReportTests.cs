@@ -541,6 +541,59 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         return document.GetProperty("lines").EnumerateArray().First().GetProperty("id").GetGuid();
     }
 
+    [Fact]
+    public async Task A_payment_or_credit_note_dated_before_its_invoice_shows_on_the_receivables_banner()
+    {
+        // The banner compares the table's own total with 211. An invoice not yet issued on the chosen day is not in the table, so
+        // money or a credit note already in the ledger for it is a difference the reader has to see.
+        await using var company = await golden.OpenCompanyAsync(postgres, "reports-early");
+        var customer = await company.CreateCustomerAsync();
+        var service = await company.CreateProductAsync("S-EARLY", kind: "service", vatRate: "23");
+
+        var invoice = await company.DraftAsync(customer, await company.CreateWarehouseAsync(), service, 1m, 100.00m, issueDate: "2026-02-10");
+        await company.TrackedAsync(async () => Assert.Equal(HttpStatusCode.OK, (await company.PostAsync(invoice)).StatusCode));
+        await company.TrackedAsync(async () => Assert.Equal(
+            HttpStatusCode.Created,
+            (await company.PostJsonAsync(
+                "/api/payments/payments",
+                new { invoiceId = invoice, paymentDate = "2026-02-09", method = "bank", amount = "10.00" })).StatusCode));
+
+        var early = await ReadAsync(company.Client, "/api/reporting/receivables?asOf=2026-02-09");
+        Assert.Empty(early.GetProperty("rows").EnumerateArray());
+        var reconciliation = early.GetProperty("reconciliation");
+        Assert.False(reconciliation.GetProperty("matches").GetBoolean());
+        Assert.Equal(0m, Amount(reconciliation, "subLedger"));
+        Assert.Equal(-10.00m, Amount(reconciliation, "ledger"));
+
+        var issued = await ReadAsync(company.Client, "/api/reporting/receivables?asOf=2026-02-10");
+        Assert.True(issued.GetProperty("reconciliation").GetProperty("matches").GetBoolean());
+
+        // A note dated before its invoice can no longer be written; one posted before the rule is made by moving its dates.
+        var posted = await ReadAsync(company.Client, $"/api/sales/invoices/{invoice}");
+        var line = posted.GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
+        var created = await company.PostJsonAsync(
+            $"/api/sales/invoices/{invoice}/credit-notes",
+            new { issueDate = "2026-02-10", kind = "price", lines = new[] { new { invoiceLineId = line, newUnitPrice = "50" } } });
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        var note = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        await company.TrackedAsync(async () => Assert.Equal(HttpStatusCode.OK, (await company.PostAsync(note)).StatusCode));
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(company.Handler.OwnerConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(owner, $"SELECT set_config('app.tenant_id', '{company.Tenant.Value}', false)", Ct);
+            foreach (var (table, column, key) in new[] { ("sales.invoices", "issue_date", "id"), ("ledger.journal_entries", "date", "source_event_id") })
+            {
+                await TestDatabase.ExecuteAsync(owner, $"ALTER TABLE {table} DISABLE TRIGGER USER", Ct);
+                await TestDatabase.ExecuteAsync(owner, $"UPDATE {table} SET {column} = DATE '2026-02-09' WHERE {key} = '{note}'", Ct);
+                await TestDatabase.ExecuteAsync(owner, $"ALTER TABLE {table} ENABLE TRIGGER USER", Ct);
+            }
+        }
+
+        var noted = (await ReadAsync(company.Client, "/api/reporting/receivables?asOf=2026-02-09")).GetProperty("reconciliation");
+        Assert.False(noted.GetProperty("matches").GetBoolean());
+        Assert.Equal(0m, Amount(noted, "subLedger"));
+        Assert.Equal(-71.50m, Amount(noted, "ledger"));
+    }
+
     private async Task<JsonElement> JsonAsync(string path) => await ReadAsync(golden.Sales.Client, path);
 
     private static async Task<JsonElement> ReadAsync(HttpClient client, string path)

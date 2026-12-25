@@ -390,6 +390,15 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CharacteristicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("characteristic_id");
+
+                    b.Property<string>("CharacteristicText")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("characteristic_text");
+
                     b.Property<Guid?>("CorrectsLineId")
                         .HasColumnType("uuid")
                         .HasColumnName("corrects_line_id");
@@ -591,6 +600,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("CharacteristicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("characteristic_id");
 
                     b.Property<decimal>("DiscountPercent")
                         .HasPrecision(5, 2)

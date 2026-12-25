@@ -12,6 +12,7 @@ import { getInvoice, INVOICE_PAGE_SIZE, listInvoices, type InvoiceDetail, type I
 import { getOrder, type OrderDetail } from '../sales/orders'
 import { getReceivable, type Receivable } from '../sales/payments'
 import { DocumentDialog } from './DocumentDialog'
+import { orderTitle } from './documentName'
 
 /** The document the structure was opened from; any member of the chain leads to the same tree. */
 export type StructureStart = { kind: 'order' | 'invoice' | 'credit_note'; id: string }
@@ -200,7 +201,7 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
                 order.id,
                 current('order', order.id),
                 <>
-                  {intl.formatMessage(message('order.title'), { date: formatDate(order.orderDate, format) })}
+                  {orderTitle(intl, order, format)}
                   {order.markedForDeletion && ' '}
                   {order.markedForDeletion && <span className="muted structure-flag">{label('journal.marked')}</span>}
                 </>,

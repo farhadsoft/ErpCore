@@ -653,6 +653,104 @@
     height: 44px;
   }
 
+  .modal.selection.import.wide {
+    width: 100%;
+    max-width: none;
+  }
+
+  .modal.selection .import-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  /* Three counts side by side: mark, word and number under each other. */
+  .import-counts li {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-2) var(--space-1);
+    text-align: center;
+  }
+
+  .import-counts strong {
+    margin: 0;
+  }
+
+  /* One card for a row; the window's body scrolls, not the list. */
+  .import-rows {
+    max-height: none;
+    border: 0;
+  }
+
+  .import-rows thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .import-rows table,
+  .import-rows tbody {
+    display: block;
+  }
+
+  .import-rows tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-3);
+    margin-block-end: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--rule);
+  }
+
+  .import-rows tbody td {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+  }
+
+  .import-rows tbody td.import-outcome {
+    grid-area: 1 / 1;
+  }
+
+  .import-rows tbody td.import-number {
+    grid-area: 1 / 2;
+    color: var(--ink-3);
+  }
+
+  .import-rows tbody td.import-number::before {
+    content: attr(data-label) ' ';
+  }
+
+  .import-rows tbody td.import-name {
+    order: 1;
+    font-size: var(--text-15);
+    font-weight: 600;
+  }
+
+  .import-rows tbody td.import-key {
+    order: 2;
+    color: var(--ink-3);
+  }
+
+  .import-rows tbody td.import-reasons {
+    order: 3;
+  }
+
+  /* A missing name keeps its dash; a missing code or tax ID takes no line. */
+  .import-rows tbody td.import-key.none,
+  .import-rows tbody td:empty {
+    display: none;
+  }
+
+  .import-off {
+    flex: 1 1 100%;
+  }
+
   .selection-find {
     flex: 1 1 100%;
     order: -1;

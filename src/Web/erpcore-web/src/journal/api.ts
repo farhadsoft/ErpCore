@@ -33,6 +33,8 @@ export function withQuery(path: string, params: Record<string, string | number |
 
 export type SalesOrder = {
   id: string
+  /** Given at the order's first save. */
+  number?: string | null
   customerId: string
   orderDate: string
   status: 'draft' | 'invoiced'
@@ -145,7 +147,17 @@ export async function listMovements(
   return { rows: page.items, next: page.nextCursor }
 }
 
-export type Warehouse = { id: string; code: string; name: string; isActive: boolean }
+/** What a warehouse is to the company. It only labels: no rule reads it. */
+export const WAREHOUSE_KINDS = ['warehouse', 'shop'] as const
+
+export type WarehouseKind = (typeof WAREHOUSE_KINDS)[number]
+
+export const WAREHOUSE_KIND_LABELS = {
+  warehouse: 'warehouse.kind.warehouse',
+  shop: 'warehouse.kind.shop',
+} as const
+
+export type Warehouse = { id: string; code: string; name: string; isActive: boolean; kind?: WarehouseKind }
 
 export type Unit = { code: string }
 
@@ -167,7 +179,14 @@ export const VAT_CATEGORY_LABELS: Record<VatRate['category'], MessageKey> = {
   NotSubject: 'journal.vat.notSubject',
 }
 
-export type PriceList = { id: string; name: string; isDefault: boolean; currency: string }
+export type PriceList = {
+  id: string
+  name: string
+  isDefault: boolean
+  currency: string
+  /** Which of the standard lists it is (`cost` is never a selling list); null or absent for a list the company added. */
+  standardKind?: string | null
+}
 
 /** A catalog that the server answers whole: one page. */
 export async function listAll<Row>(url: string, signal: AbortSignal): Promise<JournalPage<Row>> {

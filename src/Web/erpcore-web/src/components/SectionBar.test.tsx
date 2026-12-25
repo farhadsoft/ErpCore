@@ -37,6 +37,7 @@ describe('SectionBar', () => {
       'Satış',
       'Alış',
       'Anbar',
+      'Pul vəsaitləri',
       'Hesabatlar',
       'Tənzimləmələr',
     ])
@@ -51,6 +52,7 @@ describe('SectionBar', () => {
       'Sales',
       'Purchases',
       'Warehouse',
+      'Cash and bank',
       'Reports',
       'Settings',
     ])
@@ -83,7 +85,7 @@ describe('SectionBar', () => {
     expect(document.activeElement).toBe(buttons[1])
     fireEvent.keyDown(buttons[1], { key: 'ArrowLeft' })
     fireEvent.keyDown(buttons[0], { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(buttons[5])
+    expect(document.activeElement).toBe(buttons[6])
   })
 
   it('opens a section with Alt+digit, but leaves a character typed with Option to the text field', () => {
@@ -96,7 +98,7 @@ describe('SectionBar', () => {
 
     expect(fireEvent.keyDown(field, { altKey: true, code: 'Digit5', key: '5' })).toBe(false)
     expect(fireEvent.keyDown(document.body, { altKey: true, code: 'Digit2', key: '™' })).toBe(false)
-    expect(onPick.mock.calls.map(([section]) => section.id)).toEqual(['settings', 'purchases'])
+    expect(onPick.mock.calls.map(([section]) => section.id)).toEqual(['reports', 'purchases'])
     field.remove()
   })
 

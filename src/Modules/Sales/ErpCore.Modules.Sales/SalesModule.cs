@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.Modules.Sales.Endpoints;
@@ -27,10 +28,13 @@ public sealed class SalesModule : IModule
         services.AddScoped<PriceFloorCheck>();
         services.AddScoped<ISalesInvoiceQuery, SalesInvoiceQuery>();
         services.AddScoped<IProductUsageQuery, SalesProductUsage>();
+        services.AddScoped<IJournalDueQuery, SalesJournalDue>();
         services.AddScoped<ReservationQuery>();
         services.AddScoped<IReservationQuery>(provider => provider.GetRequiredService<ReservationQuery>());
+        services.AddScoped<IUnpostedSalesQuery, UnpostedSalesQuery>();
         services.AddScoped<IInvoiceDocuments, InvoiceDocuments>();
         services.AddScoped<IInvoiceSender, InvoiceSender>();
+        services.AddScoped<IVatStatusService, VatStatusService>();
         services.AddScoped<IVatStatusReader, VatStatusReader>();
         services.AddScoped<IVatStatusQuery, VatStatusReader>();
         // Catalog asks this before it unposts a price document (GH #775); it takes every answerer registered.
@@ -41,5 +45,5 @@ public sealed class SalesModule : IModule
             .ValidateOnStart();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").MapSales().MapSalesExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").MapSales().MapSalesExports().MapVatStatus();
 }

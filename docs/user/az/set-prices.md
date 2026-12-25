@@ -130,6 +130,7 @@ Susmaya görə qiymət bu gündən əvvəl başlaya bilməz (gün UTC ilə hesab
 
 ### Bilmək yaxşıdır
 
+- Qiymət sənədi jurnala heç nə yazmır, ona görə **Dövr bu tarixədək bağlıdır** onu dayandırmır: keçmiş tarixlərə icazə verilibsə, sənəd bağlı ayın tarixi ilə ola bilər və həmin qiymət növü ilə müqayisədə **Məhsul üzrə gəlir** həmin tarixdən növbəti qiymətə qədərki satışlar üzrə dəyişir.
 - Maya dəyərini görmək icazəsi olmayan üzv **Maya** sütununu görmür. Saxlayanda oradakı qiymətlər qalır. Belə üzv həmin sütunu olan sənədi təsdiqləyə və ya təsdiqini ləğv edə bilməz. Belə üzvün köçürdüyü qaralamada **Maya** sütunu olmur.
 - Qaralama sizdə açıq olarkən başqası onu dəyişibsə, təsdiqlənmir. Son halını yoxlayıb yenidən təsdiqləyin.
 

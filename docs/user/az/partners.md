@@ -8,7 +8,7 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
 ## İlkin şərtlər
 
-- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib və Satış rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
+- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib, Satış və Satıcı-menecer rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
 - Şirkət seçilmiş olmalıdır (yuxarı paneldəki şirkət menyusu).
 - AZ tərəfdaşı üçün VÖEN **10 rəqəmdir**; PL üçün NIP (10 rəqəm, yoxlama rəqəmi ilə), UA üçün EDRPOU/РНОКПП, DE üçün USt-IdNr. yoxlanılır.
 
@@ -89,6 +89,23 @@ Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca server
 ## Siyahını yükləmək
 
 Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahısını cari sıralama ilə yükləyir. Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Administrator və Mühasib).
+
+## Müştəriləri fayldan yükləmək
+
+**Müştəri** siyahısının üstündəki **Fayldan yüklə** bir fayldan çoxlu müştəri yaradır. `parties.write` icazəsi lazımdır; o yoxdursa düymə görünmür. Təchizatçılar bu yolla yüklənmir.
+
+1. **Satış > Müştərilər** açın və **Fayldan yüklə** basın.
+2. **Nümunə (XLSX)** basın. Sütun adları və icazə verilən dəyərlər nümunənin içindədir; şirkətinizin əlavə etdiyi hər sahə üçün də sütun var.
+3. Doldurun: hər sətirdə bir müştəri. Əvvəldəki sıfırlar itməsin deyə **VÖEN** sütununu mətn kimi formatlayın. `.xlsx` (birinci vərəq) və ya UTF-8 `.csv` faylı qəbul olunur, ən çox 2 MB və 2 000 sətir.
+4. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
+5. Nəticəni oxuyun. Saylar və cədvəl hər sətri **Səhv**, **Yeni** və ya **Artıq var** kimi göstərir; səhv sətirlər səbəbi ilə birlikdə əvvəldə durur.
+6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur.
+7. **Yüklə (n)** basın və **Bəli** cavabı verin. Yüklənərkən pəncərəni bağlamayın. Nəticədə hər sətir **Yaradıldı**, **Keçildi** və ya **Alınmadı** kimi göstərilir.
+
+- Mövcud müştəri dəyişmir. O, ölkə və VÖEN üzrə, VÖEN yoxdursa ad və telefon üzrə tanınır.
+- Boş ölkə şirkətin ölkəsi olur. Faylda başqası yazılmayıbsa, VÖEN-i olan sətir hüquqi şəxs, olmayan isə fiziki şəxs sayılır.
+- Təchizatçıya aid VÖEN qəbul olunmur: həmin təchizatçının kartında müştəri rolunu əlavə edin (**Müştəri kimi əlavə et**).
+- Ekran yükləmənin yarıda kəsildiyini yazırsa və ya aydın cavab almırsa, **Faylı yenidən yoxla** basıb eyni faylı yükləyin: yazılan sətirlər keçiləcək, qalanları əlavə olunacaq.
 
 ## Gözlənilən nəticə
 

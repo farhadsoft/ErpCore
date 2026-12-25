@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAuth } from './auth/AuthProvider'
+import { isLimited } from './auth/session'
 import { useWindowState } from './components/windowContext'
 import { getJson } from './journal/api'
 import { periodRange, type PeriodChoice, type PeriodRange } from './journal/period'
@@ -48,6 +50,14 @@ export function useCompanyDate(onAnswer?: (today: string) => void, enabled = tru
 /** `useCompanyDate` for a screen that only needs the date. */
 export function useCompanyToday(onAnswer?: (today: string) => void, enabled = true): string {
   return useCompanyDate(onAnswer, enabled).today
+}
+
+/**
+ * A member limited to some warehouses writes on the company's today only (decisions 94 and 149): the bounds for a document's date
+ * box. Empty for the office. The server refuses another date whatever the box allows.
+ */
+export function useOwnDayOnly(today: string): { min?: string; max?: string } {
+  return isLimited(useAuth().user) && today ? { min: today, max: today } : {}
 }
 
 /** The bounds of a journal's period, its presets counted from the company's today. */

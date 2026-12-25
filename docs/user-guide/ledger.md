@@ -12,6 +12,7 @@ The append-only double-entry journal and its reports (`src/Modules/Ledger/`).
 | Journal entries of one sales document | DONE | **Actions** on a posted invoice ([sales.md](sales.md)) |
 | Account card screen (the journal, one account at a time) | DONE (not checked in a browser) | **Reports > Account card** (`ledger/AccountCard.tsx`, `ledger/accountCard.test.tsx`); `GET /api/ledger/accounts/{code}/entries`, `GET /api/ledger/entries/{id}` |
 | Posting failures screen, with **Retry all** | DONE (not checked in a browser) | **Reports > Posting failures** (`ledger/PostingFailures.tsx`, `ledger/postingFailures.test.tsx`); `GET /api/ledger/posting-failures`, `POST /api/ledger/posting-failures/retry` |
+| Documents without a journal entry on screen | DONE (not checked in a browser) | **Reports > Posting failures**, second list (`ledger/UnpostedDocuments.tsx`, `ledger/unpostedDocuments.test.tsx`); `GET /api/ledger/unposted` |
 | One list of all journal entries | NOT STARTED | No API route lists them |
 | Reversal and retrying a single posting failure on screen | NOT STARTED | API only |
 | Chart of accounts screen | DONE (list, add, rename, deactivate) | **Settings > Chart of accounts** (`src/Web/erpcore-web/src/ledger/ChartOfAccounts.tsx`, `chartOfAccounts.test.tsx`, PR #308); `GET`/`POST /api/ledger/accounts`, `PUT /api/ledger/accounts/{code}` |
@@ -63,3 +64,4 @@ A count made after the update that stays in the "not in the journal" figure, wit
 - No download button and no opening balance on the trial balance or the account card.
 - The account card shows the first 500 lines of a period; the server cuts there without saying so, so the screen warns when it gets 500.
 - A posting failure carries the source's ID, not the document number.
+- **Documents without a journal entry** shows the oldest 200 and the total. A document counts 15 minutes after it was recorded. A stock count older than the company's oldest count in the journal is left out, so a company with no count in the journal is not warned about counts.

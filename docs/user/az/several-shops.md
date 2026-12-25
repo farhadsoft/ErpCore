@@ -9,15 +9,16 @@ ErpCore-da mağaza **anbar** kimi açılır. Ayrıca "mağaza" qeydi yoxdur. Mə
 ## İlkin şərtlər
 
 - Yer yaratmaq, məhsul yerdəyişməsi etmək və saymaq üçün: **Administrator** və ya **Anbar** rolu.
-- Satmaq üçün: **Administrator**, **Mühasib** və ya **Satış** rolu.
+- Satmaq üçün: **Administrator**, **Mühasib**, **Satış** və ya **Satıcı-menecer** rolu.
 - Ən azı bir mal növlü məhsul ([məhsullar](products.md)).
 
 ## 1. Yerləri yaradın
 
 1. **Anbar > Anbarlar** bəndini açıb **Yarat** basın.
 2. **Kod** və **Ad** daxil edin, məsələn `MERKEZ` "Mərkəzi anbar", `MAG1` "Nizami küçəsindəki mağaza".
-3. **Yadda saxla** basın.
-4. Hər mağaza üçün təkrarlayın.
+3. **Növ** seçin: **Anbar** və ya **Mağaza**. O, siyahıda görünür. Bu yalnız addır: qalıq, satış və hüquqlar ondan asılı deyil.
+4. **Yadda saxla** basın.
+5. Hər mağaza üçün təkrarlayın.
 
 Bağlanan yer silinmir: **Aktiv deyil** xanasını işarələyin.
 
@@ -42,7 +43,7 @@ Yerdəyişmə dərhal baş verir. Mağazadan məhsulu qəbul etməsi barədə ay
 2. Hesabat hər anbarı onun məhsulları ilə göstərir: **Miqdar**, **Rezervdə**, **Sərbəst** və **Dəyər**.
 3. Bir yerə baxmaq üçün **Parametrlər…** basın, **Anbar** seçin və **Yarat** basın ([hesabatlar](reports.md)).
 
-**Satış** və **Anbar** rolları bu hesabatı aça bilmir. Onlarda **Anbar > Anbar qalıqları** bəndi (**Satış** altında da var) mal axtarışını açır: tapılan hər malın hər anbardakı miqdarı görünür, maya dəyəri və qiymət göstərilmir.
+**Satış**, **Satıcı-menecer** və **Anbar** rolları bu hesabatı aça bilmir. Onlarda **Anbar > Anbar qalıqları** bəndi (**Satış** altında da var) mal axtarışını açır: tapılan hər malın hər anbardakı miqdarı görünür, maya dəyəri və qiymət göstərilmir.
 
 ## 5. Mağazadan satın
 
@@ -52,7 +53,7 @@ Yerdəyişmə dərhal baş verir. Mağazadan məhsulu qəbul etməsi barədə ay
 
 Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, təsdiqləmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).
 
-Ödənişi **Administrator**, **Mühasib** və ya **Satış** rolundakı istifadəçi qeyd edir. Nağd və kart üçün pulu qəbul edən mağazanın **Kassa**sını seçin ([ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək)).
+Ödənişi **Administrator**, **Mühasib**, **Satış** və ya **Satıcı-menecer** rolundakı istifadəçi qeyd edir. Nağd və kart üçün pulu qəbul edən mağazanın **Kassa**sını seçin ([ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək)).
 
 Bir mağazanın qaimələrini görmək üçün **Satış sənədləri**ndə **Anbar** filtrindən istifadə edin.
 
@@ -81,7 +82,7 @@ Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalı�
 | Ödəniş qeyd etmək | bəli | bəli | bəli | xeyr |
 | Kredit qaiməsi (qaytarma) | bəli | bəli | bəli | xeyr |
 
-Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər (hələ ekranı yoxdur).
+Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər ([xərclər](expenses.md#mağazanın-xərcləri)).
 
 ## 8. İstifadəçini öz anbarları ilə məhdudlaşdırın
 
@@ -100,10 +101,13 @@ Server məhdudiyyəti istifadəçinin növbəti əməliyyatından tətbiq edir. 
 | Cəmi bir anbarı varsa | yeni sənəddə həmin anbar özü dolur |
 | Anbarlar arası yerdəyişmə | hər iki tərəfdən görünür; yalnız öz anbarından göndərilir, istənilən anbara |
 | Nağd və kart | yalnız öz anbarının kassasına |
+| Satış, qaytarma, ödəniş, pul qaytarılması, xərc və mal mədaxilinin tarixi | yalnız bu gün (şirkətin saat qurşağı); aşağıya baxın |
 | Məhsullar, müştərilər, qiymətlər | hamısı, əvvəlki kimi |
 | Məhsulun başqa anbarlardakı miqdarı (məhsul axtarışı) | görünür, maya dəyəri olmadan |
 | Hesabatlar, əsas göstəricilər, mühasibat, gün yekunu, audit jurnalı, istifadəçilər, AI köməkçi, ilkin qalıqlar | bağlıdır |
 | Anbar və işçi əlavə etmək və dəyişmək | bağlıdır |
+
+**Tarixlər.** Məhdudiyyətli istifadəçi yalnız bugünkü tarixlə yazır. Ekranlar başqa gün təklif etmir, server isə onu **Mağazanız yalnız bugünkü tarixlə yazır. Başqa tarix üçün ofisə müraciət edin.** bildirişi ilə rədd edir. Bu, yeni və ya dəyişdirilən qaiməyə (tərtib və satış tarixi), kredit qaiməsinə, qaralamanın təsdiqlənməsinə, ödənişə, pulun qaytarılmasına, mağaza xərcinə, geri almaya və mal mədaxilinə aiddir. Ona görə əvvəlki günün qaralamasını ofis təsdiqləyir və ya o əvvəlcə bugünkü tarixə keçirilir (kredit qaiməsinin qaralaması dəyişdirilmir: yenisini yaradın). Müştəri sifarişləri belə məhdudlaşdırılmır. Məhdudiyyəti olmayan istifadəçilər tarixi əvvəlki kimi seçir.
 
 **Heç bir** anbarı olmayan məhdudiyyətli istifadəçi satış, ödəniş və anbar sənədlərini görmür və yarada bilmir. Sənəd nömrələri şirkət üzrə bir seriyadır, ona görə məhdudiyyətli istifadəçi nömrələrdə boşluq görür.
 

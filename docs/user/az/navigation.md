@@ -16,7 +16,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 |---|---|
 | Yuxarı panel, sol | ErpCore loqosu (**Əsas**-ı açır), sonra bölmə menyusu |
 | Yuxarı panel, sağ | **Hər yerdə axtar (Ctrl+F)** sahəsi, **AI köməkçi** (yalnız `metadata.definitions.manage` icazəsi olanlarda görünür; [Studio](studio.md)-nun **AI-dan soruş** panelini açır), şirkət seçimi, **EN / AZ** dil düyməsi və istifadəçi menyusu |
-| Bölmələr zolağı | **Əsas** və beş bölmə: Satış, Alış, Anbar, Hesabatlar, Tənzimləmələr |
+| Bölmələr zolağı | **Əsas** və altı bölmə: Satış, Alış, Anbar, Pul vəsaitləri, Hesabatlar, Tənzimləmələr |
 | Sol sütun | Açıq bölmənin alt menyusu, qruplarla. **Əsas**-da alt menyu yoxdur |
 
 ## Addımlar
@@ -32,6 +32,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
    | Satış | Satış sənədləri, Müştəri sifarişləri, Ödəniş qəbzləri, Qaytarmalar ([satış sənədləri](sales-documents.md)); Müştərilər ([tərəfdaşlar](partners.md)); Məhsullar ([məhsullar](products.md)); Qiymət növləri, [Qiymətlərin təyin edilməsi](set-prices.md#qiymət-təyini-sənədi) (`catalog.write` ilə görünür); Satış təhlili, Debitor borcları, Anbar qalıqları ([hesabatlar](reports.md)) |
    | Alış | Təchizatçılar; Məhsullar |
    | Anbar | Mədaxil, Məxaric, Anbarlar arası yerdəyişmə, İnventarizasiya, Anbarlar ([anbarlar və inventarizasiya](stocktaking.md)); Məhsullar; Ölçü vahidləri (yalnız baxış); Anbar qalıqları; Anbar hərəkətləri |
+   | Pul vəsaitləri | Xərclər, Xərc maddələri ([xərclər](expenses.md)) |
    | Hesabatlar | Əsas göstəricilər ([idarə paneli](dashboard.md)), Satış təhlili, Debitor borcları, Anbar qalıqları, Dövriyyə-qalıq cədvəli, Hesab kartı, Jurnala yazılmayan əməliyyatlar ([hesabatlar](reports.md)) |
    | Tənzimləmələr | **Sistem:** Studio ([studio](studio.md)); Şirkət, Formatlar ([tənzimləmələr](settings.md)); [Audit jurnalı](audit-log.md); İstifadəçilər və rollar ([dəvətlər](invitations.md)). [İşçilər](settings.md) (`identity.employees.manage` ilə görünür). **Mühasibat:** [Hesablar planı](chart-of-accounts.md); ƏDV dərəcələri (yalnız baxış) |
 
@@ -45,7 +46,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 
 **Axtarış.** **Hər yerdə axtar (Ctrl+F)** sahəsinə yazın (100 simvola qədər). Qısa fasilədən sonra nəticələr **Müştərilər**, **Təchizatçılar**, **Məhsullar** və **Sənədlər** qrupları ilə görünür, hər qrupda ən çox beş. Müştəri və təchizatçı ad və ya VÖEN, məhsul kod və ya ad, sənəd isə nömrə ilə tapılır (yalnız nömrəsi olan sənədlər; qaralamalar yox). Silinməyə işarəli məhsul da siyahıda qalır, **Silinməyə işarəli** etiketi ilə. Ox düymələri ilə seçib Enter basın və ya klikləyin: qeyd açılır. Escape siyahını bağlayır, sonra mətni silir. Yalnız rolunuzun oxuya bildiyi növləri görürsünüz. Heç nə yoxdursa "Heç nə tapılmadı."; alınmasa "Axtarış alınmadı: …" və **Yenidən cəhd et**. Nəticə artıq açıq olan pəncərədəki yadda saxlanmamış qeydi əvəz edəcəksə, tətbiq həmin pəncərəni göstərir və əvvəlcə soruşur.
 
-3. **Klaviatura.** Bölmələr zolağında sol və sağ ox bölmələr arasında, alt menyuda yuxarı və aşağı ox bəndlər arasında hərəkət edir; Home və End birinciyə və sonuncuya keçir. Enter və ya Space açır. **Alt+1** … **Alt+5** bölməni açır, **Ctrl+F** axtarış sahəsinə keçir.
+3. **Klaviatura.** Bölmələr zolağında sol və sağ ox bölmələr arasında, alt menyuda yuxarı və aşağı ox bəndlər arasında hərəkət edir; Home və End birinciyə və sonuncuya keçir. Enter və ya Space açır. **Alt+1** … **Alt+6** bölməni açır, **Ctrl+F** axtarış sahəsinə keçir.
 
 4. **Şirkət dəyişin.** Şirkət seçimi **yuxarı paneldə, dil düyməsinin yanındakı menyu düyməsidir**. Cari şirkətin adını göstərir; ekran oxuyucusu üçün adı "Şirkət: <ad>"-dır. Düymə şirkətlərinizin menyusunu açır, cari şirkət işarələnir; ox düymələri hərəkət etdirir, Esc bağlayır. Başqa şirkət seçəndə tətbiq yenidən yüklənir və bütün məlumatlar yeni şirkətdən gəlir; cari şirkəti seçmək heç nə göndərmir. Yalnız bir şirkətə üzvsünüzsə, düymə göstərilmir.
 

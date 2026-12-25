@@ -120,6 +120,16 @@ export function listPostingFailures(unresolved: boolean, signal: AbortSignal): P
   return getJson<PostingFailure[]>(`/api/ledger/posting-failures?unresolved=${unresolved}`, signal)
 }
 
+/** Documents that should be in the journal and are not, refused ones left out. `total` counts all, `documents` has the oldest 200. */
+export type Unposted = {
+  total: number
+  documents: { sourceType: string; sourceEventId: string; number: string | null; recordedAt: string }[]
+}
+
+export function listUnposted(signal: AbortSignal): Promise<Unposted> {
+  return getJson<Unposted>('/api/ledger/unposted', signal)
+}
+
 /** `failed` ones stay open; `total` is both. */
 export type RetryAllResult = { total: number; posted: number; failed: number }
 

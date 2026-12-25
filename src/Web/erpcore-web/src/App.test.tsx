@@ -146,7 +146,9 @@ describe('App shell (GH #213 PR A)', () => {
   it('has no section and no item without a screen (GH #883)', () => {
     renderApp()
 
-    expect(screen.queryByRole('button', { name: 'Pul vəsaitləri' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Pul vəsaitləri' }))
+    expect(screen.getByRole('button', { name: 'Xərclər' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Bank çıxarışları' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Alış' }))
     expect(screen.queryByRole('button', { name: 'Alış sənədləri' })).toBeNull()
   })

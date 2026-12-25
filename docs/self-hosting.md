@@ -435,8 +435,8 @@ Documents post to the ledger through the message outbox, not inside the request 
 row commits with it, and a background listener writes the journal entry. A message that cannot be delivered is retried briefly and
 then parked in `wolverine.wolverine_dead_letters`, a table with no company of its own, so draining it is the instance operator's job.
 
-- `GET /health` degrades (`Degraded`, still HTTP 200) while that table holds a row. The body is JSON, and the dead-letter check
-  carries the count in `checks[].data.count`:
+- `GET /health` degrades (`Degraded`, still HTTP 200) while that table holds a row, or while a posted document has no journal entry.
+  The body is JSON, and both checks carry their count in `checks[].data.count`:
 
   ```bash
   curl -fsS http://localhost:8080/health
@@ -450,13 +450,23 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
       { "name": "postgres", "status": "Healthy" },
       { "name": "dead_letters", "status": "Degraded",
         "description": "1 message(s) are parked in wolverine.wolverine_dead_letters",
-        "data": { "count": 1 } }
+        "data": { "count": 1 } },
+      { "name": "unposted_documents", "status": "Healthy",
+        "data": { "count": 0 } }
     ]
   }
   ```
 
   Alert on **`erpcore_dead_letters > 0`**. The gauge reaches a collector only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the same
   endpoint that receives traces); without it the metric stays in-process and `/health` is the only place the count appears.
+- `unposted_documents` finds what the first count cannot: a document whose message was lost, not parked. Once a minute the app compares
+  what each company recorded with its journal. It counts every document that has no entry 15 minutes after it was recorded, refused
+  postings included, over all companies together and without naming one. Alert on **`erpcore_unposted_documents > 0`**; the gauge is
+  `-1` until the first run after a start is done. The check is also `Degraded` when a run failed or none finished for 5 minutes.
+  - Which documents they are: the company's accountant sees them on **Reports > Posting failures**, the refused ones in the first list
+    and the others under **Documents without a journal entry** ([reports](user/en/reports.md#documents-without-a-journal-entry)).
+  - Stock counts posted before counts were written to the journal are left out. So a company with no count in its journal yet is not
+    warned about a missing count.
 - Each parked message logs an `Error` with its message id and the exception's type and stack frames. A business refusal is not parked: it lands in
   `ledger.posting_failures`, the accountant sees it on **Reports > Posting failures**, fixes the chart and chooses **Retry all** there.
   It is one request for all rows, the oldest first. nginx cuts a request off after 60 seconds by default: with thousands of open rows,
@@ -825,7 +835,7 @@ The period only holds if the script runs every day. Schedule it with one cron li
     query, the user agent and `tracestate` are removed, and a span that recorded an exception is not sent. The database driver's and the
     HTTP client's spans are not exported. Log records go with the same fields as the console line and without the exception's message.
     The collector keeps them under its own retention.
-  - metrics, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: the `erpcore_dead_letters` gauge and the ASP.NET Core, HTTP client and
+  - metrics, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: the `erpcore_dead_letters` and `erpcore_unposted_documents` gauges and the ASP.NET Core, HTTP client and
     runtime meters go to the same collector; they carry counts and durations, not buyer data. The HTTP client meter names the host it
     called.
   - **The database's own log** (the `postgres` container) is server-side only. The compose file starts PostgreSQL with

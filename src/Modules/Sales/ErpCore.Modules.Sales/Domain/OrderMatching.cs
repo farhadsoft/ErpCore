@@ -1,10 +1,21 @@
 namespace ErpCore.Modules.Sales.Domain;
 
 /// <summary>One order line, as far as matching invoices to it is concerned.</summary>
-internal sealed record OrderedPiece(Guid LineId, Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+internal sealed record OrderedPiece(
+    Guid LineId,
+    Guid ProductId,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal DiscountPercent,
+    Guid? CharacteristicId = null);
 
 /// <summary>One invoice line, as far as matching it to an order is concerned.</summary>
-internal sealed record SoldPiece(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+internal sealed record SoldPiece(
+    Guid ProductId,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal DiscountPercent,
+    Guid? CharacteristicId = null);
 
 /// <summary>
 /// How much of each order line is still to be sold. No sold quantity is stored: it is worked out from the order's live invoices
@@ -14,8 +25,10 @@ internal static class OrderMatching
 {
     /// <summary>
     /// The open quantity of each order line after <paramref name="invoices"/>, taken in the order given. Within one invoice a piece
-    /// first fills order lines of its product with its own price and discount; what is left of it then fills any line of its product.
-    /// The first order line is filled first. A line never goes below zero: what an invoice holds beyond the order counts for nothing.
+    /// first fills order lines of its product with its own price and discount, those of its characteristic before the others; what
+    /// is left of it then fills the other lines of its product, those of its characteristic first. The price comes before the
+    /// characteristic: the price check counts the room left at a price, and another value sold at that price must use it up. The
+    /// first order line is filled first. A line never goes below zero: what an invoice holds beyond the order counts for nothing.
     /// </summary>
     /// <param name="lines">The order's lines, in line order.</param>
     /// <param name="invoices">The lines of each invoice made from the order.</param>
@@ -25,7 +38,7 @@ internal static class OrderMatching
         foreach (var invoice in invoices)
         {
             var left = invoice.Select(piece => piece.Quantity).ToArray();
-            foreach (var samePriceOnly in (bool[])[true, false])
+            foreach (var (sameValueOnly, samePriceOnly) in ((bool, bool)[])[(true, true), (false, true), (true, false), (false, false)])
             {
                 for (var index = 0; index < invoice.Count; index++)
                 {
@@ -33,6 +46,7 @@ internal static class OrderMatching
                     foreach (var line in lines)
                     {
                         if (line.ProductId != piece.ProductId
+                            || (sameValueOnly && line.CharacteristicId != piece.CharacteristicId)
                             || (samePriceOnly && (line.UnitPrice != piece.UnitPrice || line.DiscountPercent != piece.DiscountPercent)))
                         {
                             continue;

@@ -11,14 +11,37 @@ internal static class VatStatusHistory
     {
         ArgumentNullException.ThrowIfNull(rows);
 
-        var inForce = rows
-            .Where(row => row.EffectiveFrom <= date)
+        return Deciding(rows, date)?.IsVatPayer ?? true;
+    }
+
+    /// <summary>The row that decides the status on <paramref name="date"/>, or null when none reaches that day.</summary>
+    public static VatStatus? Deciding(IEnumerable<VatStatus> rows, DateOnly date)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        return NewestFirst(rows.Where(row => row.EffectiveFrom <= date)).FirstOrDefault();
+    }
+
+    /// <summary>By effective date, and of one date the latest recorded (then the higher id): the first row of a date counts.</summary>
+    public static IEnumerable<VatStatus> NewestFirst(IEnumerable<VatStatus> rows) =>
+        rows
             .OrderByDescending(row => row.EffectiveFrom)
             .ThenByDescending(row => row.RecordedAt)
-            .ThenByDescending(row => row.Id)
-            .FirstOrDefault();
+            .ThenByDescending(row => row.Id);
 
-        return inForce?.IsVatPayer ?? true;
+    /// <summary>The first day after <paramref name="date"/> on which the status differs from that of <paramref name="date"/>.</summary>
+    public static DateOnly? NextChange(IReadOnlyCollection<VatStatus> rows, DateOnly date)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var now = IsPayerOn(rows, date);
+        return rows
+            .Where(row => row.EffectiveFrom > date)
+            .Select(row => row.EffectiveFrom)
+            .Order()
+            .Where(day => IsPayerOn(rows, day) != now)
+            .Select(day => (DateOnly?)day)
+            .FirstOrDefault();
     }
 
     /// <summary>

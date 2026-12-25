@@ -94,10 +94,15 @@ internal static class PostingRules
 
     public const string AdvanceUnapply = LedgerSourceTypes.AdvanceUnapply;
 
+    public const string OpeningReceivable = LedgerSourceTypes.OpeningReceivable;
+
+    // Mirrored like the reversals above, so it has no rule either.
+    public const string OpeningReceivableReversal = LedgerSourceTypes.OpeningReceivableReversal;
+
     /// <summary>The role of what the company owes customers who paid before their invoice.</summary>
     public const string CustomerAdvances = "customer_advances";
 
-    private const string Receivables = "receivables";
+    public const string Receivables = "receivables";
 
     public static bool IsOpening(string movementKind) =>
         movementKind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel;
@@ -310,6 +315,38 @@ internal static class PostingRules
                 lines.Add(JournalLine.CreditOf(receivables.Value, posted.Amount.Amount, posted.Amount.Currency));
                 return Result.Success();
             });
+    }
+
+    /// <summary>
+    /// A debt from before the money start date: receivables against the opening balances account, never against revenue, which was
+    /// earned and declared in the company's earlier books.
+    /// </summary>
+    public static Result<JournalPosting> For(CustomerOpeningDebtRecorded posted, Chart chart, Currency baseCurrency)
+    {
+        if (posted.Amount.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Amount.Currency, baseCurrency);
+        }
+
+        var description = PostingTexts.OpeningDebt(chart.Language, posted.Number);
+        return Build(posted.EntryDate, OpeningReceivable, posted.DebtId, description, posted.Amount.Currency, lines =>
+        {
+            var receivables = chart.Resolve(Receivables);
+            if (receivables.IsFailure)
+            {
+                return Refuse(receivables);
+            }
+
+            var opening = chart.Resolve("opening_balance");
+            if (opening.IsFailure)
+            {
+                return Refuse(opening);
+            }
+
+            lines.Add(JournalLine.DebitOf(receivables.Value, posted.Amount.Amount, posted.Amount.Currency));
+            lines.Add(JournalLine.CreditOf(opening.Value, posted.Amount.Amount, posted.Amount.Currency));
+            return Result.Success();
+        });
     }
 
     /// <summary>Money against the account of <paramref name="counterRole"/>. Only cash is the cash account; a card and the bank are both the bank account.</summary>

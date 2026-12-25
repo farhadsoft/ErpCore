@@ -6,7 +6,7 @@ import { ProductActions } from '../catalog/ProductActions'
 import { ProductPrices } from '../catalog/ProductPrices'
 import { defaultVatRate, useVatRates, withVatRateField, withVatRateNames } from '../catalog/vatRateField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { WarningIcon } from '../components/icons'
+import { UploadIcon, WarningIcon } from '../components/icons'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { MetadataForm } from '../components/MetadataForm'
@@ -17,6 +17,7 @@ import { GroupPanel } from '../groups/GroupPanel'
 import { useGroups } from '../groups/useGroups'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
+import { RecordImport } from '../import/RecordImport'
 import { JournalToolbar, type JournalActions } from '../journal/JournalToolbar'
 import { MarkConfirm } from '../journal/MarkConfirm'
 import { ProblemError, createRecord, getDefinition, getRecord, setProductDeletionMark, updateRecord } from '../metadata/api'
@@ -78,6 +79,10 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
   const [marking, setMarking] = useState<{ id: string; name: string } | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [showMarked, setShowMarked] = useState(true)
+  // The window that loads records from a file, open or not.
+  const [importing, setImporting] = useState(false)
+  // The lists a file can fill, for who may write them.
+  const imported = canWrite && (entity === 'product' || entity === 'customer') ? entity : null
   const [browsed, setBrowsed] = useState<string | null>(null)
   const treePath = groupPath(entity)
   const tree = useGroups(treePath)
@@ -287,7 +292,17 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
         <JournalToolbar
           actions={actions}
           selected={selection?.name}
-          exports={<ListExportLinks list={recordExport(entity)} filters={{ sort, q, where: where && JSON.stringify(where), hideMarked: showMarked ? undefined : 'true' }} />}
+          exports={
+            <>
+              {imported && (
+                <button type="button" className="journal-button" onClick={() => setImporting(true)}>
+                  <UploadIcon />
+                  {intl.formatMessage(message('import.button'))}
+                </button>
+              )}
+              <ListExportLinks list={recordExport(entity)} filters={{ sort, q, where: where && JSON.stringify(where), hideMarked: showMarked ? undefined : 'true' }} />
+            </>
+          }
         />
         {entity === 'product' && (
           <label className="journal-toggle">
@@ -337,6 +352,19 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
             )
           }
         />
+        {imported && importing && (
+          <RecordImport
+            entity={imported}
+            definition={definition}
+            onClose={(wrote) => {
+              setImporting(false)
+              if (!wrote) return
+              tree.reload()
+              select(null)
+              setRefreshKey((key) => key + 1)
+            }}
+          />
+        )}
         {marking && (
           <MarkConfirm
             record

@@ -16,6 +16,7 @@ const order = {
   id: 'o-1',
   customerId: 'c-1',
   customerName: 'Demo Müştəri MMC',
+  number: 'SF/2026/0007',
   orderDate: '2026-12-04',
   status: 'invoiced',
   invoiceId: 'i-1',
@@ -60,6 +61,12 @@ const rows = (tree: HTMLElement) =>
   [...tree.querySelectorAll('.structure-row')].map((row) => row.textContent!.replace('(bu sənəd)', '').trim())
 
 describe('document structure', () => {
+  it('names the order by its number and date (ERPCO-584)', async () => {
+    chainApi()
+    const { tree } = await open({ kind: 'invoice', id: 'i-1' })
+    expect(rows(tree)[0]).toBe('Sifariş SF/2026/0007, 04.12.2026')
+  })
+
   it('shows the same chain from the order, the invoice and a credit note, marking where it was opened', async () => {
     const trees: string[][] = []
     for (const start of [

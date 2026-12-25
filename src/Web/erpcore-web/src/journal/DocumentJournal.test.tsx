@@ -323,6 +323,15 @@ describe('DocumentJournal', () => {
     expect(onOpen).not.toHaveBeenCalled()
   })
 
+  it('shows the number of the order an invoice was made from as its link (ERPCO-584)', async () => {
+    const onOpenOrder = vi.fn()
+    stubApi([[{ ...postedInvoice, orderId: 'o-0007', orderNumber: 'SF/2026/0007' }]])
+    renderPage('az', 'invoice', { onOpenOrder })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'SF/2026/0007' }))
+    expect(onOpenOrder.mock.calls).toEqual([['o-0007']])
+  })
+
   it('keeps a hidden column hidden for that user only, and never offers to hide number or date', async () => {
     stubApi([[postedInvoice], [postedInvoice], [postedInvoice]])
     renderPage('az', 'invoice', { userId: 'u-1' })

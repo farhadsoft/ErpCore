@@ -67,6 +67,7 @@ const order = (n: number, extra: object = {}) => ({
   orderDate: '2026-12-05',
   status: 'draft',
   customerName: `Alıcı ${n}`,
+  number: `SF/2026/${String(n).padStart(4, '0')}`,
   lines: [{}, {}],
   ...extra,
 })
@@ -87,12 +88,12 @@ describe('journals on existing APIs (ERPCO-247)', () => {
 
     await waitFor(() => expect(bodyRows()).toHaveLength(50))
     expect(screen.getByText('50+ sənəd')).toBeTruthy()
-    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'Alıcı 0', '2', '—', '—'])
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0000', 'Alıcı 0', '2', '—', '—'])
 
     fireEvent.click(button(az['records.pager.next']))
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
     expect(api.asked('/api/sales/orders').at(-1)!.searchParams.get('cursor')).toBe('o-49')
-    expect(cells(bodyRows()[0])).toEqual([az['journal.status.invoiced'], '05.12.2026', '—', '2', '—', '—'])
+    expect(cells(bodyRows()[0])).toEqual([az['journal.status.invoiced'], '05.12.2026', 'SF/2026/0050', '—', '2', '—', '—'])
     expect(screen.getByText('51 sənəd')).toBeTruthy()
     expect(screen.getByText('51–51')).toBeTruthy()
 
@@ -124,7 +125,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     )
     show(<OrdersJournal userId="u-1" />)
     await screen.findByText('seller@example.com')
-    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'Alıcı 1', '2', 'Zəng edin', 'seller@example.com'])
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0001', 'Alıcı 1', '2', 'Zəng edin', 'seller@example.com'])
 
     fireEvent.click(button(az['journal.columns']))
     fireEvent.click(screen.getByRole('checkbox', { name: az['journal.column.comment'] }))
@@ -134,9 +135,24 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     show(<OrdersJournal userId="u-1" />)
     await screen.findByText('seller@example.com')
 
-    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'Alıcı 1', 'seller@example.com'])
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0001', 'Alıcı 1', 'seller@example.com'])
     expect(api.asked('/api/identity/members').length).toBeGreaterThan(0)
     localStorage.clear()
+  })
+
+  it('opens an order from its number, and names it by it in the toolbar and the deletion question (ERPCO-584)', async () => {
+    signedIn.permissions = ['sales.write']
+    stubApi(() => json([order(7)]))
+    const onOpen = vi.fn()
+    show(<OrdersJournal onOpen={onOpen} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'SF/2026/0007' }))
+    expect(onOpen.mock.calls.map(([row]) => (row as { id: string }).id)).toEqual(['o-7'])
+    expect(screen.getByRole('toolbar').textContent).toContain('SF/2026/0007 · 05.12.2026 · Alıcı 7')
+
+    fireEvent.click(button(az['journal.action.markDeleted']))
+    expect(screen.getByRole('alertdialog').textContent).toContain('Sifariş SF/2026/0007')
+    signedIn.permissions = []
   })
 
   it('says nothing matches under a period, and clears it', async () => {
@@ -334,8 +350,8 @@ describe('journals on existing APIs (ERPCO-247)', () => {
   it('greys an inactive warehouse without calling it marked, and has no period', async () => {
     stubApi(() =>
       json([
-        { id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true },
-        { id: 'w-2', code: 'OLD', name: 'Köhnə anbar', isActive: false },
+        { id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, kind: 'shop' },
+        { id: 'w-2', code: 'OLD', name: 'Köhnə anbar', isActive: false, kind: 'warehouse' },
       ]),
     )
     show(<WarehousesJournal onOpen={() => {}} onCreate={() => {}} />)
@@ -343,7 +359,8 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     await waitFor(() => expect(bodyRows()).toHaveLength(2))
     expect(bodyRows()[0].className).toBe('')
     expect(bodyRows()[1].className).toBe('inactive')
-    expect(cells(bodyRows()[1])).toEqual(['OLD', `Köhnə anbar${az['journal.notActive']}`])
+    expect(cells(bodyRows()[0])).toEqual(['MAIN', 'Əsas anbar', 'Mağaza'])
+    expect(cells(bodyRows()[1])).toEqual(['OLD', `Köhnə anbar${az['journal.notActive']}`, 'Anbar'])
     expect(screen.getByText('2 qeyd')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Dövr:/ })).toBeNull()
   })

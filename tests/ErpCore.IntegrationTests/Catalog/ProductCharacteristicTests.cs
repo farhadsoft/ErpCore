@@ -61,8 +61,9 @@ public sealed class ProductCharacteristicTests(PostgresFixture postgres, SharedH
         // A deactivated value stays in the list: an old line may still name it.
         Assert.Equal([("Blue", true), ("Crimson", false)], await ListAsync(_company, _product));
 
+        // The harness clock is frozen, so both rows carry the same occurred_at; the id (UUIDv7) says which came first.
         var record = await OwnerRowsAsync(
-            $"SELECT action || ' ' || changes::text FROM audit.entries WHERE tenant_id = '{_company.Tenant.Value}' AND entity_type = 'ProductCharacteristic' AND entity_id LIKE '%{red}%' ORDER BY occurred_at");
+            $"SELECT action || ' ' || changes::text FROM audit.entries WHERE tenant_id = '{_company.Tenant.Value}' AND entity_type = 'ProductCharacteristic' AND entity_id LIKE '%{red}%' ORDER BY occurred_at, id");
         Assert.Equal(2, record.Count);
         Assert.StartsWith("Created", record[0], StringComparison.Ordinal);
         Assert.Contains("Red", record[0], StringComparison.Ordinal);

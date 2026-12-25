@@ -24,6 +24,7 @@ import { CreateFromMenu } from './CreateFromMenu'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
 import { DocumentStructureDialog } from './DocumentStructureDialog'
 import { DocumentLines, DocumentTotals, sharedPercent } from './DocumentLines'
+import { orderName, orderTitle } from './documentName'
 import type { Draft, LineDraft } from './draft'
 import { FIELD_LABELS } from './fieldLabels'
 import { useAsked } from './useAsked'
@@ -266,9 +267,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     }
   }
 
-  const title = order
-    ? intl.formatMessage(message('order.title'), { date: formatDate(order.orderDate, format) })
-    : intl.formatMessage(message('order.title.new'))
+  const title = order ? orderTitle(intl, order, format) : intl.formatMessage(message('order.title.new'))
   const status = order?.markedForDeletion ? 'marked' : 'draft'
   const statusText = intl.formatMessage(
     message(
@@ -299,7 +298,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         : null
   /** What the mark question says it is about. */
   const facts: ConfirmDetail[] = [
-    [intl.formatMessage(message('confirm.detail.document')), intl.formatMessage(message('journal.column.order'))],
+    [intl.formatMessage(message('confirm.detail.document')), orderName(intl, order?.number)],
     [intl.formatMessage(message('confirm.detail.date')), formatDate(draft.issueDate, format)],
     [intl.formatMessage(message('form.field.customer')), draft.customerLabel || names[draft.customerId]],
     [

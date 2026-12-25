@@ -40,7 +40,7 @@ internal static class ExpenseEndpoints
             .ScopeFiltered()
             .Idempotent<ExpenseView>("payments", Created)
             .WithSummary("Records an expense paid from a till or the bank")
-            .WithDescription("Needs an `Idempotency-Key` header. `category` is the `code` of an active expense article (`GET /api/payments/expense-articles`); `method` is `cash` or `bank`; `date` (yyyy-MM-dd) is not after the company's today. `warehouseId` names the shop whose till paid: required for cash when the company has several active ones, filled in when it has one, refused for the bank. `employeeId` names the employee; without it the signed-in user's own is taken. `comment` is at most 500 characters on one line. The expense gets a number of the series XR and is posted to the ledger right after.");
+            .WithDescription("Needs an `Idempotency-Key` header. `category` is the `code` of an active expense article (`GET /api/payments/expense-articles`); `method` is `cash` or `bank`; `date` (yyyy-MM-dd) is not after the company's today. `warehouseId` names the shop whose till paid: required for cash when the company has several active ones, filled in when it has one, refused for the bank. `employeeId` names the employee; without it the signed-in user's own is taken. `comment` is at most 500 characters on one line. The expense gets a number of the series XR and is posted to the ledger right after. A member limited to some warehouses records today only: `date` is left out or is the company's today, else `409` `payments.date_not_today`.");
 
         group.MapPost("/expenses/{id:guid}/reverse", async (
                 Guid id,
@@ -62,7 +62,7 @@ internal static class ExpenseEndpoints
             .ScopeFiltered()
             .Idempotent<ExpenseView>("payments", Created)
             .WithSummary("Undoes an expense that was recorded by mistake")
-            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the same number and the opposite amount; the expense stays. `date` (yyyy-MM-dd) is not before the expense's and not after the company's today. `reason` is 1 to 500 characters on one line. Refused with 409 while the expense is not in the books.");
+            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the same number and the opposite amount; the expense stays. `date` (yyyy-MM-dd) is not before the expense's and not after the company's today. `reason` is 1 to 500 characters on one line. Refused with 409 while the expense is not in the books. A member limited to some warehouses dates it today (`409` `payments.date_not_today`).");
 
         group.MapGet("/expenses", async (
                 DateOnly? from,

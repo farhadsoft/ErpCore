@@ -9,8 +9,9 @@ import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { TillField, useTill } from './TillField'
 import { showTyped } from './draft'
-import { useCompanyToday } from '../today'
+import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
+import { useLostAnswer } from './useLostAnswer'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 
@@ -33,9 +34,10 @@ export function PaymentDialog({ invoiceId, warehouseId, keys, onPaid, onClose }:
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
+  const lost = useLostAnswer()
   const [receivable, setReceivable] = useState<Receivable | null>(null)
   const [date, setDate] = useState('')
-  useCompanyToday((today) => setDate((typed) => typed || today))
+  const ownDay = useOwnDayOnly(useCompanyToday((today) => setDate((typed) => typed || today)))
   const [method, setMethod] = useState<PaymentInput['method']>('cash')
   const till = useTill(warehouseId, method)
   const [amount, setAmount] = useState('')
@@ -87,7 +89,16 @@ export function PaymentDialog({ invoiceId, warehouseId, keys, onPaid, onClose }:
       await keys.run(`pay:${JSON.stringify(input)}`, (key) => createPayment(input, key))
       onPaid()
     } catch (cause) {
-      if (!(await till.refused(cause))) setError(inSentence(reason(cause), (said) => intl.formatMessage(message('payment.failed'), { reason: said })))
+      const unknown = lost(cause, 'lost.checkList')
+      if (unknown) {
+        setError(unknown)
+        // What was paid may have changed. Figures that cannot be read again are not shown as if they were true.
+        const next = await getReceivable(invoiceId).catch(() => null)
+        setReceivable(next)
+        if (next) setError(lost(cause, 'lost.checkFigures'))
+      } else if (!(await till.refused(cause))) {
+        setError(inSentence(reason(cause), (said) => intl.formatMessage(message('payment.failed'), { reason: said })))
+      }
       setBusy(false)
     }
   }
@@ -127,7 +138,7 @@ export function PaymentDialog({ invoiceId, warehouseId, keys, onPaid, onClose }:
         <div className="dialog-fields">
           <label>
             {label('payment.date')}
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            <input type="date" {...ownDay} value={date} onChange={(event) => setDate(event.target.value)} />
           </label>
           <label>
             {label('payment.method')}

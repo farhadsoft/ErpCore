@@ -212,6 +212,79 @@
   font-weight: 600;
 }
 
+/* What an expense is for: one press each, so the radios look like buttons and stay radios. */
+.expense-articles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.expense-articles label {
+  position: relative;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-2);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.expense-articles input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.expense-articles label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  font-weight: 600;
+}
+
+.expense-articles label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.expense-last {
+  margin-block-end: var(--space-3);
+}
+
+.expense-last h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-13);
+}
+
+.expense-last p,
+.expense-last ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.expense-last li {
+  overflow-wrap: anywhere;
+}
+
+.expense-recorded {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-end: var(--space-3);
+}
+
+.expense-recorded p {
+  margin: 0;
+}
+
+.expense-recorded strong {
+  font-size: var(--text-21);
+}
+
 .undo-warn {
   margin: var(--space-3) 0 0;
   padding: var(--space-2) var(--space-3);

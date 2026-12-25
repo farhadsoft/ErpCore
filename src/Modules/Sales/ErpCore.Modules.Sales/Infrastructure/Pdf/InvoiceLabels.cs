@@ -47,6 +47,7 @@ internal sealed record InvoiceLabels(
     string NonPayerUnitPrice,
     string NonPayerAmount,
     string NonPayerTaxId,
+    string Series,
     bool AlwaysPrintSaleDate = false)
 {
     /// <summary>The unit codes a product can carry, in the order of every language's <see cref="UnitWords"/>.</summary>
@@ -69,7 +70,7 @@ internal sealed record InvoiceLabels(
         "Exempt sales", "Exemption basis",
         "DRAFT", "assigned on posting", "Preview: not an accounting document.",
         "pcs|kg|g|l|m|m²|h|day|set|km",
-        "Unit price", "Amount", "Tax ID");
+        "Unit price", "Amount", "Tax ID", "Series: {0}");
 
     public static InvoiceLabels Azerbaijani { get; } = new(
         "az", "Hesab-faktura", "Malın qaytarılması üzrə hesab", "Hesab-fakturaya dəqiqləşdirmə",
@@ -82,7 +83,7 @@ internal sealed record InvoiceLabels(
         "ƏDV-dən azad olunan", "ƏDV-dən azad olmanın əsası",
         "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.",
         "ədəd|kq|q|l|m|m²|saat|gün|dəst|km",
-        "Vahidinin satış qiyməti", "Yekun məbləğ", "VÖEN");
+        "Vahidinin satış qiyməti", "Yekun məbləğ", "VÖEN", "Seriya: {0}");
 
     public static InvoiceLabels Ukrainian { get; } = new(
         "uk", "Рахунок-фактура", "Коригувальний рахунок", "Коригувальний рахунок (зниження ціни)",
@@ -95,7 +96,7 @@ internal sealed record InvoiceLabels(
         "Звільнено від ПДВ", "Підстава звільнення",
         "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.",
         "шт.|кг|г|л|м|м²|год|дн.|компл.|км",
-        "Ціна", "Сума", "Податковий номер");
+        "Ціна", "Сума", "Податковий номер", "Серія: {0}");
 
     public static InvoiceLabels Polish { get; } = new(
         "pl", "Faktura", "Faktura korygująca", "Faktura korygująca (obniżka ceny)",
@@ -108,7 +109,7 @@ internal sealed record InvoiceLabels(
         "Sprzedaż zwolniona", "Podstawa zwolnienia",
         "WERSJA ROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.",
         "szt.|kg|g|l|m|m²|godz.|dzień|kpl.|km",
-        "Cena jedn.", "Wartość", "NIP");
+        "Cena jedn.", "Wartość", "NIP", "Seria: {0}");
 
     public static InvoiceLabels German { get; } = new(
         "de", "Rechnung", "Rechnungskorrektur", "Rechnungskorrektur (Preisminderung)",
@@ -121,7 +122,7 @@ internal sealed record InvoiceLabels(
         "Steuerbefreite Umsätze", "Grund der Steuerbefreiung",
         "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.",
         "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km",
-        "Einzelpreis", "Betrag", "Steuernummer",
+        "Einzelpreis", "Betrag", "Steuernummer", "Serie: {0}",
         AlwaysPrintSaleDate: true);
 
     /// <summary>The words for a company in that country (ISO 3166 alpha-2). Any other country, or none, reads English.</summary>

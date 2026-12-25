@@ -22,12 +22,16 @@ internal static class PaymentsEndpoints
     {
         group.MapPost("/payments", async (PaymentBody body, IPaymentsService payments, CancellationToken cancellationToken) =>
             {
-                if (!DecimalText.TryParseAmount(body.Amount, out var amount)
-                    || !DateOnly.TryParseExact(body.PaymentDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                DateOnly? date = null;
+                var dated = body.PaymentDate is null;
+                if (DateOnly.TryParseExact(body.PaymentDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sent))
                 {
-                    return PaymentsProblems.Failure(new Error(
-                        "payments.amount_format",
-                        "An amount is a decimal string and a payment date is yyyy-MM-dd."));
+                    (date, dated) = (sent, true);
+                }
+
+                if (!DecimalText.TryParseAmount(body.Amount, out var amount) || !dated)
+                {
+                    return PaymentsProblems.Failure(PaymentInput.FormatInvalid);
                 }
 
                 var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId, body.EmployeeId), cancellationToken);
@@ -37,7 +41,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Records a payment against a posted invoice")
-            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken. `employeeId` names the employee; without it the signed-in user's own is taken.");
+            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken. `employeeId` names the employee; without it the signed-in user's own is taken. A member limited to some warehouses records today only: `paymentDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
 
         group.MapPost("/payments/{id:guid}/reverse", async (
                 Guid id,
@@ -52,7 +56,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Undoes a payment that was recorded by mistake")
-            .WithDescription("Adds a second row with the opposite amount; the payment stays. `date` (yyyy-MM-dd) is not before the payment's and not after the company's today, or the payment's own date if that is later. `reason` is 1 to 500 characters on one line. Refused with 409 while money given back on the invoice would lose its cover. Money really returned to a buyer is a refund, not an undo.");
+            .WithDescription("Adds a second row with the opposite amount; the payment stays. `date` (yyyy-MM-dd) is not before the payment's and not after the company's today, or the payment's own date if that is later. `reason` is 1 to 500 characters on one line. Refused with 409 while money given back on the invoice would lose its cover. Money really returned to a buyer is a refund, not an undo. A member limited to some warehouses dates it today (`409` `payments.date_not_today`).");
 
         group.MapPost("/refunds", async (
                 RefundBody body,
@@ -79,7 +83,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Gives money back to the buyer of an invoice that owes them")
-            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative.");
+            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative. A member limited to some warehouses records today only: `refundDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
 
         group.MapPost("/refunds/{id:guid}/reverse", async (
                 Guid id,
@@ -100,7 +104,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Undoes a refund that was recorded by mistake")
-            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, so the buyer is owed the money again; the refund stays. `date` (yyyy-MM-dd) is not before the refund's and not after the company's today. `reason` is 1 to 500 characters on one line. The answer is the row of the payment list: kind `refund`, amount positive.");
+            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, so the buyer is owed the money again; the refund stays. `date` (yyyy-MM-dd) is not before the refund's and not after the company's today. `reason` is 1 to 500 characters on one line. The answer is the row of the payment list: kind `refund`, amount positive. A member limited to some warehouses dates it today (`409` `payments.date_not_today`).");
 
         group.MapGet("/payments", async (
                 Guid? invoiceId,
@@ -238,7 +242,7 @@ internal static class PaymentsEndpoints
 }
 
 /// <summary>The body of a payment: the amount is a decimal string, as everywhere else on the wire.</summary>
-internal sealed record PaymentBody(Guid InvoiceId, string PaymentDate, string Method, string Amount, Guid? WarehouseId = null, Guid? EmployeeId = null);
+internal sealed record PaymentBody(Guid InvoiceId, string? PaymentDate, string Method, string Amount, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
 /// <summary>The body of an undo; both fields are required, and the service says so with a code of its own for each.</summary>
 internal sealed record PaymentReversalBody(string? Date = null, string? Reason = null);
@@ -262,6 +266,7 @@ internal static class PaymentsProblems
                 or "payments.refund_later_document"
                 or "payments.refund_date_early"
                 or "payments.reverse_date_early"
+                or "payments.date_not_today"
                 or "payments.already_reversed"
                 or "payments.undo_refund_first"
                 or "payments.original_not_booked"

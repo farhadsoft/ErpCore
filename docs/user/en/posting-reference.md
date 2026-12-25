@@ -79,9 +79,20 @@ Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (na
 
 A payment is recorded against one posted sales invoice and cannot exceed what is still owed. A payment is never edited. One recorded by mistake is reversed in **Sales > Payment receipts** with **Reverse** (permission `payments.reverse`; API: `POST /api/payments/payments/{id}/reverse`), on the date you give: the same accounts and amount with debit and credit swapped. Money given back is reversed the same way (`POST /api/payments/refunds/{id}/reverse`).
 
+## Customer's old debt
+
+A debt a customer already had on the day the company started keeping money in ErpCore. **It cannot be entered yet:** the ledger side is ready, the screen and the API come later. Date of the entry: the **money start date**. Description: `İlkin borc {old document number}` in Azerbaijan, `Opening debt {old document number}` elsewhere.
+
+| Debit | Credit | Amount |
+|---|---|---|
+| 211 | | The unpaid amount |
+| | 000 | The same amount |
+
+It is booked against the opening balances account, never against revenue. A debt typed by mistake is taken back with the same accounts and amount with debit and credit swapped, on the date of the original. The journal refuses to reverse either entry by hand.
+
 ## Expense
 
-API only for now (`POST /api/payments/expenses`, permission `payments.out`). Date: the **expense date**. Description: `Xərc {number} (icarə)` in Azerbaijan, `Expense {number} (rent)` elsewhere, with the word of the category; an article the company added goes to `expense_other` and prints the word of `other`; the comment is not in the journal.
+Recorded under **Cash and bank > Expenses** ([expenses](expenses.md)). Date: the **expense date**. Description: `Xərc {number} (icarə)` in Azerbaijan, `Expense {number} (rent)` elsewhere, with the word of the category; an article the company added goes to `expense_other` and prints the word of `other`; the comment is not in the journal.
 
 | Category | Debit | Credit | Amount |
 |---|---|---|---|
@@ -91,7 +102,7 @@ API only for now (`POST /api/payments/expenses`, permission `payments.out`). Dat
 
 - In Ukraine the accounts are 93 (transport) and 92 (the others). The Polish and German charts have no account for the two roles: until an administrator sets `expense_transport` and `expense_other`, each expense is listed under **Reports > Posting failures**, and a retry posts it afterwards.
 - A company that already has entries gets the account and its role with its first expense. If it already has an account with that code, nothing is added: set the role yourself.
-- An expense is undone with `POST /api/payments/expenses/{id}/reverse` once it is in the journal, to the accounts it was posted to.
+- An expense is taken back with **Reverse** in the expense list once it is in the journal, to the accounts it was posted to.
 
 ## Manual stock receipt and goods issue
 
@@ -142,7 +153,7 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 - **Warehouse transfers.** No entry.
 - **Sales orders** and unposted drafts.
 - **Purchases:** purchase documents, supplier orders, supplier returns, supplier payments and input VAT are not built.
-- **Cash and bank documents** are not built, so the menu has no **Cash and bank** section yet. Customer payments are recorded from the invoice, expenses by the API.
+- **Cash orders and bank statements** are not built. Customer payments are recorded from the invoice, expenses under **Cash and bank > Expenses**.
 - **Manual journal entries** and **opening balances of accounts:** there is no screen or API to enter them. Opening stock (goods) has its own document: [opening stock](opening-stock.md).
 
 ## Where to check

@@ -113,7 +113,15 @@ internal sealed record MemberSummary(
     IReadOnlyList<string> Roles,
     DateTimeOffset? ExpiresAt,
     bool RestrictLocations,
-    IReadOnlyList<Guid> WarehouseIds);
+    IReadOnlyList<Guid> WarehouseIds,
+    ListedSellingLimit? SellingLimit);
+
+/// <summary>
+/// A member's selling limit as the member list shows it. <paramref name="PriceListName"/> names the list of the id, or the company's
+/// default list when the id is null; it is null when there is no such list any more. It is sent to a reader of the list who may not
+/// read the catalog.
+/// </summary>
+internal sealed record ListedSellingLimit(Guid? PriceListId, string? PriceListName, string MaxDiscountPercent);
 
 /// <summary>The location limit in effect for a member; no warehouse under a limit means no location.</summary>
 internal sealed record MemberScope(bool RestrictLocations, IReadOnlyList<Guid> WarehouseIds);

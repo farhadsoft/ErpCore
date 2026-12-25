@@ -150,6 +150,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
                 "new_unit_price IS NULL OR new_unit_price >= 0"));
             line.HasKey(entity => entity.Id);
             line.Property(entity => entity.ProductName).HasMaxLength(200).IsRequired();
+            line.Property(entity => entity.CharacteristicText).HasMaxLength(100);
             line.Property(entity => entity.ProductKind).HasMaxLength(16).IsRequired();
             line.Property(entity => entity.UnitCode).HasMaxLength(16).IsRequired();
             line.Property(entity => entity.VatRateCode).HasMaxLength(8).IsRequired();

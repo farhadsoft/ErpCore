@@ -26,6 +26,9 @@ internal static class StockLimits
     /// <summary>Lines per posting and per count; the same cap an invoice has.</summary>
     public const int Lines = 500;
 
+    /// <summary>The most unposted sales documents the question before a count is posted names; the rest are only counted.</summary>
+    public const int UnpostedNamed = 20;
+
     /// <summary>
     /// Rows of one opening stock file, and so the lines of an opening document made from one; a larger warehouse is loaded as several files.
     /// A typed request stays at <see cref="Lines"/>. 10,000 were measured at 10 to 20 seconds a load, 2,000 at 3 to 9.

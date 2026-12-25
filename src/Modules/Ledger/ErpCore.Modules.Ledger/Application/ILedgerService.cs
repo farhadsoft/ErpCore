@@ -1,3 +1,4 @@
+using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Ledger.Application;
@@ -36,6 +37,12 @@ internal interface ILedgerService
     Task<Result<IReadOnlyList<EntryView>>> EntriesForSourceAsync(string sourceType, Guid sourceId, CancellationToken cancellationToken);
 
     Task<Result<IReadOnlyList<PostingFailureView>>> ListFailuresAsync(bool unresolvedOnly, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The company's documents without a journal entry after <see cref="JournalDelay.Warning"/>, the oldest first. A refused one is
+    /// left out: <see cref="ListFailuresAsync"/> has it.
+    /// </summary>
+    Task<Result<UnpostedView>> ListUnpostedAsync(CancellationToken cancellationToken);
 
     /// <summary>Re-posts a recorded failure after the chart was fixed; success sets its resolution.</summary>
     Task<Result<PostingFailureView>> RetryAsync(Guid failureId, CancellationToken cancellationToken);
@@ -113,6 +120,11 @@ internal sealed record EntryView(
 
 /// <summary>What a retry of every open failure did: <c>Total</c> is <c>Posted</c> plus <c>Failed</c>, the ones that stay open.</summary>
 internal sealed record RetryAllView(int Total, int Posted, int Failed);
+
+/// <summary>The documents without a journal entry: how many there are, and the oldest of them.</summary>
+internal sealed record UnpostedView(int Total, IReadOnlyList<UnpostedDocumentView> Documents);
+
+internal sealed record UnpostedDocumentView(string SourceType, Guid SourceEventId, string? Number, DateTimeOffset RecordedAt);
 
 internal sealed record PostingFailureView(
     Guid Id,

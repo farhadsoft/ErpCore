@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useState, useSyncExternalStore } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { AuditLog } from './audit/AuditLog'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
@@ -44,10 +44,14 @@ import { Warehouses } from './inventory/Warehouses'
 import { AccountCard, type CardChoice } from './ledger/AccountCard'
 import { ChartOfAccounts } from './ledger/ChartOfAccounts'
 import { PostingFailures } from './ledger/PostingFailures'
+import { UnpostedDocuments } from './ledger/UnpostedDocuments'
 import { recordOpen } from './home/mostUsed'
 import { HomePage } from './pages/HomePage'
 import { TrialBalance } from './ledger/TrialBalance'
 import { Employees } from './employees/Employees'
+import { ExpenseArticles } from './expenses/ExpenseArticles'
+import { ExpensesJournal } from './expenses/ExpensesJournal'
+import { ShopExpenses } from './expenses/ShopExpenses'
 import { Members } from './members/Members'
 import { IncomeByProductPage } from './pages/IncomeByProductPage'
 import { SalesByProductPage } from './pages/SalesByProductPage'
@@ -395,7 +399,12 @@ function content(
       // The trial balance opens the card on one of its accounts and on its own period.
       return <AccountCard key={openedKey ?? id} initial={record ? (JSON.parse(record.id) as CardChoice) : undefined} />
     case 'postingFailures':
-      return <PostingFailures key={id} />
+      return (
+        <Fragment key={id}>
+          <PostingFailures />
+          <UnpostedDocuments />
+        </Fragment>
+      )
     case 'sales':
       return <SalesDocuments key={openedKey ?? id} kind="invoice" initialId={record?.id} userId={userId} />
     case 'returns':
@@ -417,7 +426,7 @@ function content(
     case 'openingStock':
       return <StockDocuments key={id} kind="opening" openItem={onOpen} />
     case 'stocktaking':
-      return <StockCounts key={id} />
+      return <StockCounts key={id} openItem={onOpen} />
     case 'units':
       return <UnitsJournal key={id} />
     case 'vatRates':
@@ -430,6 +439,12 @@ function content(
       return null
     case 'audit':
       return <AuditLog key={id} />
+    case 'expenses':
+      return <ExpensesJournal key={id} userId={userId} />
+    case 'shopExpenses':
+      return <ShopExpenses key={id} />
+    case 'expenseArticles':
+      return <ExpenseArticles key={id} />
     case 'employees':
       return <Employees key={id} />
     case 'members':

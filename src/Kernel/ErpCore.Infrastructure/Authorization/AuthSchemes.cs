@@ -23,4 +23,10 @@ public static class AuthSchemes
     /// carried by a company switch, so the session store measures the absolute lifetime from it (GH #6, T78-08).
     /// </summary>
     public const string BffSignedInAtItem = "erp.signed_in_at";
+
+    /// <summary>
+    /// The request item that holds the key of the session the store read for this request, so a refresh during the request can write
+    /// the new token at once. The key is the session's secret id: it stays in the request and is never logged.
+    /// </summary>
+    public const string BffSessionKeyItem = "erp.session_key";
 }

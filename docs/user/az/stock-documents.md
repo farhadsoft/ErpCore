@@ -7,7 +7,7 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 ## İlkin şərtlər
 
 - **Mədaxil**, **Məxaric** və **Anbarlar arası yerdəyişmə** menyuda yalnız həm `inventory.write`, həm də `inventory.read` icazəsi olan üzvə görünür. İlkin rollardan bunlar Administrator və Anbardır.
-- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Satış, Anbar). İnventarizasiyanı saxlamaq və təsdiqləmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
+- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Satış, Satıcı-menecer, Anbar). İnventarizasiyanı saxlamaq və təsdiqləmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
 - Aktiv anbar və ən azı bir mal növlü məhsul ([anbarlar və inventarizasiya](stocktaking.md), [məhsullar](products.md)).
 
 ## Jurnallar

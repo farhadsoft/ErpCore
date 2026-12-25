@@ -443,6 +443,13 @@ internal sealed class InvoiceLine : ITenantOwned
 
     public string ProductName { get; private set; }
 
+    /// <summary>The value of the product's characteristic sold on this line (plan 58 part B: a series, say); one line is one value.</summary>
+    public Guid? CharacteristicId { get; private set; }
+
+    /// <summary>That value's text as it was when the draft was last saved, or when it posted: a later rename never changes it.</summary>
+    [NotPersonalData("a product's batch or series, not a person")]
+    public string? CharacteristicText { get; private set; }
+
     public string ProductKind { get; private set; }
 
     public string UnitCode { get; private set; }
@@ -481,6 +488,9 @@ internal sealed class InvoiceLine : ITenantOwned
     /// </summary>
     public decimal? NewUnitPrice { get; private set; }
 
+    /// <summary>Takes the value's text as it is when the draft posts.</summary>
+    public void NameCharacteristic(string text) => CharacteristicText = text;
+
     public static InvoiceLine Create(TenantId tenantId, InvoiceId invoiceId, int lineNo, LineDraft draft) =>
         new()
         {
@@ -490,6 +500,8 @@ internal sealed class InvoiceLine : ITenantOwned
             LineNo = lineNo,
             ProductId = draft.ProductId,
             ProductName = draft.ProductName,
+            CharacteristicId = draft.CharacteristicId,
+            CharacteristicText = draft.CharacteristicText,
             ProductKind = draft.ProductKind,
             UnitCode = draft.UnitCode,
             Quantity = draft.Quantity,
@@ -544,4 +556,6 @@ internal sealed record LineDraft(
     decimal Gross,
     InvoiceLineId? CorrectsLineId = null,
     decimal? NewUnitPrice = null,
-    Guid? PriceDocumentId = null);
+    Guid? PriceDocumentId = null,
+    Guid? CharacteristicId = null,
+    string? CharacteristicText = null);

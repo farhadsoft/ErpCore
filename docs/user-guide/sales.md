@@ -30,7 +30,7 @@ Role needed: `sales.write` (`Admin`, `Accountant`, or `Sales` in `StarterRoles.c
 
 1. Call `POST /api/sales/orders` with `{ "customerId": "<guid>", "orderDate": "yyyy-MM-dd", "lines": [{ "productId": "<guid>", "quantity": "1", "unitPrice": "10.00", "discountPercent": "0" }] }` and an optional `Idempotency-Key` header (at most 200 characters).
 2. Result: returns `201 Created` (`Location: /api/sales/orders/{id}`). When `Idempotency-Key` is sent, `IdempotencyRecorder` writes the rendered `201` answer into `sales.idempotency_keys` inside the same database transaction as the order (`SalesService.CreateOrderAsync`), and any repeat within 24 hours replays that response with `Idempotent-Replay: true` (`IdempotencyRouteTests.cs`).
-A new order gets its number at this first save, for example `SF/2026/0007`: one series per company and order-date year. A save that fails uses no number; a deleted order leaves a gap. The number never changes, also when the date moves to another year, and the number of a deleted order is not given again (`SalesService.cs`, `OrderNumberTests.cs`; GH #823). Orders that existed before the upgrade are numbered per company and order-date year in the order they were created (`OrderNumberMigrationTests.cs`). The order answer also carries `invoiceNumber` and the invoice answer `orderNumber`; each is empty for a document of a shop outside the reader's shops. The screen does not show the number yet.
+A new order gets its number at this first save, for example `SF/2026/0007`: one series per company and order-date year. A save that fails uses no number; a deleted order leaves a gap. The number never changes, also when the date moves to another year, and the number of a deleted order is not given again (`SalesService.cs`, `OrderNumberTests.cs`; GH #823). Orders that existed before the upgrade are numbered per company and order-date year in the order they were created (`OrderNumberMigrationTests.cs`). The order answer also carries `invoiceNumber` and the invoice answer `orderNumber`; each is empty for a document of a shop outside the reader's shops. The screen shows the number in the customer order list, in the order's title, in **Document structure**, and on an invoice made from the order (`journal/RegisterJournals.tsx`, `documents/documentName.ts`).
 3. Optionally update (`PUT /api/sales/orders/{id}`) or delete (`DELETE /api/sales/orders/{id}`) while still a draft, or list/read via `GET /api/sales/orders` and `GET /api/sales/orders/{id}`.
 Creating and changing an order check the lines the same way: each quantity above 0, price not below 0, discount 0 to 100. Otherwise `400 sales.lines_invalid`, and a refused change leaves the order as it was (`OrderLinesError` in `SalesService.cs`, `OrderLineRangeTests.cs`, PR #1134).
 A new order, or a change to one, that names an inactive or a marked-for-deletion product is refused with `sales.product_invalid` (PR #267).
@@ -213,7 +213,7 @@ On screen: type **Comment** below the lines on the order or invoice form (`Comme
 
 ### 16. Lowest selling price of a member (PR #1161)
 
-A member with a [selling limit](identity.md#6-set-a-members-selling-limit-api-only) sells no lower than the price from their price list, less their largest discount. The price compared is the unit price after the line discount. A member without a limit is not affected (`PriceFloorCheck.cs`, `PriceFloor.cs`).
+A member with a [selling limit](identity.md#6-set-a-members-selling-limit) sells no lower than the price from their price list, less their largest discount. The price compared is the unit price after the line discount. A member without a limit is not affected (`PriceFloorCheck.cs`, `PriceFloor.cs`).
 
 Which list: the member's own. For a product it has no price for, the company's default list. The default list serves for every product when the member has no list, or it is gone or in another currency. The list named on the document does not matter.
 
@@ -242,7 +242,7 @@ Refusals, all `409` (`SalesProblems.cs`):
 
 What the order and invoice forms show (`useProblemTitle.ts`):
 
-- Price too low: the app has no sentence of its own, so it shows the server's English text and the code, also in Azerbaijani. From the code, the text appears twice.
+- Price too low: "Your lowest price for “{product}” is {price}." in the app language, with a reference that holds the code (`refusalFacts.sales.price_below_minimum` in `locales/en.json`).
 - No price: "There is no price for this product. Ask the Admin to add one or to give you the "Price editor" role." No starter role has that name (`StarterRoles.cs`).
 - Wrong date: "To add or change a line, the document needs a current date."
 
@@ -266,7 +266,7 @@ These steps follow the code; they were not run in a browser.
    (await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf }, body: JSON.stringify({ maxDiscountPercent: '5.00' }) })).status;
    ```
    Expected: `204`.
-3. In a private window, sign in as `sales@demo.example.com` with the same password. Create an order in **Sales > Customer orders**, dated today, with one product at its default list price. Set **Discount (%)** to `10` and press **Save**. Expected: "The document was not saved (line 1): The price of … after the discount is below your lowest price …", with `(sales.price_below_minimum)`.
+3. In a private window, sign in as `sales@demo.example.com` with the same password. Create an order in **Sales > Customer orders**, dated today, with one product at its default list price. Set **Discount (%)** to `10` and press **Save**. Expected: "The document was not saved (line 1): Your lowest price for “Gadget” is …", with a reference that starts with `sales.price_below_minimum`. If you chose another product, its name is shown.
 4. Set the discount to `5` and press **Save**. Expected: "Saved."
 5. Change the date to yesterday and press **Save**. Expected: "To add or change a line, the document needs a current date."
 6. To lift the limit, run `fetch(url, { method: 'DELETE', headers: { 'X-XSRF-TOKEN': xsrf } })` in the admin's console.
@@ -402,7 +402,7 @@ On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and s
 
 ## Limits and known gaps
 
-- **Selling limit (PR #1161):** no screen sets the limit or shows the lowest prices. The "price too low" refusal is in English on screen.
+- **Selling limit (PR #1161):** the limit is set under **Settings > Users and roles**; no screen lists the lowest prices.
 - **Posting does not repeat the price check for a draft saved today:** a limited member can post a draft saved today below their limit by anyone no limit binds, such as a member without a limit or a holder of `sales.price.override` (`SalesService.PostAsync`; read from the code, not run).
 - An order saved before PR #1134 may still hold a line out of range: the change does not touch saved orders. Making an invoice from it is refused with `sales.lines_invalid`, because the invoice runs the line check too (`InvoiceOrderAsync` in `SalesService.cs`, `VatCalculator.cs`). Saving a change to it is refused until the line is corrected. TODO(verify): no test covers such an old order.
 - Invoices made from orders before PR #373 have no stored order link. Their structure does not show the order. Opened from the order, it still shows the invoice.

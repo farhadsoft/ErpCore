@@ -113,7 +113,7 @@ With a warehouse or product filter this comparison is not shown.
 
 Two screens of their own. They are not the **Sales** tab grouped by product.
 
-- **Sales by product** needs `reporting.sales` (starter roles Admin, Accountant, Sales).
+- **Sales by product** needs `reporting.sales` (starter roles Admin, Accountant, Sales, Shop manager).
 - **Income by product** needs `reporting.sales` and `inventory.cost.read` (Admin, Accountant).
 - **CSV** and **XLSX** also need `reporting.export` (Admin, Accountant).
 - A member limited to locations is refused: **You do not have permission to read this report.**
@@ -161,6 +161,17 @@ Needs `ledger.read`.
 3. After the cause is fixed, choose **Retry all** (needs `ledger.manage`). Every open failure of the company is posted again, the oldest first. The screen then says how many were posted and how many are still open, each with its reason.
 
 With thousands of rows this takes a while. If it is cut off, what was posted stays posted: choose **Retry all** again for the rest. The list shows the source's internal ID, not the document number.
+
+### Documents without a journal entry
+
+The second list on the same page. It should always be empty. It shows documents recorded more than 15 minutes ago that are neither in the journal nor in the list above: nobody refused them, their entry never arrived. Tell your administrator. **Retry all** does not reach them.
+
+At most the 200 oldest are shown, with the total above the table. Documents that rightly have no entry are not listed: a transfer, goods that cost nothing, an invoice of zero.
+
+Stock counts are listed with a limit:
+
+- A count older than the oldest count in the journal is not listed. Counts were not always written to the journal, and those old ones are not a fault.
+- A company with no count in the journal at all is not warned about counts. If its first count is missing from the journal, this list does not show it. After your first count, check the entry yourself on the **Account card**.
 
 ## Common errors
 

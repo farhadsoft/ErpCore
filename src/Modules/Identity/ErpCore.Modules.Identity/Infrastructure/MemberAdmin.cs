@@ -51,6 +51,7 @@ internal sealed partial class MemberAdmin(
         var ids = members.Select(member => member.Id).ToList();
         var roleNames = await RolesByMembershipAsync(ids, cancellationToken);
         var scopes = await ScopesAsync(ids, cancellationToken);
+        var limits = await ListedLimitsAsync(ids, cancellationToken);
 
         return
         [
@@ -62,7 +63,8 @@ internal sealed partial class MemberAdmin(
                 roleNames.GetValueOrDefault(member.Id, []),
                 member.Status == MembershipStatus.Invited ? member.ExpiresAt : null,
                 scopes.ContainsKey(member.Id),
-                scopes.GetValueOrDefault(member.Id, []))),
+                scopes.GetValueOrDefault(member.Id, []),
+                limits.GetValueOrDefault(member.Id))),
         ];
     }
 
@@ -703,11 +705,7 @@ internal sealed partial class MemberAdmin(
         CancellationToken cancellationToken)
     {
         var tenant = Current;
-        var fullAccess =
-            from link in db.MembershipRoles
-            join granted in db.RolePermissions on link.RoleId equals granted.RoleId
-            where link.TenantId == tenant && granted.Permission == TenantAccess.AllPermissions
-            select link.MembershipId;
+        var fullAccess = FullAccessMemberships(tenant);
         var limited = await db.MembershipScopes
             .Where(s => s.TenantId == tenant && s.RestrictLocations && memberships.Contains(s.MembershipId) && !fullAccess.Contains(s.MembershipId))
             .Select(s => s.MembershipId)
@@ -720,6 +718,42 @@ internal sealed partial class MemberAdmin(
             id => id,
             id => (IReadOnlyList<Guid>) [.. locations.Where(l => l.MembershipId == id).Select(l => l.WarehouseId).Order()]);
     }
+
+    /// <summary>
+    /// The selling limit in effect per member, only for those who have one: as with the location limit, a row a holder of every
+    /// permission kept from before is left out. The list names are read once, and only when some member has a limit.
+    /// </summary>
+    private async Task<Dictionary<TenantMembershipId, ListedSellingLimit>> ListedLimitsAsync(
+        List<TenantMembershipId> memberships,
+        CancellationToken cancellationToken)
+    {
+        var tenant = Current;
+        var fullAccess = FullAccessMemberships(tenant);
+        var saved = await db.MembershipSellingLimits
+            .AsNoTracking()
+            .Where(l => l.TenantId == tenant && memberships.Contains(l.MembershipId) && !fullAccess.Contains(l.MembershipId))
+            .ToListAsync(cancellationToken);
+        if (saved.Count == 0)
+        {
+            return [];
+        }
+
+        // The query leaves the cost list out, so a limit never names it.
+        var lists = await priceLists.ListAsync(cancellationToken);
+
+        return saved.ToDictionary(
+            limit => limit.MembershipId,
+            limit => new ListedSellingLimit(
+                limit.PriceListId,
+                lists.FirstOrDefault(list => limit.PriceListId is { } id ? list.Id == id : list.IsDefault)?.Name,
+                DecimalText.Format(limit.MaxDiscountPercent)));
+    }
+
+    private IQueryable<TenantMembershipId> FullAccessMemberships(TenantId tenant) =>
+        from link in db.MembershipRoles
+        join granted in db.RolePermissions on link.RoleId equals granted.RoleId
+        where link.TenantId == tenant && granted.Permission == TenantAccess.AllPermissions
+        select link.MembershipId;
 
     /// <summary>
     /// Emails the invitation. A user without a password gets a link bound to this invitation (<see cref="InvitationTokenProvider"/>) that

@@ -1,4 +1,5 @@
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Application;
@@ -31,6 +32,15 @@ internal interface IInventoryService
     /// <summary>Posts one adjustment per counted difference, in one transaction with the count's own status change.</summary>
     Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, int? version, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The unposted invoices and returns of a warehouse that hold one of the products about to be counted there (decision 148). It only
+    /// warns: nothing here or at posting refuses a count because of them.
+    /// </summary>
+    Task<Result<UnpostedSalesInfo>> UnpostedSalesAsync(
+        Guid warehouseId,
+        IReadOnlyList<Guid>? productIds,
+        CancellationToken cancellationToken);
+
     /// <summary>The company's stock counts, newest first, filtered by status, warehouse and the day they were started (UTC, inclusive).</summary>
     Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken);
 
@@ -46,7 +56,26 @@ internal interface IInventoryService
         IReadOnlyCollection<Guid> productIds,
         Guid? warehouseId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The quantity on hand of each value of the characteristic (plan 58 part B: a series, say) of 1 to
+    /// <see cref="StockQuantityView.MaxProducts"/> products, in the New state, the one a line that names no state takes; reserved goods
+    /// included. Only quantities that are not zero, only of the member's own warehouses; a warehouse outside them is refused.
+    /// </summary>
+    Task<Result<IReadOnlyList<CharacteristicStockView>>> CharacteristicStockAsync(
+        IReadOnlyCollection<Guid> productIds,
+        Guid? warehouseId,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>How much of one value of a product one warehouse holds; no cost.</summary>
+internal sealed record CharacteristicStockView(
+    Guid ProductId,
+    Guid WarehouseId,
+    Guid CharacteristicId,
+    string Characteristic,
+    bool IsActive,
+    decimal Quantity);
 
 /// <summary>How much of a product one warehouse holds. It has no cost, so the answer needs no cost permission.</summary>
 internal sealed record StockQuantityView(Guid ProductId, Guid WarehouseId, decimal Quantity)

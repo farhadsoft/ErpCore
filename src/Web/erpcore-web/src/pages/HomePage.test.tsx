@@ -54,7 +54,6 @@ describe('Home (UI redesign v1)', () => {
       expect(listed).toEqual(section.items.map((item) => say(item.label)))
     }
     expect(screen.getAllByRole('article')).toHaveLength(ready.length)
-    expect(screen.queryByRole('article', { name: say('nav.section.cash') })).toBeNull()
   })
 
   it('opens a function in its section', () => {

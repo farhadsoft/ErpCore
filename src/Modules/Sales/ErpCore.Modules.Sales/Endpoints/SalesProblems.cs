@@ -15,7 +15,8 @@ internal static class SalesProblems
         var status = error.Code switch
         {
             "access.out_of_scope" => StatusCodes.Status403Forbidden,
-            "sales.order_not_found" or "sales.invoice_not_found" or "sales.price_list_not_found" => StatusCodes.Status404NotFound,
+            "sales.order_not_found" or "sales.invoice_not_found" or "sales.price_list_not_found"
+                or "inventory.characteristic_not_found" => StatusCodes.Status404NotFound,
             "sales.document_integrity" => StatusCodes.Status500InternalServerError,
             "sales.invoice_posted"
                 or "sales.credit_note_fixed"
@@ -33,6 +34,8 @@ internal static class SalesProblems
                 or "sales.invoice_not_posted"
                 or "inventory.insufficient_stock"
                 or "inventory.already_posted"
+                or "inventory.characteristics_off"
+                or "inventory.characteristic_inactive"
                 or "sales.exemption_basis_missing"
                 or "sales.issue_date_out_of_order"
                 or "sales.issue_date_before_last"
@@ -44,8 +47,10 @@ internal static class SalesProblems
                 or "sales.price_below_minimum"
                 or "sales.price_not_in_list"
                 or "sales.price_date_not_allowed"
+                or "sales.date_not_today"
                 or "identity.employee_inactive"
-                or "sales.vat_status_changed" => StatusCodes.Status409Conflict,
+                or "sales.vat_status_changed"
+                or "sales.print_form_not_allowed" => StatusCodes.Status409Conflict,
             "sales.credit_required" or "sales.credit_price_required" => StatusCodes.Status403Forbidden,
             "sales.sender_unconfirmed" or "sales.owner_unconfirmed" => StatusCodes.Status403Forbidden,
             "sales.send_rate_limited" => StatusCodes.Status429TooManyRequests,

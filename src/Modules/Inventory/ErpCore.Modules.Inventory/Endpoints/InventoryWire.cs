@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Endpoints;
@@ -299,6 +300,15 @@ internal static class InventoryWire
     public static StockQuantityResponse StockQuantity(StockQuantityView stock) =>
         new(stock.ProductId, stock.WarehouseId, DecimalText.Format(stock.Quantity));
 
+    public static CharacteristicStockResponse CharacteristicStock(CharacteristicStockView stock) =>
+        new(
+            stock.ProductId,
+            stock.WarehouseId,
+            stock.CharacteristicId,
+            stock.Characteristic,
+            stock.IsActive,
+            DecimalText.Format(stock.Quantity));
+
     public static CountResponse Count(StockCountView count) =>
         new(
             count.Id,
@@ -317,6 +327,16 @@ internal static class InventoryWire
             count.EmployeeId,
             count.EmployeeName,
             count.Version);
+
+    public static UnpostedSalesResponse UnpostedSales(UnpostedSalesInfo unposted) =>
+        new(
+            unposted.Total,
+            [.. unposted.Documents.Select(document => new UnpostedSalesDocumentResponse(
+                document.Id,
+                document.Kind,
+                document.IssueDate,
+                document.CustomerId,
+                [.. document.Goods.Select(goods => new UnpostedSalesGoodsResponse(goods.ProductId, DecimalText.Format(goods.Quantity)))]))]);
 
     public static CountSummaryResponse CountSummary(StockCountSummary count) =>
         new(count.Id, count.WarehouseId, count.Status, count.DocumentId, count.CreatedAt, count.PostedAt, count.LineCount, count.Number, count.DocumentDate, count.EmployeeId, count.EmployeeName);
@@ -344,6 +364,16 @@ internal sealed record StockPostingBody(
     Guid? SupplierId = null,
     string? SupplierDocumentNumber = null,
     string? Comment = null);
+
+/// <summary>What is about to be counted, asked before the count is posted (decision 148).</summary>
+internal sealed record UnpostedSalesBody(Guid WarehouseId, IReadOnlyList<Guid>? ProductIds = null);
+
+internal sealed record UnpostedSalesResponse(int Total, IReadOnlyList<UnpostedSalesDocumentResponse> Documents);
+
+internal sealed record UnpostedSalesDocumentResponse(
+    Guid Id, string Kind, DateOnly IssueDate, Guid CustomerId, IReadOnlyList<UnpostedSalesGoodsResponse> Goods);
+
+internal sealed record UnpostedSalesGoodsResponse(Guid ProductId, string Quantity);
 
 /// <summary>
 /// The optional body of a count posting: the employee who counted (without one, the signed-in user's own), and the version of the
@@ -509,6 +539,14 @@ internal sealed record BalanceResponse(
 
 /// <summary>One product's quantity in one warehouse; every member with inventory.read sees it, so it never carries a cost.</summary>
 internal sealed record StockQuantityResponse(Guid ProductId, Guid WarehouseId, string Quantity);
+
+internal sealed record CharacteristicStockResponse(
+    Guid ProductId,
+    Guid WarehouseId,
+    Guid CharacteristicId,
+    string Characteristic,
+    bool IsActive,
+    string Quantity);
 
 internal sealed record CountResponse(
     Guid Id,

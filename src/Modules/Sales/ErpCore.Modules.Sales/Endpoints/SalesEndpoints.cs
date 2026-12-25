@@ -163,7 +163,8 @@ internal static class SalesEndpoints
                 "`lines` names order lines and quantities, each at most what is open; without it everything still open is sold. "
                 + "A line may carry `unitPrice` and `discountPercent`, else it takes the order's. "
                 + "With the order's `version` in the body, an order changed since that version answers 409 sales.stale_version. "
-                + "An `Idempotency-Key` header makes the sale repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+                + "An `Idempotency-Key` header makes the sale repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. "
+                + "A member limited to some warehouses issues it today (`409` `sales.date_not_today`).");
 
         group.MapGet("/invoices", async (
                 string? kind,
@@ -213,26 +214,49 @@ internal static class SalesEndpoints
 
         group.MapGet("/invoices/{id:guid}/pdf", async (
                 Guid id,
-                IInvoiceDocuments documents,
-                CancellationToken cancellationToken) =>
-            {
-                var result = await documents.GetPdfAsync(id, cancellationToken);
-                return result.IsSuccess
-                    ? Results.File(result.Value.Content, "application/pdf", result.Value.FileName)
-                    : SalesProblems.Failure(result.Error!);
-            })
-            .RequirePermission(SalesPermissions.Read)
-            .ScopeFiltered()
-            .WithSummary("Downloads the PDF of a posted invoice or credit note")
-            .WithDescription("The first download stores the rendered document and its SHA-256; every later download serves those bytes after verifying the hash.");
-
-        group.MapGet("/invoices/{id:guid}/pdf-preview", async (
-                Guid id,
+                string? form,
                 IInvoiceDocuments documents,
                 HttpContext http,
                 CancellationToken cancellationToken) =>
             {
-                var result = await documents.GetDraftPreviewAsync(id, cancellationToken);
+                if (PrintForm(form) is not { } printForm)
+                {
+                    return SalesProblems.Failure(UnknownPrintForm);
+                }
+
+                var result = await documents.GetPdfAsync(id, printForm, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return SalesProblems.Failure(result.Error!);
+                }
+
+                if (printForm == InvoicePrintForm.Simple)
+                {
+                    // Rendered now and not the issued file: no cache may keep it.
+                    http.Response.Headers.CacheControl = "no-store";
+                }
+
+                return Results.File(result.Value.Content, "application/pdf", result.Value.FileName);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Downloads the PDF of a posted invoice or credit note")
+            .WithDescription("The first download stores the rendered document and its SHA-256; every later download serves those bytes after verifying the hash. "
+                + "`form=simple` leaves out the tax number of the seller and of the buyer: it is rendered on each request, never stored, and only a document of a company that was not a VAT payer has it (409 sales.print_form_not_allowed). Another value: 400 sales.print_form_unknown.");
+
+        group.MapGet("/invoices/{id:guid}/pdf-preview", async (
+                Guid id,
+                string? form,
+                IInvoiceDocuments documents,
+                HttpContext http,
+                CancellationToken cancellationToken) =>
+            {
+                if (PrintForm(form) is not { } printForm)
+                {
+                    return SalesProblems.Failure(UnknownPrintForm);
+                }
+
+                var result = await documents.GetDraftPreviewAsync(id, printForm, cancellationToken);
                 if (result.IsFailure)
                 {
                     return SalesProblems.Failure(result.Error!);
@@ -251,7 +275,8 @@ internal static class SalesEndpoints
             .ScopeFiltered()
             .WithSummary("Previews a draft invoice or credit note as a PDF with a draft watermark and no number")
             .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf. "
-                + "An invoice draft saved under another VAT status than the one on its issue date answers 409 sales.vat_status_changed until it is saved again.");
+                + "An invoice draft saved under another VAT status than the one on its issue date answers 409 sales.vat_status_changed until it is saved again. "
+                + "`form` works as on /pdf.");
 
         group.MapPost("/invoices", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
             {
@@ -268,7 +293,7 @@ internal static class SalesEndpoints
             .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceCreated)
             .WithSummary("Creates a draft invoice")
-            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. A member limited to some warehouses writes today only: `issueDate`, and `saleDate` when sent, are the company's today, else `409` `sales.date_not_today`.");
 
         group.MapPost("/invoices/preview", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
             {
@@ -306,7 +331,7 @@ internal static class SalesEndpoints
             .RequirePermission(SalesPermissions.Write)
             .ScopeFiltered()
             .WithSummary("Changes a draft invoice")
-            .WithDescription("A posted invoice is immutable; correct it with a credit note.");
+            .WithDescription("A posted invoice is immutable; correct it with a credit note. A member limited to some warehouses saves it with today as the issue and sale date (`409` `sales.date_not_today`).");
 
         group.MapPost("/invoices/{id:guid}/credit-notes", async (
                 Guid id,
@@ -336,7 +361,7 @@ internal static class SalesEndpoints
             .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceCreated)
             .WithSummary("Creates a draft credit note for a posted invoice")
-            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
+            .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. A member limited to some warehouses writes today only: `issueDate` is left out, which means today, or is the company's today, else `409` `sales.date_not_today`.");
 
         group.MapPost("/invoices/{id:guid}/mark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkInvoiceAsync(sales, id, marked: true, cancellationToken))
@@ -415,7 +440,7 @@ internal static class SalesEndpoints
             .Idempotent<InvoiceView>("sales", InvoiceOk)
             .BodyMayBeMissing()
             .WithSummary("Posts a draft invoice or credit note")
-            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version.");
+            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version. A member limited to some warehouses posts only a document dated today (409 sales.date_not_today).");
 
         group.MapGet("/price-lists", async (ISalesService sales, CancellationToken cancellationToken) =>
                 Results.Ok((await sales.ListPriceListsAsync(cancellationToken)).Select(SalesWire.Response)))
@@ -447,6 +472,10 @@ internal static class SalesEndpoints
         return group;
     }
 
+    private static readonly Error UnknownPrintForm = new(
+        "sales.print_form_unknown",
+        "The print form is \"simple\", or nothing for the full form.");
+
     private static readonly Error CreditPriceRequired = new(
         "sales.credit_price_required",
         "Lowering a price on a posted invoice needs a separate permission. A return of goods does not.");
@@ -475,6 +504,14 @@ internal static class SalesEndpoints
 
     private static IResult InvoiceOk(InvoiceView invoice) =>
         new CostAwareResult(StatusCodes.Status200OK, withCost => Results.Ok(SalesWire.Response(invoice, withCost)));
+
+    /// <summary>The <c>form</c> query value of the two PDF routes; null when it is neither absent nor "simple".</summary>
+    private static InvoicePrintForm? PrintForm(string? form) => form switch
+    {
+        null => InvoicePrintForm.Full,
+        "simple" => InvoicePrintForm.Simple,
+        _ => null,
+    };
 
     private static CostAwareResult InvoiceList(IReadOnlyList<InvoiceView> invoices) =>
         new CostAwareResult(
@@ -513,7 +550,7 @@ internal static class SalesEndpoints
                 discount = parsed;
             }
 
-            lines.Add(new OrderLineInput(line.ProductId, quantity, unitPrice, discount));
+            lines.Add(new OrderLineInput(line.ProductId, quantity, unitPrice, discount, line.CharacteristicId));
         }
 
         return Result.Success(new OrderInput(body.CustomerId, orderDate, lines, body.Version, body.WarehouseId, body.Comment, body.PriceListId));
@@ -573,7 +610,7 @@ internal static class SalesEndpoints
                 discount = parsed;
             }
 
-            lines.Add(new InvoiceLineInput(line.ProductId, quantity, unitPrice, discount));
+            lines.Add(new InvoiceLineInput(line.ProductId, quantity, unitPrice, discount, line.CharacteristicId));
         }
 
         return Result.Success(new InvoiceInput(
@@ -701,7 +738,7 @@ internal static class SalesEndpoints
                 discount = parsed;
             }
 
-            lines.Add(new SellLineInput(line.OrderLineId, quantity, unitPrice, discount));
+            lines.Add(new SellLineInput(line.OrderLineId, quantity, unitPrice, discount, line.CharacteristicId));
         }
 
         return Result.Success<IReadOnlyList<SellLineInput>?>(lines);

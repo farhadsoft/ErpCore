@@ -223,6 +223,14 @@ describe('the document form', () => {
     expect(screen.getByText('Silinməyə işarəli')).toBeTruthy()
   })
 
+  it('names the order it was made from by its number (ERPCO-584)', async () => {
+    await open({ [`GET ${INVOICE}`]: () => json(200, stored({ orderId: 'o-1', orderNumber: 'SF/2026/0007' })) })
+    // The number is the field's value, not a second part of its name, so the label column does not wrap.
+    const value = screen.getByText('SF/2026/0007')
+    expect(value.closest('.document-fields > div')?.querySelector(':scope > span')?.textContent).toBe('Sifariş')
+    expect(button('Sifarişi aç')).toBeTruthy()
+  })
+
   it('opens the order it was made from, asking first when something is unsaved', async () => {
     const { onOpenOrder } = await open({ [`GET ${INVOICE}`]: () => json(200, stored({ orderId: 'o-1' })) })
 

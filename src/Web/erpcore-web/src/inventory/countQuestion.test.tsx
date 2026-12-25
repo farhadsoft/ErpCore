@@ -37,6 +37,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       if (isEmployeeList(input)) return json(OWN_EMPLOYEES)
+      if (String(input).endsWith('/api/inventory/counts/unposted-documents')) return json({ total: 0, documents: [] })
       return json(String(input).includes('/counts/') ? stored : [])
     }),
   )

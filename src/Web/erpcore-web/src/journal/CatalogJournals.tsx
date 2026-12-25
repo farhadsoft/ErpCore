@@ -9,7 +9,7 @@ import { formatDate, formatPercent } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { unitName } from '../catalog/unitName'
 import { LIST_EXPORTS, type ListExport } from '../reporting/api'
-import { VAT_CATEGORY_LABELS, listAll, type PriceList, type Unit, type VatRate, type Warehouse } from './api'
+import { VAT_CATEGORY_LABELS, WAREHOUSE_KIND_LABELS, listAll, type PriceList, type Unit, type VatRate, type Warehouse } from './api'
 import type { JournalActions } from './JournalToolbar'
 import { JournalView, type JournalColumn } from './JournalView'
 import { seenCount, useJournal } from './useJournal'
@@ -85,6 +85,10 @@ export function WarehousesJournal({
               {!warehouse.isActive && <span className="tag">{intl.formatMessage(message('journal.notActive'))}</span>}
             </>
           ),
+        },
+        {
+          label: 'journal.column.kind',
+          cell: (warehouse) => intl.formatMessage(message(WAREHOUSE_KIND_LABELS[warehouse.kind ?? 'warehouse'])),
         },
       ]}
       rowKey={(warehouse) => warehouse.id}

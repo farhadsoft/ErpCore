@@ -29,6 +29,8 @@ export interface InvoiceSummary {
   markedForDeletion?: boolean
   /** The order an invoice was made from, when it was made from one. */
   orderId?: string | null
+  /** That order's number; a member is not told the number of another shop's order. */
+  orderNumber?: string | null
   comment?: string | null
   /** The user who created it; old documents name none. */
   createdBy?: string | null

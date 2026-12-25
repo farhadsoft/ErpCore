@@ -1,0 +1,98 @@
+import { apiFetch } from '../auth/apiFetch'
+import { saveBlob, serverFileName } from '../download'
+import { ProblemError, readProblem } from '../metadata/api'
+import type { FieldRule } from '../metadata/types'
+
+/* Products and customers from a file: the template, the check that writes nothing, and the load. */
+
+export type ImportEntity = 'product' | 'customer'
+
+export type ImportRowError = {
+  /** The field's name in the definition, where the fault is one field's. */
+  field?: string | null
+  /** The column's place in the file, counted from 1. */
+  column?: number | null
+  code: string
+  message: string
+  rules?: FieldRule[] | null
+  /** The rows that repeat one another. */
+  rows?: number[] | null
+}
+
+/** A check says `new`, `existing` or `invalid`; a load says `created`, `skipped` or `failed`. */
+export type ImportOutcome = 'invalid' | 'new' | 'existing' | 'failed' | 'created' | 'skipped'
+
+export type ImportRow = {
+  /** The row's number in the file; the header is row 1. */
+  number: number
+  outcome: ImportOutcome
+  name?: string | null
+  /** A product's code, a customer's tax ID. */
+  key?: string | null
+  existing?: { id: string; isActive: boolean; markedForDeletion: boolean } | null
+  errors: ImportRowError[]
+}
+
+export type ImportReport = { counts: Partial<Record<ImportOutcome, number>>; rows: ImportRow[] }
+
+/** One wrong name in the first row of a file; `column` is null when the column is not there at all. */
+export type HeaderProblem = { column?: number | null; header?: string | null; field?: string | null; problem: string }
+
+type RefusalBody = {
+  columns?: unknown
+  limit?: unknown
+  max?: unknown
+  counts?: unknown
+  rows?: unknown
+}
+
+/** A refused file, with what its problem body says about the file: `ProblemError` carries nothing else of a body. */
+export class ImportRefusal extends ProblemError {
+  readonly columns: HeaderProblem[]
+  /** Which of the file's bounds was passed, and the bound. */
+  readonly bound: { name: string; max: number } | null
+  /** The rows of a load that was refused for a bad row; nothing of it was written. */
+  readonly report: ImportReport | null
+
+  constructor(problem: ProblemError, body: RefusalBody | null) {
+    super(problem.status, problem.message, problem.code, problem.errors, undefined, {}, undefined, problem.traceId)
+    this.columns = Array.isArray(body?.columns) ? (body.columns as HeaderProblem[]) : []
+    this.bound = typeof body?.limit === 'string' && typeof body.max === 'number' ? { name: body.limit, max: body.max } : null
+    this.report =
+      Array.isArray(body?.rows) && typeof body.counts === 'object' && body.counts !== null
+        ? { counts: body.counts as ImportReport['counts'], rows: body.rows as ImportRow[] }
+        : null
+  }
+}
+
+/** A chosen file as it is sent: its bytes are read once, so the load sends what was checked. */
+export type ImportUpload = { bytes: ArrayBuffer; type: string }
+
+const path = (entity: ImportEntity) => `/api/metadata/records/${entity}/import`
+
+export async function downloadImportTemplate(entity: ImportEntity, language: string): Promise<void> {
+  const response = await apiFetch(`${path(entity)}/template?language=${encodeURIComponent(language)}`)
+  if (!response.ok) throw await readProblem(response)
+  saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? `${entity}.xlsx`)
+}
+
+/**
+ * Checks a file, or loads it when `apply` is set. Neither has a client time limit: a load of 2,000 rows creates them one by one,
+ * and giving up on it would not stop it.
+ */
+export async function sendImportFile(
+  entity: ImportEntity,
+  upload: ImportUpload,
+  apply: boolean,
+  signal?: AbortSignal,
+): Promise<ImportReport> {
+  const response = await apiFetch(`${path(entity)}${apply ? '?apply=true' : ''}`, {
+    method: 'POST',
+    headers: { 'Content-Type': upload.type },
+    body: upload.bytes,
+    signal,
+  })
+  if (response.ok) return (await response.json()) as ImportReport
+  const body = (await response.clone().json().catch(() => null)) as RefusalBody | null
+  throw new ImportRefusal(await readProblem(response), body)
+}

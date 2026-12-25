@@ -44,6 +44,10 @@ internal static class PostingTexts
             : Cut(Az(language) ? $"{word}, qaimə {invoiceNumber}" : $"{word}, invoice {invoiceNumber}");
     }
 
+    /// <summary>A debt from before the money start date; it names the old document, never the customer.</summary>
+    public static string OpeningDebt(string language, string number) =>
+        Cut(Az(language) ? $"İlkin borc {number}" : $"Opening debt {number}");
+
     private static string Settlement(string language, string word, string method, string? invoiceNumber)
     {
         var how = method switch

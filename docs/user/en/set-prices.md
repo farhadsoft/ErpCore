@@ -130,6 +130,7 @@ By default a price cannot start before today (the day is counted in UTC). You ca
 
 ### Good to know
 
+- A price document writes nothing to the journal, so **Books closed until** does not stop it: with past dates allowed it can be dated in a closed month, and **Income by product** compared with that price list then changes for the sales from that date until the next price.
 - A member who may not read costs does not see the **Maya** column. Saving keeps what is in it. Such a member cannot post or unpost a document that holds it. A copy that such a member makes has no **Maya** column.
 - If someone else changed the draft while you had it open, it is not posted. Check the latest state and post again.
 

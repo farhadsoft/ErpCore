@@ -8,7 +8,7 @@ Create and edit customer and supplier records and browse the list. The screensho
 
 ## Prerequisites
 
-- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant and Sales have both; the Warehouse role has read only.
+- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant, Sales and Shop manager have both; the Warehouse role has read only.
 - A company must be selected (the company menu in the top bar).
 - For an AZ partner the VÖEN is **10 digits**; for PL the NIP (10 digits with a check digit) is validated, for UA the EDRPOU/РНОКПП, for DE the USt-IdNr.
 
@@ -89,6 +89,23 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 ## Download the list
 
 **CSV** and **XLSX** next to the filter download the customer or supplier list in its current sort order. You need the list's read permission and `reporting.export` (starter roles Admin and Accountant).
+
+## Load customers from a file
+
+**Load from file** above the **customer** list creates many customers from one file. It needs `parties.write`; without it the button is not there. Suppliers are not loaded this way.
+
+1. Open **Sales > Customers** and press **Load from file**.
+2. Press **Template (XLSX)**. The column names and allowed values are inside; a column is added for each field your company added.
+3. Fill it in: one customer in each row. Format the **Tax ID** column as text, so that leading zeros stay. An `.xlsx` file (the first sheet) or a UTF-8 `.csv` file is accepted, at most 2 MB and 2,000 rows.
+4. Press **Choose file**. The file is checked at once and **nothing is written**.
+5. Read the result. The counts and the table mark every row **Bad**, **New** or **Already exists**; bad rows stand first, with the reason.
+6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row.
+7. Press **Load (n)** and answer **Yes**. Do not close the window while it loads. The result shows each row as **Created**, **Skipped** or **Failed**.
+
+- An existing customer is never changed. It is recognised by country and tax ID, or without a tax ID by name and phone.
+- An empty country becomes the company's country. A row with a tax ID is a legal entity, a row without one an individual, unless the file says otherwise.
+- A tax ID that belongs to a supplier is refused: add the customer role on the supplier's card (**Add as customer**).
+- If the screen says that loading stopped half way, or gets no clear answer, press **Check the file again** and load the same file: written rows are skipped and the rest are added.
 
 ## Expected result
 

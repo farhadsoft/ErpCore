@@ -138,6 +138,11 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { },
                 async () => await world.InvoiceNumbersAsync() + await world.MovementsAsync()));
         },
+        // Refused before the record's transaction opens: nothing starts before 2000.
+        ["vat-statuses"] = world => Task.FromResult(("vat-statuses", new RouteCall(
+            "/api/sales/vat-statuses",
+            new { effectiveFrom = "1999-12-31", isVatPayer = false },
+            () => world.CountAsync($"SELECT count(*) FROM sales.vat_statuses WHERE tenant_id = '{world.Tenant}'")))),
         ["receipts"] = async world =>
         {
             var warehouse = await world.WarehouseAsync();

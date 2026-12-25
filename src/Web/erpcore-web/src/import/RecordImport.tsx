@@ -1,0 +1,353 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
+import { useIntl } from 'react-intl'
+import { ForbiddenError } from '../auth/apiFetch'
+import { SessionError } from '../auth/sessionHold'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Close, FileIcon, UploadIcon, WarningIcon } from '../components/icons'
+import { useWindowState } from '../components/windowContext'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatQuantity } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { referenceOf } from '../i18n/useProblemTitle'
+import { ProblemError } from '../metadata/api'
+import type { EntityDefinition } from '../metadata/types'
+import { useUnsavedChanges } from '../unsaved'
+import { downloadImportTemplate, ImportRefusal, sendImportFile, type ImportEntity, type ImportReport, type ImportUpload } from './api'
+import { ImportTable } from './ImportTable'
+import { useImportText } from './text'
+
+/** The server's bound on the body; a larger file is not sent. */
+const MAX_BYTES = 2 * 1024 * 1024
+
+const TYPES: Record<string, string> = {
+  csv: 'text/csv',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
+
+type Chosen = ImportUpload & { name: string }
+
+type Step =
+  | { at: 'choose'; name?: string; refusal?: unknown; fault?: MessageKey }
+  | { at: 'checking'; name: string }
+  /** `failure` is a load that was refused before anything was written; `refused` marks rows the load itself found bad. */
+  | { at: 'preview' | 'loading'; file: Chosen; report: ImportReport; refused?: boolean; failure?: unknown }
+  | { at: 'done'; name: string; report: ImportReport }
+  | { at: 'stopped'; file: Chosen; cause: unknown }
+
+/** Whether nothing was written: the server answered so, or the session stopped the load. Anything else may have left rows. */
+const nothingWritten = (cause: unknown) =>
+  cause instanceof ForbiddenError || cause instanceof SessionError || (cause instanceof ProblemError && cause.status < 500)
+
+/** What is wrong with the file or the load, in red with its mark. */
+function Problem({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className="state-error import-problem">
+      <WarningIcon />
+      <div>{children}</div>
+    </div>
+  )
+}
+
+/**
+ * Products or customers from a file. A chosen file is checked at once and nothing is written; "Load" creates the new rows, and
+ * is off while any row is bad. Records that exist are never changed.
+ */
+export function RecordImport({
+  entity,
+  definition,
+  onClose,
+}: {
+  entity: ImportEntity
+  definition: EntityDefinition
+  /** `wrote` says the list may have new records. */
+  onClose: (wrote: boolean) => void
+}) {
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const { shown: onScreen } = useWindowState()
+  const { refused } = useImportText(entity, definition)
+  const [step, setStep] = useState<Step>({ at: 'choose' })
+  const [asking, setAsking] = useState(false)
+  const [templateFailure, setTemplateFailure] = useState<unknown>(null)
+  const wrote = useRef(false)
+  const checking = useRef<AbortController | null>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const loading = step.at === 'loading'
+
+  // Closing the app or the company while rows are being written would hide how far it came.
+  useUnsavedChanges(loading)
+  useEffect(() => () => checking.current?.abort(), [])
+
+  const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const number = (value: number) => formatQuantity(String(value), format)
+
+  async function check(file: Chosen) {
+    checking.current?.abort()
+    const abort = new AbortController()
+    checking.current = abort
+    setStep({ at: 'checking', name: file.name })
+    try {
+      const report = await sendImportFile(entity, file, false, abort.signal)
+      if (!abort.signal.aborted) setStep({ at: 'preview', file, report })
+    } catch (cause) {
+      if (!abort.signal.aborted) setStep({ at: 'choose', name: file.name, refusal: cause })
+    }
+  }
+
+  async function choose(picked: File) {
+    const type = TYPES[picked.name.split('.').pop()!.toLowerCase()]
+    const fault = !type ? 'import.refusal.type' : picked.size > MAX_BYTES ? 'import.refusal.tooLarge' : null
+    if (fault) {
+      checking.current?.abort()
+      setStep({ at: 'choose', name: picked.name, fault })
+      return
+    }
+
+    let bytes: ArrayBuffer
+    try {
+      bytes = await picked.arrayBuffer()
+    } catch {
+      setStep({ at: 'choose', name: picked.name, fault: 'import.refusal.type' })
+      return
+    }
+    await check({ name: picked.name, type, bytes })
+  }
+
+  async function load(file: Chosen, report: ImportReport) {
+    setAsking(false)
+    setStep({ at: 'loading', file, report })
+    try {
+      const done = await sendImportFile(entity, file, true)
+      wrote.current = true
+      setStep({ at: 'done', name: file.name, report: done })
+    } catch (cause) {
+      if (cause instanceof ImportRefusal && cause.code === 'metadata.import_rows_invalid' && cause.report) {
+        setStep({ at: 'preview', file, report: cause.report, refused: true })
+      } else if (nothingWritten(cause)) {
+        // A session that is gone says so itself.
+        const failure = cause instanceof SessionError && cause.told ? undefined : cause
+        setStep({ at: 'preview', file, report, failure })
+      } else {
+        wrote.current = true
+        setStep({ at: 'stopped', file, cause })
+      }
+    }
+  }
+
+  async function template() {
+    setTemplateFailure(null)
+    try {
+      await downloadImportTemplate(entity, intl.locale.split('-')[0])
+    } catch (cause) {
+      setTemplateFailure(cause)
+    }
+  }
+
+  const close = () => {
+    if (!loading) onClose(wrote.current)
+  }
+
+  // In a window that is not on screen the dialog waits (GH #477).
+  if (!onScreen) return null
+
+  const table = step.at === 'preview' || step.at === 'loading' ? step.report : null
+  const bad = table?.counts.invalid ?? 0
+  const fresh = table?.counts.new ?? 0
+  const off: MessageKey | null = !table
+    ? null
+    : bad > 0
+      ? 'import.off.bad'
+      : table.rows.length === 0
+        ? 'import.off.noRows'
+        : fresh === 0
+          ? 'import.off.nothingNew'
+          : null
+  const refusedRows = step.at === 'preview' && step.refused
+
+  const another = (
+    <Button className="link-button import-another" isDisabled={loading} onPress={() => picker.current?.click()}>
+      {text('import.another')}
+    </Button>
+  )
+  const fileLine = (name: string, rows?: number) => (
+    <p className="import-file">
+      <FileIcon />
+      <strong>{name}</strong>
+      {rows !== undefined && <span className="muted">{text('import.rowCount', { count: number(rows) })}</span>}
+      {(step.at === 'preview' || step.at === 'loading') && another}
+    </p>
+  )
+
+  return (
+    <>
+      <ModalOverlay
+        className="modal-overlay"
+        isOpen
+        isKeyboardDismissDisabled={loading}
+        onOpenChange={(open) => !open && close()}
+      >
+        <Modal className={table || step.at === 'done' ? 'modal selection import wide' : 'modal selection import'}>
+          <Dialog className="modal-dialog selection-dialog">
+            <div className="selection-window" onChange={(event) => event.stopPropagation()}>
+              <div className="selection-title">
+                <Heading slot="title">{text(`import.title.${entity}`)}</Heading>
+                {!loading && (
+                  <Button className="selection-close" aria-label={text('select.close')} onPress={close}>
+                    <Close />
+                  </Button>
+                )}
+              </div>
+
+              <div className="import-body">
+                {/* The browser words its own file button in its own language, so the input is hidden behind one of ours. */}
+                <input
+                  ref={picker}
+                  className="visually-hidden"
+                  type="file"
+                  accept=".xlsx,.csv"
+                  tabIndex={-1}
+                  aria-label={text('import.choose')}
+                  onChange={(event) => {
+                    const picked = event.target.files?.[0]
+                    // Cleared, so the same file can be chosen again once it is corrected.
+                    event.target.value = ''
+                    if (picked) void choose(picked)
+                  }}
+                />
+
+                {step.at === 'choose' && (
+                  <>
+                    <p>{text('import.intro')}</p>
+                    <h3>{text('import.step.template')}</h3>
+                    <p className="import-link">
+                      <Button className="link-button" onPress={() => void template()}>
+                        {text('import.template')}
+                      </Button>
+                    </p>
+                    <p className="muted import-hint">{text('import.templateHint')}</p>
+                    {templateFailure !== null && (
+                      <p role="alert" className="error">
+                        {refused(templateFailure).join(' ')}
+                      </p>
+                    )}
+                    <h3>{text('import.step.file')}</h3>
+                    {(step.fault || step.refusal !== undefined) && (
+                      <Problem>
+                        {(step.fault ? [text(step.fault)] : refused(step.refusal)).map((line) => (
+                          <div key={line}>{line}</div>
+                        ))}
+                      </Problem>
+                    )}
+                    <p className="import-step">
+                      <Button className="journal-button import-pick" onPress={() => picker.current?.click()}>
+                        <UploadIcon />
+                        {text('import.choose')}
+                      </Button>
+                      {step.name !== undefined && (
+                        <span className="import-picked">
+                          <FileIcon />
+                          <strong>{step.name}</strong>
+                        </span>
+                      )}
+                    </p>
+                    <p className="muted import-hint">{text('import.limit')}</p>
+                    <p className="muted import-note">{text(`import.unchanged.${entity}`)}</p>
+                  </>
+                )}
+
+                {step.at === 'checking' && (
+                  <p role="status" className="import-busy">
+                    {text('import.checking')}
+                  </p>
+                )}
+
+                {(step.at === 'preview' || step.at === 'loading') && (
+                  <>
+                    {fileLine(step.file.name, step.report.rows.length)}
+                    {step.at === 'loading' && (
+                      <p role="status" className="import-busy">
+                        {text('import.loading')}
+                      </p>
+                    )}
+                    {step.at === 'preview' && step.failure !== undefined && <Problem>{refused(step.failure).join(' ')}</Problem>}
+                    <ImportTable entity={entity} definition={definition} report={step.report} loaded={false}>
+                      {bad > 0 && <Problem>{text(refusedRows ? 'import.banner.refused' : 'import.banner.bad')}</Problem>}
+                    </ImportTable>
+                  </>
+                )}
+
+                {step.at === 'done' && (
+                  <>
+                    <h3>{text('import.done')}</h3>
+                    {fileLine(step.name, step.report.rows.length)}
+                    <ImportTable entity={entity} definition={definition} report={step.report} loaded />
+                  </>
+                )}
+
+                {step.at === 'stopped' && (
+                  <>
+                    {fileLine(step.file.name)}
+                    <Problem>{text('import.banner.stopped') + referenceOf(step.cause)}</Problem>
+                  </>
+                )}
+              </div>
+
+              <div className="selection-foot">
+                {/* A button that is off says why. */}
+                {off && step.at === 'preview' && <p className="import-off">{text(off)}</p>}
+                <div className="selection-answers">
+                  {step.at === 'done' ? (
+                    <Button className="journal-button primary" autoFocus onPress={close}>
+                      {text('import.back')}
+                    </Button>
+                  ) : step.at === 'stopped' ? (
+                    <>
+                      <Button className="journal-button" onPress={close}>
+                        {text('form.close')}
+                      </Button>
+                      <Button className="journal-button primary" onPress={() => void check(step.file)}>
+                        {text('import.checkAgain')}
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button className="journal-button" isDisabled={loading} onPress={close}>
+                        {text('journal.confirm.cancel')}
+                      </Button>
+                      {table && (
+                        <Button
+                          className="journal-button primary"
+                          isDisabled={loading || off !== null}
+                          onPress={() => setAsking(true)}
+                        >
+                          {off ? text('import.load') : text('import.loadCount', { count: number(fresh) })}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+      {asking && step.at === 'preview' && (
+        <ConfirmDialog
+          title={intl.formatMessage(message(`import.confirm.${entity}`), { count: fresh })}
+          details={[
+            [text('import.detail.file'), step.file.name],
+            [text('import.detail.create'), number(fresh)],
+            [text('import.detail.skip'), number(step.report.counts.existing ?? 0)],
+          ]}
+          message={text('import.confirm.unchanged')}
+          confirmLabel={text('journal.confirm.yes')}
+          cancelLabel={text('journal.confirm.no')}
+          // A load cannot be undone, so Enter does not say yes.
+          onConfirm={() => void load(step.file, step.report)}
+          onCancel={() => setAsking(false)}
+        />
+      )}
+    </>
+  )
+}

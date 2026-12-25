@@ -29,6 +29,7 @@
 ## Gözlənilən nəticə
 
 - Administrator hər şeyi görür; Satış debitor və anbar kartlarını görmür.
+- **Açıq debitor borcları** yalnız hələ borcu qalan qaimələri toplayır, [Debitor borcları hesabatının](reports.md) **Cəmi** isə artıq ödənilmiş qaimələri də çıxır, ona görə artıq ödənilmiş qaimə olanda kart hesabatdan çox göstərir.
 - Anbarın dəyəri kartı maya dəyəridir. Ona `reporting.stock` ilə yanaşı `inventory.cost.read` da lazımdır. Maya hüququ olmasa server anbar dəyərini göndərmir (`GET /api/reporting/dashboard`-da `stock.value` null olur), sorğu uğurla bitir və ana səhifədə **Anbarın dəyəri** kartı və həmin kartdakı "Bitmiş məhsullar" sayı görünmür (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 - Məbləğlər şirkətin valyutasında (demo: AZN) və iki ondalıqla göstərilir.
 - Kartlar və qrafik `/api/reporting/dashboard` sorğusundan gəlir; məlumat real vaxtda hesablanır.

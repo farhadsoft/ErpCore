@@ -84,6 +84,8 @@ function stubApi(answers: Record<string, Answer>) {
       if (route === 'GET /api/identity/company/calendar') return Promise.resolve(json(200, { today: '2026-12-22' }))
       // The receipt form reads the company's currency for the question before posting: not a call of the posting.
       if (route === 'GET /api/identity/company') return Promise.resolve(json(200, { baseCurrency: 'AZN' }))
+      // Before a count is posted, unposted documents are asked for: none, and not a call of the posting.
+      if (route === 'POST /api/inventory/counts/unposted-documents') return Promise.resolve(json(200, { total: 0, documents: [] }))
       calls.push(route)
       const answer = answers[route]
       if (!answer) return Promise.resolve(json(404, { title: 'Not stubbed' }))
@@ -96,7 +98,8 @@ function stubApi(answers: Record<string, Answer>) {
 function silentUntilAborted(calls: string[]) {
   vi.stubGlobal(
     'fetch',
-    vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/inventory/counts/unposted-documents')) return Promise.resolve(json(200, { total: 0, documents: [] }))
       calls.push(`${init?.method ?? 'GET'}`)
       return new Promise<Response>((_resolve, reject) =>
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
@@ -276,6 +279,11 @@ describe.each(['receipt', 'issue', 'transfer'] as const)('the %s form (GH #772)'
 
 describe('the count form (GH #772)', () => {
   const COUNTS = '/api/inventory/counts'
+  /** A count's Yes waits for the unposted documents. */
+  async function countYes() {
+    await vi.waitFor(() => expect(within(dialog()!).getByRole<HTMLButtonElement>('button', { name: az['journal.confirm.yes'] }).disabled).toBe(false))
+    yes()
+  }
   const post = () => toolbar().getByRole('button', { name: new RegExp(`^${az['journal.action.post']}$`) })
   const postClose = () => toolbar().getByRole('button', { name: new RegExp(`^${az['form.action.postClose']}`) })
 
@@ -306,7 +314,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
     await screen.findByRole('columnheader', { name: az['count.difference'] })
 
     expectNoPostingButtons()
@@ -319,7 +327,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={onClose} />))
     fillCount()
     fireEvent.click(postClose())
-    yes()
+    await countYes()
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled())
 
     expect(section().getAttribute('aria-busy')).toBe('false')
@@ -331,7 +339,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
     await screen.findByText(az['posting.progress'])
 
     expect(post().matches(':disabled')).toBe(true)
@@ -348,7 +356,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
 
     await screen.findByRole('alert')
     expect(document.body.textContent).toContain(reference)
@@ -362,7 +370,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
 
     const alert = await screen.findByRole('alert')
     expect(view.scrolled).toHaveBeenLastCalledWith(alert)
@@ -375,7 +383,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
     expect(screen.getByText(az['posting.progress'])).toBeTruthy()
 
     // The post is silent, then the look-up of the count is: each is cut off after its own 30 s.
@@ -393,6 +401,7 @@ describe('the count form (GH #772)', () => {
       'fetch',
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const route = `${init?.method ?? 'GET'} ${new URL(String(input), window.location.origin).pathname}`
+        if (route === `POST ${COUNTS}/unposted-documents`) return Promise.resolve(json(200, { total: 0, documents: [] }))
         calls.push(route)
         if (route === `POST ${COUNTS}`) return Promise.resolve(json(201, draftCount))
         if (route === `POST ${COUNTS}/c-1/post`) return postAnswer(init?.signal)
@@ -412,7 +421,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
 
     await act(() => vi.advanceTimersByTimeAsync(POST_TIMEOUT_MS + 1))
 
@@ -429,7 +438,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={onClose} />))
     fillCount()
     fireEvent.click(postClose())
-    yes()
+    await countYes()
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(screen.queryByRole('alert')).toBeNull()
@@ -440,7 +449,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
 
     await screen.findByRole('columnheader', { name: az['count.difference'] })
     expect(screen.queryByRole('alert')).toBeNull()
@@ -452,7 +461,7 @@ describe('the count form (GH #772)', () => {
     render(wrap(<CountForm id={null} onClose={() => {}} />))
     fillCount()
     fireEvent.click(post())
-    yes()
+    await countYes()
 
     await screen.findByRole('alert')
     expect(document.body.textContent).toContain(reference)

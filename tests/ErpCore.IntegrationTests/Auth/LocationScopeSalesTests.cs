@@ -12,7 +12,8 @@ namespace ErpCore.IntegrationTests.Auth;
 /// <summary>The two-shop checks of the Filtered routes of sales, payments and search (GH #620).</summary>
 public sealed partial class LocationScopeTests
 {
-    private const string Day = "2026-11-28";
+    /// <summary>The company's date: a member limited to shops writes on no other (decisions 94 and 149).</summary>
+    private string _day = string.Empty;
 
     /// <summary>
     /// A member of shop A works with A's documents. B's are absent from lists, pages and files, not found one by one, and refused as
@@ -23,6 +24,7 @@ public sealed partial class LocationScopeTests
     {
         var company = SalesHarness.OnHost(_harness, "scope-sales");
         await company.InitializeAsync();
+        _day = company.Today;
         await company.MapExpensesAsync();
         var ownWarehouse = await company.CreateWarehouseAsync("SHOPA");
         var otherWarehouse = await company.CreateWarehouseAsync("SHOPB");
@@ -37,9 +39,9 @@ public sealed partial class LocationScopeTests
         var other = await ShopAsync(company, otherWarehouse, customer, product, service);
         var unplaced = await OrderAsync(company, null, customer, product);
 
-        var ownExpense = await company.SpentAsync(Day, shop: ownWarehouse);
-        var otherExpense = await company.SpentAsync(Day, shop: otherWarehouse);
-        var bankExpense = await company.SpentAsync(Day, method: "bank");
+        var ownExpense = await company.SpentAsync(_day, shop: ownWarehouse);
+        var otherExpense = await company.SpentAsync(_day, shop: otherWarehouse);
+        var bankExpense = await company.SpentAsync(_day, method: "bank");
 
         await company.OpenForShopsAsync("utilities");
 
@@ -198,9 +200,9 @@ public sealed partial class LocationScopeTests
             },
             ["POST /sales/orders/{id:guid}/invoice"] = async () =>
             {
-                await PostsAsync("other shop's order", $"/api/sales/orders/{other.Orders[2]}/invoice", new { issueDate = Day, warehouseId = ownWarehouse }, HttpStatusCode.NotFound, NoOrder);
-                await PostsAsync("into the other shop", $"/api/sales/orders/{own.Orders[2]}/invoice", new { issueDate = Day, warehouseId = otherWarehouse }, HttpStatusCode.Forbidden, OutOfScope);
-                await PostsAsync("own", $"/api/sales/orders/{own.Orders[2]}/invoice", new { issueDate = Day }, HttpStatusCode.Created);
+                await PostsAsync("other shop's order", $"/api/sales/orders/{other.Orders[2]}/invoice", new { issueDate = _day, warehouseId = ownWarehouse }, HttpStatusCode.NotFound, NoOrder);
+                await PostsAsync("into the other shop", $"/api/sales/orders/{own.Orders[2]}/invoice", new { issueDate = _day, warehouseId = otherWarehouse }, HttpStatusCode.Forbidden, OutOfScope);
+                await PostsAsync("own", $"/api/sales/orders/{own.Orders[2]}/invoice", new { issueDate = _day }, HttpStatusCode.Created);
             },
             ["POST /sales/orders/{id:guid}/mark-for-deletion"] = async () =>
             {
@@ -381,14 +383,14 @@ public sealed partial class LocationScopeTests
     }
 
     /// <summary>One shop's documents: a paid invoice with a return and money given back, a posted and paid invoice, two drafts of goods, a draft of a service and three open orders.</summary>
-    private static async Task<Shop> ShopAsync(SalesHarness company, Guid warehouse, Guid customer, Guid product, Guid service)
+    private async Task<Shop> ShopAsync(SalesHarness company, Guid warehouse, Guid customer, Guid product, Guid service)
     {
         var returned = await company.DraftAsync(customer, warehouse, product, 2m, 20m);
         var sold = await company.PostAndReadAsync(returned);
         var returnedPayment = await CreatedAsync(company.Client, "/api/payments/payments", PaymentBody(returned, amount: sold.GetProperty("gross").GetString()!));
         var note = await CreatedAsync(company.Client, $"/api/sales/invoices/{returned}/credit-notes", CreditBody(sold.GetProperty("lines")[0].GetProperty("id").GetGuid()));
         await company.PostAndReadAsync(note);
-        var refunded = await BffHarness.PostJsonAsync(company.Client, "/api/payments/refunds", RefundBody(returned, day: Day), Key());
+        var refunded = await BffHarness.PostJsonAsync(company.Client, "/api/payments/refunds", RefundBody(returned, day: _day), Key());
         Assert.Equal(HttpStatusCode.Created, refunded.StatusCode);
         var refund = (await refunded.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
@@ -420,17 +422,17 @@ public sealed partial class LocationScopeTests
             orders);
     }
 
-    private static async Task<Guid> OrderAsync(SalesHarness company, Guid? warehouse, Guid customer, Guid product) =>
+    private async Task<Guid> OrderAsync(SalesHarness company, Guid? warehouse, Guid customer, Guid product) =>
         await CreatedAsync(company.Client, "/api/sales/orders", OrderBody(warehouse, customer, product));
 
     private static object Line(Guid product) => new { productId = product, quantity = "1", unitPrice = "20", discountPercent = "0" };
 
-    private static object OrderBody(Guid? warehouse, Guid customer, Guid product, int? version = null) =>
-        new { customerId = customer, orderDate = Day, warehouseId = warehouse, version, lines = new[] { Line(product) } };
+    private object OrderBody(Guid? warehouse, Guid customer, Guid product, int? version = null) =>
+        new { customerId = customer, orderDate = _day, warehouseId = warehouse, version, lines = new[] { Line(product) } };
 
-    private static Dictionary<string, object?> InvoiceBody(Guid? warehouse, Guid customer, object[] lines, int? version = null)
+    private Dictionary<string, object?> InvoiceBody(Guid? warehouse, Guid customer, object[] lines, int? version = null)
     {
-        var body = new Dictionary<string, object?> { ["customerId"] = customer, ["issueDate"] = Day, ["lines"] = lines };
+        var body = new Dictionary<string, object?> { ["customerId"] = customer, ["issueDate"] = _day, ["lines"] = lines };
 
         // Left out rather than null: the field is not nullable on the wire.
         if (warehouse is { } named)
@@ -446,21 +448,21 @@ public sealed partial class LocationScopeTests
         return body;
     }
 
-    private static object CreditBody(Guid line) => new { issueDate = Day, lines = new[] { new { invoiceLineId = line, quantity = "1" } } };
+    private object CreditBody(Guid line) => new { issueDate = _day, lines = new[] { new { invoiceLineId = line, quantity = "1" } } };
 
-    private static object PaymentBody(Guid invoice, Guid? till = null, string amount = "5.00") =>
-        new { invoiceId = invoice, amount, method = "cash", paymentDate = Day, warehouseId = till };
+    private object PaymentBody(Guid invoice, Guid? till = null, string amount = "5.00") =>
+        new { invoiceId = invoice, amount, method = "cash", paymentDate = _day, warehouseId = till };
 
     /// <summary>Money given back: by bank on <paramref name="day"/>, or in cash from a till, which the server dates itself.</summary>
     private static object RefundBody(Guid invoice, Guid? till = null, string? day = null) =>
         new { invoiceId = invoice, amount = "5.00", method = day is null ? "cash" : "bank", refundDate = day, warehouseId = till };
 
-    private static object ExpenseBody(string method, Guid? till = null) =>
-        new { date = Day, category = "other", method, amount = "5.00", warehouseId = till };
+    private object ExpenseBody(string method, Guid? till = null) =>
+        new { date = _day, category = "other", method, amount = "5.00", warehouseId = till };
 
     private static object ShopExpenseBody(Guid? till = null) => new { category = "utilities", amount = "5.00", warehouseId = till };
 
-    private static object UndoBody(string date = Day) => new { date, reason = "Typed twice" };
+    private object UndoBody(string? date = null) => new { date = date ?? _day, reason = "Typed twice" };
 
     private static Dictionary<string, string> Key() => new() { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") };
 

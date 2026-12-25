@@ -70,9 +70,19 @@ internal sealed class StockDocumentService(
         CancellationToken cancellationToken)
     {
         // Asked first: the goods move out of, or into, a location of the member's own; a transfer may go to any other (decision 4).
-        if (!(await dataScope.GetAsync(cancellationToken)).Allows(posting.WarehouseId))
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (!scope.Allows(posting.WarehouseId))
         {
             return Result.Failure<StockDocumentView>(InventoryScope.OutOfScope);
+        }
+
+        // Decision 94: a member limited to shops writes a goods receipt on today's date only. Asked before anything is saved.
+        if (posting.DocumentDate is { } chosen && scope.IsRestricted
+            && await profiles.GetCurrentAsync(cancellationToken) is { } company
+            && scope.DateRefusal(
+                chosen, CompanyTime.Today(clock.UtcNow, company.TimeZone), "inventory.date_not_today", "/documentDate") is { } backDated)
+        {
+            return Result.Failure<StockDocumentView>(backDated);
         }
 
         var supplier = await SupplierNameAsync(posting, cancellationToken);

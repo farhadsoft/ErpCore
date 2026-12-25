@@ -27,12 +27,6 @@ internal sealed class ReportService(
     IReservationQuery reservations,
     IClock clock) : IReportService
 {
-    /// <summary>
-    /// How long a count without a journal entry counts as still being posted. After it, the count is "not in the journal": it was
-    /// recorded before counts were posted, or its message was given up on without a recorded failure.
-    /// </summary>
-    internal static readonly TimeSpan CountPostingWindow = TimeSpan.FromMinutes(10);
-
     internal static readonly Error MixedCurrency = new(
         "reporting.mixed_currency",
         "#18 keeps one base currency per company, so a report never adds two currencies together. One of the documents in this range is in another currency.");
@@ -628,7 +622,7 @@ internal sealed class ReportService(
         var unbooked = report.CountMovements
             .Where(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id))
             .ToList();
-        var since = clock.UtcNow - CountPostingWindow;
+        var since = clock.UtcNow - JournalDelay.Pending;
         pending += unbooked.Count(movement => movement.OccurredAt > since);
         var notPosted = report.NotPostedValue.Amount
             + unbooked.Where(movement => movement.OccurredAt <= since).Sum(movement => movement.TotalCost);
@@ -683,11 +677,16 @@ internal sealed class ReportService(
             + payments.Count(payment => !postedPayments.Contains(payment.Id) && !failedPayments.Contains(payment.Id))
             + refunds.Count(refund => !postedRefunds.Contains(refund.Id) && !failedRefunds.Contains(refund.Id));
 
+        // The table's own Total, less what the ledger has not booked yet. The table's rows are invoices up to the date, so a credit
+        // note or money whose invoice is dated later stands in no row, and account 211 holding it must read as a difference.
+        var listed = invoices.Select(document => document.Id).ToHashSet();
         var subLedger =
             invoices.Where(document => postedInvoices.Contains(document.Id)).Sum(document => document.Gross)
-            - notes.Where(document => postedNotes.Contains(document.Id)).Sum(document => document.Gross)
-            - payments.Where(payment => postedPayments.Contains(payment.Id)).Sum(payment => payment.Amount)
-            + refunds.Where(refund => postedRefunds.Contains(refund.Id)).Sum(refund => refund.Amount);
+            - notes.Where(document => postedNotes.Contains(document.Id)
+                    && document.CorrectsInvoiceId is { } corrected && listed.Contains(corrected))
+                .Sum(document => document.Gross)
+            - payments.Where(payment => postedPayments.Contains(payment.Id) && listed.Contains(payment.InvoiceId)).Sum(payment => payment.Amount)
+            + refunds.Where(refund => postedRefunds.Contains(refund.Id) && listed.Contains(refund.InvoiceId)).Sum(refund => refund.Amount);
 
         var turnover = await ledger.TurnoverAsync("receivables", null, asOf, cancellationToken);
         var ledgerBalance = turnover.Debit - turnover.Credit;

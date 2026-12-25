@@ -28,6 +28,21 @@ See [stock documents](stock-documents.md): the three forms, what happens after *
 4. Press **Save** to keep a draft. If **Save** fails because the connection dropped, look in the list before you try again: a draft may already be there. Pressing **Save** again without changing anything does not make a second draft.
 5. Press **Post** or **Post and close** and confirm with "Yes" (Enter does not confirm). The question lists the lines and their number.
 
+### Invoices and returns that are not posted yet
+
+As soon as the count has a warehouse and a product, the program looks for unposted invoices and returns of that warehouse that hold a counted product, and shows them above the lines: the kind, the date, the customer and the quantity of each counted product. It reads again when you change the products, when you come back to the count and before it asks you to post. No price or amount is shown.
+
+A long list is folded (5 invoices, 3 on a phone); **Show … more invoices** opens the rest. The newest 20 are listed and the older ones only counted. **Open** opens a document in its own window and the count stays as it is. A member who may not see sales, such as the Warehouse role, has no **Open**: ask a seller or an Admin.
+
+The question before posting says only how many there are. It is a warning: you can still post the count. But goods that have already left or come back while their document is not posted are counted as short or surplus, and posting the document later moves them a second time. So:
+
+- have such a document posted before you post the count. If you had saved the count before that, the count is then refused: press **Counted again** on the marked lines ([below](#when-the-stock-changed-after-you-counted));
+- a document that will not happen is marked for deletion, and is then no longer named;
+- if the goods have not been handed over or brought back yet, you can post the count;
+- a credit note that only corrects a price moves no goods and is not named.
+
+**Yes** waits until the program has looked. If it cannot look, it says so, and **Check again** above the lines tries once more. You can also post without the check.
+
 ### When the stock changed after you counted
 
 The program keeps the book quantity of each product from the moment the product is first saved on the draft. Correcting the number of a line later does not change it. If the stock has changed since (a sale, a receipt, a transfer), posting is refused, nothing is written and the lines are marked. Count the product again, enter the quantity and press **Counted again** on that line. Drafts saved before this update have no kept quantity, so they have to be counted again too.

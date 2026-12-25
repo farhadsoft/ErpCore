@@ -14,11 +14,11 @@ Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 
 **Mühasib** rolu anbar sənədlərini və inventarizasiyanı təsdiqləyə bilmir. 1-ci və 2-ci addımları bunu edə bilən şəxsdən (məsələn, **Administrator**) xahiş edin.
 
-1. Anbarı sayın və inventarizasiyaları təsdiqləyin.
-2. Ayın bütün mədaxil, məxaric və yerdəyişmə sənədlərini təsdiqləyin. Məxaric və yerdəyişmə təsdiqləndiyi günün tarixini alır. Mədaxil üçün əvvəlki gün seçə bilərsiniz ki, gec yazılan sənəd də həmin aya düşsün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)).
+1. Saymazdan əvvəl artıq hərəkət etmiş malların bütün mədaxil, məxaric və yerdəyişmə sənədlərini təsdiqləyin. Sayılmış malın mədaxilini sayımdan sonra təsdiqləsəniz, mal ikinci dəfə əlavə olunur. Sayım günü proqram bunu qəbul edir; ertəsi gündən sayım günü və ya ondan əvvəlki tarixi rədd edir, sonrakı tarixi isə yox. Məxaric və yerdəyişmə təsdiqləndiyi günün tarixini alır. Mədaxil üçün əvvəlki gün seçə bilərsiniz ki, gec yazılan sənəd də həmin aya düşsün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)). Artıq verilmiş və ya qaytarılmış malların satış və qaytarma qaimələrini də təsdiqləyin: onlar təsdiqlənənə qədər anbar qalığı dəyişmir. İnventarizasiya forması təsdiqlənməmişləri göstərir ([inventarizasiya](stocktaking.md#hələ-təsdiqlənməmiş-satış-və-qaytarma-sənədləri)).
+2. Sonra anbarı sayın və inventarizasiyaları ayın son günü təsdiqləyin: inventarizasiya təsdiqləndiyi günün tarixini alır, ona görə ertəsi gün səhər təsdiqlənən inventarizasiya həm anbarda, həm jurnalda yeni aya düşür. Sayımdan sonra hərəkət edən malların sənədlərini də elə həmin gün təsdiqləyin.
 3. **Satış > Satış sənədləri** açın və **Qaralama** vəziyyəti üzrə süzün. Aya aid qaimələri və kredit-notaları təsdiqləyin. **Mümkünsə, hər birini üzərindəki tarix günü təsdiqləyin** ([səbəbi](#fərq-haradan-yaranır)).
 4. Daxil olan ödənişləri yazın. Hər birinə əsl ödəniş tarixini qoyun.
-5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Səbəbini aradan qaldırın və **Hamısını təkrar et** düyməsini basın; düyməni görmürsünüzsə, administratora deyin. Siyahının boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar bu siyahıda görünmür.
+5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Səbəbini aradan qaldırın və **Hamısını təkrar et** düyməsini basın; düyməni görmürsünüzsə, administratora deyin. İkinci siyahı, **Jurnal yazılışı olmayan sənədlər**, də boş olmalıdır; boş deyilsə, administratora xəbər verin. Siyahıların boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar bu siyahıda görünmür.
 
 ## 2. Jurnal tarazdırmı?
 
@@ -37,13 +37,15 @@ Yoxlamaları bu ardıcıllıqla aparın. Hesab nömrələri Azərbaycan hesablar
 | 2 | **Hesabatlar > Debitor borcları**, **Tarixə** = son gün, müştəri seçilməyib: **Cəmi** sətri, **Cəmi** sütunu | 211 hesabı | Başlanğıc boş, son = ayın son günü |
 | 3 | **Hesabatlar > Satış təhlili**, **Başlanğıc** və **Son** = ay, müştəri və məhsul seçilməyib: **Cəmi**, **Məbləğ** | 601 hesabı, kredit çıxılsın debet (ekranda mənfi işarə ilə görünür) | Yalnız ay |
 | 4 | Həmin hesabat: **Cəmi**, **ƏDV** | 521 hesabı, kredit çıxılsın debet | Yalnız ay |
-| 5 | **Satış > Ödəniş qəbzləri**, dövr = ay: **Nağd** ödənişlərin cəmi, **Pul qaytarılması** sətirləri olmadan | 221 hesabı, **Debet** | Yalnız ay |
-| 6 | Həmin siyahı: **Bank** və **Kart** ödənişlərinin cəmi, **Pul qaytarılması** sətirləri olmadan | 223 hesabı, **Debet** | Yalnız ay |
+| 5 | **Satış > Ödəniş qəbzləri**, dövr = ay: bütün **Nağd** sətirlərinin öz işarəsi ilə cəmi, çıxılsın ayın nağd xərcləri | 221 hesabı, debet çıxılsın kredit | Yalnız ay |
+| 6 | Həmin siyahı: bütün **Bank** və **Kart** sətirlərinin öz işarəsi ilə cəmi, çıxılsın ayın bank xərcləri | 223 hesabı, debet çıxılsın kredit | Yalnız ay |
 
 Qeydlər:
 
 - 1 və 2-ci yoxlamalar **Son qalıq**, 3–6-cı yoxlamalar **Dövriyyə** sütununa baxır.
-- Ödəniş siyahısında üsullar üzrə cəm yoxdur. Siyahını yükləyin (**CSV** və ya **XLSX**) və cədvəl proqramında toplayın. Yalnız **Kind** sütununda `payment` yazılan sətirləri toplayın: `refund` sətri qaytarılan puldur, məbləği mənfidir və **Debet** yox, **Kredit** sütununa düşür. Faylda üsul `cash`, `card` və ya `bank` yazılır.
+- Ödəniş siyahısında üsullar üzrə cəm yoxdur. Siyahını yükləyin (**CSV** və ya **XLSX**) və cədvəl proqramında toplayın. Üsulun bütün sətirlərini, `payment` və `refund`, fayldakı işarəsi ilə toplayın. Faylda üsul `cash`, `card` və ya `bank` yazılır.
+- Əks yazılış əks işarəli ayrıca sətirdir və hesabın o biri tərəfinə düşür. Ona görə debet **çıxılsın** krediti tutuşdurun: əks yazılışdan sonra təkcə **Debet** düz gəlmir.
+- Ayın xərcləri **Pul vəsaitləri > Xərclər** siyahısındakı cəmdir: dövr = ay, **Haradan** = 5-ci yoxlama üçün **Kassa (nağd)**, 6-cı üçün **Bank**. Hələ jurnalda olmayan və ya jurnala yazılmayan xərc bu cəmdə var, hesabda yoxdur: cəmlərin altındakı sətir nə qədər olduğunu deyir.
 - 531 hesabı hər mədaxillə artır. Onu heç nə bağlamır, çünki alış qaimələri və təchizatçıya ödəniş hələ yoxdur. Eyni rəqəmi göstərən hesabat yoxdur.
 - 701 hesabı satılanın və silinənin maya dəyəridir. Eyni rəqəmi göstərən hesabat yoxdur.
 - Qalığın nədən yarandığını görmək üçün **Hesabatlar > Hesab kartı** açın, hesabı seçin və sətrə klikləyin. Bir dəfəyə 100 sətir göstərir: qalanı üçün **Daha 100 sətir göstər** düyməsini basın.
@@ -67,7 +69,7 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 |---|---|---|
 | **Jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar.** | Anbar və 205 hesabı | İzah edin (aşağıda). Yazılışı əl ilə daxil etmək üçün ekran yoxdur. |
 | **Təsdiqləndiyi gündən əvvəlki tarixli qaimə və ya kredit-nota**, ayın sərhədindən keçirsə. Jurnal sənədin tarixini götürür. Anbar isə təsdiqlənmə günü dəyişir. Nümunə: tarixi 31 dekabr, təsdiqlənib 2 yanvar. | Anbar və 205 hesabı, 31 dekabra | Sənədi və mallarının maya dəyərini qeyd edin (**Hesab kartı**, 205 hesabı). Təsdiqlənmə günü və ya sonrakı tarixə hesabatda bu fərq olmur. |
-| **Qaimənin tarixindən əvvəlki tarixli ödəniş**, ayın sərhədindən keçirsə. Nümunə: qaimə 2 yanvar, ödəniş 31 dekabr. | Debitor borcları: 31 dekabra hesabatın cəmi 211 hesabından həmin ödəniş qədər çox olur. **Heç bir yazı çıxmır.** | Ödənişi qeyd edin. |
+| **Qaimənin tarixindən əvvəlki tarixli ödəniş və ya kredit qaiməsi**, ayın sərhədindən keçirsə. Nümunə: qaimə 2 yanvar, ödəniş 31 dekabr. Kredit qaiməsini artıq qaimənin tarixindən əvvəlki tarixlə yazmaq olmur; əvvəl təsdiqlənmiş qalır. | Debitor borcları: 31 dekabra hesabatın cəmi 211 hesabından həmin məbləğ qədər çox olur. Hesabatda «Subuçot ilə jurnal arasında fərq: X» yazılır. | Ödənişi və ya kredit qaiməsini qeyd edin. |
 | **Jurnala yazılmayan və ya hələ yazılan əməliyyat** | İstənilən yoxlama | Yuxarıdakı yazılar cədvəlinə baxın. |
 | **Əl ilə əks etdirilmiş yazılış** (yalnız API). Yalnız jurnal dəyişir. | İstənilən yoxlama | Kimin etdiyini soruşun. **Hesab kartı** sətri göstərir. |
 
@@ -85,7 +87,7 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 
 - Hesabların açılış qalıqları və əl ilə jurnal yazılışı.
 - ƏDV hesabatı və ya bəyannaməsi.
-- Alışlar, təchizatçıya ödənişlər, kassa və bank sənədləri.
+- Alışlar, təchizatçıya ödənişlər, kassa orderləri və bank çıxarışları. Xərclərin ekranı var: [xərclər](expenses.md).
 - Yazılmış ödənişi dəyişmək. Səhv ödəniş **Əks yazılış et** ilə geri götürülür (Administrator və Mühasib): [Səhv daxil edilmiş yazılışın əks yazılışı](sales-documents.md#səhv-daxil-edilmiş-yazılışın-əks-yazılışı).
 - Dövriyyə-qalıq cədvəlini və hesab kartını yükləmək. **Çap** düyməsindən istifadə edin.
 

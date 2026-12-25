@@ -10,6 +10,8 @@ const KEYS: Record<string, MessageKey> = {
   'payments.refund': 'ledger.source.refund',
   'payments.payment_reversal': 'ledger.source.paymentUndo',
   'payments.refund_reversal': 'ledger.source.refundUndo',
+  'payments.expense': 'ledger.source.expense',
+  'payments.expense_reversal': 'ledger.source.expenseUndo',
 }
 
 /** What an entry or a refused posting came from. A reversal carries the original's type with `.reversal` added, once per link. */

@@ -1,0 +1,134 @@
+import { useIntl } from 'react-intl'
+import { SessionError } from '../auth/sessionHold'
+import en from '../locales/en.json'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatQuantity } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { pick } from '../metadata/fields'
+import type { EntityDefinition } from '../metadata/types'
+import { useRecordRefusal } from '../metadata/useRecordRefusal'
+import { ImportRefusal, type HeaderProblem, type ImportEntity, type ImportRow, type ImportRowError } from './api'
+
+/* What the server says about a file, in the app language: it is found by the `code`, never by the server's English sentence. */
+
+const ROW_ERRORS: Record<string, MessageKey> = {
+  'catalog.article_invalid': 'import.row.article',
+  'catalog.vat_rate_no_default': 'import.row.noDefaultRate',
+  'parties.exists_as_supplier': 'import.row.existsAsSupplier',
+  'parties.match_ambiguous': 'import.row.matchAmbiguous',
+  'metadata.import_option_ambiguous': 'import.row.optionAmbiguous',
+  'metadata.import_cell_not_text': 'import.row.notText',
+  'metadata.import_cell_without_header': 'import.row.noHeader',
+  'metadata.import_cell_formula': 'import.row.formula',
+  'metadata.import_cell_error': 'import.row.cellError',
+  'metadata.import_cell_characters': 'import.row.characters',
+}
+
+const REFUSALS: Record<string, MessageKey> = {
+  'metadata.import_type_unsupported': 'import.refusal.type',
+  'metadata.import_file_unreadable': 'import.refusal.type',
+  'metadata.import_active_content': 'import.refusal.type',
+  'metadata.import_not_utf8': 'import.refusal.notUtf8',
+  'metadata.import_file_empty': 'import.refusal.empty',
+  'metadata.limit_exceeded': 'import.refusal.tooLarge',
+  'metadata.import_busy': 'import.refusal.busy',
+  // Reaches this map from a check only: a load that stopped has its own screen.
+  'metadata.import_stopped': 'import.refusal.stopped',
+}
+
+const BOUNDS: Record<string, MessageKey> = {
+  rows: 'import.refusal.rows',
+  columns: 'import.refusal.columns',
+  cell: 'import.refusal.cell',
+}
+
+const HEADERS: Record<string, MessageKey> = {
+  unknown: 'import.header.unknown',
+  repeated: 'import.header.repeated',
+  missing: 'import.header.missing',
+  unsupported: 'import.header.unsupported',
+  ambiguous: 'import.header.ambiguous',
+}
+
+/** One reason of a row: the column it is about, where it is about one, and what is wrong. */
+export type Reason = { column: string | null; text: string }
+
+export function useImportText(entity: ImportEntity, definition: EntityDefinition) {
+  const intl = useIntl()
+  const locale = intl.locale.split('-')[0]
+  const format = useDisplayFormat()
+  const refusal = useRecordRefusal()
+  const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+
+  /** The field's label, as the list and the template name it. */
+  const columnName = (field: string) => {
+    const found = definition.fields.find((candidate) => candidate.name === field)
+    return found ? pick(found.label, locale) : field
+  }
+
+  /** A code this bundle has no words for keeps the server's sentence and the code. */
+  function errorText(error: ImportRowError, own: number): string {
+    const unworded = `${error.message} (${error.code})`
+    if (error.code === 'metadata.import_duplicate_row') {
+      const others = (error.rows ?? []).filter((row) => row !== own)
+      return text(`import.row.duplicate.${entity}`, { rows: (others.length > 0 ? others : (error.rows ?? [])).join(', ') })
+    }
+    if (error.code === 'metadata.record_invalid') {
+      const worded = (error.rules ?? []).map(({ rule, max, precision }) => {
+        const key = `record.rule.${rule}`
+        return Object.hasOwn(en, key) ? text(key as MessageKey, { max: max ?? '', precision: precision ?? '' }) : null
+      })
+      return worded.length > 0 && worded.every((said) => said !== null) ? worded.join(' ') : unworded
+    }
+    if (Object.hasOwn(ROW_ERRORS, error.code)) return text(ROW_ERRORS[error.code])
+    const key = `record.refusal.${error.code}`
+    return Object.hasOwn(en, key) ? text(key as MessageKey) : unworded
+  }
+
+  /** Why a row is bad, or why it is left as it is. */
+  function reasons(row: ImportRow): Reason[] {
+    if (row.errors.length > 0) {
+      return row.errors.map((error) => ({
+        column: error.field
+          ? columnName(error.field)
+          : error.column
+            ? text('import.columnNumber', { number: error.column })
+            : null,
+        text: errorText(error, row.number),
+      }))
+    }
+
+    if (!row.existing) return []
+    const known: MessageKey =
+      entity === 'product' ? 'import.existing.product' : row.key ? 'import.existing.customer' : 'import.existing.customerByName'
+    const said: MessageKey[] = [known]
+    if (row.existing.markedForDeletion) said.push('import.existing.marked')
+    if (!row.existing.isActive) said.push('import.existing.inactive')
+    return said.map((key) => ({ column: null, text: text(key) }))
+  }
+
+  function headerProblem({ column, header, field, problem }: HeaderProblem): string {
+    const name = header || (field ? columnName(field) : text('import.columnNumber', { number: column ?? '' }))
+    return text(Object.hasOwn(HEADERS, problem) ? HEADERS[problem] : 'import.header.unknown', { name })
+  }
+
+  /** Why a check or a load was refused as a whole; one line for each thing wrong. */
+  function refused(cause: unknown): string[] {
+    // The session check's own sentence is English and for nobody to read.
+    if (cause instanceof SessionError) return [text('problem.generic')]
+    if (cause instanceof ImportRefusal) {
+      if (cause.code === 'metadata.import_header_invalid' && cause.columns.length > 0) return cause.columns.map(headerProblem)
+      if (cause.code === 'metadata.import_running') return [text(`import.refusal.running.${entity}`)]
+      if (cause.code === 'metadata.import_limit_exceeded') {
+        const bound = cause.bound
+        return bound && Object.hasOwn(BOUNDS, bound.name)
+          ? [text(BOUNDS[bound.name], { max: formatQuantity(String(bound.max), format) })]
+          : [text('import.refusal.unpacked')]
+      }
+      if (cause.code && Object.hasOwn(REFUSALS, cause.code)) return [text(REFUSALS[cause.code])]
+    }
+    return [refusal.text(cause)]
+  }
+
+  return { columnName, reasons, refused }
+}

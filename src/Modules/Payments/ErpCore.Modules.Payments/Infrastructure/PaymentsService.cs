@@ -75,6 +75,9 @@ internal sealed class PaymentsService(
 
     internal static readonly Error OutOfScope = new(DataScopeMiddleware.OutOfScopeCode, "Outside your locations");
 
+    internal const string DateNotToday = "payments.date_not_today";
+
+
     public async Task<Result<PaymentView>> RecordAsync(PaymentInput input, CancellationToken cancellationToken)
     {
         var prepared = await PrepareAsync(input.InvoiceId, input.Method, input.Amount, input.WarehouseId, input.EmployeeId, cancellationToken);
@@ -84,22 +87,34 @@ internal sealed class PaymentsService(
         }
 
         var write = prepared.Value;
+        var scope = await dataScope.GetAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         // The company row first, before the receivable's key below: a closing waits for this payment, or this payment sees its date.
         var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
-        if (ClosedPeriod.Refusal(input.PaymentDate, closing, "/paymentDate") is { } closed)
+        // "Today" is the company's (GH #53). A member limited to shops need not send a date: the server writes today (decision 149).
+        var today = CompanyTime.Today(clock.UtcNow, write.TimeZone);
+        if ((input.PaymentDate ?? (scope.IsRestricted ? today : null)) is not { } date)
+        {
+            return Result.Failure<PaymentView>(PaymentInput.FormatInvalid);
+        }
+
+        if (ClosedPeriod.Refusal(date, closing, "/paymentDate") is { } closed)
         {
             return Result.Failure<PaymentView>(closed);
         }
 
-        // Money is recorded when it arrived, not planned. "Today" is the company's (GH #53).
-        var today = CompanyTime.Today(clock.UtcNow, write.TimeZone);
-        if (input.PaymentDate > today)
+        // Money is recorded when it arrived, not planned.
+        if (date > today)
         {
             return Result.Failure<PaymentView>(new Error(
                 "payments.date_future",
-                $"The payment date {input.PaymentDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+                $"The payment date {date:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+        }
+
+        if (scope.DateRefusal(date, today, DateNotToday, "/paymentDate") is { } backDated)
+        {
+            return Result.Failure<PaymentView>(backDated);
         }
 
         await LockAsync(input.InvoiceId, cancellationToken);
@@ -120,7 +135,7 @@ internal sealed class PaymentsService(
         var payment = Payment.Record(
             write.TenantId,
             input.InvoiceId,
-            input.PaymentDate,
+            date,
             input.Method,
             input.Amount,
             write.Currency,
@@ -135,7 +150,7 @@ internal sealed class PaymentsService(
             payment.Id.Value,
             write.TenantId,
             input.InvoiceId,
-            input.PaymentDate,
+            date,
             input.Method,
             new Money(input.Amount, write.Currency),
             write.Actor));
@@ -166,7 +181,8 @@ internal sealed class PaymentsService(
             return Result.Failure<PaymentView>(InvoiceNotFound(input.InvoiceId));
         }
 
-        var date = RefundDate(input, balance.LatestDocumentDate, CompanyTime.Today(clock.UtcNow, write.TimeZone));
+        var scope = await dataScope.GetAsync(cancellationToken);
+        var date = RefundDate(input, balance.LatestDocumentDate, CompanyTime.Today(clock.UtcNow, write.TimeZone), scope);
         if (date.IsFailure)
         {
             return Result.Failure<PaymentView>(date.Error!);
@@ -523,7 +539,7 @@ internal sealed class PaymentsService(
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         return profile is null
             ? TenantRequired
-            : ReversalDateError(date, recordedOn, CompanyTime.Today(clock.UtcNow, profile.TimeZone));
+            : ReversalDateError(date, recordedOn, CompanyTime.Today(clock.UtcNow, profile.TimeZone), await dataScope.GetAsync(cancellationToken));
     }
 
     /// <summary>True for an amount a payment, a refund and an expense accept: positive, at most two decimals, not above what a row can hold.</summary>
@@ -604,7 +620,7 @@ internal sealed class PaymentsService(
     }
 
     /// <summary>The date a refund is written with, or the first date rule it breaks. A refund is never dated before what it gives back.</summary>
-    private static Result<DateOnly> RefundDate(RefundInput input, DateOnly? latestDocument, DateOnly today)
+    private static Result<DateOnly> RefundDate(RefundInput input, DateOnly? latestDocument, DateOnly today, DataScope scope)
     {
         if (latestDocument > today)
         {
@@ -622,7 +638,9 @@ internal sealed class PaymentsService(
                     "Cash is given back with today's date, which the server writes; send no refund date."));
         }
 
-        if (!TryParseDate(input.RefundDate, out var date))
+        // A member limited to shops need not send a date: the server writes today, as for cash (decision 149).
+        var date = today;
+        if ((input.RefundDate is not null || !scope.IsRestricted) && !TryParseDate(input.RefundDate, out date))
         {
             return Result.Failure<DateOnly>(DateInvalid);
         }
@@ -630,6 +648,11 @@ internal sealed class PaymentsService(
         if (date > today)
         {
             return Result.Failure<DateOnly>(new Error("payments.refund_date_future", "A refund cannot be dated after today."));
+        }
+
+        if (scope.DateRefusal(date, today, DateNotToday, "/refundDate") is { } backDated)
+        {
+            return Result.Failure<DateOnly>(backDated);
         }
 
         return date < latestDocument
@@ -641,9 +664,10 @@ internal sealed class PaymentsService(
 
     /// <summary>
     /// The date rule an undo breaks, or null. It is never dated before the row it takes back, and not after the company's today unless
-    /// that row is: a payment recorded with a later date is taken back on that date.
+    /// that row is: a payment recorded with a later date is taken back on that date. A member limited to shops has the latest of
+    /// those days only (decision 94).
     /// </summary>
-    internal static Error? ReversalDateError(DateOnly date, DateOnly recordedOn, DateOnly today)
+    internal static Error? ReversalDateError(DateOnly date, DateOnly recordedOn, DateOnly today, DataScope scope)
     {
         if (date < recordedOn)
         {
@@ -651,7 +675,9 @@ internal sealed class PaymentsService(
         }
 
         var latest = recordedOn > today ? recordedOn : today;
-        return date > latest ? new Error("payments.reverse_date_future", "The date is too late.") : null;
+        return date > latest
+            ? new Error("payments.reverse_date_future", "The date is too late.")
+            : scope.DateRefusal(date, latest, DateNotToday, "/date");
     }
 
     /// <summary>

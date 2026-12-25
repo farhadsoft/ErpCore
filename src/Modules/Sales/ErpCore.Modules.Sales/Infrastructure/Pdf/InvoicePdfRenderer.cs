@@ -27,7 +27,8 @@ internal sealed record InvoiceLineModel(
     VatCategory Category,
     decimal Vat,
     decimal Gross,
-    decimal? NewUnitPrice = null);
+    decimal? NewUnitPrice = null,
+    string? Characteristic = null);
 
 /// <summary>One VAT rate's share of the document: the category names a rate with no tax, so PL <c>zw</c> and <c>0</c> read apart.</summary>
 internal sealed record VatSummaryModel(decimal VatPercent, VatCategory Category, decimal Net, decimal Vat);
@@ -385,6 +386,11 @@ internal static class InvoicePdfRenderer
             names.Cells[0].AddParagraph(line.LineNo.ToString(CultureInfo.InvariantCulture));
             names.Cells[1].MergeRight = columns.Count - 1;
             names.Cells[1].AddParagraph(line.ProductName);
+            if (line.Characteristic is { } characteristic)
+            {
+                names.Cells[1].AddParagraph(string.Format(CultureInfo.InvariantCulture, model.Labels.Series, characteristic));
+            }
+
 
             var figures = table.AddRow();
             figures.BottomPadding = Unit.FromPoint(3);

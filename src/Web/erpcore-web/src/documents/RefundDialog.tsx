@@ -9,12 +9,13 @@ import { normalizeDecimal } from '../metadata/fields'
 import { ProblemError } from '../metadata/api'
 import type { ActionKeys } from '../sales/actionKeys'
 import { createRefund, getReceivable, type PaymentMethod, type Receivable, type RefundInput } from '../sales/payments'
-import { useCompanyToday } from '../today'
+import { useCompanyToday, useOwnDayOnly } from '../today'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { showTyped } from './draft'
 import { TillField, useTill } from './TillField'
 import { useFailureText } from './useFailureText'
+import { useLostAnswer } from './useLostAnswer'
 
 const NOTHING = /^-?0*(\.0*)?$/
 
@@ -29,7 +30,8 @@ const DATE_REFUSALS = [
 /** Refusals that say the figures on screen are old. */
 const STALE = ['payments.exceeds_overpaid', 'payments.refund_date_early', 'payments.refund_later_document']
 
-type Refused = { at: 'amount' | 'date' | 'window'; code: string; said: Said }
+/** `lost`: no answer came, so the money may have been given back. */
+type Refused = { at: 'amount' | 'date' | 'window'; code: string; said: Said; lost?: true }
 
 type Props = {
   invoiceId: string
@@ -46,7 +48,9 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
+  const lost = useLostAnswer()
   const today = useCompanyToday()
+  const ownDay = useOwnDayOnly(today)
   const form = useRef<HTMLFormElement>(null)
   const [receivable, setReceivable] = useState<Receivable | null>(null)
   const [method, setMethod] = useState<PaymentMethod>('cash')
@@ -82,7 +86,8 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
 
   function changeMethod(next: PaymentMethod) {
     setMethod(next)
-    setRefused(null)
+    // That the money may already be recorded stays true whatever is changed.
+    setRefused((current) => (current?.lost ? current : null))
     till.clearRefusal()
   }
 
@@ -114,6 +119,15 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
   }
 
   async function show(cause: unknown) {
+    const unknown = lost(cause, 'lost.checkList')
+    if (unknown) {
+      setRefused({ at: 'window', code: '', said: unknown, lost: true })
+      // What was given back may have changed. Figures that cannot be read again are not shown as if they were true.
+      const next = await getReceivable(invoiceId).catch(() => null)
+      setReceivable(next)
+      if (next) setRefused({ at: 'window', code: '', said: lost(cause, 'lost.checkFigures') ?? unknown, lost: true })
+      return
+    }
     const code = (cause instanceof ProblemError && cause.code) || ''
     const at = AMOUNT_REFUSALS.includes(code) ? 'amount' : DATE_REFUSALS.includes(code) ? 'date' : 'window'
     // Someone else moved the money or a document since the window was opened. If it cannot be read, the old figures stay.
@@ -202,6 +216,7 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
             {label('payment.date')}
             <input
               type="date"
+              {...ownDay}
               value={date}
               readOnly={cash}
               aria-invalid={refused?.at === 'date' || undefined}

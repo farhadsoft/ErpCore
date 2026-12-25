@@ -1,3 +1,6 @@
+using System.Globalization;
+using ErpCore.SharedKernel;
+
 namespace ErpCore.Infrastructure.Authorization;
 
 /// <summary>
@@ -32,6 +35,23 @@ public sealed record DataScope
     }
 
     public bool Allows(Guid warehouseId) => !IsRestricted || WarehouseIds.Contains(warehouseId);
+
+    /// <summary>
+    /// The refusal of a date a member may not write, or null (decisions 94 and 149): a member limited to some warehouses writes
+    /// today's date only, while one who sees the whole company may choose. <paramref name="today"/> is the company's.
+    /// </summary>
+    public Error? DateRefusal(DateOnly date, DateOnly today, string code, string field)
+    {
+        if (!IsRestricted || date == today)
+        {
+            return null;
+        }
+
+        var message = string.Create(
+            CultureInfo.InvariantCulture,
+            $"You are limited to some warehouses, so you write today's date ({today:yyyy-MM-dd}) only, not {date:yyyy-MM-dd}.");
+        return new Error(code, message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+    }
 }
 
 /// <summary>

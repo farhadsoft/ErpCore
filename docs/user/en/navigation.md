@@ -16,7 +16,7 @@ Understand the main application screen: the top bar, the section bar, the sectio
 |---|---|
 | Top bar, left | The ErpCore logo (opens **Home**), then the section menu |
 | Top bar, right | the **Search everywhere (Ctrl+F)** box, **AI assistant** (shown only with the `metadata.definitions.manage` permission; opens the **Ask AI** panel of [Studio](studio.md)), the company switcher, the **EN / AZ** language switch and the user menu |
-| Section bar | **Home** and five sections: Sales, Purchases, Warehouse, Reports, Settings |
+| Section bar | **Home** and six sections: Sales, Purchases, Warehouse, Cash and bank, Reports, Settings |
 | Left column | The sub-menu of the open section, in groups. **Home** has no sub-menu |
 
 ## Steps
@@ -32,6 +32,7 @@ Understand the main application screen: the top bar, the section bar, the sectio
    | Sales | Sales documents, Customer orders, Payment receipts, Returns ([sales documents](sales-documents.md)); Customers ([partners](partners.md)); Products ([products](products.md)); Price lists, [Price setting](set-prices.md#price-setting) (shown with `catalog.write`); Sales analysis, Receivables, Stock balances ([reports](reports.md)) |
    | Purchases | Suppliers; Products |
    | Warehouse | Goods receipt, Goods issue, Warehouse transfer, Stocktaking, Warehouses ([warehouses and stocktaking](stocktaking.md)); Products; Units (read-only); Stock balances; Stock movements |
+   | Cash and bank | Expenses, Expense articles ([expenses](expenses.md)) |
    | Reports | Key figures ([dashboard](dashboard.md)), Sales analysis, Receivables, Stock balances, Trial balance, Account card, Posting failures ([reports](reports.md)) |
    | Settings | **System:** Studio ([studio](studio.md)); Company, Formats ([settings](settings.md)); [Audit log](audit-log.md); Users and roles ([invitations](invitations.md)). [Employees](settings.md#employees) (shown with `identity.employees.manage`). **Accounting:** [Chart of accounts](chart-of-accounts.md); VAT rates (read-only) |
 
@@ -45,7 +46,7 @@ Understand the main application screen: the top bar, the section bar, the sectio
 
 **Search.** Type in **Search everywhere (Ctrl+F)** (up to 100 characters). Results appear after a short pause, grouped as **Customers**, **Suppliers**, **Products** and **Documents**, at most five of each. Customers and suppliers match by name or tax ID, products by code or name, documents by number (only documents that have a number, so no drafts). A product marked for deletion is still listed, labelled **Marked for deletion**. Move with the arrow keys and press Enter, or click: the record opens. Escape closes the list, then clears the text. You see only the kinds your role may read. With nothing to show it says "Nothing found."; if it fails, "The search failed: …" with **Try again**. If the result would replace a record with unsaved changes in an already open window, the app shows that window and asks first.
 
-3. **Keyboard.** In the section bar the Left and Right arrows move between sections; in the sub-menu Up and Down move between items; Home and End jump to the first and last. Enter or Space opens. **Alt+1** … **Alt+5** open a section; **Ctrl+F** goes to the search box.
+3. **Keyboard.** In the section bar the Left and Right arrows move between sections; in the sub-menu Up and Down move between items; Home and End jump to the first and last. Enter or Space opens. **Alt+1** … **Alt+6** open a section; **Ctrl+F** goes to the search box.
 
 4. **Switch companies.** The switcher is a **menu button in the top bar, next to the language switch**. It shows the current company's name, and a screen reader hears "Company: <name>". It opens a menu of your companies with the current one marked; the arrow keys move, Esc closes. Choosing another company reloads the app, after which all data comes from the new company; choosing the current one sends nothing. If you belong to only one company the button is not shown.
 

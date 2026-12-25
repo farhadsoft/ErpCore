@@ -1,5 +1,5 @@
 import { apiFetch } from '../auth/apiFetch'
-import { getJson, PAGE_SIZE, withQuery, type Warehouse } from '../journal/api'
+import { getJson, PAGE_SIZE, withQuery, type Warehouse, type WarehouseKind } from '../journal/api'
 import type { PeriodRange } from '../journal/period'
 import type { JournalPage } from '../journal/useJournal'
 import { jsonRequest, readJson } from '../metadata/api'
@@ -79,6 +79,31 @@ export async function getCount(id: string, signal: AbortSignal): Promise<Count> 
  */
 export function reloadCount(id: string): Promise<Count> {
   return withTimeout((signal) => getCount(id, signal))
+}
+
+export type UnpostedSales = {
+  /** How many there are; `documents` holds only the newest of them. */
+  total: number
+  documents: {
+    id: string
+    kind: 'invoice' | 'credit_note'
+    issueDate: string
+    customerId: string
+    goods: { productId: string; quantity: string }[]
+  }[]
+}
+
+/**
+ * The unposted invoices and returns of the warehouse that hold one of these products (decision 148). It writes nothing: a
+ * POST only because a count's list of products is too long for an address.
+ */
+export async function getUnpostedSales(warehouseId: string, productIds: string[], outer?: AbortSignal): Promise<UnpostedSales> {
+  const request = jsonRequest({ warehouseId, productIds }, 'POST')
+  return withTimeout(
+    async (signal) =>
+      readJson<UnpostedSales>(await apiFetch('/api/inventory/counts/unposted-documents', { ...request, signal })),
+    outer,
+  )
 }
 
 /** Starts a draft count. The `Idempotency-Key` makes a retry after a lost answer replay the same draft instead of a second one. */
@@ -279,7 +304,7 @@ export function getStockDocument(id: string, signal: AbortSignal): Promise<Stock
   return getJson<StockDocument>(`/api/inventory/documents/${id}`, signal)
 }
 
-export type WarehouseInput = { code: string; name: string; isActive: boolean }
+export type WarehouseInput = { code: string; name: string; isActive: boolean; kind: WarehouseKind }
 
 /** A null id creates; otherwise the warehouse is updated (it is deactivated, never deleted). */
 export async function saveWarehouse(id: string | null, input: WarehouseInput): Promise<Warehouse> {

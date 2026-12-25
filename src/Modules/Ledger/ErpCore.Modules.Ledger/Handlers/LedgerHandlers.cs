@@ -80,4 +80,12 @@ public static class LedgerHandlers
     [NonTransactional]
     public static Task<Result> Handle(AdvanceApplicationReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
         posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(CustomerOpeningDebtRecorded message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(CustomerOpeningDebtReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
 }

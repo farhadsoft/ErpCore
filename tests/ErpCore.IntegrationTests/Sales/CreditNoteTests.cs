@@ -111,6 +111,40 @@ public sealed class CreditNoteTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal("KOR/2026/0002", (await _sales.PostAndReadAsync(next)).GetProperty("number").GetString());
     }
 
+    [Fact]
+    public async Task A_credit_note_dated_before_its_invoice_is_refused_at_create_and_at_post()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var product = await _sales.CreateProductAsync();
+        await _sales.ReceiveAsync(warehouse, product, 3m, 10.00m);
+
+        var invoice = await _sales.DraftAsync(customer, warehouse, product, 3m, 20.00m);
+        var posted = await _sales.PostAndReadAsync(invoice);
+        var line = posted.GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
+
+        var refused = await _sales.Handler.PostJsonAsync(
+            $"/api/sales/invoices/{invoice}/credit-notes",
+            new { issueDate = "2026-11-27", lines = new[] { new { invoiceLineId = line, quantity = "1" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("sales.credit_note_before_invoice", await SalesHarness.CodeOf(refused));
+
+        // A draft written before the rule: the same day is accepted at create, then its date is moved behind the service's back.
+        var note = await CreditDraftAsync(invoice, line, "1");
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(_sales.Handler.OwnerConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(owner, $"SELECT set_config('app.tenant_id', '{_sales.Tenant.Value}', false)", Ct);
+            await TestDatabase.ExecuteAsync(owner, $"UPDATE sales.invoices SET issue_date = DATE '2026-11-27' WHERE id = '{note}'", Ct);
+        }
+
+        var late = await _sales.PostAsync(note);
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
+        Assert.Equal("sales.credit_note_before_invoice", await SalesHarness.CodeOf(late));
+        var after = await _sales.Handler.Client.GetFromJsonAsync<JsonElement>($"/api/sales/invoices/{note}", Ct);
+        Assert.Equal("draft", after.GetProperty("status").GetString());
+        Assert.Equal(0m, await _sales.StockAsync(warehouse, product));
+    }
+
     private async Task<Guid> CreditDraftAsync(Guid invoice, Guid line, string quantity)
     {
         var created = await _sales.Handler.PostJsonAsync(

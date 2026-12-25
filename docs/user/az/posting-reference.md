@@ -79,9 +79,20 @@ Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə n
 
 Ödəniş bir təsdiqlənmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin əks yazılışı **Satış > Ödəniş qəbzləri** siyahısında **Əks yazılış et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da əks yazılışı eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
 
+## Alıcının əvvəlki borcu
+
+Şirkət ErpCore-da pulu uçota almağa başladığı gün alıcının artıq olan borcu. **Onu hələ daxil etmək olmur:** mühasibat hissəsi hazırdır, ekran və API sonra gələcək. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `İlkin borc {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening debt {köhnə sənədin nömrəsi}`.
+
+| Debet | Kredit | Məbləğ |
+|---|---|---|
+| 211 | | Ödənilməmiş məbləğ |
+| | 000 | Eyni məbləğ |
+
+Gəlir hesabına yox, ilkin qalıqlar hesabına qarşı yazılır. Səhvən daxil edilmiş borc eyni hesablar və məbləğlə, debet və kredit yerləri dəyişdirilməklə, ilkin yazılışın tarixi ilə geri alınır. Jurnal hər iki yazılışın əllə storno edilməsinə icazə vermir.
+
 ## Xərc
 
-Hələlik yalnız API ilə (`POST /api/payments/expenses`, `payments.out` icazəsi). Tarix: **xərcin tarixi**. Təsvir: Azərbaycanda `Xərc {nömrə} (icarə)`, digər ölkələrdə `Expense {nömrə} (rent)`, mötərizədə kateqoriyanın adı; şirkətin əlavə etdiyi maddə `expense_other` roluna yazılır və `other` sözü ilə göstərilir; şərh jurnala yazılmır.
+**Pul vəsaitləri > Xərclər** bəndində yazılır ([xərclər](expenses.md)). Tarix: **xərcin tarixi**. Təsvir: Azərbaycanda `Xərc {nömrə} (icarə)`, digər ölkələrdə `Expense {nömrə} (rent)`, mötərizədə kateqoriyanın adı; şirkətin əlavə etdiyi maddə `expense_other` roluna yazılır və `other` sözü ilə göstərilir; şərh jurnala yazılmır.
 
 | Kateqoriya | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -91,7 +102,7 @@ Hələlik yalnız API ilə (`POST /api/payments/expenses`, `payments.out` icazə
 
 - Ukraynada hesablar 93 (nəqliyyat) və 92-dir (qalanları). Polşa və Almaniya planlarında bu iki rolun hesabı yoxdur: administrator `expense_transport` və `expense_other` rollarını təyin edənə qədər hər xərc **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
 - Jurnalında yazılış olan şirkət hesabı və onun rolunu ilk xərclə alır. Həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: rolu özünüz təyin edin.
-- Jurnala yazılmış xərc `POST /api/payments/expenses/{id}/reverse` ilə geri alınır, həmin yazılışın öz hesabları ilə.
+- Jurnala yazılmış xərcin əks yazılışı xərclər siyahısında **Əks yazılış et** ilə edilir, həmin yazılışın öz hesabları ilə.
 
 ## Əl ilə anbar mədaxili və məxarici
 
@@ -142,7 +153,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - **Anbarlar arası yerdəyişmə.** Yazılış yoxdur.
 - **Müştəri sifarişləri** və təsdiqlənməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
-- Kassa və bank sənədləri hazırlanmayıb, ona görə menyuda hələ **Pul vəsaitləri** bölməsi yoxdur. Müştəri ödənişi qaimədən, xərc isə API ilə qeyd edilir.
+- Kassa orderləri və bank çıxarışları hazırlanmayıb. Müştəri ödənişi qaimədən, xərc isə **Pul vəsaitləri > Xərclər** bəndindən qeyd edilir.
 - **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Malların ilkin qalığının öz sənədi var: [İlkin qalıqlar](opening-stock.md).
 
 ## Harada yoxlamaq olar

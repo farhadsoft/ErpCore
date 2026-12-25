@@ -66,6 +66,28 @@ async function createFrom() {
 }
 
 describe('the order form', () => {
+  it('shows the order\'s number in the title, and on a new order once it is saved (ERPCO-584)', async () => {
+    api({ [`POST ${ORDERS}`]: () => json(201, order({ number: 'SF/2026/0007' })) })
+    wrap(<SalesOrders />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
+    expect(screen.getByRole('heading', { name: 'Yeni sifariş' })).toBeTruthy()
+
+    fireEvent.click(button('Müştəri'))
+    fireEvent.click(button('Məhsul 1'))
+    type('Qiymət 1', '10')
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('input[type="date"]')!.value).not.toBe(''))
+    fireEvent.click(button('Yadda saxla'))
+
+    expect(await screen.findByRole('heading', { name: 'Sifariş SF/2026/0007, 05.12.2026' })).toBeTruthy()
+  })
+
+  it('names the order by its number in the deletion question (ERPCO-584)', async () => {
+    api({ [`GET ${ORDERS}/o-1`]: () => json(200, order({ number: 'SF/2026/0007' })) })
+    await openOrder()
+    fireEvent.click(button('Silinməyə işarələ'))
+    expect(screen.getByRole('alertdialog').textContent).toContain('Sifariş SF/2026/0007')
+  })
+
   it('creates an order from + Yarat, with decimal strings and an Idempotency-Key', async () => {
     const server = api({ [`POST ${ORDERS}`]: () => json(201, order()) })
     wrap(<SalesOrders />)

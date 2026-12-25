@@ -6,6 +6,7 @@ using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -134,6 +135,15 @@ internal sealed partial class HostSessionStore(
     }
 
     public Task<AuthenticationTicket?> RetrieveAsync(string key) => RetrieveAsync(key, CancellationToken.None);
+
+    /// <summary>The cookie handler's read: it leaves the key with the request (<see cref="AuthSchemes.BffSessionKeyItem"/>).</summary>
+    public Task<AuthenticationTicket?> RetrieveAsync(string key, HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        httpContext.Items[AuthSchemes.BffSessionKeyItem] = key;
+        return RetrieveAsync(key, cancellationToken);
+    }
 
     /// <summary>
     /// The ticket of a live session, or null: no key (no query at all), no row, a row past its expiry (deleted), or a ticket that

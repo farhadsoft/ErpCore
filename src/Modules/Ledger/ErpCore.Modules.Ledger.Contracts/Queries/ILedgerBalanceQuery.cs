@@ -91,4 +91,10 @@ public static class LedgerSourceTypes
     /// source type, and the two are stored with different events.
     /// </summary>
     public const string AdvanceUnapply = "payments.advance_unapply";
+
+    /// <summary>A customer's debt from before the company started keeping money here.</summary>
+    public const string OpeningReceivable = "payments.opening_receivable";
+
+    /// <summary>The booking that takes such a debt back; its source id is the counter-row.</summary>
+    public const string OpeningReceivableReversal = "payments.opening_receivable_reversal";
 }

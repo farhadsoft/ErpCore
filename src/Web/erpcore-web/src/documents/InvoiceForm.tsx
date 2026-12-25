@@ -56,7 +56,7 @@ import {
   type Draft,
   type LineDraft,
 } from './draft'
-import { useCompanyToday } from '../today'
+import { useCompanyToday, useOwnDayOnly } from '../today'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { useSoldBy } from './useSoldBy'
@@ -187,7 +187,7 @@ function InvoiceEditor({
   // The values as last saved; a copy starts unsaved, so it counts as changed from the first moment.
   const [saved, setSaved] = useState<string>(() => (initial ? snapshot(draftOf(initial)) : snapshot(blankDraft('', ownShop))))
   // A new invoice or a copy gets the company's date when the server answers: a typed date stays, and the form is not marked changed.
-  useCompanyToday((today) => {
+  const companyToday = useCompanyToday((today) => {
     if (initial || !today) return
     setDraft((current) => ({ ...current, issueDate: current.issueDate || today, saleDate: current.saleDate || today }))
     setSaved((current) =>
@@ -196,6 +196,7 @@ function InvoiceEditor({
         : current,
     )
   })
+  const ownDay = useOwnDayOnly(companyToday)
   const [tab, setTab] = useState<Tab>('products')
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
@@ -761,6 +762,7 @@ function InvoiceEditor({
             {intl.formatMessage(message('form.field.issueDate'))}
             <input
               type="date"
+              {...ownDay}
               value={draft.issueDate}
               disabled={readOnly}
               aria-invalid={refused?.field === 'date' || undefined}
@@ -787,7 +789,7 @@ function InvoiceEditor({
           </label>
           <label>
             {intl.formatMessage(message('form.field.saleDate'))}
-            <input type="date" value={draft.saleDate} disabled={readOnly} onChange={(event) => edit({ saleDate: event.target.value })} />
+            <input type="date" {...ownDay} value={draft.saleDate} disabled={readOnly} onChange={(event) => edit({ saleDate: event.target.value })} />
           </label>
           {!creditNote && <PriceListField prices={prices} />}
           {postable && !phone && <EmployeeSelect choice={employee} warehouseId={draft.warehouseId} />}
@@ -806,13 +808,16 @@ function InvoiceEditor({
           {orderId && onOpenOrder && (
             <div>
               <span>{intl.formatMessage(message('form.field.order'))}</span>
-              <button
-                type="button"
-                className="journal-button"
-                onClick={() => (changed && !readOnly ? setConfirm('openOrder') : onOpenOrder(orderId))}
-              >
-                {intl.formatMessage(message('form.order.open'))}
-              </button>
+              <span className="order-link">
+                {detail?.orderNumber && <span>{detail.orderNumber}</span>}
+                <button
+                  type="button"
+                  className="journal-button"
+                  onClick={() => (changed && !readOnly ? setConfirm('openOrder') : onOpenOrder(orderId))}
+                >
+                  {intl.formatMessage(message('form.order.open'))}
+                </button>
+              </span>
             </div>
           )}
           {currency && (

@@ -41,9 +41,9 @@ function stubApi(answer: (url: URL, method: string) => Response | Promise<Respon
   return asked
 }
 
-function show() {
+function show(locale = 'az', messages: Record<string, string> = az) {
   render(
-    <IntlProvider locale="az" messages={az} defaultLocale="en">
+    <IntlProvider locale={locale} messages={messages} defaultLocale="en">
       <main>
         <PostingFailures />
       </main>
@@ -74,6 +74,17 @@ describe('posting failures (ERPCO-253)', () => {
     expect(asked.map((request) => `${request.method} ${request.url.pathname}${request.url.search}`)).toEqual([
       'GET /api/ledger/posting-failures?unresolved=true',
     ])
+  })
+
+  it('calls a failure that is still open "Otwarty" in Polish, not the command "Otwórz" (ERPCO-674)', async () => {
+    session.permissions = ['ledger.read']
+    stubApi(() => json([failure()]))
+    show('pl', pl)
+
+    const table = await screen.findByRole('table')
+
+    expect(screen.getByRole('cell', { name: 'Otwarty' })).toBeTruthy()
+    expect(table.textContent).not.toContain('Otwórz')
   })
 
   it('asks for the resolved ones too when told to', async () => {

@@ -1,8 +1,8 @@
 namespace ErpCore.ArchitectureTests;
 
 /// <summary>
-/// <c>ITenantDirectory</c> answers the id of every company of the installation (GH #775). It exists for work that runs over all companies
-/// at start; a request that used it would reach past its own company. So its users are named here, and a new one is a deliberate edit.
+/// <c>ITenantDirectory</c> answers the id of every company of the installation (GH #775). It exists for work the app does on its own
+/// over all companies, at start or in the background; a request that used it would reach past its own company. So its users are named here, and a new one is a deliberate edit.
 /// </summary>
 public sealed class TenantDirectoryAccessTests
 {
@@ -12,10 +12,11 @@ public sealed class TenantDirectoryAccessTests
         "src/Modules/Identity/ErpCore.Modules.Identity.Contracts/Queries/ITenantDirectory.cs",
         "src/Modules/Identity/ErpCore.Modules.Identity/IdentityModule.cs",
         "src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/TenantDirectory.cs",
+        "src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/UnpostedCheck.cs",
     ];
 
     [Fact]
-    public void Only_the_start_up_task_lists_every_company()
+    public void Only_the_named_background_work_lists_every_company()
     {
         var files = Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(file => (Path: file, Relative: Path.GetRelativePath(Repo.Root, file).Replace('\\', '/')))

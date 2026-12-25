@@ -220,7 +220,7 @@ Nömrələmə (`Numbering`) ayrıca ekran və ya HTTP endpoint istəmir: sənəd
 [ROADMAP.md](../ROADMAP.md) mənbədir; Bu dəyişiklik ROADMAP maddəsi deyil, ona görə heç bir checkbox dəyişmir. Faza nömrələri layihənin ətraflı daxili planına aiddir; açıq [ROADMAP.md](../ROADMAP.md) qısa siyahıdır.
 
 - **Faza 6 — AI konfiqurator:** endpoint-lər, `openai-compatible` provayder və Studio-da **AI-dan soruş** paneli `main`-dədir. Provayder qurulmayıbsa, funksiya sönülüdür; canlı modellə sınanmayıb. Limitlər yaddaşdadır (self-hosting.md). Bələdçi: [ai-configurator.md](ai-configurator.md).
-- **Faza 7 — Import/miqrasiya (7.1–7.2):** Excel/CSV import (AI sütun xəritələmə, dry run); tam tenant export/import. Qismən: məhsul və müştərilərin XLSX/CSV faylından yüklənməsi serverdə var (əvvəlcə heç nə saxlamayan yoxlama ilə); ekranı yoxdur, qiymətlər yüklənmir, AI sütun xəritələməsi yoxdur (GH #875, [API əlavəsi](user/az/api-appendix.md)).
+- **Faza 7 — Import/miqrasiya (7.1–7.2):** Excel/CSV import (AI sütun xəritələmə, dry run); tam tenant export/import. Qismən: məhsul və müştərilərin XLSX/CSV faylından yüklənməsi var (əvvəlcə heç nə saxlamayan yoxlama ilə): “Məhsullar” və “Müştərilər” siyahılarında “Fayldan yüklə” ekranı; qiymətlər yüklənmir, AI sütun xəritələməsi yoxdur (GH #875, [API əlavəsi](user/az/api-appendix.md)).
 - **Faza 8 — Self-host və əməliyyat hazırlığı (8.1–8.6):** backup/restore, upgrade proseduru, first-run wizard, təhlükəsizlik keçidi, lokalizasiya (en/pl/uk/ru/az), performans baseline.
 - **Faza 9 — erpcore.cloud (9.1–9.5):** hosting, avtomatik provisioning, planlar/billing, hüquqi sənədlər, status page.
 - **Faza 10 — açıq mənbə buraxılışı (10.1–10.5):** hüquqi baxış/CLA, erpcore.dev, README screenshot/demo video, v0.1.0 tag.

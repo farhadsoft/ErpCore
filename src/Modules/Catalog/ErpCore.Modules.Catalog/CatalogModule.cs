@@ -47,6 +47,7 @@ public sealed class CatalogModule : IModule
             [nameof(PriceSettingCell.NewUnitPrice), nameof(PriceSettingCell.PreviousUnitPrice)],
             InventoryPermissions.CostRead));
         services.AddScoped<IProductGroupService, ProductGroupService>();
+        services.AddScoped<IProductVatRateService, ProductVatRateService>();
         services.AddScoped<ProductCharacteristicService>();
         services.AddScoped<IProductCharacteristicService>(provider => provider.GetRequiredService<ProductCharacteristicService>());
         services.AddScoped<IProductCharacteristics>(provider => provider.GetRequiredService<ProductCharacteristicService>());
@@ -61,5 +62,5 @@ public sealed class CatalogModule : IModule
             provider.GetServices<IProductUsageQuery>()));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapCatalogExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapProductVatRates().MapCatalogExports();
 }

@@ -43,12 +43,12 @@ describe('Members (GH #139)', () => {
     expect(within(pending).getByText('Invitation pending')).toBeTruthy()
     // The shared formatter in the preset of the UI language; the day is the same in every time zone at noon UTC.
     expect(within(pending).getByText(/2999/)).toBeTruthy()
-    // Warehouses, Resend and Revoke.
-    expect(within(pending).getAllByRole('button')).toHaveLength(3)
+    // Warehouses, Selling limit, Resend and Revoke.
+    expect(within(pending).getAllByRole('button')).toHaveLength(4)
 
     const expired = await row('expired@example.az')
     expect(within(expired).getByText('Invitation expired')).toBeTruthy()
-    expect(within(expired).getAllByRole('button')).toHaveLength(3)
+    expect(within(expired).getAllByRole('button')).toHaveLength(4)
 
     const active = await row('admin@example.az')
     expect(within(active).getByText('Active')).toBeTruthy()
@@ -358,15 +358,14 @@ describe('Members (GH #139)', () => {
     expect(api.puts()).toEqual([{ path: '/api/identity/members/m-store/roles', body: { roles: ['Sales'] } }])
   })
 
-  it('shows no action to a user whose permissions lack identity.members.manage, and asks the host nothing to find out', async () => {
+  it('offers a user whose permissions lack identity.members.manage only the selling limit to read, and asks the host nothing to find out', async () => {
     permissions.current = ['identity.members.read']
     const api = membersApi()
     renderMembers()
 
     expect(await row('pending@example.az')).toBeTruthy()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(Array(3).fill('Selling limit'))
     expect(screen.queryByLabelText('Email address')).toBeNull()
-    expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull()
     expect(api.requests().filter((request) => request.startsWith('PUT') || request.startsWith('POST'))).toEqual([])
   })
 

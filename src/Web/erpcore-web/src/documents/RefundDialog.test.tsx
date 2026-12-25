@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetUnsavedChanges } from '../unsaved'
+import az from '../locales/az.json'
 import { ActionKeys } from '../sales/actionKeys'
 import { InvoiceForm } from './InvoiceForm'
 import { RefundDialog } from './RefundDialog'
@@ -124,6 +125,44 @@ describe('the money-back window', () => {
     await waitFor(() => expect(refunded).toHaveBeenCalled())
     expect(api.sent('POST', REFUNDS)[0].body).not.toHaveProperty('warehouseId')
     expect(api.sent('POST', REFUNDS)[0].body).toHaveProperty('refundDate', TODAY)
+  })
+
+  it('says after a lost answer that it is not known whether it was recorded, also after the method is changed', async () => {
+    let figures = owes()
+    const { dialog } = await open({
+      receivable: () => json(200, figures),
+      refund: () => {
+        figures = owes({ paid: '177.00', outstanding: '0.00', refundable: '0.00' })
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    set(amount(dialog), '59')
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText(az['lost.checkFigures'])
+    const said = within(dialog).getByRole('alert').textContent
+    expect(said).toContain(az['lost.unknown'])
+    expect(said).not.toContain('Pul qaytarılmadı')
+    expect(dialog.querySelector('.dialog-summary')?.textContent).toContain('177,00')
+    set(method(dialog), 'card')
+    expect(within(dialog).getByRole('alert').textContent).toContain(az['lost.unknown'])
+  })
+
+  it('shows no old figures when they cannot be read again after a lost answer', async () => {
+    let offline = false
+    const { dialog } = await open({
+      receivable: () => {
+        if (offline) throw new TypeError('Failed to fetch')
+        return json(200, owes())
+      },
+      refund: () => {
+        offline = true
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    set(amount(dialog), '59')
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText(az['lost.checkList'])
+    await waitFor(() => expect(dialog.querySelector('.dialog-summary')).toBeNull())
   })
 
   it('sends nothing without an amount', async () => {

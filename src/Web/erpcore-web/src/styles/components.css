@@ -1573,6 +1573,14 @@ fieldset.form-body {
   justify-self: start;
 }
 
+/* The order an invoice was made from: its number, then the button that opens it (ERPCO-584). */
+.document-fields .order-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* The price list's button and what it says stand under the choice, in the choice's column. */
 .document-fields > .price-list-field > :nth-child(n + 3) {
   grid-column: 2;
@@ -2383,6 +2391,171 @@ fieldset.form-body {
   }
 }
 
+/* Products and customers from a file (plan F): the selection window's frame around a file, its counts and its rows. */
+.modal.selection.import.wide {
+  width: min(64rem, 100%);
+  max-width: min(64rem, 100%);
+}
+
+.import-body {
+  padding: var(--space-3);
+}
+
+.import-body > :first-child,
+.import-body > .visually-hidden + * {
+  margin-top: 0;
+}
+
+.import-body h3 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-15);
+}
+
+.import-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+
+/* With `p`, so these beat the selection window's own muted line, which is indented. */
+.import-body p.import-note {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) 0 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+.import-busy {
+  margin: var(--space-4) 0;
+}
+
+.import-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.import-another {
+  margin-inline-start: auto;
+}
+
+.import-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.import-problem .ico {
+  flex: none;
+  color: var(--red);
+}
+
+.import-link {
+  margin: 0;
+}
+
+.import-body p.import-hint {
+  margin: var(--space-1) 0 var(--space-2);
+  padding: 0;
+}
+
+.import-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.import-counts {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.import-counts li {
+  display: flex;
+  flex: 0 1 12.5rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-1);
+}
+
+.import-counts strong {
+  margin-inline-start: auto;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nothing of this kind: greyed, its mark too. */
+.import-counts li.none {
+  background: var(--sunken);
+  color: var(--ink-3);
+}
+
+:is(.import-counts li:is(.import-invalid, .import-failed):not(.none), tr:is(.import-invalid, .import-failed) .import-outcome) {
+  color: var(--red);
+}
+
+:is(.import-counts li:is(.import-new, .import-created):not(.none) .ico, tr:is(.import-new, .import-created) .import-outcome) {
+  color: var(--green);
+}
+
+.import-outcome .ico {
+  margin-inline-end: var(--space-1);
+  vertical-align: text-bottom;
+}
+
+.import-rows {
+  max-height: min(22rem, 45vh);
+  overflow: auto;
+  border: 1px solid var(--rule);
+}
+
+.import-rows table {
+  width: 100%;
+  margin: 0;
+  font-size: var(--text-13);
+}
+
+.import-rows :is(th, td) {
+  text-align: start;
+  vertical-align: top;
+}
+
+.import-rows .import-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.import-rows thead th {
+  position: sticky;
+  top: 0;
+  background: var(--sunken);
+}
+
+.import-rows .import-outcome {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.import-rows tr:is(.import-invalid, .import-failed) {
+  background: var(--red-tint);
+}
+
+.import-off {
+  margin: 0;
+  font-size: var(--text-13);
+}
+
 /* The confirm dialog (ERPCO-270): mark, question, the record, what follows, then the answers. */
 .modal.confirm {
   width: min(29.5rem, 100%);
@@ -2505,6 +2678,92 @@ fieldset.form-body {
   overflow: auto;
 }
 
+/* The unposted documents a count is warned of (decision 148), on the form; the question has one line of its own. */
+.count-warn {
+  margin-block: 0 var(--space-3);
+  max-inline-size: 52rem;
+  border: 1px solid var(--amber);
+  border-inline-start-width: 4px;
+  border-radius: var(--radius-1);
+  background: var(--amber-tint);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-13);
+}
+
+.count-warn p {
+  margin: var(--space-2) 0 0;
+}
+
+.count-warn > p:first-child {
+  margin: 0;
+}
+
+.count-warn .count-warn-title,
+.count-warn .count-warn-ask,
+.count-warn .count-warn-total,
+.confirm-text .count-ask {
+  font-weight: 700;
+}
+
+.confirm-text .count-ask {
+  color: var(--ink);
+}
+
+.count-warn ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.count-warn li {
+  border-block-start: 1px solid var(--amber);
+  padding: var(--space-2) 0;
+}
+
+.count-warn-head,
+.count-warn-goods {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.count-warn-head {
+  align-items: flex-start;
+}
+
+.count-warn-goods {
+  max-inline-size: 34rem;
+}
+
+.count-warn-goods b {
+  white-space: nowrap;
+}
+
+.count-warn-document {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  min-inline-size: 0;
+}
+
+.count-warn > button {
+  margin-block-start: var(--space-2);
+}
+
+@media (width <= 40rem) {
+  .count-warn-document {
+    flex-direction: column;
+  }
+
+  .count-warn button {
+    min-block-size: 44px;
+  }
+
+  .count-warn .count-warn-more {
+    inline-size: 100%;
+  }
+}
+
 /* The box that stands in for the lines keeps its height, so the question does not jump when they arrive. */
 .confirm.posting .confirm-text > .post-lines.pending {
   min-height: 7rem;
@@ -2623,6 +2882,38 @@ fieldset.form-body {
 
 .post-figure {
   white-space: nowrap;
+}
+
+/* What was spent on each article, above the expense list. */
+.expense-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0 0 var(--space-2);
+}
+
+.expense-totals > div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.expense-totals dt {
+  color: var(--ink-2);
+}
+
+.expense-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-unbooked {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-2);
+}
+
+.expense-totals > .expense-totals-all {
+  margin-inline-start: auto;
+  font-weight: 600;
 }
 
 .toast {

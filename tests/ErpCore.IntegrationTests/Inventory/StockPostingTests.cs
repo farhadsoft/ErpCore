@@ -142,6 +142,36 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
+    public async Task A_quantity_or_cost_finer_than_four_decimals_is_refused_on_every_kind()
+    {
+        var source = await CreateWarehouseAsync("MAIN");
+        var target = await CreateWarehouseAsync("SECOND");
+        var product = await CreateProductAsync("P-1");
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(source, product, 1m, 10.00m)).StatusCode);
+
+        var refusals = new (HttpResponseMessage Response, string Field)[]
+        {
+            (await ReceiveAsync(source, product, 0.00001m, 10.00m), "/lines/0/quantity"),
+            (await ReceiveAsync(source, product, 1m, 0.00001m), "/lines/0/unitCost"),
+            (await IssueAsync(source, product, 0.00001m), "/lines/0/quantity"),
+            (await PostAsync(
+                "/api/inventory/transfers",
+                new { warehouseId = source, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "0.00001" } } }),
+                "/lines/0/quantity"),
+        };
+
+        foreach (var (response, field) in refusals)
+        {
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{(int) response.StatusCode}: {body}");
+            Assert.Contains("four decimal places", body, StringComparison.Ordinal);
+            Assert.Contains(field, body, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1m, Amount((await BalanceAsync(source, product)).GetProperty("quantity")));
+    }
+
+    [Fact]
     public async Task A_transfer_moves_the_cost_to_the_other_warehouse()
     {
         var source = await CreateWarehouseAsync("MAIN");

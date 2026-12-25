@@ -1,0 +1,454 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import az from '../locales/az.json'
+import { rememberSession, resetSessionHold } from '../auth/sessionHold'
+import { EntityPage } from '../pages/EntityPage'
+import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
+
+/* Plan F PR 1: products and customers from a file. */
+
+vi.setConfig({ testTimeout: 15_000 })
+
+let permissions: string[] = ['*']
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions } }),
+}))
+
+const words = az as Record<string, string>
+const PRODUCTS = '/api/metadata/records/product/import'
+const CUSTOMERS = '/api/metadata/records/customer/import'
+const CSV = 'Kod,Ad\nDT-1,Detal\n'
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const problem = (status: number, code: string, more: object = {}) => json(status, { title: 'Refused', status, code, ...more })
+
+const definition = (name: string) => ({
+  name,
+  label: { en: name },
+  fields: [
+    { name: name === 'product' ? 'code' : 'taxId', type: 'string', label: { en: 'Key', az: name === 'product' ? 'Kod' : 'VÖEN' } },
+    { name: 'name', type: 'string', label: { en: 'Name', az: 'Ad' } },
+  ],
+})
+
+type Row = Record<string, unknown>
+const row = (number: number, outcome: string, more: Row = {}): Row => ({
+  number,
+  outcome,
+  name: `Ad ${number}`,
+  key: `K-${number}`,
+  existing: null,
+  errors: [],
+  ...more,
+})
+/** As the server sends them: by the file's rows. */
+const mixed = [
+  row(2, 'new'),
+  row(3, 'existing', { existing: { id: 'p-9', isActive: false, markedForDeletion: true } }),
+  row(4, 'invalid', { errors: [{ field: 'unit', column: 3, code: 'catalog.unit_invalid', message: 'Unknown unit.' }] }),
+  row(5, 'new'),
+  row(6, 'invalid', {
+    key: null,
+    errors: [
+      { field: 'code', column: 1, code: 'metadata.import_duplicate_row', message: 'Repeated.', rows: [2, 6] },
+      { field: 'name', column: 2, code: 'metadata.record_invalid', message: 'Bad.', rules: [{ rule: 'required' }] },
+      { field: null, column: 7, code: 'metadata.something_later', message: 'A later rule.' },
+    ],
+  }),
+]
+const answer = (applied: boolean, rows: Row[]) => {
+  const count = (outcome: string) => rows.filter((each) => each.outcome === outcome).length
+  return {
+    applied,
+    counts: applied
+      ? { created: count('created'), skipped: count('skipped'), failed: count('failed'), total: rows.length }
+      : { new: count('new'), existing: count('existing'), invalid: count('invalid'), total: rows.length },
+    rows,
+  }
+}
+const clean = [row(2, 'new'), row(3, 'existing', { existing: { id: 'p-9', isActive: true, markedForDeletion: false } })]
+const written = [row(2, 'created'), row(3, 'skipped', { existing: { id: 'p-9', isActive: true, markedForDeletion: false } })]
+
+type Sent = { path: string; query: string; body: string; type: string | null }
+let sent: Sent[] = []
+let got: string[] = []
+let check: () => Response | Promise<Response>
+let apply: () => Response | Promise<Response>
+
+beforeEach(() => {
+  permissions = ['*']
+  resetUnsavedChanges()
+  localStorage.clear()
+  sent = []
+  got = []
+  check = () => json(200, answer(false, clean))
+  apply = () => json(200, answer(true, written))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), window.location.origin)
+      if (init?.method === 'POST' && url.pathname.endsWith('/import')) {
+        sent.push({
+          path: url.pathname,
+          query: url.search,
+          body: new TextDecoder().decode(init.body as ArrayBuffer),
+          type: new Headers(init.headers).get('Content-Type'),
+        })
+        return url.searchParams.get('apply') === 'true' ? apply() : check()
+      }
+      got.push(url.pathname + url.search)
+      if (url.pathname.endsWith('/import/template')) return new Response('xlsx')
+      const entity = /\/api\/metadata\/entities\/(\w+)$/.exec(url.pathname)
+      if (entity) return json(200, definition(entity[1]))
+      if (url.pathname.startsWith('/api/metadata/records/')) return json(200, { items: [], nextCursor: null })
+      if (url.pathname.endsWith('/company/calendar')) return json(200, { today: '2025-03-17' })
+      if (url.pathname === '/api/catalog/price-lists') return json(200, [])
+      if (url.pathname === '/api/catalog/product-groups/assign') return json(400, { code: 'catalog.group_assignment_invalid' })
+      return json(404, { title: 'Not stubbed' })
+    }),
+  )
+})
+
+afterEach(() => {
+  cleanup()
+  resetSessionHold()
+  vi.unstubAllGlobals()
+})
+
+const plain = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim()
+const starts = (key: string) => new RegExp(`^${words[key].replace(/[()]/g, '\\$&')}`)
+
+async function open(entity: 'product' | 'customer' = 'product') {
+  render(
+    <IntlProvider locale="az" messages={az} defaultLocale="en">
+      <EntityPage entity={entity} />
+    </IntlProvider>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: words['import.button'] }))
+  return screen.getByRole('dialog')
+}
+
+const choose = (name = 'mallar.csv', content = CSV) =>
+  fireEvent.change(screen.getByLabelText(words['import.choose']), { target: { files: [new File([content], name)] } })
+
+const table = () => screen.findByRole('table', { name: words['import.rows'] })
+const bodyRows = async () => within(await table()).getAllByRole('row').slice(1).map(plain)
+const load = () => screen.getByRole('button', { name: starts('import.load') })
+const off = () => load().getAttribute('aria-disabled') === 'true' || (load() as HTMLButtonElement).disabled
+const confirm = () => {
+  fireEvent.click(load())
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: words['journal.confirm.yes'] }))
+}
+const counts = () => plain(screen.getByRole('list', { name: words['import.counts'] }))
+const applies = () => sent.filter((each) => each.query === '?apply=true')
+
+describe('products and customers from a file', () => {
+  it('offers the button only on the product and customer lists, and only to who may write', async () => {
+    for (const [entity, held, offered] of [
+      ['product', ['catalog.read', 'catalog.write'], true],
+      ['product', ['catalog.read'], false],
+      ['customer', ['parties.read', 'parties.write'], true],
+      ['supplier', ['*'], false],
+    ] as const) {
+      permissions = [...held]
+      render(
+        <IntlProvider locale="az" messages={az} defaultLocale="en">
+          <EntityPage entity={entity} />
+        </IntlProvider>,
+      )
+      await screen.findByRole('heading', { name: entity })
+      expect(screen.queryByRole('button', { name: words['import.button'] }) !== null, `${entity} ${held.join()}`).toBe(offered)
+      cleanup()
+    }
+  })
+
+  it('downloads the template in the language of the screen', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: words['import.template'] }))
+    await waitFor(() => expect(click).toHaveBeenCalled())
+    expect(got).toContain(`${PRODUCTS}/template?language=az`)
+    click.mockRestore()
+  })
+
+  it('checks the chosen file and shows bad rows first, then new, then existing, each with its reason', async () => {
+    check = () => json(200, answer(false, mixed))
+    await open()
+    choose()
+
+    const shown = await bodyRows()
+    expect(shown.map((each) => Number(/^\d+/.exec(each)![0]))).toEqual([4, 6, 2, 5, 3])
+    expect(counts()).toBe(`${words['import.outcome.invalid']}2${words['import.outcome.new']}2${words['import.outcome.existing']}1`)
+    expect(shown[0]).toContain(words['record.refusal.catalog.unit_invalid'])
+    // The other rows that repeat it, not its own number.
+    expect(shown[1]).toContain(words['import.row.duplicate.product'].replace('{rows}', '2'))
+    expect(shown[1]).toContain(words['record.rule.required'])
+    expect(shown[1]).toContain('A later rule. (metadata.something_later)')
+    expect(shown[4]).toContain(words['import.existing.product'])
+    expect(shown[4]).toContain(words['import.existing.marked'])
+    expect(shown[4]).toContain(words['import.existing.inactive'])
+    expect(sent).toEqual([{ path: PRODUCTS, query: '', body: CSV, type: 'text/csv' }])
+  })
+
+  it('does not load while a row is bad, and says why', async () => {
+    check = () => json(200, answer(false, mixed))
+    await open()
+    choose()
+    await table()
+
+    expect(off()).toBe(true)
+    expect(screen.getByText(words['import.off.bad'])).toBeTruthy()
+    expect(screen.getByText(words['import.banner.bad'])).toBeTruthy()
+    fireEvent.click(load())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(applies()).toEqual([])
+  })
+
+  it.each([
+    ['import.off.nothingNew', [row(2, 'existing', { existing: { id: 'p-9', isActive: true, markedForDeletion: false } })]],
+    ['import.off.noRows', [] as Row[]],
+  ])('does not load when there is nothing new: %s', async (reason, rows) => {
+    check = () => json(200, answer(false, rows))
+    await open()
+    choose()
+    await screen.findByText(words[reason])
+    expect(off()).toBe(true)
+  })
+
+  it('asks before loading, sends the file it checked, and leads back to the list', async () => {
+    await open()
+    choose()
+    await table()
+    expect(off()).toBe(false)
+    fireEvent.click(load())
+    const question = screen.getByRole('alertdialog')
+    expect(plain(question)).toContain('1 məhsul yüklənsin?')
+    expect(plain(question)).toContain('mallar.csv')
+    expect(applies()).toEqual([])
+    fireEvent.click(within(question).getByRole('button', { name: words['journal.confirm.yes'] }))
+
+    await screen.findByText(words['import.done'])
+    expect(applies()).toEqual([{ path: PRODUCTS, query: '?apply=true', body: CSV, type: 'text/csv' }])
+    expect(counts()).toBe(`${words['import.outcome.created']}1${words['import.outcome.skipped']}1${words['import.outcome.failed']}0`)
+
+    const lists = () => got.filter((path) => /\/records\/product(\?|$)/.test(path)).length
+    const before = lists()
+    fireEvent.click(screen.getByRole('button', { name: words['import.back'] }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(lists()).toBeGreaterThan(before))
+  })
+
+  it('cannot be closed while it loads', async () => {
+    let finish: (response: Response) => void = () => undefined
+    apply = () => new Promise<Response>((resolve) => (finish = resolve))
+    await open()
+    choose()
+    await table()
+    confirm()
+
+    await screen.findByText(words['import.loading'])
+    expect(hasUnsavedChanges()).toBe(true)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: words['select.close'] })).toBeNull()
+
+    finish(json(200, answer(true, written)))
+    await screen.findByText(words['import.done'])
+    expect(hasUnsavedChanges()).toBe(false)
+  })
+
+  it('shows the rows a load was refused for, with nothing written and Load off', async () => {
+    apply = () => {
+      const refused = answer(false, [mixed[2], mixed[0]])
+      return problem(422, 'metadata.import_rows_invalid', { counts: refused.counts, rows: refused.rows })
+    }
+    await open()
+    choose()
+    await table()
+    confirm()
+
+    await screen.findByText(words['import.banner.refused'])
+    expect((await bodyRows())[0]).toContain(words['record.refusal.catalog.unit_invalid'])
+    expect(off()).toBe(true)
+  })
+
+  it.each([
+    ['the server stopped', () => problem(500, 'metadata.import_stopped', { row: 7 })],
+    ['the answer was lost', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('when a load ends half way (%s) it says so and checks the same file again', async (_, ending) => {
+    apply = ending
+    await open()
+    choose()
+    await table()
+    confirm()
+
+    await screen.findByText(words['import.banner.stopped'])
+    expect(screen.queryByRole('button', { name: starts('import.load') })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: words['import.checkAgain'] }))
+    await table()
+    expect(sent.map((each) => [each.query, each.body])).toEqual([['', CSV], ['?apply=true', CSV], ['', CSV]])
+  })
+
+  it('reloads the list when it is closed after a load that ended half way, and gives the reference for support', async () => {
+    const trace = '0af7651916cd43dd8448eb211c80319c'
+    apply = () => problem(500, 'metadata.import_stopped', { row: 7, traceId: `00-${trace}-b7ad6b7169203331-01` })
+    await open()
+    choose()
+    await table()
+    confirm()
+
+    const banner = await screen.findByText(words['import.banner.stopped'], { exact: false })
+    expect(plain(banner)).toContain(`[metadata.import_stopped · ${trace}]`)
+    const lists = () => got.filter((path) => /\/records\/product(\?|$)/.test(path)).length
+    const before = lists()
+    // The foot's button; the title's cross has the same name.
+    fireEvent.click(screen.getByText(words['form.close'], { selector: 'button' }))
+    await waitFor(() => expect(lists()).toBeGreaterThan(before))
+  })
+
+  it('names the column that refuses the whole file and lets another be chosen', async () => {
+    check = () =>
+      problem(400, 'metadata.import_header_invalid', { columns: [{ column: 3, header: 'Barkod', field: null, problem: 'unknown' }] })
+    const dialog = await open()
+    choose('barkod.csv')
+
+    await waitFor(() => expect(plain(dialog)).toContain('«Barkod»'))
+    expect(plain(dialog)).toContain('barkod.csv')
+    check = () => json(200, answer(false, clean))
+    choose('mallar.csv')
+    await table()
+  })
+
+  it.each([
+    [problem(415, 'metadata.import_type_unsupported'), 'import.refusal.type'],
+    [problem(400, 'metadata.import_not_utf8'), 'import.refusal.notUtf8'],
+    [problem(409, 'metadata.import_running'), 'import.refusal.running.product'],
+    [problem(409, 'metadata.import_busy'), 'import.refusal.busy'],
+    // A check that the server stopped says so in the app language (it wrote nothing).
+    [problem(500, 'metadata.import_stopped', { row: 7 }), 'import.refusal.stopped'],
+    [problem(403, 'metadata.forbidden'), 'record.refusal.metadata.forbidden'],
+  ])('words a refused file: %#', async (response, key) => {
+    check = () => response.clone()
+    await open()
+    choose()
+    await screen.findByText(words[key])
+  })
+
+  it('does not send a file that is too large or of another kind', async () => {
+    await open()
+    choose('mallar.xlsm')
+    await screen.findByText(words['import.refusal.type'])
+    choose('mallar.csv', 'x'.repeat(2 * 1024 * 1024 + 1))
+    await screen.findByText(words['import.refusal.tooLarge'])
+    expect(sent).toEqual([])
+  })
+
+  it('loads customers by their tax ID', async () => {
+    await open('customer')
+    choose('musteriler.xlsx')
+    const head = within(await table()).getAllByRole('columnheader').map(plain)
+    expect(head).toEqual([words['import.column.row'], words['import.column.outcome'], 'Ad', 'VÖEN', words['import.column.reason']])
+    expect(sent[0]).toMatchObject({ path: CUSTOMERS, type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    fireEvent.click(load())
+    expect(plain(screen.getByRole('alertdialog'))).toContain('1 müştəri yüklənsin?')
+  })
+
+  /** The page was loaded for company t-a; `answer` is what the host says when the load asks who is signed in. */
+  async function loadAfter(answer: () => Response) {
+    await open()
+    choose()
+    await table()
+    rememberSession({ userId: 'u-1', tenantId: 't-a' } as never)
+    const base = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => (String(input) === '/bff/user' ? answer() : base(input, init))),
+    )
+    confirm()
+    await waitFor(() => expect(screen.queryByText(words['import.loading'])).toBeNull())
+  }
+
+  const lists = () => got.filter((path) => /\/records\/product(\?|$)/.test(path)).length
+
+  /** Nothing was written: the preview stays, no screen says otherwise, and closing does not reload the list. */
+  async function nothingWasWritten() {
+    expect(await table()).toBeTruthy()
+    expect(screen.queryByText(words['import.banner.stopped'], { exact: false })).toBeNull()
+    expect(off()).toBe(false)
+    const before = lists()
+    fireEvent.click(screen.getByRole('button', { name: words['journal.confirm.cancel'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(lists()).toBe(before)
+  }
+
+  it.each([
+    ['another company', () => json(200, { userId: 'u-1', tenantId: 't-b' })],
+    ['signed out', () => json(401, {})],
+  ])('a load that never left (%s) does not say rows may be written', async (_, answer) => {
+    await loadAfter(answer)
+    expect(applies()).toEqual([])
+    expect(screen.queryByRole('alert')).toBeNull()
+    await nothingWasWritten()
+  })
+
+  it('a load whose session check the server could not answer says so, and that nothing more', async () => {
+    await loadAfter(() => json(500, {}))
+    expect(applies()).toEqual([])
+    expect(plain(screen.getByRole('alert'))).toBe(words['problem.generic'])
+    await nothingWasWritten()
+  })
+
+  it('a load answered with 401 wrote nothing', async () => {
+    apply = () => json(401, {})
+    await open()
+    choose()
+    await table()
+    confirm()
+    await waitFor(() => expect(screen.queryByText(words['import.loading'])).toBeNull())
+    await nothingWasWritten()
+  })
+
+  it('draws the choose step: two links and one outlined button with the upload mark, the bounds kept under a refused file', async () => {
+    check = () => problem(415, 'metadata.import_type_unsupported')
+    await open()
+    const picker = () => screen.getByRole('button', { name: words['import.choose'] })
+    expect(screen.getByRole('button', { name: words['import.template'] }).className).toBe('link-button')
+    expect(picker().className).toBe('journal-button import-pick')
+    expect(picker().querySelector('svg')).toBeTruthy()
+
+    choose()
+    const banner = await screen.findByRole('alert')
+    expect(banner.className).toBe('state-error import-problem')
+    expect(banner.querySelector('svg')).toBeTruthy()
+    const name = screen.getByText('mallar.csv')
+    expect(name.closest('p')!.querySelector('svg')).toBeTruthy()
+    expect(name.closest('p')).toBe(picker().closest('p'))
+    expect(screen.getByText(words['import.limit'])).toBeTruthy()
+  })
+
+  it('draws the bad rows red, under the counts, and another file as a link', async () => {
+    check = () => json(200, answer(false, mixed))
+    await open()
+    choose()
+    await table()
+    const banner = screen.getByRole('alert')
+    expect(banner.className).toBe('state-error import-problem')
+    const list = screen.getByRole('list', { name: words['import.counts'] })
+    expect(list.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(banner.compareDocumentPosition(await table()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('button', { name: words['import.another'] }).className).toBe('link-button import-another')
+  })
+
+  it('draws a load that stopped red', async () => {
+    apply = () => problem(500, 'metadata.import_stopped', { row: 7 })
+    await open()
+    choose()
+    await table()
+    confirm()
+    expect((await screen.findByRole('alert')).className).toBe('state-error import-problem')
+  })
+})

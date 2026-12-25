@@ -36,6 +36,12 @@ internal sealed partial class BffTokenRefresher(
     // same refresh token presented twice would end the session instead of refreshing it.
     private static readonly ConcurrentDictionary<string, Lazy<Task<Result<BffSession>>>> InFlight = new();
 
+    /// <summary>
+    /// How long a successful refresh still answers for the token it spent: a request that read the session before the new token was
+    /// written may get here after the refresh finished.
+    /// </summary>
+    private static readonly TimeSpan Kept = TimeSpan.FromSeconds(30);
+
     private const string RefreshTokenName = "refresh_token";
 
     private const string TokenPrefix = ".Token.";
@@ -62,17 +68,32 @@ internal sealed partial class BffTokenRefresher(
         context.ReplacePrincipal(refreshed.Value.Principal);
         StoreTokens(context.Properties, refreshed.Value);
         context.ShouldRenew = true;
+        await StoreNowAsync(context);
     }
+
+    /// <summary>
+    /// Writes the new token to the session's row now. The cookie handler writes it only when the response starts, so a slow or
+    /// abandoned request would leave the spent token stored, and a later request would present it again.
+    /// </summary>
+    private static Task StoreNowAsync(CookieValidatePrincipalContext context) =>
+        context.Options.SessionStore is { } store && context.HttpContext.Items[AuthSchemes.BffSessionKeyItem] is string key
+            ? store.RenewAsync(key, new AuthenticationTicket(context.Principal!, context.Properties, context.Scheme.Name))
+            : Task.CompletedTask;
 
     /// <summary>Redeems a session's refresh token, optionally for another company (the tenant switcher).</summary>
     public Task<Result<BffSession>> RefreshAsync(string refreshToken, Guid? tenantId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
 
-        // One refresh per token: requests that arrive while it runs join it, which zero reuse leeway would otherwise refuse.
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
-        var shared = InFlight.GetOrAdd(key, _ => new Lazy<Task<Result<BffSession>>>(() => RefreshCoreAsync(refreshToken, tenantId)));
-        _ = EvictLaterAsync(key, shared.Value);
+        // One refresh per token and company: requests that arrive while it runs, or shortly after, get its result instead of spending
+        // the token again. The company is in the key, so a switch's result never answers a request for another company.
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken))) + tenantId;
+        var shared = InFlight.GetOrAdd(key, entry => new Lazy<Task<Result<BffSession>>>(() =>
+        {
+            var refresh = RefreshCoreAsync(refreshToken, tenantId);
+            _ = EvictLaterAsync(entry, refresh);
+            return refresh;
+        }));
         return shared.Value;
     }
 
@@ -213,10 +234,15 @@ internal sealed partial class BffTokenRefresher(
     private static DateTimeOffset? ParseExpiry(string? value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var expiresAt) ? expiresAt : null;
 
-    /// <summary>Keeps a finished refresh for a moment, so a request that was already in flight joins it instead of replaying the old token.</summary>
+    /// <summary>A successful refresh is forgotten after <see cref="Kept"/>; a refused or failed one at once, so the next request asks again.</summary>
     private static async Task EvictLaterAsync(string key, Task<Result<BffSession>> refresh)
     {
-        await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromSeconds(30)));
+        await ((Task) refresh).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (refresh is { IsCompletedSuccessfully: true, Result.IsSuccess: true })
+        {
+            await Task.Delay(Kept);
+        }
+
         _ = InFlight.TryRemove(key, out _);
     }
 

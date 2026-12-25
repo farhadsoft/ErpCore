@@ -14,6 +14,20 @@ import { redirectToLogin, type SessionUser } from './session'
  */
 export type SessionLoss = 'ended' | 'company' | 'switched' | 'user'
 
+/**
+ * The request was not accepted for want of the right session, so it wrote nothing: the check before it refused, or the answer
+ * was 401. `told` says the person has a notice, or is on the way to the login.
+ */
+export class SessionError extends Error {
+  readonly told: boolean
+
+  constructor(message: string, told = true) {
+    super(message)
+    this.name = 'SessionError'
+    this.told = told
+  }
+}
+
 /** Who the screens of this page were loaded for. */
 let owner: SessionUser | null = null
 let held = false
@@ -84,14 +98,14 @@ export async function assertSession(): Promise<void> {
   const response = await askHost()
   if (response.ok) {
     if (compare((await response.json()) as SessionUser)) return
-    throw new Error('The signed-in company or user changed')
+    throw new SessionError('The signed-in company or user changed')
   }
 
   if (response.status === 401) endSession('ended')
   else if (response.status === 403) endSession('company')
-  else throw new Error(`/bff/user answered ${response.status}`)
+  else throw new SessionError(`/bff/user answered ${response.status}`, false)
 
-  throw new Error('Not signed in')
+  throw new SessionError('Not signed in')
 }
 
 /** The check nobody waits for: it only tells. A failed or signed-out answer is left to the next request. */

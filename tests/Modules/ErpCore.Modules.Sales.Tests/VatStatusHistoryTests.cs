@@ -70,6 +70,25 @@ public sealed class VatStatusHistoryTests
         Assert.Equal(new DateOnly(2026, 5, 31), VatStatusHistory.LastNonPayerDay(rows, new DateOnly(2026, 9, 1)));
     }
 
+    [Fact]
+    public void The_next_change_is_the_first_later_day_with_the_other_status()
+    {
+        var rows = new[]
+        {
+            Row(new DateOnly(2026, 1, 1), isVatPayer: false),
+            Row(new DateOnly(2027, 1, 1), isVatPayer: false),
+            Row(new DateOnly(2027, 3, 1), isVatPayer: true, Morning),
+            Row(new DateOnly(2027, 3, 1), isVatPayer: false, Morning.AddHours(1)),
+            Row(new DateOnly(2027, 6, 1), isVatPayer: true),
+        };
+
+        // Neither a repeat of the status nor a replaced row is a change.
+        Assert.Equal(new DateOnly(2027, 6, 1), VatStatusHistory.NextChange(rows, new DateOnly(2026, 12, 25)));
+        Assert.Equal(new DateOnly(2026, 1, 1), VatStatusHistory.NextChange(rows, new DateOnly(2025, 12, 31)));
+        Assert.Null(VatStatusHistory.NextChange(rows, new DateOnly(2027, 6, 1)));
+        Assert.Null(VatStatusHistory.NextChange([], new DateOnly(2026, 12, 25)));
+    }
+
     private static VatStatus Row(DateOnly effectiveFrom, bool isVatPayer, DateTimeOffset? recordedAt = null) =>
         VatStatus.Create(Tenant, effectiveFrom, isVatPayer, recordedAt ?? Morning, recordedBy: null);
 }

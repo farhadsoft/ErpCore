@@ -89,6 +89,17 @@ internal sealed class ExpenseService(
             return Result.Failure<ExpenseView>(PaymentsService.ActorRequired);
         }
 
+        var scope = await dataScope.GetAsync(cancellationToken);
+
+        // A member limited to shops need not send a date: the server writes the company's today (decision 94).
+        if (input.Date is null && scope.IsRestricted)
+        {
+            input = input with
+            {
+                Date = CompanyTime.Today(clock.UtcNow, profile.TimeZone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            };
+        }
+
         var comment = string.IsNullOrWhiteSpace(input.Comment) ? null : input.Comment.Trim();
         if (Refusal(input, comment, out var date) is { } invalid)
         {
@@ -131,6 +142,11 @@ internal sealed class ExpenseService(
             return Result.Failure<ExpenseView>(new Error(
                 "payments.date_future",
                 $"The date {date:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+        }
+
+        if (scope.DateRefusal(date, today, PaymentsService.DateNotToday, "/date") is { } backDated)
+        {
+            return Result.Failure<ExpenseView>(backDated);
         }
 
         // After the closing date, always in this order. The company's first expense may also be its first use of the articles.
@@ -210,7 +226,7 @@ internal sealed class ExpenseService(
         }
 
         var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
-        if (PaymentsService.ReversalDateError(undo.Date, original.Date, today) is { } refused)
+        if (PaymentsService.ReversalDateError(undo.Date, original.Date, today, await dataScope.GetAsync(cancellationToken)) is { } refused)
         {
             return Result.Failure<ExpenseView>(refused);
         }

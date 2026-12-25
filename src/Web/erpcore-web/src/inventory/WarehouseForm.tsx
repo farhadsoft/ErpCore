@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { LeaveDialog } from '../components/LeaveDialog'
-import type { Warehouse } from '../journal/api'
+import { WAREHOUSE_KIND_LABELS, WAREHOUSE_KINDS, type Warehouse, type WarehouseKind } from '../journal/api'
 import { message } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import type { FieldErrors } from '../metadata/types'
@@ -15,9 +15,10 @@ const inputOf = (warehouse: Warehouse | null): WarehouseInput => ({
   code: warehouse?.code ?? '',
   name: warehouse?.name ?? '',
   isActive: warehouse?.isActive ?? true,
+  kind: warehouse?.kind ?? 'warehouse',
 })
 
-/** One warehouse: code, name and whether it is in use. The journal's row is the whole record, so opening loads nothing. */
+/** One warehouse: code, name, kind and whether it is in use. The journal's row is the whole record, so opening loads nothing. */
 export function WarehouseForm({
   initial,
   onClose,
@@ -146,6 +147,16 @@ export function WarehouseForm({
           <div className="document-header">
             {field('code', 32)}
             {field('name', 200)}
+            <label>
+              {intl.formatMessage(message('journal.column.kind'))}
+              <select value={draft.kind} onChange={(event) => edit({ kind: event.target.value as WarehouseKind })}>
+                {WAREHOUSE_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {intl.formatMessage(message(WAREHOUSE_KIND_LABELS[kind]))}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           {/* Outside the header grid, whose labels stack their text over the control. */}
           <label className="journal-toggle">

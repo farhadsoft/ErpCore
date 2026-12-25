@@ -12,7 +12,8 @@ namespace ErpCore.IntegrationTests.Messaging;
 /// leaves the older ones: a company can upgrade with messages of any of them still waiting.
 /// The 0.1.6 samples were not captured from a running 0.1.6: they are its events (unchanged since that release) as Wolverine's
 /// serializer writes them without settings of ours, which is how 0.1.6 stored them.
-/// The expenses and the customer advances first ship in 0.1.8; until then nothing publishes the advances.
+/// The expenses and the customer advances first ship in 0.1.8, where nothing publishes the advances yet. The customers' old debts
+/// first ship in 0.1.9.
 /// </summary>
 internal static class StoredEvents
 {
@@ -118,6 +119,18 @@ internal static class StoredEvents
             new AdvanceApplicationReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), new Guid("0199f000-0000-7000-8000-000000000004"), new Guid("0199f000-0000-7000-8000-000000000005"), Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
             """
             {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalApplicationId":"0199f000-0000-7000-8000-000000000003","orderId":"0199f000-0000-7000-8000-000000000004","invoiceId":"0199f000-0000-7000-8000-000000000005","reversalDate":"2026-12-24","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.9",
+            new CustomerOpeningDebtRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), "INV-17", Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"debtId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"customerId":"0199f000-0000-7000-8000-000000000003","number":"INV-17","entryDate":"2026-12-24","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.9",
+            new CustomerOpeningDebtReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalDebtId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
             """),
     ];
 }

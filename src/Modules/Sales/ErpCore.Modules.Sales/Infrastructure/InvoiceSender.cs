@@ -70,7 +70,7 @@ internal sealed partial class InvoiceSender(
         }
 
         // Rendering may write the stored document; it must finish before this method's own transaction opens.
-        var pdf = await documents.GetPdfAsync(invoiceId, cancellationToken);
+        var pdf = await documents.GetPdfAsync(invoiceId, InvoicePrintForm.Full, cancellationToken);
         if (pdf.IsFailure)
         {
             return Result.Failure(pdf.Error!);

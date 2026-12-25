@@ -932,19 +932,19 @@ internal sealed partial class StockPostingService(
                 // A draft may be older than a change of the switch or of the product's mark.
                 if (!rules.UseCharacteristics)
                 {
-                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
                         "inventory.characteristics_off", "Characteristics are not switched on for this company.", index));
                 }
 
                 if (!takes)
                 {
-                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
                         "inventory.characteristic_not_tracked", "This product does not track a characteristic.", index));
                 }
 
                 if (!values.TryGetValue(named, out value) || value.ProductId != line.ProductId)
                 {
-                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
                         "inventory.characteristic_not_found", "This product has no value with that id.", index));
                 }
             }
@@ -963,7 +963,7 @@ internal sealed partial class StockPostingService(
             // zero: nothing new comes in without a value, and nothing drives that part below zero.
             if (takes && line.CharacteristicId is null && (expected == 0 || line.CountedQuantity > Math.Max(expected, 0)))
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
                     "inventory.characteristic_required",
                     "This product is kept by its characteristic: name it. Goods without one are only counted down.",
                     index));
@@ -972,7 +972,7 @@ internal sealed partial class StockPostingService(
             var difference = line.CountedQuantity - expected;
             if (difference > 0 && value is { IsActive: false })
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
                     "inventory.characteristic_inactive", $"The value '{value.Value}' is deactivated; nothing is received under it.", index));
             }
 
@@ -1135,6 +1135,11 @@ internal sealed partial class StockPostingService(
                 return Invalid("A receipt needs a unit cost that is not negative.", $"/lines/{index}/unitCost");
             }
 
+            if (TooFine(line, index) is { } fine)
+            {
+                return fine;
+            }
+
             if (posting.Kind == StockMovementKinds.Opening && OpeningLine(posting.Lines, index) is { } refused)
             {
                 return refused;
@@ -1157,25 +1162,28 @@ internal sealed partial class StockPostingService(
     }
 
     /// <summary>
-    /// Opening stock is what the company has: a product once, with a cost, and no digit the columns would round away (a quantity of
-    /// 0.00001 would be stored as 0).
+    /// No digit the columns would round away, on any kind of posting: a quantity of 0.00001 would be stored as 0 while its cost was
+    /// worked out from the full figure.
     /// </summary>
+    private static Error? TooFine(StockPostingLine line, int index)
+    {
+        if (StockCosting.Round(line.Quantity, StockCosting.UnitDecimals) != line.Quantity)
+        {
+            return Invalid("A quantity has at most four decimal places.", $"/lines/{index}/quantity");
+        }
+
+        return line.UnitCost is { } cost && StockCosting.Round(cost, StockCosting.UnitDecimals) != cost
+            ? Invalid("A unit cost has at most four decimal places.", $"/lines/{index}/unitCost")
+            : null;
+    }
+
+    /// <summary>Opening stock is what the company has: a product once, with a cost.</summary>
     private static Error? OpeningLine(IReadOnlyList<StockPostingLine> lines, int index)
     {
         var line = lines[index];
         if (line.UnitCost is not > 0)
         {
             return Invalid("Opening stock needs a unit cost greater than zero.", $"/lines/{index}/unitCost");
-        }
-
-        if (StockCosting.Round(line.Quantity, StockCosting.UnitDecimals) != line.Quantity)
-        {
-            return Invalid("A quantity has at most four decimal places.", $"/lines/{index}/quantity");
-        }
-
-        if (StockCosting.Round(line.UnitCost.Value, StockCosting.UnitDecimals) != line.UnitCost.Value)
-        {
-            return Invalid("A unit cost has at most four decimal places.", $"/lines/{index}/unitCost");
         }
 
         for (var earlier = 0; earlier < index; earlier++)

@@ -166,7 +166,7 @@ describe('a holder of every permission', () => {
 
     expect(tabs()).toEqual(['Əsas', 'Satış sənədləri'])
     expect(screen.getByRole('button', { name: 'Satış sənədləri', current: 'page' })).toBeTruthy()
-    expect(sectionButtons()).toEqual(['Əsas', 'Satış', 'Alış', 'Anbar', 'Hesabatlar', 'Tənzimləmələr'])
-    expect(hints()).toContain('Alt+1…5')
+    expect(sectionButtons()).toEqual(['Əsas', 'Satış', 'Alış', 'Anbar', 'Pul vəsaitləri', 'Hesabatlar', 'Tənzimləmələr'])
+    expect(hints()).toContain('Alt+1…6')
   })
 })

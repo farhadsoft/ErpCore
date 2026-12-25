@@ -12,6 +12,8 @@ namespace ErpCore.IntegrationTests.Auth;
 /// <summary>Saving a member's lowest selling price and reading it as the Sales module does. Nothing checks a sale against it here.</summary>
 public sealed class SellingLimitTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
+    private static readonly string[] AdminRole = ["Admin"];
+
     private BffHarness _harness = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -164,6 +166,58 @@ public sealed class SellingLimitTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_member_list_carries_each_limit_in_effect_with_the_name_of_its_list()
+    {
+        var admin = await CompanyAsync(_harness);
+        var named = (await MemberAsync(_harness, admin, "Sales")).Email;
+        var byDefault = (await MemberAsync(_harness, admin, "Sales")).Email;
+        var unlimited = (await MemberAsync(_harness, admin, "Sales")).Email;
+        var promoted = (await MemberAsync(_harness, admin, "Sales")).Email;
+        var wholesale = await PriceListAsync(admin, "wholesale");
+        Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(admin, await MembershipAsync(admin, named), wholesale, "10.25")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(admin, await MembershipAsync(admin, byDefault), null, null)).StatusCode);
+        var full = await MembershipAsync(admin, promoted);
+        Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(admin, full, null, "5")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await BffHarness.PutJsonAsync(admin, $"/api/identity/members/{full}/roles", new { roles = AdminRole })).StatusCode);
+
+        // A reader of the member list who may not read the catalog still gets the names.
+        var viewer = await MemberAsync(_harness, admin, "Sales");
+        await GrantAsync(_harness, admin, viewer.Email, [IdentityPermissions.MembersRead]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.Browser.GetAsync("/api/catalog/price-lists", Ct)).StatusCode);
+
+        var lists = (await admin.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct)).EnumerateArray().ToList();
+        string NameOf(Func<JsonElement, bool> which) => lists.Single(which).GetProperty("name").GetString()!;
+        var wholesaleName = NameOf(list => list.GetProperty("id").GetGuid() == wholesale);
+        var defaultName = NameOf(list => list.GetProperty("isDefault").GetBoolean());
+        Assert.NotEqual(wholesaleName, defaultName);
+
+        var members = await ListedLimitsAsync(viewer.Browser);
+        AssertListed(members[named], wholesale, wholesaleName, "10.25");
+        AssertListed(members[byDefault], null, defaultName, "0.00");
+        Assert.Equal(JsonValueKind.Null, members[unlimited].ValueKind);
+        Assert.Equal(JsonValueKind.Null, members[promoted].ValueKind);
+
+        // Another company's list reads none of these rows.
+        var other = await ListedLimitsAsync(await CompanyAsync(_harness));
+        Assert.DoesNotContain(named, other.Keys);
+        Assert.All(other.Values, limit => Assert.Equal(JsonValueKind.Null, limit.ValueKind));
+
+        // A list that is gone since the limit was saved has no name; the limit is still shown.
+        var gone = Guid.NewGuid();
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(_harness.OwnerConnectionString, Ct))
+        {
+            Assert.Equal(1, await TestDatabase.ExecuteAsync(
+                owner,
+                $"UPDATE identity.membership_selling_limits SET price_list_id = '{gone}' WHERE price_list_id = '{wholesale}'",
+                Ct));
+        }
+
+        AssertListed((await ListedLimitsAsync(viewer.Browser))[named], gone, null, "10.25");
+    }
+
+    [Fact]
     public async Task The_contract_answers_the_limit_of_that_user_in_that_company_only()
     {
         var admin = await CompanyAsync(_harness);
@@ -228,6 +282,19 @@ public sealed class SellingLimitTests(PostgresFixture postgres) : IAsyncLifetime
     {
         var lists = await admin.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
         return lists.EnumerateArray().Single(list => list.GetProperty("standardKind").GetString() == kind).GetProperty("id").GetGuid();
+    }
+
+    private static async Task<Dictionary<string, JsonElement>> ListedLimitsAsync(HttpClient browser) =>
+        (await browser.GetFromJsonAsync<JsonElement>("/api/identity/members", Ct))
+            .EnumerateArray()
+            .ToDictionary(member => member.GetProperty("email").GetString()!, member => member.GetProperty("sellingLimit").Clone());
+
+    private static void AssertListed(JsonElement limit, Guid? priceListId, string? name, string percent)
+    {
+        var id = limit.GetProperty("priceListId");
+        Assert.Equal(priceListId, id.ValueKind == JsonValueKind.Null ? null : id.GetGuid());
+        Assert.Equal(name, limit.GetProperty("priceListName").GetString());
+        Assert.Equal(percent, limit.GetProperty("maxDiscountPercent").GetString());
     }
 
     private static string Path(Guid membership) => $"/api/identity/members/{membership}/selling-limit";

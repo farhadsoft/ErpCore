@@ -5,13 +5,24 @@ namespace ErpCore.Modules.Sales.Application;
 /// <summary>What a caller gets for a posted document: the exact bytes that were issued and the name a browser saves them under.</summary>
 internal sealed record InvoiceFile(byte[] Content, string FileName);
 
+/// <summary>
+/// The two print forms of a document (decision 101). <see cref="Simple"/> leaves out the tax number of the seller and of the buyer,
+/// and only a document of a company that was not a VAT payer has it.
+/// </summary>
+internal enum InvoicePrintForm
+{
+    Full,
+    Simple,
+}
+
 /// <summary>The stored PDF of a posted invoice, rendered on first demand and served from storage afterwards.</summary>
 internal interface IInvoiceDocuments
 {
-    Task<Result<InvoiceFile>> GetPdfAsync(Guid invoiceId, CancellationToken cancellationToken);
+    /// <summary>The full form is the stored file; the simple one is rendered from the posted copy on each call and never stored.</summary>
+    Task<Result<InvoiceFile>> GetPdfAsync(Guid invoiceId, InvoicePrintForm form, CancellationToken cancellationToken);
 
     /// <summary>A draft rendered in the posted layout with a draft watermark and no number; fresh each call, never stored.</summary>
-    Task<Result<InvoiceFile>> GetDraftPreviewAsync(Guid invoiceId, CancellationToken cancellationToken);
+    Task<Result<InvoiceFile>> GetDraftPreviewAsync(Guid invoiceId, InvoicePrintForm form, CancellationToken cancellationToken);
 }
 
 /// <summary>Sends the stored PDF of a posted invoice to the buyer's snapshot address, subject to the confirmation and rate limits.</summary>

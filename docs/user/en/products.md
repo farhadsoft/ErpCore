@@ -70,6 +70,22 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 
 **CSV** and **XLSX** next to the filter download the list in its current sort order. Records marked for deletion are in the file only while **Show records marked for deletion** is ticked. You need the list's read permission and `reporting.export` (starter roles Admin and Accountant).
 
+## Load products from a file
+
+**Load from file** above the list creates many products from one file. It needs `catalog.write`; without it the button is not there. Prices are not loaded.
+
+1. Open **Sales > Products** and press **Load from file**.
+2. Press **Template (XLSX)**. The column names and allowed values are inside; a column is added for each field your company added.
+3. Fill it in: one product in each row, **Code** in every row. An `.xlsx` file (the first sheet) or a UTF-8 `.csv` file is accepted, at most 2 MB and 2,000 rows.
+4. Press **Choose file**. The file is checked at once and **nothing is written**.
+5. Read the result. The counts and the table mark every row **Bad**, **New** or **Already exists**; bad rows stand first, with the reason.
+6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row. The reason is written beside the button.
+7. Press **Load (n)** and answer **Yes**. Do not close the window while it loads. The result shows each row as **Created**, **Skipped** or **Failed**.
+
+- An existing product is never changed. It is recognised by its **Code**, so loading the same file again creates nothing twice. A row may say that the product there is inactive or marked for deletion.
+- An empty unit becomes "Piece", an empty kind "Goods", an empty VAT rate the company's default. A company without a default VAT rate must choose one on the **Tax** tab of **Settings > Company** or fill in the column.
+- If the screen says that loading stopped half way, or gets no clear answer, press **Check the file again** and load the same file: written rows are skipped and the rest are added.
+
 ## Expected result
 
 - The product appears in the list; its code must be unique.

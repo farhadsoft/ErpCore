@@ -39,6 +39,8 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 30. [0.1.6 versiyasında yeniliklər](az/whats-new-0.1.6.md)
 31. [0.1.7 versiyasında yeniliklər](az/whats-new-0.1.7.md)
 32. [0.1.8 versiyasında yeniliklər](az/whats-new-0.1.8.md)
+33. [0.1.9 versiyasında yeniliklər](az/whats-new-0.1.9.md)
+34. [Xərclər: şirkət pulu nəyə xərcləyir](az/expenses.md)
 
 ## English
 
@@ -75,6 +77,8 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 30. [What is new in 0.1.6](en/whats-new-0.1.6.md)
 31. [What is new in 0.1.7](en/whats-new-0.1.7.md)
 32. [What is new in 0.1.8](en/whats-new-0.1.8.md)
+33. [What is new in 0.1.9](en/whats-new-0.1.9.md)
+34. [Expenses: what the company spends](en/expenses.md)
 
 ## Qeydlər / Notes
 

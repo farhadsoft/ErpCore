@@ -7,15 +7,15 @@ Find, create, post and print invoices on screen, and view credit notes. Added by
 ## Prerequisites
 
 - A signed-in session ([getting-started](getting-started.md)).
-- Permissions: `sales.read` to see documents, `sales.write` to create and save, `sales.post` to post. The starter roles Admin, Accountant and Sales have all three; the Warehouse role has none.
+- Permissions: `sales.read` to see documents, `sales.write` to create and save, `sales.post` to post. The starter roles Admin, Accountant, Sales and Shop manager have all three; the Warehouse role has none.
 - To create an invoice: a customer ([partners](partners.md)), a product ([products](products.md)) and a warehouse ([warehouses](stocktaking.md)).
 
 ## The journal
 
 Open **Sales > Sales documents**. It is also the first screen after sign-in.
 
-- Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Employee** (who the document names), **Entered by** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it opens that order, and **Close** brings you back.
-- **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Entered by** too.
+- Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Employee** (who the document names), **Entered by** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it shows the order's number, opens that order, and **Close** brings you back.
+- **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Entered by** too; **Number** and **Date** cannot be hidden there either.
 - A document you can post has an **Employee** field (on a phone, a row of names above the post button): it starts with the name chosen last on this device, otherwise your own, and you can change it before posting. A posted document shows it.
 - Newest documents come first, 50 to a page; the arrows under the table turn the pages. The row count shows "+" while there are more.
 - **Total, this page** adds the amounts of the rows on screen, one line for each currency. It is not the total of the whole list.
@@ -75,6 +75,8 @@ An order or an invoice can carry a comment of up to 1000 characters. Type it in 
 
 Open **Sales > Customer orders**.
 
+**The order number.** An order gets its number the first time it is saved, for example `SF/2026/0007`, and the number does not change afterwards. You see it in the **Number** column of the list, in the title of the order, in **Document structure**, and on an invoice made from the order: the **Order** column of the sales documents and the **Order** field of the invoice. Press the number in the list to open the order; type it in **Search** to find it. If you are not shown the number of another shop's order, the invoice says just **Order** in its place.
+
 1. Press **Create**. Choose the customer and the date, add the lines, and press **Save**. **Warehouse** is optional: it is where the goods are reserved (below). **Comment** is optional too; the invoice made from the order gets it.
 2. Press **Create based on** and choose **Sales invoice**. A window lists the lines with their **Price**, **Ordered**, **Already sold**, **Still open** and **Sell now**. Every line with something open is ticked and its whole open quantity is filled in; a fully sold line is shown greyed out. The order's warehouse is already chosen; pick one if the order names none. Choose the date.
 3. To sell everything open, press **Create**. To sell part of it, type smaller quantities, or clear a line's tick to leave it out (**All lines** ticks or clears them all). A ticked line needs a quantity above 0 and not above what is open. A draft invoice opens with the chosen lines, at the order's prices and discounts. The order can no longer be changed and shows **Partly sold**. Once its invoices cover everything on it, it shows **Invoiced**; until then **Create based on** makes the next invoice.
@@ -96,7 +98,7 @@ No invoice is made from an order that is not saved or is marked for deletion.
 
 ## Record a payment
 
-You need `payments.write` (roles Admin, Accountant and Sales).
+You need `payments.write` (roles Admin, Accountant, Sales and Shop manager).
 
 1. Open a posted invoice.
 2. Press **Create based on** and choose **Payment receipt**.
@@ -106,7 +108,7 @@ You need `payments.write` (roles Admin, Accountant and Sales).
 
 ## Give money back
 
-You need `payments.refund` (roles Admin, Accountant and Sales). Money is owed to the buyer when a credit note is posted on a paid invoice.
+You need `payments.refund` (roles Admin, Accountant, Sales and Shop manager). Money is owed to the buyer when a credit note is posted on a paid invoice.
 
 1. Open the posted invoice. Above the header it shows **To give back to the buyer:** and the amount.
 2. Press **Give money back**.
@@ -117,7 +119,7 @@ More than the buyer is owed is refused, and the most you may give is shown under
 
 ## Day total
 
-You need `payments.read` (roles Admin, Accountant and Sales).
+You need `payments.read` (roles Admin, Accountant, Sales and Shop manager).
 
 1. Open **Sales > Payment receipts** and choose the **Day total** tab. It starts at today; change the date with the arrows, the date box or **Today**.
 2. With more than one warehouse, you can choose one **Till**.
@@ -142,12 +144,12 @@ A posting that needs more than the warehouse holds is refused. The message names
 
 ## Returns (credit notes)
 
-**Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin, Accountant and Sales). Lowering a price with no goods back also needs `sales.credit_price` (Admin and Accountant). Without it you credit returned goods only, and an invoice of services alone offers no credit note.
+**Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin, Accountant, Sales and Shop manager). Lowering a price with no goods back also needs `sales.credit_price` (Admin and Accountant). Without it you credit returned goods only, and an invoice of services alone offers no credit note.
 
 With `sales.credit`, **Create** (Ins) on the **Returns** list opens the **Choose the invoice to return** window: choose a posted invoice, and the credit note form of step 1 opens. Without that right the list has no **Create**.
 
 1. Open a posted invoice. Press **Create based on** and choose **Return (credit note)**. The form is titled "New credit note for {number}".
-2. Choose the type: **Goods return** or **Price reduction**. Check the issue date (today by default).
+2. Choose the type: **Goods return** or **Price reduction**. Check the issue date (today by default). It cannot be before the invoice's date: saving or posting is then refused. A draft dated before its invoice is marked for deletion and created again. A member limited to some warehouses writes today's date only ([several shops](several-shops.md#8-limit-a-member-to-their-own-warehouses)).
 3. For a return, type the quantity returned on each line that applies. Services are not listed: "A service cannot be returned; reduce its price instead." For a price reduction, type the new price.
    Each line also shows **Still creditable** (the invoiced quantity minus what posted returns took) and **Current price** (the price of the latest posted price reduction, else the invoice price). Draft credit notes are not counted. A return cannot be more than **Still creditable**, and a new price must be lower than **Current price** (PR #450).
 4. Press **Save**. Amounts are calculated when the draft is saved. The saved draft opens.

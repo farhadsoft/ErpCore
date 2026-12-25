@@ -11,7 +11,7 @@ What is not built yet is not shown, to any role: there is no menu item or button
 | Menu or screen | Not there yet | Reason |
 |---|---|---|
 | Purchases | Purchase documents, Supplier orders, Returns to suppliers, Purchase analysis | The screens are not built yet |
-| Cash and bank (the whole section) | Cash receipt order, Cash payment order, Bank statements, Cash desks, Bank accounts, Cash flow | The screens are not built yet |
+| Cash and bank | Cash receipt order, Cash payment order, Bank statements, Cash desks, Bank accounts, Cash flow | The screens are not built yet |
 | Goods receipt, Goods issue and Warehouse transfer journals | **Copy**, **Post**, **Mark for deletion**, **Print** | A posted stock document cannot be changed, and there is no saved draft yet |
 | A posted stock document | **Print**, **Create based on**, **Actions** | Not built yet |
 | A new stock document | **Save** | These documents have no saved draft yet |
@@ -23,9 +23,8 @@ What is not built yet is not shown, to any role: there is no menu item or button
 - **Ledger (accounting):** one list of all journal entries, reversal (storno), retrying a single posting failure (the screen retries all) and posting roles. The [chart of accounts](chart-of-accounts.md), the [trial balance](reports.md#trial-balance), the [account card](reports.md#account-card) and the [posting failures](reports.md#posting-failures) have screens.
 - **Stock:** a transfer that is sent and then received. The server can record what arrived, but no setting switches two-step transfers on and no screen shows them ([API appendix](api-appendix.md)).
 - **Roles and permissions:** managing roles and their permissions. Inviting, resending, revoking, accepting, changing a member's roles and disabling a member have screens: [invitations](invitations.md).
-- **Member selling limit:** a member's own price list and largest discount are saved through the API only. Orders, invoices and price credit notes are checked against them, but no screen sets the limit or shows the lowest prices. The refusal of a price that is too low shows in English ([API appendix](api-appendix.md#members-lowest-selling-price)).
+- **Member selling limit:** the limit is set and removed under [Settings > Users and roles](invitations.md#selling-limit-of-a-member). The list of users does not show each member's limit, and no screen lists the lowest prices ([API appendix](api-appendix.md#members-lowest-selling-price)).
 - **Catalog extras:** barcodes. Price lists are created on screen under **Sales > Price lists** and a price for one product is added on its card ([set prices](set-prices.md)); renaming or deleting a list is not there. The offered VAT rates and the default are set on the [Settings](settings.md) screen. The legal rates stay fixed in the code per country. Switching a rate off is never a way to say "not a VAT payer" (#83, #89). Background: [ADR-0009](../../adr/0009-company-configurable-vat-rates.md).
-- **Loading from a file:** creating products and customers from an XLSX or CSV file, with a check that saves nothing first ([API appendix](api-appendix.md)). Prices are not loaded.
 - **Product and warehouse codes:** the rule for automatic codes (prefix, digits, year, start number) and a preview of the next one. No code is given on saving yet: you still type it ([API appendix](api-appendix.md)).
 - **Audit:** erasing personal data (GDPR). Reading and downloading the log has a [screen](audit-log.md).
 - **MCP:** the `/mcp` server — with a bearer token and a permission, only your own company's data.

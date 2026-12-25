@@ -22,7 +22,7 @@ import { PostConfirm } from '../journal/PostConfirm'
 import { WarnIcon } from '../journal/ZeroCostNote'
 import { message, type MessageKey } from '../i18n/locale'
 import { normalizeDecimal } from '../metadata/fields'
-import { useCompanyDate } from '../today'
+import { useCompanyDate, useOwnDayOnly } from '../today'
 import { ProblemError } from '../metadata/api'
 import { ActionKeys } from '../sales/actionKeys'
 import { getCompany } from '../settings/api'
@@ -181,6 +181,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   const picksSupplier = receipt && can(user, 'parties.read')
   // Only a receipt has a date to choose; empty while the server has not said what today is.
   const chosenDate = receipt ? (typedDate ?? today) : ''
+  const ownDay = useOwnDayOnly(today)
   const farBack = chosenDate !== '' && today !== '' && daysBetween(chosenDate, today) > FAR_BACK_DAYS
   // A receipt and opening stock take the cost as typed; the others leave at the average.
   const costed = receipt || opening
@@ -681,6 +682,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                 value={chosenDate}
                 min={EARLIEST_DATE}
                 max={today || undefined}
+                {...ownDay}
                 onChange={(event) => {
                   setError(null)
                   setTypedDate(event.target.value)

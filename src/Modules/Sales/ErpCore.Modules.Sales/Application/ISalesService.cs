@@ -88,7 +88,12 @@ internal sealed record OrderInput(
     string? Comment = null,
     Guid? PriceListId = null);
 
-internal sealed record OrderLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
+internal sealed record OrderLineInput(
+    Guid ProductId,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal? DiscountPercent,
+    Guid? CharacteristicId = null);
 
 /// <summary>
 /// A sale from an order. Without <c>Lines</c> it takes everything still open on the order. <c>Version</c> is the order's, as the
@@ -102,7 +107,12 @@ internal sealed record InvoiceOrderInput(
     int? Version = null);
 
 /// <summary>One order line to sell: how much of it, and optionally another price or discount than the order's.</summary>
-internal sealed record SellLineInput(Guid OrderLineId, decimal Quantity, decimal? UnitPrice = null, decimal? DiscountPercent = null);
+internal sealed record SellLineInput(
+    Guid OrderLineId,
+    decimal Quantity,
+    decimal? UnitPrice = null,
+    decimal? DiscountPercent = null,
+    Guid? CharacteristicId = null);
 
 internal sealed record InvoiceInput(
     Guid CustomerId,
@@ -117,10 +127,15 @@ internal sealed record InvoiceInput(
     Guid? PriceListId = null);
 
 /// <summary>The money of an invoice body that was priced but not saved: the same lines and totals a created draft would store.</summary>
-internal sealed record InvoicePreview(string Currency, IReadOnlyList<LineDraft> Lines, InvoiceTotals Totals);
+internal sealed record InvoicePreview(string Currency, IReadOnlyList<LineDraft> Lines, InvoiceTotals Totals, bool IsVatPayer);
 
 /// <summary>One invoice line as it arrives: the rate is the product's, never the client's, so a price cannot pick its own tax.</summary>
-internal sealed record InvoiceLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
+internal sealed record InvoiceLineInput(
+    Guid ProductId,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal? DiscountPercent,
+    Guid? CharacteristicId = null);
 
 /// <summary>
 /// A credit note names the invoice lines it corrects. A return (the default) says how much of each; a price change says the
@@ -203,8 +218,18 @@ internal sealed record InvoiceAvailabilityView(Guid InvoiceId, Guid WarehouseId,
     public bool Short => Lines.Any(line => line.Short);
 }
 
-/// <summary>One goods product of the invoice: <see cref="Free"/> is the balance minus what other documents reserve.</summary>
-internal sealed record AvailabilityLineView(Guid ProductId, string ProductName, decimal Requested, decimal OnHand, decimal ReservedByOthers)
+/// <summary>
+/// One goods product of the invoice, or one value of its characteristic: <see cref="Free"/> is the balance minus what other documents
+/// reserve.
+/// </summary>
+internal sealed record AvailabilityLineView(
+    Guid ProductId,
+    string ProductName,
+    decimal Requested,
+    decimal OnHand,
+    decimal ReservedByOthers,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null)
 {
     public decimal Free => OnHand - ReservedByOthers;
 
@@ -221,7 +246,9 @@ internal sealed record OrderLineView(
     decimal DiscountPercent,
     string? ProductName = null,
     string? UnitCode = null,
-    decimal? OpenQuantity = null);
+    decimal? OpenQuantity = null,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null);
 
 internal sealed record InvoiceView(
     Guid Id,
@@ -261,7 +288,8 @@ internal sealed record InvoiceView(
     string? PriceListName = null,
     Guid? EmployeeId = null,
     string? EmployeeName = null,
-    string? OrderNumber = null);
+    string? OrderNumber = null,
+    bool IsVatPayer = true);
 
 internal sealed record InvoiceLineView(
     Guid Id,
@@ -281,4 +309,6 @@ internal sealed record InvoiceLineView(
     decimal? UnitCost,
     decimal? NewUnitPrice = null,
     decimal? CreditableQuantity = null,
-    decimal? CurrentUnitPrice = null);
+    decimal? CurrentUnitPrice = null,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null);

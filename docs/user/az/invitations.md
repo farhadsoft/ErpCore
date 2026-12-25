@@ -66,13 +66,27 @@ Qeyd: şifrəsi olan istifadəçi dəvət linkindən istifadə edə bilməz — 
 **Tənzimləmələr > İstifadəçilər və rollar** açın. Siyahını `identity.members.read` icazəsi ilə görürsünüz; dəvət etmək və üzvləri dəyişmək üçün `identity.members.manage` lazımdır (`IdentityPermissions.cs`). Birincisi yoxdursa, ekranda "Bu şirkətin üzvlərini görmək üçün icazəniz yoxdur." yazılır.
 
 1. Yuxarıdakı **İstifadəçi dəvət et** qutusunda e-poçt ünvanı, rollar və **Dəvət et** (Ctrl+Enter) var. Qutu yalnız üzvləri idarə edə və rolları oxuya bilən istifadəçiyə göstərilir.
-2. Siyahının sütunları: **E-poçt**, **Rollar**, **Vəziyyət**, **Dəvətin bitmə vaxtı** və üzvləri idarə edə bilirsinizsə, **Əməliyyatlar**. Siyahıda ad və son giriş vaxtı yoxdur, e-poçt ünvanı göstərilir.
+2. Siyahının sütunları: **E-poçt**, **Rollar**, **Anbarlar** ([üzvü anbarlarla məhdudlaşdırmaq](several-shops.md)), **Vəziyyət**, **Dəvətin bitmə vaxtı** və **Əməliyyatlar**. Üzvləri idarə edə bilmirsinizsə, yeganə əməliyyat limiti oxumaq üçün **Satış limiti**-dir. Siyahıda ad və son giriş vaxtı yoxdur, e-poçt ünvanı göstərilir.
 3. Status **Aktiv**, **Dəvət gözləyir**, **Dəvətin vaxtı bitib**, **Deaktiv edilib** və ya **Dəvət ləğv edilib** olur, hərəsinin öz işarəsi var. Siyahının altındakı izah gözləyən və deaktiv statusların mənasını verir.
 4. **Vəziyyət** və **E-poçt üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 yazı · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
 5. Yuxarı və aşağı ox düymələri sətirlər arasında keçir. **F2** seçilmiş sətirdə **Rolları dəyiş** pəncərəsini açır (başqa aktiv üzv üçün).
 6. Öz aktiv sətrinizdə "Öz girişiniz burada dəyişdirilmir" yazılır.
 
 Deaktiv edilmiş üzvü yenidən aktiv etmək üçün düymə yoxdur.
+
+### Üzvün satış limiti
+
+Satış limiti üzvün sata biləcəyi ən aşağı qiymətdir: qiymət növündəki qiymətdən ən böyük endirim çıxılır. **Satış limiti** dəvət edilmiş və ya aktiv üzv üçün göstərilir, özünüz və administrator üçün yox.
+
+1. Üzvün sətrində **Satış limiti** düyməsini basın.
+2. **Qiymətə limit qoy** seçin.
+3. **Qiymət növü** seçin. Birinci bənd şirkətin əsas qiymət növüdür (satış vaxtı hansı əsasdırsa, o). Maya dəyəri qiymət növü təklif edilmir.
+4. **Ən böyük endirim, %** yazın: 0-dan 100-ə qədər, ən çox iki onluq rəqəm. Boş saxlasanız, 0 sayılır. Xanaların altındakı nümunə qiyməti 100 olan malın ən aşağı qiymətini göstərir.
+5. **Yadda saxla** (Ctrl+S) basın. Limit üzvün növbəti əməliyyatından qüvvədədir.
+
+Limiti götürmək üçün onu açın, **Limit yoxdur** seçin və **Yadda saxla** basın.
+
+İstifadəçilər siyahısı kimə limit qoyulduğunu göstərmir: görmək üçün **Satış limiti** açın. Rolu limitdən aşağı satmağa icazə verən üzvdə yadda saxlanılan limit tətbiq edilmir və pəncərə bunu yazır. Limitli üzvün sifariş və qaimədə nə edə bildiyi: [üzvün ən aşağı satış qiyməti](api-appendix.md#üzvün-ən-aşağı-satış-qiyməti).
 
 ## Əlaqəli səhifələr
 

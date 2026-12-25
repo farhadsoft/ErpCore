@@ -151,6 +151,17 @@ internal sealed class Product : ITenantOwned, ICustomFields
         return Result.Success();
     }
 
+    /// <summary>Moves the product to another VAT rate and nothing else; the caller has checked the rate against the country.</summary>
+    public void ChangeVatRate(string vatRateCode, DateTimeOffset now, Guid? userId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vatRateCode);
+
+        VatRateCode = vatRateCode;
+        Version++;
+        UpdatedAt = now;
+        UpdatedBy = userId;
+    }
+
     /// <summary>Sets or removes the deletion mark; false when it already is what was asked, so a repeat changes nothing.</summary>
     public bool SetDeletionMark(bool marked, DateTimeOffset now, Guid? userId)
     {

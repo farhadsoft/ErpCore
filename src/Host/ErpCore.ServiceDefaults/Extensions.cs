@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Npgsql;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
@@ -73,19 +72,21 @@ public static class Extensions
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringNames.Runtime);
         if (!string.IsNullOrWhiteSpace(connectionString))
         {
-            healthChecks.AddNpgSql(connectionString, name: "postgres", tags: ["ready"]);
+            healthChecks.AddAsyncCheck("postgres", async cancellationToken =>
+            {
+                await HealthDatabase.ScalarAsync(connectionString, "SELECT 1", cancellationToken);
+                return HealthCheckResult.Healthy();
+            }, tags: ["ready"]);
 
             // A parked message is the operator's to drain; the readiness endpoint says so and the gauge carries the number.
-            healthChecks.AddAsyncCheck("dead_letters", async cancellationToken =>
-            {
-                await using var connection = new NpgsqlConnection(connectionString);
-                await connection.OpenAsync(cancellationToken);
-                await using var command = new NpgsqlCommand(
+            healthChecks.AddAsyncCheck(
+                "dead_letters",
+                async cancellationToken => DeadLetters.Report((long)(await HealthDatabase.ScalarAsync(
+                    connectionString,
                     "SELECT CASE WHEN to_regclass('wolverine.wolverine_dead_letters') IS NULL THEN 0 " +
                     "ELSE (SELECT count(*) FROM wolverine.wolverine_dead_letters) END",
-                    connection);
-                return DeadLetters.Report((long)(await command.ExecuteScalarAsync(cancellationToken))!);
-            }, tags: ["ready"]);
+                    cancellationToken))!),
+                tags: ["ready"]);
         }
 
         return builder;
@@ -99,7 +100,7 @@ public static class Extensions
         return app;
     }
 
-    /// <summary>Writes the public health report: overall status and per check its name and status; only the dead-letter count is allowed as data, and one flag while exception messages are logged. Descriptions and exceptions go to the log, never the body.</summary>
+    /// <summary>Writes the public health report: overall status and per check its name and status; only two counts are allowed as data, of dead letters and of documents without a journal entry, and one flag while exception messages are logged. Descriptions and exceptions go to the log, never the body.</summary>
     private static async Task WriteHealthJson(HttpContext context, HealthReport report)
     {
         context.Response.ContentType = "application/json";
@@ -114,8 +115,8 @@ public static class Extensions
             writer.WriteString("name", name);
             writer.WriteString("status", entry.Status.ToString());
 
-            // wolverine.wolverine_dead_letters is the instance's global table with no tenant_id; the count is one instance-wide
-            // integer with no tenant id, message type, body or exception text, so it identifies no tenant.
+            // Both counts are one integer over the whole instance: wolverine.wolverine_dead_letters is its global table, and the
+            // ledger adds up its companies before it reports. No tenant id, message type, body or exception text comes with it.
             if (entry.Data.TryGetValue("count", out var value) && value is long count)
             {
                 writer.WriteStartObject("data");

@@ -186,6 +186,26 @@ public sealed class InvoiceLayoutTests
         Assert.Contains("FV/2026/0002·1/1", string.Concat(document.GetPage(1).Letters.Select(letter => letter.Value)).Replace(" ", ""));
     }
 
+    [Theory]
+    [InlineData("AZ", "Seriya:Qara-7")]
+    [InlineData("UA", "Серія:Qara-7")]
+    [InlineData("PL", "Seria:Qara-7")]
+    [InlineData("DE", "Serie:Qara-7")]
+    [InlineData("US", "Series:Qara-7")]
+    public void A_line_with_a_series_prints_it_under_the_name_and_a_line_without_one_prints_no_word(string country, string printed)
+    {
+        var labels = InvoiceLabels.For(country);
+
+        using var with = PdfDocument.Open(Render(labels, priceChange: false, draft: false, series: "Qara-7"));
+        using var without = PdfDocument.Open(Render(labels, priceChange: false, draft: false));
+
+        Assert.Contains(printed, Text(with));
+        Assert.DoesNotContain(printed[..printed.IndexOf(':')] + ":", Text(without));
+    }
+
+    private static string Text(PdfDocument document) =>
+        string.Concat(document.GetPages().SelectMany(page => page.Letters).Select(letter => letter.Value)).Replace(" ", "");
+
     /// <summary>Writes the sample PDFs to look at by eye, only when a folder is named; CI names none.</summary>
     [Fact]
     public void Sample_documents_are_written_when_a_folder_is_named()
@@ -274,7 +294,7 @@ public sealed class InvoiceLayoutTests
         return overlaps;
     }
 
-    private static byte[] Render(InvoiceLabels labels, bool priceChange, bool draft, string? title = null, string? corrects = null, DateOnly? saleDate = null, bool isVatPayer = true)
+    private static byte[] Render(InvoiceLabels labels, bool priceChange, bool draft, string? title = null, string? corrects = null, DateOnly? saleDate = null, bool isVatPayer = true, string? series = null)
     {
         decimal? newPrice = priceChange ? 0.0001m : null;
         return InvoicePdfRenderer.Render(
@@ -292,7 +312,7 @@ public sealed class InvoiceLayoutTests
                 new DocumentParty("Gemeinschaftsverpflegungsbetriebsgesellschaft", "DE123456789", ["Hauptstraße 2", "10115 Berlin", "DE"]),
                 [
                     new InvoiceLineModel(1, LongName, 9999m, "C62", 9999.9999m, 99.99m, 99999.99m, 23m, VatCategory.Taxable, 22999.99m, 99999.99m, newPrice),
-                    new InvoiceLineModel(2, "Widget", 3m, "C62", 20.00m, 0m, 60.00m, 0m, VatCategory.NotSubject, 0m, 60.00m, newPrice),
+                    new InvoiceLineModel(2, "Widget", 3m, "C62", 20.00m, 0m, 60.00m, 0m, VatCategory.NotSubject, 0m, 60.00m, newPrice, series),
                 ],
                 [new VatSummaryModel(0m, VatCategory.Exempt, 60.00m, 0m), new VatSummaryModel(23m, VatCategory.Taxable, 99999.99m, 22999.99m)],
                 100059.99m,

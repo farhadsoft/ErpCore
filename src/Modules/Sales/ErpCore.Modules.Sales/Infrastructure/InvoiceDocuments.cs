@@ -31,7 +31,7 @@ internal sealed partial class InvoiceDocuments(
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
-    public async Task<Result<InvoiceFile>> GetPdfAsync(Guid invoiceId, CancellationToken cancellationToken)
+    public async Task<Result<InvoiceFile>> GetPdfAsync(Guid invoiceId, InvoicePrintForm form, CancellationToken cancellationToken)
     {
         var id = new InvoiceId(invoiceId);
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
@@ -49,7 +49,13 @@ internal sealed partial class InvoiceDocuments(
                 "A draft has no document; post the invoice first."));
         }
 
-        var fileName = invoice.Number.Replace('/', '-') + ".pdf";
+        var baseName = invoice.Number.Replace('/', '-');
+        if (form == InvoicePrintForm.Simple)
+        {
+            return await SimpleAsync(invoice, baseName, cancellationToken);
+        }
+
+        var fileName = baseName + ".pdf";
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
@@ -111,7 +117,33 @@ internal sealed partial class InvoiceDocuments(
         return Result.Success(new InvoiceFile(content, fileName));
     }
 
-    public async Task<Result<InvoiceFile>> GetDraftPreviewAsync(Guid invoiceId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The posted copy without the two tax numbers, rendered now: it writes no document row and no file, so the issued document and
+    /// its hash stay the full form.
+    /// </summary>
+    private async Task<Result<InvoiceFile>> SimpleAsync(Invoice invoice, string baseName, CancellationToken cancellationToken)
+    {
+        if (invoice.IsVatPayer)
+        {
+            return Result.Failure<InvoiceFile>(SimpleNotAllowed);
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var content = await RenderAsync(
+            invoice,
+            Seller(invoice) with { TaxId = null },
+            Buyer(invoice) with { TaxId = null },
+            profile,
+            InvoiceLabels.For(profile?.CountryCode),
+            isDraft: false,
+            cancellationToken);
+        return Result.Success(new InvoiceFile(content, baseName + "-simple.pdf"));
+    }
+
+    public async Task<Result<InvoiceFile>> GetDraftPreviewAsync(
+        Guid invoiceId,
+        InvoicePrintForm form,
+        CancellationToken cancellationToken)
     {
         var id = new InvoiceId(invoiceId);
         var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
@@ -139,6 +171,11 @@ internal sealed partial class InvoiceDocuments(
                 "VAT status changed, open and save the document."));
         }
 
+        if (form == InvoicePrintForm.Simple && invoice.IsVatPayer)
+        {
+            return Result.Failure<InvoiceFile>(SimpleNotAllowed);
+        }
+
         // A draft has no snapshot yet: it prints the customer and the company as they are now, which is what posting would freeze.
         var buyer = await parties.GetAsync(invoice.CustomerId, cancellationToken);
         var profile = await profiles.GetCurrentAsync(cancellationToken);
@@ -152,6 +189,12 @@ internal sealed partial class InvoiceDocuments(
             buyer?.Address?.Line2,
             buyer?.Address is { } address ? Postal(address.PostalCode, address.City) : null,
             buyer?.Address?.Country));
+
+        if (form == InvoicePrintForm.Simple)
+        {
+            seller = seller with { TaxId = null };
+            buyerParty = buyerParty with { TaxId = null };
+        }
 
         // Rendered fresh on every request and never written to storage or the document table: only posting issues a document.
         var labels = InvoiceLabels.For(profile?.CountryCode);
@@ -225,7 +268,8 @@ internal sealed partial class InvoiceDocuments(
                 line.VatCategory,
                 line.VatAmount,
                 line.GrossAmount,
-                line.NewUnitPrice)).ToList(),
+                line.NewUnitPrice,
+                line.CharacteristicText)).ToList(),
             // One row per rate code, not per percent: PL zero-rated (0) and exempt (zw) are both 0 % and must never print as one row,
             // or the printed exempt-sales total would not reconcile with the table (art. 106e ust. 1 pkt 13 and 19).
             lines.GroupBy(line => new { line.VatRateCode, line.VatPercent, line.VatCategory })
@@ -318,6 +362,11 @@ internal sealed partial class InvoiceDocuments(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The company logo at {Path} is missing; the invoice is rendered without it")]
     private static partial void LogMissingLogo(ILogger logger, string path);
+
+    /// <summary>The flag is the document's own, never today's status (decision 101).</summary>
+    private static Error SimpleNotAllowed => new(
+        "sales.print_form_not_allowed",
+        "A document with VAT is printed with the tax numbers.");
 
     private static Error Integrity(Guid invoiceId, string reason) =>
         new("sales.document_integrity", $"The stored document of invoice {invoiceId} failed its integrity check: {reason}.");

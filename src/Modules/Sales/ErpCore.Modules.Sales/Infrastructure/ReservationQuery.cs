@@ -13,14 +13,21 @@ namespace ErpCore.Modules.Sales.Infrastructure;
 /// </summary>
 internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products) : IReservationQuery
 {
-    public Task<IReadOnlyList<ReservationInfo>> ReservedAsync(CancellationToken cancellationToken) =>
-        ReservedAsync(exceptInvoice: null, warehouseId: null, cancellationToken);
+    public async Task<IReadOnlyList<ReservationInfo>> ReservedAsync(CancellationToken cancellationToken) =>
+    [
+        .. (await HeldAsync(exceptInvoice: null, warehouseId: null, cancellationToken))
+            .GroupBy(row => (row.WarehouseId, row.ProductId))
+            .Select(group => new ReservationInfo(group.Key.WarehouseId, group.Key.ProductId, group.Sum(row => row.Quantity)))
+            .OrderBy(row => row.WarehouseId)
+            .ThenBy(row => row.ProductId),
+    ];
 
     /// <summary>
-    /// The reservations, optionally without the draft invoice <paramref name="exceptInvoice"/> (its own lines are what it asks about,
-    /// not what others hold) and optionally only in <paramref name="warehouseId"/>.
+    /// The reservations by warehouse, product and value of its characteristic, optionally without the draft invoice
+    /// <paramref name="exceptInvoice"/> (its own lines are what it asks about, not what others hold) and optionally only in
+    /// <paramref name="warehouseId"/>.
     /// </summary>
-    public async Task<IReadOnlyList<ReservationInfo>> ReservedAsync(
+    public async Task<IReadOnlyList<HeldQuantity>> HeldAsync(
         InvoiceId? exceptInvoice,
         Guid? warehouseId,
         CancellationToken cancellationToken)
@@ -34,9 +41,18 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
 
         var ordered = await (from line in db.OrderLines.AsNoTracking()
                              join order in openOrders on line.OrderId equals order.Id
-                             group line.Quantity by new { OrderId = order.Id, order.WarehouseId, line.ProductId }
-                             into rows
-                             select new { rows.Key.OrderId, rows.Key.WarehouseId, rows.Key.ProductId, Quantity = rows.Sum() })
+                             orderby line.LineNo
+                             select new
+                             {
+                                 OrderId = order.Id,
+                                 order.WarehouseId,
+                                 line.Id,
+                                 line.ProductId,
+                                 line.CharacteristicId,
+                                 line.Quantity,
+                                 line.UnitPrice,
+                                 line.DiscountPercent,
+                             })
             .ToListAsync(cancellationToken);
 
         // What is already on an invoice of an open order, draft or posted: the order no longer holds it. The excepted draft counts
@@ -46,19 +62,41 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
                           where invoice.Kind == InvoiceKind.Invoice
                               && !invoice.DeletionMarked
                               && openOrders.Any(order => order.Id == invoice.OrderId)
-                          group line.Quantity by new { invoice.OrderId, line.ProductId }
-                          into rows
-                          select new { rows.Key.OrderId, rows.Key.ProductId, Quantity = rows.Sum() })
+                          orderby line.LineNo
+                          select new
+                          {
+                              invoice.OrderId,
+                              InvoiceId = invoice.Id,
+                              invoice.Status,
+                              invoice.PostedAt,
+                              line.ProductId,
+                              line.CharacteristicId,
+                              line.Quantity,
+                              line.UnitPrice,
+                              line.DiscountPercent,
+                          })
             .ToListAsync(cancellationToken);
-        var soldByOrder = sold.ToDictionary(row => (row.OrderId!.Value, row.ProductId), row => row.Quantity);
+        var soldByOrder = sold.ToLookup(row => row.OrderId!.Value);
 
-        // Never below zero: an invoice may hold more than its order asked for, and that frees nothing of another order.
+        // What is left is matched exactly as the order screen matches it, invoice after invoice, so what is reserved of a value is
+        // what the screen shows open for it. A line never goes below zero: an invoice may hold more than its order asked for, and
+        // that frees nothing of another order.
         var orderRows = ordered
-            .Select(row => new
+            .GroupBy(row => row.OrderId)
+            .SelectMany(order =>
             {
-                row.WarehouseId,
-                row.ProductId,
-                Quantity = Math.Max(0m, row.Quantity - soldByOrder.GetValueOrDefault((row.OrderId, row.ProductId))),
+                var open = OrderMatching.Open(
+                    [.. order.Select(row => new OrderedPiece(
+                        row.Id.Value, row.ProductId, row.Quantity, row.UnitPrice, row.DiscountPercent, row.CharacteristicId))],
+                    soldByOrder[order.Key]
+                        .GroupBy(row => (row.InvoiceId, row.Status, row.PostedAt))
+                        .OrderBy(invoice => invoice.Key.Status == InvoiceStatus.Posted ? 0 : 1)
+                        .ThenBy(invoice => invoice.Key.PostedAt)
+                        .ThenBy(invoice => invoice.Key.InvoiceId)
+                        .Select(invoice => (IReadOnlyList<SoldPiece>)[.. invoice.Select(row =>
+                            new SoldPiece(
+                            row.ProductId, row.Quantity, row.UnitPrice, row.DiscountPercent, row.CharacteristicId))]));
+                return order.Select(row => new HeldQuantity(row.WarehouseId, row.ProductId, row.CharacteristicId, open[row.Id.Value]));
             })
             .Where(row => row.Quantity != 0m)
             .ToList();
@@ -71,7 +109,7 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
                            && invoice.OrderId != null
                            && !invoice.DeletionMarked
                            && line.ProductKind == ProductKinds.Goods
-                       select new { invoice.Id, invoice.WarehouseId, line.ProductId, line.Quantity };
+                       select new { invoice.Id, invoice.WarehouseId, line.ProductId, line.CharacteristicId, line.Quantity };
         if (exceptInvoice is { } except)
         {
             invoiced = invoiced.Where(row => row.Id != except);
@@ -83,8 +121,8 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
         }
 
         var invoiceRows = await invoiced
-            .GroupBy(row => new { row.WarehouseId, row.ProductId })
-            .Select(group => new { group.Key.WarehouseId, group.Key.ProductId, Quantity = group.Sum(row => row.Quantity) })
+            .GroupBy(row => new { row.WarehouseId, row.ProductId, row.CharacteristicId })
+            .Select(group => new { group.Key.WarehouseId, group.Key.ProductId, group.Key.CharacteristicId, Quantity = group.Sum(row => row.Quantity) })
             .ToListAsync(cancellationToken);
 
         var kinds = await products.GetKindsAsync([.. orderRows.Select(row => row.ProductId).Distinct()], cancellationToken);
@@ -92,13 +130,14 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
         [
             .. orderRows
                 .Where(row => kinds.GetValueOrDefault(row.ProductId) == ProductKinds.Goods)
-                .Select(row => new ReservationInfo(row.WarehouseId, row.ProductId, row.Quantity))
-                .Concat(invoiceRows.Select(row => new ReservationInfo(row.WarehouseId, row.ProductId, row.Quantity)))
-                .GroupBy(row => (row.WarehouseId, row.ProductId))
-                .Select(group => new ReservationInfo(group.Key.WarehouseId, group.Key.ProductId, group.Sum(row => row.Quantity)))
-                .Where(row => row.Quantity != 0m)
-                .OrderBy(row => row.WarehouseId)
-                .ThenBy(row => row.ProductId),
+                .Concat(invoiceRows.Select(row => new HeldQuantity(row.WarehouseId, row.ProductId, row.CharacteristicId, row.Quantity)))
+                .GroupBy(row => (row.WarehouseId, row.ProductId, row.CharacteristicId))
+                .Select(group => new HeldQuantity(
+                    group.Key.WarehouseId, group.Key.ProductId, group.Key.CharacteristicId, group.Sum(row => row.Quantity)))
+                .Where(row => row.Quantity != 0m),
         ];
     }
 }
+
+/// <summary>What is reserved of one product, or of one value of its characteristic, in one warehouse.</summary>
+internal sealed record HeldQuantity(Guid? WarehouseId, Guid ProductId, Guid? CharacteristicId, decimal Quantity);

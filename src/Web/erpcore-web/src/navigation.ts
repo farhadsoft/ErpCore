@@ -30,6 +30,9 @@ export type View =
   | 'studio'
   | 'audit'
   | 'employees'
+  | 'expenseArticles'
+  | 'expenses'
+  | 'shopExpenses'
   | 'members'
   | 'accounts'
   | 'settings'
@@ -241,6 +244,11 @@ export const SECTIONS: readonly Section[] = [
         id: 'cash.documents',
         label: 'nav.group.documents',
         items: [
+          // Without the right to the company's expenses, a shop manager gets the shop's own (decision 133).
+          {
+            ...item('cash.expenses', 'nav.item.expenses', { view: 'expenses' }, 'payments.out'),
+            otherwise: { dest: { view: 'shopExpenses' }, requiresAll: ['payments.shop_expense'] },
+          },
           item('cash.receipt', 'nav.item.cashReceipt'),
           item('cash.payment', 'nav.item.cashPayment'),
           item('cash.statements', 'nav.item.bankStatements'),
@@ -249,7 +257,11 @@ export const SECTIONS: readonly Section[] = [
       {
         id: 'cash.catalogs',
         label: 'nav.section.catalogs',
-        items: [item('cash.desks', 'nav.item.cashDesks'), item('cash.accounts', 'nav.item.bankAccounts')],
+        items: [
+          item('cash.expenseArticles', 'nav.item.expenseArticles', { view: 'expenseArticles' }, 'payments.articles'),
+          item('cash.desks', 'nav.item.cashDesks'),
+          item('cash.accounts', 'nav.item.bankAccounts'),
+        ],
       },
       {
         id: 'cash.reports',
@@ -349,6 +361,7 @@ const COMPANY_WIDE: ReadonlySet<Destination['view']> = new Set([
   'accounts',
   'audit',
   'dashboard',
+  'expenseArticles',
   'incomeByProduct',
   'members',
   'openingStock',

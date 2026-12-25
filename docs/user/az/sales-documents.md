@@ -7,15 +7,15 @@ Qaimələri ekranda tapmaq, yaratmaq, təsdiqləmək və çap etmək, kredit qai
 ## İlkin şərtlər
 
 - Daxil olunmuş sessiya ([getting-started](getting-started.md)).
-- İcazələr: sənədlərə baxmaq üçün `sales.read`, yaratmaq və saxlamaq üçün `sales.write`, təsdiqləmək üçün `sales.post`. Başlanğıc rollardan Administrator, Mühasib və Satış hər üçünə malikdir; Anbar rolunda heç biri yoxdur.
+- İcazələr: sənədlərə baxmaq üçün `sales.read`, yaratmaq və saxlamaq üçün `sales.write`, təsdiqləmək üçün `sales.post`. Başlanğıc rollardan Administrator, Mühasib, Satış və Satıcı-menecer hər üçünə malikdir; Anbar rolunda heç biri yoxdur.
 - Qaimə yaratmaq üçün: müştəri ([tərəfdaşlar](partners.md)), məhsul ([məhsullar](products.md)) və anbar ([anbarlar](stocktaking.md)).
 
 ## Jurnal
 
 **Satış > Satış sənədləri** bəndini açın. Girişdən sonra ilk açılan ekran da budur.
 
-- Sütunlar: **Vəziyyət** (ikona və **Qaralama**, **Təsdiqlənib** və ya **Silinəcək**), **Tarix**, **Nömrə** (qaralamada `—`), **Müştəri**, **Anbar**, **Məbləğ**, **Valyuta**, **Sifariş**, **Şərh**, **İşçi** (sənəddə adı olan işçi), **Daxil edən** (sənədi yaradan istifadəçinin e-poçtu; məlum deyilsə və ya şirkətin üzvlərini görmək icazəniz yoxdursa `—`). **Sifariş** müştəri sifarişindən yaradılmış qaimədə keçiddir: həmin sifarişi açır, **Bağla** geri qaytarır.
-- **Sütunlar** (alətlər paneli) **Nömrə** və **Tarix** istisna olmaqla istənilən sütunu gizlədir və ya göstərir; **Vəziyyət** gizlədiləndə ikonası qalır. Seçim bu brauzerdə hər istifadəçi üçün, satışlar və qaytarmalar üzrə ayrıca yadda qalır. Qaytarmalarda **Sifariş** və **Şərh** sütunları yoxdur. **Müştəri sifarişləri** siyahısının öz **Sütunlar** düyməsi var, orada da **Şərh** və **Daxil edən** sütunları olur.
+- Sütunlar: **Vəziyyət** (ikona və **Qaralama**, **Təsdiqlənib** və ya **Silinəcək**), **Tarix**, **Nömrə** (qaralamada `—`), **Müştəri**, **Anbar**, **Məbləğ**, **Valyuta**, **Sifariş**, **Şərh**, **İşçi** (sənəddə adı olan işçi), **Daxil edən** (sənədi yaradan istifadəçinin e-poçtu; məlum deyilsə və ya şirkətin üzvlərini görmək icazəniz yoxdursa `—`). **Sifariş** müştəri sifarişindən yaradılmış qaimədə keçiddir: sifarişin nömrəsini göstərir, həmin sifarişi açır, **Bağla** geri qaytarır.
+- **Sütunlar** (alətlər paneli) **Nömrə** və **Tarix** istisna olmaqla istənilən sütunu gizlədir və ya göstərir; **Vəziyyət** gizlədiləndə ikonası qalır. Seçim bu brauzerdə hər istifadəçi üçün, satışlar və qaytarmalar üzrə ayrıca yadda qalır. Qaytarmalarda **Sifariş** və **Şərh** sütunları yoxdur. **Müştəri sifarişləri** siyahısının öz **Sütunlar** düyməsi var, orada da **Şərh** və **Daxil edən** sütunları olur; **Nömrə** və **Tarix** orada da gizlədilmir.
 - Təsdiqləyə biləcəyiniz sənəddə **İşçi** xanası var (telefonda təsdiqləmə düyməsinin üstündə adlar sırası): əvvəlcə bu cihazda sonuncu seçilmiş ad, yoxdursa sizin adınız durur, təsdiqləməzdən əvvəl dəyişmək olar. Təsdiqlənmiş sənəd həmin adı göstərir.
 - Ən yeni sənədlər yuxarıdadır, səhifədə 50 sətir; cədvəlin altındakı oxlar səhifəni dəyişir. Davamı olanda sətir sayında "+" görünür.
 - **Cəmi, səhifə** ekrandakı sətirlərin məbləğlərini toplayır, hər valyuta üçün ayrıca. Bu, bütün siyahının cəmi deyil.
@@ -75,6 +75,8 @@ Sifariş və ya qaimədə 1000 simvoladək şərh ola bilər. Onu sifariş və y
 
 **Satış > Müştəri sifarişləri** bəndini açın.
 
+**Sifarişin nömrəsi.** Sifariş ilk dəfə yadda saxlananda nömrə alır, məsələn `SF/2026/0007`, və bu nömrə sonra dəyişmir. Onu siyahının **Nömrə** sütununda, sifarişin başlığında, **Sənəd strukturu** pəncərəsində və sifarişdən yaradılmış qaimədə görürsünüz: satış sənədlərinin **Sifariş** sütununda və qaimənin **Sifariş** sahəsində. Sifarişi açmaq üçün nömrəsinə basın, tapmaq üçün nömrəni **Axtarış** xanasına yazın. Başqa mağazanın sifarişinin nömrəsi sizə göstərilmirsə, qaimədə nömrə əvəzinə yalnız **Sifariş** yazılır.
+
 1. **Yarat** basın. Müştəri və tarix seçin, sətirləri əlavə edin və **Yadda saxla** basın. **Anbar** məcburi deyil: məhsullar həmin anbarda rezerv edilir (aşağıda). **Şərh** də məcburi deyil; sifarişdən yaradılan qaimə onu götürür.
 2. **Əsasında yarat** basıb **Satış qaiməsi** seçin. Pəncərədə sətirlər **Qiymət**, **Sifarişdə**, **Satılıb**, **Qalıb** və **İndi satılır** sütunları ilə göstərilir. Qalığı olan hər sətir işarəlidir və qalığın hamısı yazılmış olur; tam satılmış sətir solğun göstərilir. Sifarişin anbarı artıq seçilmiş olur; sifarişdə anbar yoxdursa, seçin. Tarixi seçin.
 3. Qalanın hamısını satmaq üçün **Yarat** basın. Bir hissəsini satmaq üçün daha kiçik miqdar yazın və ya sətri qaiməyə salmamaq üçün işarəsini götürün (**Bütün sətirlər** hamısını işarələyir və ya işarəni götürür). İşarəli sətirdə miqdar 0-dan böyük və qalıqdan çox olmamalıdır. Seçilmiş sətirlərlə, sifarişin qiymət və endirimləri ilə qaralama qaimə açılır. Sifariş daha dəyişdirilmir və **Qismən satılıb** statusu alır. Qaimələri onun hamısını əhatə etdikdə **Qaimə yazılıb** statusu alır; o vaxta qədər **Əsasında yarat** növbəti qaiməni yaradır.
@@ -96,7 +98,7 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 
 ## Ödəniş qeyd etmək
 
-`payments.write` icazəsi lazımdır (Administrator, Mühasib və Satış rolları).
+`payments.write` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları).
 
 1. Təsdiqlənmiş qaiməni açın.
 2. **Əsasında yarat** basıb **Ödəniş qəbzi** seçin.
@@ -106,7 +108,7 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 
 ## Alıcıya pul qaytarmaq
 
-`payments.refund` icazəsi lazımdır (Administrator, Mühasib və Satış rolları). Ödənilmiş qaiməyə kredit qaiməsi təsdiqləndikdə alıcıya pul çatır.
+`payments.refund` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları). Ödənilmiş qaiməyə kredit qaiməsi təsdiqləndikdə alıcıya pul çatır.
 
 1. Təsdiqlənmiş qaiməni açın. Başlığın üstündə "Alıcıya qaytarılmalı:" və məbləğ göstərilir.
 2. **Pulu qaytar** basın.
@@ -117,7 +119,7 @@ Alıcıya çatandan artıq məbləğ rədd edilir və ən çoxu nə qədər oldu
 
 ## Günün yekunu
 
-`payments.read` icazəsi lazımdır (Administrator, Mühasib və Satış rolları).
+`payments.read` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları).
 
 1. **Satış > Ödəniş qəbzləri** səhifəsini açıb **Günün yekunu** tabını seçin. Əvvəlcə bu gün göstərilir; tarixi oxlarla, tarix xanası ilə və ya **Bu gün** düyməsi ilə dəyişin.
 2. Birdən çox anbar varsa, **Kassa** siyahısından bir kassanı seçə bilərsiniz.
@@ -142,12 +144,12 @@ Anbardakından çox məhsul tələb edən təsdiqləmə rədd edilir. Mesaj məh
 
 ## Qaytarmalar (kredit qaimələri)
 
-**Satış > Qaytarmalar** kredit qaimələrinin siyahısıdır; birini açıb baxmaq və çap etmək olar. Ekranda yaratmaq PR #289 ilə əlavə olunub. `sales.credit` lazımdır; təsdiqləmək üçün `sales.post` və `sales.credit` (Administrator, Mühasib və Satış rolları). Mal qaytarılmadan qiyməti azaltmaq üçün əlavə olaraq `sales.credit_price` lazımdır (Administrator və Mühasib). Bu icazə olmadan yalnız qaytarılan mala kredit qaiməsi yazılır, yalnız xidmətlərdən ibarət qaimədə isə kredit qaiməsi təklif olunmur.
+**Satış > Qaytarmalar** kredit qaimələrinin siyahısıdır; birini açıb baxmaq və çap etmək olar. Ekranda yaratmaq PR #289 ilə əlavə olunub. `sales.credit` lazımdır; təsdiqləmək üçün `sales.post` və `sales.credit` (Administrator, Mühasib, Satış və Satıcı-menecer rolları). Mal qaytarılmadan qiyməti azaltmaq üçün əlavə olaraq `sales.credit_price` lazımdır (Administrator və Mühasib). Bu icazə olmadan yalnız qaytarılan mala kredit qaiməsi yazılır, yalnız xidmətlərdən ibarət qaimədə isə kredit qaiməsi təklif olunmur.
 
 `sales.credit` icazəsi ilə **Qaytarmalar** siyahısındakı **Yarat** (Ins) **Qaytarma üçün qaiməni seçin** pəncərəsini açır: təsdiqlənmiş qaiməni seçin, 1-ci addımdakı kredit qaiməsi forması açılır. Bu icazə olmadıqda siyahıda **Yarat** yoxdur.
 
 1. Təsdiqlənmiş qaiməni açın. **Əsasında yarat** basıb **Qaytarma (kredit qaiməsi)** seçin. Forma "{nömrə} üzrə yeni kredit qaiməsi" adlanır.
-2. Növü seçin: **Malın qaytarılması** və ya **Qiymətin azaldılması**. Tarixi yoxlayın (susmaya görə bu gün).
+2. Növü seçin: **Malın qaytarılması** və ya **Qiymətin azaldılması**. Tarixi yoxlayın (susmaya görə bu gün). Tarix qaimənin tarixindən əvvəl ola bilməz: yadda saxlama da, təsdiqləmə də rədd edilir. Qaimədən əvvəlki tarixli qaralama silinmək üçün işarələnir və yenidən yaradılır. Bəzi anbarlarla məhdudlaşdırılmış istifadəçi yalnız bugünkü tarixlə yazır ([bir neçə mağaza](several-shops.md)).
 3. Qaytarmada uyğun sətirlərə qaytarılan miqdarı yazın; xidmətlər siyahıda yoxdur, çünki xidmət qaytarılmır. Qiymət azalmasında yeni qiyməti yazın.
    Hər sətirdə **Qalan miqdar** (qaimədəki miqdardan təsdiqlənmiş qaytarmalar çıxılmaqla) və **Cari qiymət** (son təsdiqlənmiş qiymət azalmasının qiyməti, yoxdursa qaimədəki qiymət) də göstərilir. Kredit qaiməsi qaralamaları sayılmır. Qaytarılan miqdar **Qalan miqdar**-dan çox ola bilməz, yeni qiymət isə **Cari qiymət**-dən aşağı olmalıdır (PR #450).
 4. **Yadda saxla** basın. Məbləğlər qaralama saxlananda hesablanır. Saxlanmış qaralama açılır.

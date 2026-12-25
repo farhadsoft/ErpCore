@@ -37,11 +37,17 @@ internal sealed record PaymentView(
 /// <summary>The body of a payment: which invoice, when, how, how much, and the till and the employee when the request names them.</summary>
 internal sealed record PaymentInput(
     Guid InvoiceId,
-    DateOnly PaymentDate,
+    DateOnly? PaymentDate,
     string Method,
     decimal Amount,
     Guid? WarehouseId = null,
-    Guid? EmployeeId = null);
+    Guid? EmployeeId = null)
+{
+    /// <summary>The refusal of an amount or a date that cannot be read, and of a date left out by a member who has to send one.</summary>
+    public static readonly Error FormatInvalid = new(
+        "payments.amount_format",
+        "An amount is a decimal string and a payment date is yyyy-MM-dd.");
+}
 
 /// <summary>
 /// The body of a refund. The date stays as the request sent it, because whether one may be sent at all depends on the method: cash is

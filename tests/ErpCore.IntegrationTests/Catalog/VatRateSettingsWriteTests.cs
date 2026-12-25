@@ -124,6 +124,27 @@ public sealed class VatRateSettingsWriteTests(PostgresFixture postgres) : IAsync
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_non_payers_write_answers_not_subject_as_the_default_the_list_shows(bool hasRow)
+    {
+        // #1191: the answer used to repeat what was sent. With and without a stored row: the two paths that write one.
+        if (hasRow)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await PutAsync("np", isEnabled: true, isDefault: false)).StatusCode);
+        }
+
+        await RecordVatStatusAsync(daysAgo: 30, isVatPayer: false);
+
+        var response = await PutAsync("np", isEnabled: true, isDefault: false);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.True(body.GetProperty("isDefault").GetBoolean());
+        Assert.True(body.GetProperty("isEnabled").GetBoolean());
+    }
+
+    [Theory]
     [InlineData("{\"isEnabled\": false}", "/isDefault")]
     [InlineData("{\"isDefault\": false}", "/isEnabled")]
     [InlineData("{}", "/isEnabled")]

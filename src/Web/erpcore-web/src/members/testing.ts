@@ -5,8 +5,31 @@ import type { Member } from './api'
 /* A stub of the member endpoints for the tests of this screen: it keeps the list a command changes. */
 
 type Answers = Partial<
-  Record<'list' | 'roles' | 'invite' | 'resend' | 'revoke' | 'setRoles' | 'disable' | 'scope' | 'warehouses', () => Response>
+  Record<
+    | 'list'
+    | 'roles'
+    | 'invite'
+    | 'resend'
+    | 'revoke'
+    | 'setRoles'
+    | 'disable'
+    | 'scope'
+    | 'warehouses'
+    | 'limit'
+    | 'setLimit'
+    | 'liftLimit'
+    | 'priceLists',
+    () => Response
+  >
 >
+
+export const PRICE_LISTS = [
+  { id: 'pl-retail', name: 'Satış', isDefault: true, currency: 'AZN', standardKind: 'sales' },
+  { id: 'pl-wholesale', name: 'Topdan', isDefault: false, currency: 'AZN', standardKind: null },
+  { id: 'pl-cost', name: 'Maya', isDefault: false, currency: 'AZN', standardKind: 'cost' },
+]
+
+type StoredLimit = { priceListId: string | null; maxDiscountPercent: string }
 
 const ROLES = [
   { id: 'r-1', name: 'Admin', permissions: ['*'] },
@@ -32,8 +55,13 @@ export const SHOPS = [
   { id: 'w-3', code: 'WH-3', name: 'Sədərək', isActive: true },
 ]
 
-/** `patch` changes single members of the list, by membership id. */
-export function membersApi(answers: Answers = {}, patch: Record<string, Partial<Member>> = {}) {
+/** `patch` changes single members of the list, by membership id; `limits` are their stored selling limits. */
+export function membersApi(
+  answers: Answers = {},
+  patch: Record<string, Partial<Member>> = {},
+  limits: Record<string, StoredLimit> = {},
+) {
+  const stored = new Map(Object.entries(limits))
   let members = [
     member('m-admin', 'admin@example.az', 'Active', null, ['Admin']),
     member('m-sales', 'sales@example.az', 'Active', null, ['Sales']),
@@ -55,6 +83,28 @@ export function membersApi(answers: Answers = {}, patch: Record<string, Partial<
       const stored = JSON.parse(String(init.body)) as Pick<Member, 'restrictLocations' | 'warehouseIds'>
       members = members.map((m) => (m.membershipId === scope[1] ? { ...m, ...stored } : m))
       return new Response(null, { status: 204 })
+    }
+    if (path === '/api/catalog/price-lists') return answers.priceLists?.() ?? json(200, PRICE_LISTS)
+    const limit = /^\/api\/identity\/members\/([\w-]+)\/selling-limit$/.exec(path)
+    if (limit) {
+      const [, id] = limit
+      if (init?.method === 'PUT') {
+        const refusal = answers.setLimit?.()
+        if (refusal) return refusal
+        stored.set(id, JSON.parse(String(init.body)) as StoredLimit)
+        return new Response(null, { status: 204 })
+      }
+      if (init?.method === 'DELETE') {
+        const refusal = answers.liftLimit?.()
+        if (refusal) return refusal
+        stored.delete(id)
+        return new Response(null, { status: 204 })
+      }
+      const found = stored.get(id)
+      return (
+        answers.limit?.() ??
+        json(200, { limited: found !== undefined, priceListId: found?.priceListId ?? null, maxDiscountPercent: found?.maxDiscountPercent ?? null })
+      )
     }
     const change = /^\/api\/identity\/members\/([\w-]+)\/(roles|disable)$/.exec(path)
     if (change) {

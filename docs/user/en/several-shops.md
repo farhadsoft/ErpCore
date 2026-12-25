@@ -9,15 +9,16 @@ In ErpCore a shop is a **warehouse**. There is no separate "shop" record. Produc
 ## Prerequisites
 
 - To create places, move goods and count: the **Admin** or **Warehouse** role.
-- To sell: the **Admin**, **Accountant** or **Sales** role.
+- To sell: the **Admin**, **Accountant**, **Sales** or **Shop manager** role.
 - At least one product of the goods kind ([products](products.md)).
 
 ## 1. Create the places
 
 1. Open **Warehouse > Warehouses** and press **Create**.
 2. Enter **Code** and **Name**, for example `MAIN` "Central warehouse", `SHOP1` "Shop on Nizami street".
-3. Press **Save**.
-4. Repeat for every shop.
+3. Choose **Kind**: **Warehouse** or **Shop**. The list shows it. It is only a label: stock, sales and rights do not depend on it.
+4. Press **Save**.
+5. Repeat for every shop.
 
 A place that closes is not deleted: tick **Inactive**.
 
@@ -42,7 +43,7 @@ The goods move at once. The shop does not have to confirm that they arrived. A p
 2. The report lists each warehouse with its products: **Quantity**, **Reserved**, **Free** and **Value**.
 3. To see one place, press **Settings…**, choose the **Warehouse** and press **Generate** ([reports](reports.md)).
 
-**Sales and Warehouse** roles cannot open this report. For them **Warehouse > Stock balances** (the item is also under **Sales**) opens a product search: it shows the quantity of each product found in each warehouse, without cost or price.
+**Sales**, **Shop manager** and **Warehouse** roles cannot open this report. For them **Warehouse > Stock balances** (the item is also under **Sales**) opens a product search: it shows the quantity of each product found in each warehouse, without cost or price.
 
 ## 5. Sell from a shop
 
@@ -52,7 +53,7 @@ The goods move at once. The shop does not have to confirm that they arrived. A p
 
 The goods leave the warehouse on the invoice. If that warehouse does not have enough, posting is refused, even when another shop has the goods. A company that allows negative stock is the exception ([settings](settings.md)).
 
-An **Admin**, **Accountant** or **Sales** member records the payment. For cash and card choose the **Till** of the shop that took the money ([record a payment](sales-documents.md#record-a-payment)).
+An **Admin**, **Accountant**, **Sales** or **Shop manager** member records the payment. For cash and card choose the **Till** of the shop that took the money ([record a payment](sales-documents.md#record-a-payment)).
 
 To list one shop's invoices, use the **Warehouse** filter in **Sales documents**.
 
@@ -81,7 +82,7 @@ An **Admin** opens **Settings > Users and roles**, types the email, ticks the ro
 | Record a payment | yes | yes | yes | no |
 | Credit note (return) | yes | yes | yes | no |
 
-The fifth ready-made role, **Shop manager**, may do everything **Sales** may, and may also record what the own shop spent today (no screen yet).
+The fifth ready-made role, **Shop manager**, may do everything **Sales** may, and may also record what the own shop spent today ([expenses](expenses.md#expenses-of-a-shop)).
 
 ## 8. Limit a member to their own warehouses
 
@@ -100,10 +101,13 @@ The server applies the limit from the member's next action. Their menu changes a
 | With exactly one warehouse | it is filled in on a new document |
 | Warehouse transfer | seen from both ends; sent only from an own warehouse, to any warehouse |
 | Cash and card | only into the till of an own warehouse |
+| Date of a sale, return, payment, refund, expense or goods receipt | today only (the company's time zone); see below |
 | Products, customers, prices | all, as before |
 | Quantity of a product in other warehouses (the product search) | shown, without cost |
 | Reports, key figures, accounting, day total, audit log, users, AI assistant, opening stock | closed |
 | Adding or changing warehouses and employees | closed |
+
+**Dates.** A limited member writes with today's date only. The screens offer no other day, and the server refuses one with **Your shop writes today's date only. For another date, ask the office.** This holds for a new or changed invoice (issue and sale date), a credit note, posting a draft, a payment, a refund, a shop expense, an undo and a goods receipt. So a draft of an earlier day is posted by the office, or re-dated to today first (a credit note draft cannot be changed: create a new one). Customer orders are not limited this way. Members without a limit choose the date as before.
 
 A member limited to **no** warehouse sees no sales, payment or stock documents and cannot create them. Document numbers stay one series for the company, so a limited member sees gaps in them.
 

@@ -14,6 +14,8 @@ const REACHABLE = [
   'audit',
   'dashboard',
   'employees',
+  'expenseArticles',
+  'expenses',
   'goodsIssue',
   'goodsReceipt',
   'goodsTransfer',
@@ -77,7 +79,7 @@ describe('the menu follows permissions', () => {
     const menu = visibleNavigation(member('*'))
 
     expect(idsOf(menu)).toEqual(ALL_ITEMS.filter((item) => item.dest !== undefined).map((item) => item.id))
-    expect(menu.map((section) => section.id)).toEqual(['sales', 'purchases', 'warehouse', 'reports', 'settings'])
+    expect(menu.map((section) => section.id)).toEqual(['sales', 'purchases', 'warehouse', 'cash', 'reports', 'settings'])
     expect(menu[1].groups.map((group) => group.id)).toEqual(['purchases.catalogs'])
   })
 
@@ -196,6 +198,29 @@ describe('sales by product (ERPCO-601)', () => {
   })
 })
 
+describe('expenses (ERPCO-145)', () => {
+  const cash = (user: SessionUser) =>
+    menuOf(visibleNavigation(user))
+      .items.filter((item) => item.id.startsWith('cash.'))
+      .map((item) => [item.id, item.dest && key(item.dest)])
+
+  it('opens the whole list for a member who may record the company\'s expenses', () => {
+    expect(cash(member('payments.out'))).toEqual([['cash.expenses', 'expenses']])
+    expect(cash(member('payments.out', 'payments.shop_expense'))).toEqual([['cash.expenses', 'expenses']])
+  })
+
+  it('opens the own shop\'s expenses for a shop manager, and nothing for a seller', () => {
+    expect(cash(member('sales.read', 'payments.write', 'payments.shop_expense'))).toEqual([['cash.expenses', 'shopExpenses']])
+    expect(cash(member('sales.read', 'payments.write'))).toEqual([])
+  })
+
+  it('shows the articles to who keeps them, with or without the right to see every expense', () => {
+    expect(cash(member('payments.out', 'payments.articles')).map(([id]) => id)).toEqual(['cash.expenses', 'cash.expenseArticles'])
+    expect(cash(member('payments.articles'))).toEqual([['cash.expenseArticles', 'expenseArticles']])
+    expect(cash(member('payments.out')).map(([id]) => id)).toEqual(['cash.expenses'])
+  })
+})
+
 /* A member limited to some shops (GH #620): what the server refuses them is not in the menu. */
 describe('the menu of a member limited to some shops', () => {
   const limited = (...permissions: string[]): SessionUser => ({ ...member(...permissions), restrictLocations: true, warehouseIds: ['w-1'] })
@@ -211,6 +236,7 @@ describe('the menu of a member limited to some shops', () => {
       'accounts',
       'audit',
       'dashboard',
+      'expenseArticles',
       'incomeByProduct',
       'members',
       'openingStock',
@@ -224,7 +250,7 @@ describe('the menu of a member limited to some shops', () => {
       expect(views.has(refused), refused).toBe(false)
     }
     // The screens the server filters to the own shops stay.
-    for (const kept of ['sales', 'orders', 'payments', 'movements', 'stocktaking', 'goodsTransfer', 'warehouses', 'employees']) {
+    for (const kept of ['sales', 'orders', 'payments', 'expenses', 'movements', 'stocktaking', 'goodsTransfer', 'warehouses', 'employees']) {
       expect(views.has(kept), kept).toBe(true)
     }
   })

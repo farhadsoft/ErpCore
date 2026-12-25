@@ -135,7 +135,7 @@ Bir günün pulu [Günün yekunu](sales-documents.md#günün-yekunu) tabındadı
 Bu günlərin addımlarının hələ ekranı yoxdur, ona görə sınaqda onları keçin:
 
 - **11 fevral, təchizatçıya ödəniş:** **Kimə borcluyuq** və təchizatçıya ödəniş ekranları.
-- **12 fevral, xərc:** **Pul vəsaitləri** (xərc, kassa) ekranları.
+- **12 fevral, xərc:** **Pul vəsaitləri > Xərclər** bəndində yazılır ([xərclər](expenses.md)). Kassa ekranları hələ yoxdur.
 - **14 fevral, hesabatlar:** **Seçilmiş qiymətlə qalıq**.
 
 Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-on-screen.md).

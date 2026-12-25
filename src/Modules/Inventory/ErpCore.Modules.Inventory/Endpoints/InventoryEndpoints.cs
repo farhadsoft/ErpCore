@@ -219,6 +219,22 @@ internal static class InventoryEndpoints
             .WithSummary("The quantity on hand of up to 100 products, per warehouse")
             .WithDescription("Repeat `productId` for each product, 1 to 100 different ids; `warehouseId` keeps one warehouse. Only quantities that are not zero are listed, reserved goods included, as decimal strings; an unknown product gives no row. No cost is in the answer.");
 
+        group.MapGet("/stock/characteristics", async (
+                Guid[] productId,
+                Guid? warehouseId,
+                IInventoryService inventory,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await inventory.CharacteristicStockAsync(productId, warehouseId, cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(result.Value.Select(InventoryWire.CharacteristicStock))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("The quantity on hand of each characteristic value of up to 100 products, per warehouse")
+            .WithDescription("Repeat `productId` for each product, 1 to 100 different ids; `warehouseId` keeps one warehouse. Only quantities that are not zero are listed, in the New state, reserved goods included, as decimal strings; a deactivated value that is still in stock is listed with isActive false. A member limited to locations sees their own warehouses, and naming another is 403 access.out_of_scope. No cost is in the answer.");
+
         group.MapGet("/movements", async (
                 Guid? productId,
                 Guid? warehouseId,
@@ -320,6 +336,22 @@ internal static class InventoryEndpoints
             .WithSummary("The company's stock counts, newest first (at most 500)")
             .WithDescription("Filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date. "
                 + "With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none.");
+
+        group.MapPost("/counts/unposted-documents", async (
+                UnpostedSalesBody body,
+                IInventoryService inventory,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await inventory.UnpostedSalesAsync(body.WarehouseId, body.ProductIds, cancellationToken);
+                return result.IsSuccess ? Results.Ok(InventoryWire.UnpostedSales(result.Value)) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Write)
+            .ScopeFiltered()
+            .WithSummary("The unposted invoices and returns that hold goods about to be counted")
+            .WithDescription("The body is { warehouseId, productIds } with at most 500 products; it writes nothing and is a POST only for the length of the list. "
+                + "The answer is { total, documents: [{ id, kind (invoice or credit_note), issueDate, customerId, goods: [{ productId, quantity }] }] }: "
+                + "the drafts of that warehouse, not marked for deletion, with a line of one of the products; a price credit note is not one. "
+                + "documents holds the newest 20 by issue date, total counts them all. It is a warning before a count is posted: posting a count is not refused because of them.");
 
         group.MapGet("/counts/{id:guid}", async (Guid id, IInventoryService inventory, CancellationToken cancellationToken) =>
             {
@@ -448,7 +480,7 @@ internal static class InventoryEndpoints
                 + "documentDate (yyyy-MM-dd) dates a receipt; without it the document is dated the company's today, and an issue or a transfer takes none. "
                 + "A date after today is inventory.date_in_future, one before 2000-01-01 inventory.date_before_floor, and one on or before the latest posted count of a received product in the warehouse 409 inventory.counted_since. "
                 + "supplierId names who the goods of a receipt came from: an active contact marked as a supplier, else inventory.supplier_unknown, inventory.not_a_supplier or 409 inventory.supplier_inactive; it may be left out. supplierDocumentNumber (at most 64 characters) is the number on the supplier's paper. A receipt and an issue take a comment of at most 500 characters. Neither text holds a control or invisible formatting character. None of the three can be changed after posting. "
-                + "In a company that uses characteristics (a series, say) every line of a product that tracks one has characteristicId (inventory.characteristic_required, inventory.characteristic_not_found); a receipt may give characteristic, the text, instead. A company that does not use them answers 409 inventory.characteristics_off to either.");
+                + "In a company that uses characteristics (a series, say) every line of a product that tracks one has characteristicId (inventory.characteristic_required, inventory.characteristic_not_found); a receipt may give characteristic, the text, instead. A company that does not use them answers 409 inventory.characteristics_off to either. A member limited to locations dates a receipt today: `documentDate` is left out or is the company's today, else 409 inventory.date_not_today.");
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>

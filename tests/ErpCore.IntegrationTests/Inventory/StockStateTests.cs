@@ -67,8 +67,9 @@ public sealed class StockStateTests(PostgresFixture postgres, SharedHost host) :
         Assert.Equal(["New", "Damaged", "Used"], await NamesAsync(_company.Client));
         Assert.NotEqual(used, defective);
 
+        // The harness clock is frozen, so both rows carry the same occurred_at; the id (UUIDv7) says which came first.
         var record = await OwnerRowsAsync(
-            $"SELECT action || ' ' || changes::text FROM audit.entries WHERE tenant_id = '{_company.Tenant.Value}' AND entity_type = 'StockState' AND entity_id LIKE '%{defective}%' ORDER BY occurred_at");
+            $"SELECT action || ' ' || changes::text FROM audit.entries WHERE tenant_id = '{_company.Tenant.Value}' AND entity_type = 'StockState' AND entity_id LIKE '%{defective}%' ORDER BY occurred_at, id");
         Assert.Equal(2, record.Count);
         Assert.StartsWith("Created", record[0], StringComparison.Ordinal);
         Assert.Contains("Defective", record[0], StringComparison.Ordinal);

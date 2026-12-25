@@ -7,6 +7,7 @@ using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -29,7 +30,8 @@ internal sealed class InventoryService(
     IProductQuery products,
     IWarehouseCodes codes,
     IDataScope dataScope,
-    IProductCharacteristics characteristics) : IInventoryService
+    IProductCharacteristics characteristics,
+    IUnpostedSalesQuery unpostedSales) : IInventoryService
 {
     private const string WarehouseCodeIndex = "ux_warehouses_tenant_code";
 
@@ -345,6 +347,31 @@ internal sealed class InventoryService(
         return Result.Success(view);
     }
 
+    public async Task<Result<UnpostedSalesInfo>> UnpostedSalesAsync(
+        Guid warehouseId,
+        IReadOnlyList<Guid>? productIds,
+        CancellationToken cancellationToken)
+    {
+        // Sales documents of another location stay unseen: the warehouse is checked here, as for a new count.
+        if (!(await dataScope.GetAsync(cancellationToken)).Allows(warehouseId))
+        {
+            return Result.Failure<UnpostedSalesInfo>(InventoryScope.OutOfScope);
+        }
+
+        if (productIds is not { Count: > 0 })
+        {
+            return Result.Success(new UnpostedSalesInfo(0, []));
+        }
+
+        if (productIds.Count > StockLimits.Lines)
+        {
+            return Result.Failure<UnpostedSalesInfo>(StockLimits.TooManyLines());
+        }
+
+        return Result.Success(await unpostedSales.HoldingAsync(
+            warehouseId, [.. productIds.Distinct()], StockLimits.UnpostedNamed, cancellationToken));
+    }
+
     public async Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken)
     {
         StockCountStatus? status = filter.Status switch
@@ -526,18 +553,9 @@ internal sealed class InventoryService(
         CancellationToken cancellationToken)
     {
         var wanted = productIds.Distinct().ToArray();
-        if (wanted.Length == 0)
+        if (ProductCountError(wanted.Length) is { } wrong)
         {
-            return Result.Failure<IReadOnlyList<StockQuantityView>>(new Error(
-                "inventory.stock_products_required",
-                "Name at least one product (productId)."));
-        }
-
-        if (wanted.Length > StockQuantityView.MaxProducts)
-        {
-            return Result.Failure<IReadOnlyList<StockQuantityView>>(new Error(
-                "inventory.stock_too_many_products",
-                $"Ask for at most {StockQuantityView.MaxProducts} products at a time."));
+            return Result.Failure<IReadOnlyList<StockQuantityView>>(wrong);
         }
 
         var balances = db.Balances.AsNoTracking().Where(balance => wanted.Contains(balance.ProductId) && balance.Quantity != 0);
@@ -553,6 +571,71 @@ internal sealed class InventoryService(
             .ToListAsync(cancellationToken);
         return Result.Success<IReadOnlyList<StockQuantityView>>(rows);
     }
+
+    public async Task<Result<IReadOnlyList<CharacteristicStockView>>> CharacteristicStockAsync(
+        IReadOnlyCollection<Guid> productIds,
+        Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        var wanted = productIds.Distinct().ToArray();
+        if (ProductCountError(wanted.Length) is { } wrong)
+        {
+            return Result.Failure<IReadOnlyList<CharacteristicStockView>>(wrong);
+        }
+
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (warehouseId is { } named && !scope.Allows(named))
+        {
+            return Result.Failure<IReadOnlyList<CharacteristicStockView>>(InventoryScope.OutOfScope);
+        }
+
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Success<IReadOnlyList<CharacteristicStockView>>([]);
+        }
+
+        var newState = StockStateId.BuiltInNew(tenantId);
+        var parts = db.BalanceParts.AsNoTracking().Where(part =>
+            wanted.Contains(part.ProductId) && part.StateId == newState && part.CharacteristicId != null && part.Quantity != 0);
+        if (warehouseId is { } warehouse)
+        {
+            parts = parts.Where(part => part.WarehouseId == new WarehouseId(warehouse));
+        }
+        else if (scope.IsRestricted)
+        {
+            var own = scope.Warehouses();
+            parts = parts.Where(part => own.Contains(part.WarehouseId));
+        }
+
+        var rows = await parts
+            .Select(part => new { part.ProductId, part.WarehouseId, part.CharacteristicId, part.Quantity })
+            .ToListAsync(cancellationToken);
+        var values = await characteristics.GetAsync([.. rows.Select(row => row.CharacteristicId!.Value)], cancellationToken);
+        return Result.Success<IReadOnlyList<CharacteristicStockView>>(
+        [
+            .. rows
+                .Where(row => values.ContainsKey(row.CharacteristicId!.Value))
+                .Select(row => new CharacteristicStockView(
+                    row.ProductId,
+                    row.WarehouseId.Value,
+                    row.CharacteristicId!.Value,
+                    values[row.CharacteristicId!.Value].Value,
+                    values[row.CharacteristicId!.Value].IsActive,
+                    row.Quantity))
+                .OrderBy(row => row.ProductId)
+                .ThenBy(row => row.WarehouseId)
+                .ThenBy(row => row.Characteristic, StringComparer.OrdinalIgnoreCase),
+        ]);
+    }
+
+    private static Error? ProductCountError(int count) => count switch
+    {
+        0 => new Error("inventory.stock_products_required", "Name at least one product (productId)."),
+        > StockQuantityView.MaxProducts => new Error(
+            "inventory.stock_too_many_products",
+            $"Ask for at most {StockQuantityView.MaxProducts} products at a time."),
+        _ => null,
+    };
 
     public async Task<Result<MovementList>> ListMovementsAsync(MovementFilter filter, CancellationToken cancellationToken)
     {

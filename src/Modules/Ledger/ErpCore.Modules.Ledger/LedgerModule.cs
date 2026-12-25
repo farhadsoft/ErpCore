@@ -29,7 +29,13 @@ public sealed class LedgerModule : IModule
         services.AddScoped<ILedgerPosting, LedgerPostingService>();
         services.AddScoped<ILedgerService, LedgerService>();
         services.AddScoped<ILedgerBalanceQuery, LedgerBalanceQuery>();
-        services.AddScoped<IOpeningStockReadiness, OpeningStockReadiness>();
+        services.AddScoped<UnpostedDocuments>();
+        services.AddSingleton<UnpostedStatus>();
+        services.AddSingleton<UnpostedCheck>();
+        services.AddHostedService<UnpostedCheckService>();
+        services.AddHealthChecks().AddCheck<UnpostedStatus>("unposted_documents", tags: ["ready"]);
+        services.AddScoped<IOpeningStockReadiness, OpeningBalanceReadiness>();
+        services.AddScoped<IOpeningDebtReadiness, OpeningBalanceReadiness>();
         services.AddScoped<ICustomerAdvanceReadiness, CustomerAdvanceReadiness>();
     }
 

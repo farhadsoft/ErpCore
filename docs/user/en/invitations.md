@@ -66,13 +66,27 @@ Note: a user who already has a password cannot use an invitation link — the li
 Open **Settings > Users and roles**. You see the list with the `identity.members.read` permission; inviting and changing members needs `identity.members.manage` (`IdentityPermissions.cs`). Without the first, the screen says "You do not have permission to see the members of this company."
 
 1. **Invite a user** is the box at the top: the email address, the roles and **Invite** (Ctrl+Enter). It is shown only if you may manage members and read roles.
-2. The list has the columns **Email**, **Roles**, **Status**, **Invitation expires** and, if you may manage members, **Actions**. It shows email addresses, not names, and no last sign-in.
+2. The list has the columns **Email**, **Roles**, **Warehouses** ([limit a member to warehouses](several-shops.md)), **Status**, **Invitation expires** and **Actions**. If you may not manage members, the only action is **Selling limit**, to read it. It shows email addresses, not names, and no last sign-in.
 3. A status is **Active**, **Invitation pending**, **Invitation expired**, **Disabled** or **Invitation revoked**, each with its own icon. A legend under the list explains pending and disabled.
 4. **Status** and **Search by email** narrow the loaded list as you choose or type. The count beside them gives the rows shown and, after it, all active members ("5 records · 3 active"). With no match you read "No users match these filters."
 5. The Up and Down arrows move between rows. **F2** opens **Change roles** for the chosen row, if it is another active member.
 6. Your own active row says "Your own access is not changed here".
 
 A disabled member has no button to enable them again.
+
+### Selling limit of a member
+
+A selling limit is the lowest price a member may sell at: the price of a price list, less a largest discount. **Selling limit** is offered for an invited or active member, not for yourself and not for an Admin.
+
+1. Press **Selling limit** on the member's row.
+2. Choose **Limit this member’s prices**.
+3. Choose the **Price list**. The first entry is the company's default list, whichever that is at the time of a sale. The cost list is not offered.
+4. Enter the **Largest discount, %**, from 0 to 100 with at most two decimals. Left empty, it counts as 0. An example under the fields shows the lowest price of a product priced 100.
+5. Press **Save** (Ctrl+S). The limit applies from the member's next action.
+
+To remove a limit, open it, choose **No limit** and press **Save**.
+
+The list of users does not show who is limited: open **Selling limit** to see it. A member whose role may sell below the limit keeps a saved limit that is not applied, and the dialog says so. What a limited member may and may not do on an order or invoice: [members' lowest selling price](api-appendix.md#members-lowest-selling-price).
 
 ## Related pages
 

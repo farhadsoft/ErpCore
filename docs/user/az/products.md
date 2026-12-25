@@ -70,6 +70,22 @@ Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca server
 
 Filtrin yanındakı **CSV** və **XLSX** siyahını cari sıralama ilə yükləyir. Silinməyə işarəli qeydlər fayla yalnız **Silinməyə işarəli qeydləri göstər** xanası seçiləndə düşür. Siyahının oxuma icazəsi və `reporting.export` lazımdır (ilkin rollardan Administrator və Mühasib).
 
+## Məhsulları fayldan yükləmək
+
+Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır. `catalog.write` icazəsi lazımdır; o yoxdursa düymə görünmür. Qiymətlər yüklənmir.
+
+1. **Satış > Məhsullar** açın və **Fayldan yüklə** basın.
+2. **Nümunə (XLSX)** basın. Sütun adları və icazə verilən dəyərlər nümunənin içindədir; şirkətinizin əlavə etdiyi hər sahə üçün də sütun var.
+3. Doldurun: hər sətirdə bir məhsul, hər sətirdə **Kod**. `.xlsx` (birinci vərəq) və ya UTF-8 `.csv` faylı qəbul olunur, ən çox 2 MB və 2 000 sətir.
+4. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
+5. Nəticəni oxuyun. Saylar və cədvəl hər sətri **Səhv**, **Yeni** və ya **Artıq var** kimi göstərir; səhv sətirlər səbəbi ilə birlikdə əvvəldə durur.
+6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur. Səbəb düymənin yanında yazılır.
+7. **Yüklə (n)** basın və **Bəli** cavabı verin. Yüklənərkən pəncərəni bağlamayın. Nəticədə hər sətir **Yaradıldı**, **Keçildi** və ya **Alınmadı** kimi göstərilir.
+
+- Mövcud məhsul dəyişmir. O, **Kod** üzrə tanınır, ona görə eyni faylı təkrar yükləmək ikinci dəfə yaratmır. Sətirdə həmin məhsulun aktiv olmadığı və ya silinməyə işarəli olduğu yazıla bilər.
+- Boş vahid "Ədəd", boş növ "Mal", boş ƏDV dərəcəsi isə şirkətin standart dərəcəsi olur. Standart dərəcəsi olmayan şirkət onu **Tənzimləmələr > Şirkət** ekranının **Vergi** vərəqində seçməli və ya sütunu doldurmalıdır.
+- Ekran yükləmənin yarıda kəsildiyini yazırsa və ya aydın cavab almırsa, **Faylı yenidən yoxla** basıb eyni faylı yükləyin: yazılan sətirlər keçiləcək, qalanları əlavə olunacaq.
+
 ## Gözlənilən nəticə
 
 - Məhsul siyahıda görünür; kodu unikal olmalıdır.

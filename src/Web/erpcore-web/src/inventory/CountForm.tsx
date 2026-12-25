@@ -18,6 +18,8 @@ import { ProblemError } from '../metadata/api'
 import { PendingField } from '../documents/PendingField'
 import { useAsked } from '../documents/useAsked'
 import { PostConfirm } from '../journal/PostConfirm'
+import { CountUnpostedAsk, CountUnpostedBox } from './CountUnposted'
+import { useUnpostedCheck } from './useUnpostedCheck'
 import { usePhone } from '../components/usePhone'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
@@ -34,7 +36,7 @@ import { LineCode, QuantityEntry } from './LineProduct'
 import { useWarehouses } from './useWarehouses'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
 import { useAuth } from '../auth/AuthProvider'
-import { onlyWarehouse } from '../auth/session'
+import { can, onlyWarehouse } from '../auth/session'
 
 type Props = {
   /** The stored count to open; null starts a new one. */
@@ -42,6 +44,8 @@ type Props = {
   onClose: () => void
   /** The member may not write stock: a draft is shown, not edited. */
   viewOnly?: boolean
+  /** Opens a record of another screen in its own window. */
+  openItem?: (sectionId: string, itemId: string, recordId?: string) => void
 }
 
 type LineDraft = {
@@ -82,7 +86,7 @@ const inputOf = (lines: LineDraft[]): CountLineInput[] =>
 const snapshot = (draft: Draft) => JSON.stringify([draft.warehouseId, inputOf(draft.lines)])
 
 /** Loads the count, then hands it to the editor; a new count needs no load. */
-export function CountForm({ id, onClose, viewOnly = false }: Props) {
+export function CountForm({ id, onClose, viewOnly = false, openItem }: Props) {
   const intl = useIntl()
   const reason = useInventoryFailure()
   const [loaded, setLoaded] = useState<Count | null>(null)
@@ -123,12 +127,14 @@ export function CountForm({ id, onClose, viewOnly = false }: Props) {
       <Skeleton />
     )
   }
-  return <CountEditor initial={loaded} onClose={onClose} viewOnly={viewOnly} />
+  return <CountEditor initial={loaded} onClose={onClose} viewOnly={viewOnly} openItem={openItem} />
 }
 
 type Fault = { id: string; name: string } | { id: string; line: number }
 
-function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; onClose: () => void; viewOnly: boolean }) {
+type EditorProps = { initial: Count | null; onClose: () => void; viewOnly: boolean; openItem: Props['openItem'] }
+
+function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
@@ -138,7 +144,8 @@ function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; on
   const form = useRef<HTMLElement>(null)
 
   const [count, setCount] = useState<Count | null>(initial)
-  const ownShop = onlyWarehouse(useAuth().user)
+  const { user } = useAuth()
+  const ownShop = onlyWarehouse(user)
   const [draft, setDraft] = useState<Draft>(() => draftOf(initial, ownShop))
   const [saved, setSaved] = useState(() => snapshot(draftOf(initial, ownShop)))
   // One key per create attempt of the same body: a retry after a lost answer replays that draft, an edited body is new.
@@ -182,6 +189,13 @@ function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; on
   const counted = (quantity: string, productId: string) =>
     quantityText(intl, format, quantity, products[productId]?.unit ?? null)
   const missing = intl.formatMessage(message('sales.missing'))
+  // Decision 148: whoever can post this count is told what is not posted yet and holds its goods.
+  const unposted = useUnpostedCheck(draft.warehouseId, draft.lines.map((line) => line.productId), !readOnly)
+  const onOpenDocument =
+    openItem && can(user, 'sales.read')
+      ? (kind: 'invoice' | 'credit_note', documentId: string) =>
+          openItem('sales', kind === 'credit_note' ? 'sales.returns' : 'sales.documents', documentId)
+      : undefined
 
   function edit(patch: Partial<Draft>) {
     setNotice(null)
@@ -286,6 +300,8 @@ function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; on
   function ask(action: 'post' | 'postClose') {
     setError(null)
     if (!complete()) return
+    // The question speaks of what is unposted now, not of what was when the lines were typed.
+    unposted.again()
     setConfirm(action)
   }
 
@@ -408,6 +424,8 @@ function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; on
       {confirm === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setConfirm(null)} />}
       {(confirm === 'post' || confirm === 'postClose') && (
         <PostConfirm
+          notice={<CountUnpostedAsk check={unposted} />}
+          waiting={unposted.on && unposted.fresh === undefined}
           title="count.post.title"
           details={[
             [intl.formatMessage(message('confirm.detail.document')), title],
@@ -485,6 +503,12 @@ function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; on
             </label>
           )}
         </div>
+
+        <CountUnpostedBox
+          check={unposted}
+          counted={draft.lines.map((line) => ({ id: line.productId, name: nameOf(line), unit: unitOf(line) }))}
+          onOpen={onOpenDocument}
+        />
 
         <div className="line-panel">
           <LineToolbar

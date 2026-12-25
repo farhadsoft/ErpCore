@@ -1,7 +1,7 @@
 import { reportApiFailure } from '../pwa'
 import { readProblemBody } from './problem'
 import { readCookie } from './session'
-import { assertSession, endSession, holdSession, sessionHeld, sessionOwner } from './sessionHold'
+import { assertSession, endSession, holdSession, SessionError, sessionHeld, sessionOwner } from './sessionHold'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
 
@@ -41,7 +41,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
   const response = await fetch(input, { ...init, method, headers, credentials: 'same-origin' })
   if (response.status === 401) {
     endSession('ended')
-    throw new Error('Not signed in')
+    throw new SessionError('Not signed in')
   }
 
   if (response.status === 403) {

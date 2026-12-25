@@ -35,6 +35,9 @@ public sealed partial class SessionStoreTests(PostgresFixture postgres) : IAsync
     /// <summary>Every command the host's own Identity context sends (Security N78-D: one read per request that carries the cookie).</summary>
     private readonly SessionCommandCounter _appCommands = new();
 
+    /// <summary>Lets a test look at the store from inside a request.</summary>
+    private readonly DuringRequest _duringRequest = new();
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public ValueTask InitializeAsync()
@@ -43,7 +46,9 @@ public sealed partial class SessionStoreTests(PostgresFixture postgres) : IAsync
             .AddLogging(logging => logging
                 .AddProvider(_logs)
                 .AddFilter<CapturingLoggerProvider>(category: null, LogLevel.Trace))
-            .ConfigureDbContext<IdentityDbContext>(options => options.AddInterceptors(_appCommands)));
+            .ConfigureDbContext<IdentityDbContext>(options => options.AddInterceptors(_appCommands))
+            .AddHttpContextAccessor()
+            .AddSingleton<IClaimsTransformation>(_duringRequest));
         return _harness.InitializeAsync();
     }
 

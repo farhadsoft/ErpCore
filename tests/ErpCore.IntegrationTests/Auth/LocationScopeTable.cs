@@ -45,6 +45,7 @@ internal static class LocationScopeTable
         "GET /ledger/roles",
         "PUT /ledger/roles/{role}",
         "GET /ledger/trial-balance",
+        "GET /ledger/unposted",
         "GET /reporting/dashboard",
         "GET /reporting/income-by-product",
         "GET /reporting/income-by-product/export",
@@ -125,6 +126,7 @@ internal static class LocationScopeTable
         "GET /inventory/counts/{id:guid}",
         "PUT /inventory/counts/{id:guid}/lines",
         "POST /inventory/counts/{id:guid}/post",
+        "POST /inventory/counts/unposted-documents",
         "GET /inventory/documents",
         "GET /inventory/documents/{id:guid}",
         "POST /inventory/documents/{id:guid}/receipts",
@@ -132,6 +134,7 @@ internal static class LocationScopeTable
         "GET /inventory/movements",
         "GET /inventory/movements/export",
         "POST /inventory/receipts",
+        "GET /inventory/stock/characteristics",
         "POST /inventory/transfers",
     ];
 
@@ -156,6 +159,8 @@ internal static class LocationScopeTable
         "POST /catalog/product-groups/assign",
         "DELETE PUT /catalog/product-groups/{id:guid}",
         "POST /catalog/product-groups/{id:guid}/move",
+        "GET /catalog/products/not-subject",
+        "POST /catalog/products/vat-rate",
         "POST /catalog/products/{id:guid}/barcodes",
         "DELETE /catalog/products/{id:guid}/barcodes/{barcodeId:guid}",
         "GET POST /catalog/products/{id:guid}/characteristics",
@@ -205,6 +210,8 @@ internal static class LocationScopeTable
         "POST /parties/{id:guid}/roles",
         "GET /sales/price-lists",
         "GET /sales/price-lists/{id:guid}/prices",
+        "GET /sales/vat-status",
+        "GET POST /sales/vat-statuses",
     ];
 
     /// <summary>The table as <c>METHOD /route</c> and class.</summary>

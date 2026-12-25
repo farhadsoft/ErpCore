@@ -15,7 +15,7 @@ import { getCompany } from '../settings/api'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { showTyped } from './draft'
-import { useCompanyToday } from '../today'
+import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
@@ -89,7 +89,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   const { user } = useAuth()
   const [warehouseId, setWarehouseId] = useState(() => order.warehouseId || onlyWarehouse(user))
   const [issueDate, setIssueDate] = useState('')
-  useCompanyToday((today) => setIssueDate((typed) => typed || today))
+  const ownDay = useOwnDayOnly(useCompanyToday((today) => setIssueDate((typed) => typed || today)))
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
   // Only what was typed over, or held when the order was read again, is kept.
@@ -331,7 +331,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
             </label>
             <label>
               {t('form.field.issueDate')}
-              <input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
+              <input type="date" {...ownDay} value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
             </label>
           </div>
           {/* On a phone each line is a card. */}

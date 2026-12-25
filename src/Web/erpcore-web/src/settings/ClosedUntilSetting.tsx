@@ -3,6 +3,8 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { useProblemTitle } from '../i18n/useProblemTitle'
 import { listPostingFailures } from '../ledger/api'
@@ -15,6 +17,7 @@ const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_
 /**
  * The last closed day of the company's books (GH #786). Stored by its own button, not on every keystroke in the date box. A date box
  * reads as empty while a date is only partly typed, so an empty box is never saved: reopening everything has a button of its own.
+ * Moving the date back opens days again, so it asks first, as reopening everything does.
  */
 export function ClosedUntilSetting() {
   const intl = useIntl()
@@ -23,11 +26,13 @@ export function ClosedUntilSetting() {
   const t = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(id), values)
   const { user } = useAuth()
   const problemTitle = useProblemTitle()
+  const format = useDisplayFormat()
   const [calendar, setCalendar] = useState<{ today: string; closedUntil: string } | null>(null)
   const [draft, setDraft] = useState('')
   const [unresolved, setUnresolved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reopening, setReopening] = useState(false)
+  const [movingBack, setMovingBack] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const seesLedger = can(user, 'ledger.read')
 
@@ -55,6 +60,28 @@ export function ClosedUntilSetting() {
     return () => abort.abort()
   }, [seesLedger])
 
+  function fail(cause: unknown) {
+    const forbidden = cause instanceof Error && cause.name === 'ForbiddenError'
+    const reason = cause instanceof ProblemError ? problemTitle(cause) : cause instanceof Error ? cause.message : String(cause)
+    setError(forbidden ? t('settings.forbidden') : t('settings.saveError', { reason }))
+  }
+
+  /** Back or forward is decided by the date stored now: somebody else may have moved it since this page read it. */
+  async function askOrSave() {
+    setBusy(true)
+    setError(null)
+    try {
+      const stored = (await getCalendar()).closedUntil ?? ''
+      setCalendar((now) => now && { ...now, closedUntil: stored })
+      if (draft < stored) setMovingBack(true)
+      else await save(draft)
+    } catch (cause) {
+      fail(cause)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function save(day: string) {
     setBusy(true)
     setError(null)
@@ -63,10 +90,7 @@ export function ClosedUntilSetting() {
       setCalendar((now) => now && { ...now, closedUntil: day })
       setDraft(day)
     } catch (cause) {
-      const forbidden = cause instanceof Error && cause.name === 'ForbiddenError'
-      const reason =
-        cause instanceof ProblemError ? problemTitle(cause) : cause instanceof Error ? cause.message : String(cause)
-      setError(forbidden ? t('settings.forbidden') : t('settings.saveError', { reason }))
+      fail(cause)
     } finally {
       setBusy(false)
     }
@@ -97,7 +121,7 @@ export function ClosedUntilSetting() {
         type="button"
         className="journal-button"
         disabled={busy || !manages || !draft || draft === calendar.closedUntil}
-        onClick={() => void save(draft)}
+        onClick={() => void askOrSave()}
       >
         {t('settings.company.closedUntil.save')}
       </button>
@@ -120,6 +144,19 @@ export function ClosedUntilSetting() {
             void save('')
           }}
           onCancel={() => setReopening(false)}
+        />
+      )}
+      {movingBack && (
+        <ConfirmDialog
+          title={t('settings.company.closedUntil.save')}
+          message={t('settings.company.closedUntil.backAsk', { date: formatDate(draft, format) })}
+          confirmLabel={t('journal.confirm.yes')}
+          cancelLabel={t('journal.confirm.no')}
+          onConfirm={() => {
+            setMovingBack(false)
+            void save(draft)
+          }}
+          onCancel={() => setMovingBack(false)}
         />
       )}
     </section>

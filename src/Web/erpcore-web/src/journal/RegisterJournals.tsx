@@ -34,6 +34,7 @@ import { PageTotals } from './PageTotals'
 import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
 import { useMemberNames } from './useMemberNames'
 import { markOrder } from '../sales/orders'
+import { orderName } from '../documents/documentName'
 import { useWindowState } from '../components/windowContext'
 import { usePeriodRange } from '../today'
 import { useAuth } from '../auth/AuthProvider'
@@ -120,7 +121,8 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
       }
     : {}
   const filtered = range.from !== null || range.to !== null || needle !== '' || customer.id !== '' || status !== ''
-  const named = (order: SalesOrder) => `${formatDate(order.orderDate, format)} · ${order.customerName || missing}`
+  const named = (order: SalesOrder) =>
+    [order.number, formatDate(order.orderDate, format), order.customerName || missing].filter(Boolean).join(' · ')
   const stateOf = (order: SalesOrder) =>
     order.status === 'invoiced' ? 'invoiced' : order.markedForDeletion ? 'marked' : 'draft'
 
@@ -172,7 +174,33 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
         }
         chooser={<ColumnChooser columns={ORDER_COLUMNS} hidden={hidden} onToggle={toggleColumn} />}
         columns={[
-          { label: 'journal.column.date', cell: (order) => formatDate(order.orderDate, format) },
+          {
+            label: 'journal.column.date',
+            className: 'date',
+            own: true,
+            card: 'aside',
+            cell: (order) => formatDate(order.orderDate, format),
+          },
+          {
+            label: 'journal.column.number',
+            card: 'title',
+            cell: (order) =>
+              onOpen ? (
+                <button
+                  type="button"
+                  className="journal-number plain"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setSelectedId(order.id)
+                    onOpen(order)
+                  }}
+                >
+                  {order.number ?? missing}
+                </button>
+              ) : (
+                (order.number ?? missing)
+              ),
+          },
           // The state has its own first column.
           ...ORDER_COLUMNS.filter(([id]) => id !== 'status' && !hidden.has(id)).map(([id, label]) => ({
             label,
@@ -194,7 +222,7 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
       {asking && (
         <MarkConfirm
           details={[
-            [intl.formatMessage(message('confirm.detail.document')), intl.formatMessage(message('journal.column.order'))],
+            [intl.formatMessage(message('confirm.detail.document')), orderName(intl, asking.number)],
             [intl.formatMessage(message('confirm.detail.date')), formatDate(asking.orderDate, format)],
             [intl.formatMessage(message('form.field.customer')), asking.customerName],
           ]}

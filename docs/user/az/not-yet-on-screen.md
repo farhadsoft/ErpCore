@@ -11,7 +11,7 @@ Hələ hazır olmayan heç nə heç bir rola göstərilmir: onun menyu bəndi v�
 | Menyu və ya ekran | Hələ yoxdur | Səbəb |
 |---|---|---|
 | Alış | Alış sənədləri, Təchizatçı sifarişləri, Təchizatçıya qaytarmalar, Alış təhlili | Ekranlar hələ tikilməyib |
-| Pul vəsaitləri (bütün bölmə) | Kassa mədaxil orderi, Kassa məxaric orderi, Bank çıxarışları, Kassalar, Bank hesabları, Pul vəsaitlərinin hərəkəti | Ekranlar hələ tikilməyib |
+| Pul vəsaitləri | Kassa mədaxil orderi, Kassa məxaric orderi, Bank çıxarışları, Kassalar, Bank hesabları, Pul vəsaitlərinin hərəkəti | Ekranlar hələ tikilməyib |
 | Mədaxil, Məxaric və Anbarlar arası yerdəyişmə jurnalları | **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ**, **Çap** | Təsdiqlənmiş anbar sənədi dəyişdirilmir, saxlanılan qaralama isə hələ yoxdur |
 | Təsdiqlənmiş anbar sənədi | **Çap**, **Əsasında yarat**, **Hərəkətlər** | Hələ hazır deyil |
 | Yeni anbar sənədi | **Yadda saxla** | Bu sənədlərin saxlanılan qaralaması hələ yoxdur |
@@ -23,9 +23,8 @@ Hələ hazır olmayan heç nə heç bir rola göstərilmir: onun menyu bəndi v�
 - **Ledger (mühasibat):** bütün yazılışların vahid siyahısı, əks yazılış (reversal), jurnala yazılmayan bir əməliyyatın ayrıca təkrar cəhdi (ekran hamısını təkrar edir) və posting rolları. [Hesablar planının](chart-of-accounts.md), [dövriyyə-qalıq cədvəlinin](reports.md#dövriyyə-qalıq-cədvəli), [hesab kartının](reports.md#hesab-kartı) və [jurnala yazılmayan əməliyyatların](reports.md#jurnala-yazılmayan-əməliyyatlar) ekranı var.
 - **Anbar:** göndərilib sonra qəbul edilən yerdəyişmə. Server çatan malı qeyd edə bilir, amma iki addımlı yerdəyişməni açan tənzimləmə də, onu göstərən ekran da yoxdur ([API əlavəsi](api-appendix.md)).
 - **Rol və icazələr:** rolların və onların icazələrinin idarəsi. Dəvət göndərməyin, yenidən göndərməyin, ləğv və qəbul etməyin, üzvün rollarını dəyişməyin və üzvü deaktiv etməyin ekranı var: [invitations](invitations.md).
-- **Üzvün satış limiti:** üzvün öz qiymət siyahısı və ən böyük endirimi yalnız API ilə yazılır. Sifarişlər, qaimələr və qiymət kredit-notları bu limitlə yoxlanır, amma limiti təyin edən və ya ən aşağı qiymətləri göstərən ekran yoxdur. Qiymət həddindən aşağı olanda imtina mətni ingiliscə görünür ([API əlavəsi](api-appendix.md#üzvün-ən-aşağı-satış-qiyməti)).
+- **Üzvün satış limiti:** limit [Tənzimləmələr > İstifadəçilər və rollar](invitations.md#üzvün-satış-limiti) səhifəsində təyin edilir və götürülür. İstifadəçilər siyahısı hər üzvün limitini göstərmir və ən aşağı qiymətlərin siyahısını verən ekran yoxdur ([API əlavəsi](api-appendix.md#üzvün-ən-aşağı-satış-qiyməti)).
 - **Kataloq əlavələri:** ştrixkodlar. Qiymət növləri **Satış > Qiymət növləri** ekranında yaradılır, ayrı məhsulun qiyməti isə onun kartında əlavə edilir ([qiymətlərin təyin edilməsi](set-prices.md)); qiymət növünün adını dəyişmək və onu silmək olmur. Təklif olunan ƏDV dərəcələri və susmaya görə dərəcə [Tənzimləmələr](settings.md) ekranında seçilir. Qanuni dərəcələr ölkəyə görə kodda sabit qalır. Dərəcəni bağlamaq heç vaxt "ƏDV ödəyicisi deyiləm" demək deyil (#83, #89). Əsaslandırma: [ADR-0009](../../adr/0009-company-configurable-vat-rates.md).
-- **Fayldan yükləmə:** məhsulların və müştərilərin XLSX və ya CSV faylından yaradılması, əvvəlcə heç nə saxlamayan yoxlama ilə ([API əlavəsi](api-appendix.md)). Qiymətlər yüklənmir.
 - **Məhsul və anbar kodları:** avtomatik kod qaydası (prefiks, rəqəm sayı, il, başlanğıc nömrə) və növbəti kodun önizləməsi. Saxlayanda kod hələ verilmir: onu yenə əl ilə yazırsınız ([API əlavəsi](api-appendix.md)).
 - **Audit:** şəxsi məlumatların silinməsi (GDPR). Jurnalı oxumaq və yükləmək üçün [ekran](audit-log.md) var.
 - **MCP:** `/mcp` serveri — bearer token və icazə ilə, yalnız öz şirkətinizin məlumatları.

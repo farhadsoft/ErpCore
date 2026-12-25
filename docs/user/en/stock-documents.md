@@ -7,7 +7,7 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 ## Prerequisites
 
 - **Goods receipt**, **Goods issue** and **Warehouse transfer** are in the menu only for a member with both `inventory.write` and `inventory.read`. Of the starter roles these are Admin and Warehouse.
-- **Stocktaking** and **Stock movements** need `inventory.read` (Admin, Accountant, Sales, Warehouse). Saving and posting a count need `inventory.write`: without it **Stocktaking** has no **Create**; on an existing draft the buttons are shown, but the server refuses.
+- **Stocktaking** and **Stock movements** need `inventory.read` (Admin, Accountant, Sales, Shop manager, Warehouse). Saving and posting a count need `inventory.write`: without it **Stocktaking** has no **Create**; on an existing draft the buttons are shown, but the server refuses.
 - An active warehouse and at least one product of the goods kind ([warehouses and stocktaking](stocktaking.md), [products](products.md)).
 
 ## The journals

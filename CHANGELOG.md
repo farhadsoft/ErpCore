@@ -2,6 +2,51 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.9] - 2026-12-25
+
+### Read before you upgrade
+
+- **One new database migration, applied by the upgrade itself.** Make a backup first.
+- **A member limited to some warehouses writes on today's date only:** a sale, a return, a posting, a payment, a refund, a shop expense, an undo and a goods receipt (`409` `sales.date_not_today`, `payments.date_not_today`, `inventory.date_not_today`). Customer orders and members without a limit are unchanged.
+- **A credit note cannot be dated before its invoice** (`400` `sales.credit_note_before_invoice`).
+- **The receivables reconciliation compares the report's own total with account 211,** so a payment or credit note dated before its invoice now shows as a difference.
+- **`/health` may answer `Degraded`** while a posted document has no journal entry, refused postings included.
+- **Upgrading from 0.1.7 or older:** read 0.1.8 below first.
+
+### Added
+
+- **Expenses on screen:** **Cash and bank > Expenses** and **Expense articles**; a shop manager records the own shop's expenses of today. The section bar now has six sections, so **Alt+5** is Reports and **Alt+6** Settings.
+- **Load products and customers from a file, on screen:** **Load from file** above the product and customer lists, with a template and a check before anything is written.
+- **A member's selling limit is set on screen:** **Settings > Users and roles**. API: `GET /api/identity/members` answers `sellingLimit` per member.
+- **Documents without a journal entry** on **Reports > Posting failures** and `GET /api/ledger/unposted`. For the operator: the `/health` check `unposted_documents` and the gauge `erpcore_unposted_documents`.
+- **A stock count names the unposted sales invoices and returns** of its warehouse that hold a counted product. It warns and does not refuse.
+- **On screen:** the kind of a warehouse (warehouse or shop), and the number of a customer order.
+- **A company that is not a VAT payer (API only):** `POST /api/sales/vat-statuses` from a date. An Azerbaijani company that is not a VAT payer on the issue date posts without a tax number. `GET /api/catalog/products/not-subject` and `POST /api/catalog/products/vat-rate` move products off "not subject to VAT".
+- **A print form without tax numbers (API only):** `?form=simple` on the invoice PDF and preview, for a company of Azerbaijan that was not a VAT payer.
+- **Product series on orders and invoices: server part, not switched on.** No screen or route marks a product or switches series on.
+- **A customer's old debt in the ledger: server part, not used yet.** Nothing records such a debt.
+
+### Changed
+
+- **Settings > Company** asks before an earlier "Books closed until" date is saved.
+- **A receipt, an issue or a transfer** with a quantity or unit cost of more than four decimals is refused (`400`), as opening stock already was.
+
+### Fixed
+
+- **A second request arriving while the sign-in token is renewed no longer signs the user out.** A reused refresh token is still refused at once.
+- **After a lost answer** the expense, payment and money-back windows say that it is not known whether it was recorded.
+- **`/health` no longer answers `503` once after PostgreSQL restarts.**
+- **`PUT /api/catalog/vat-rates/{code}`** answers `isDefault` as the list shows it.
+- **Polish:** an open posting failure reads "Otwarty".
+
+### Documentation
+
+- New: what is new in 0.1.9 (az, en). Month-end checks 5 and 6 compare debit minus credit.
+
+### Known limits
+
+- The server does not yet refuse the print form without tax numbers for a company of another country.
+
 ## [0.1.8] - 2026-12-25
 
 ### Read before you upgrade

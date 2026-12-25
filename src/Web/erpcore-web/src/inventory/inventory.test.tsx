@@ -86,6 +86,8 @@ function stubApi(answers: Record<string, () => Response | Promise<Response>> = {
       const answer = answers[`${method} ${url.pathname}`]
       if (answer) return answer()
       if (method === 'GET' && url.pathname === '/api/inventory/warehouses') return json(200, warehouses)
+      // The question before a count is posted asks for unposted documents; there are none unless a test says so.
+      if (method === 'POST' && url.pathname === '/api/inventory/counts/unposted-documents') return json(200, { total: 0, documents: [] })
       return json(404, { title: 'Not stubbed' })
     }),
   )
@@ -102,6 +104,12 @@ function show(node: ReactNode) {
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
+/** Yes, once it is on: before a count is posted it waits for the unposted documents. */
+async function yes() {
+  const confirm = button(az['journal.confirm.yes']) as HTMLButtonElement
+  await vi.waitFor(() => expect(confirm.disabled).toBe(false))
+  fireEvent.click(confirm)
+}
 const bodyRows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr'))
 const cells = (row: HTMLElement) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent?.replace(/\s/g, ' '))
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -334,7 +342,7 @@ describe('stock count form (ERPCO-249)', () => {
 
     fireEvent.click(button(az['journal.action.post']))
     expect(api.sent('POST', `${COUNTS}/c-1/post`)).toHaveLength(0)
-    fireEvent.click(button(az['journal.confirm.yes']))
+    await yes()
 
     await screen.findByRole('columnheader', { name: az['count.difference'] })
     // A posted count: the product with its code, each quantity with its unit and no empty zeros (GH #967).
@@ -354,7 +362,7 @@ describe('stock count form (ERPCO-249)', () => {
     await openStoredCount()
 
     fireEvent.click(button(az['journal.action.post']))
-    fireEvent.click(button(az['journal.confirm.yes']))
+    await yes()
 
     await screen.findByRole('columnheader', { name: az['count.difference'] })
     expect(order).toEqual(['save', 'post'])
@@ -373,7 +381,7 @@ describe('stock count form (ERPCO-249)', () => {
     await screen.findByText(az['form.saved'])
 
     fireEvent.click(button(az['journal.action.post']))
-    fireEvent.click(button(az['journal.confirm.yes']))
+    await yes()
 
     await screen.findByRole('columnheader', { name: az['count.difference'] })
     expect(screen.queryByText(az['form.saved'])).toBeNull()
@@ -430,7 +438,7 @@ describe('stock count form (ERPCO-249)', () => {
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       fireEvent.click(button(az['journal.action.post']))
-      fireEvent.click(button(az['journal.confirm.yes']))
+      await yes()
       await waitFor(() => expect(api.sent('POST', `${COUNTS}/c-1/post`)).toHaveLength(attempt))
       expect((await screen.findByRole('alert')).textContent).toContain(az['refusal.inventory.insufficient_stock'])
     }
@@ -456,7 +464,7 @@ describe('stock count form (ERPCO-249)', () => {
     await openNewCount()
     await fillCount()
     fireEvent.click(button(az['journal.action.post']))
-    fireEvent.click(button(az['journal.confirm.yes']))
+    await yes()
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Süd (P-1): anbarda kifayət qədər yoxdur. Mövcud: 1,5, tələb olunan: 2.',
@@ -481,7 +489,7 @@ describe('stock count form (ERPCO-249)', () => {
     expect(screen.queryByRole('button', { name: recounted })).toBeNull()
 
     fireEvent.click(button(az['journal.action.post']))
-    fireEvent.click(button(az['journal.confirm.yes']))
+    await yes()
 
     expect((await screen.findByRole('alert')).textContent).toContain(az['refusal.inventory.count_moved'])
     expect(bodyRows()[0].dataset.refused).toBe('quantity')
@@ -521,7 +529,7 @@ describe('stock count form (ERPCO-249)', () => {
     })
     await openStoredCount()
     fireEvent.click(button(az['journal.action.post']))
-    fireEvent.click(button(az['journal.confirm.yes']))
+    await yes()
 
     fireEvent.click(await screen.findByRole('button', { name: `${az['count.recounted']} (sətir 1)` }))
 
@@ -589,7 +597,7 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     fireEvent.click(button(az['form.action.save']))
 
     await screen.findByText(az['form.saved'])
-    expect(api.sent('POST', PATH)[0].body).toEqual({ code: 'B', name: 'Yeni', isActive: true })
+    expect(api.sent('POST', PATH)[0].body).toEqual({ code: 'B', name: 'Yeni', isActive: true, kind: 'warehouse' })
     expect(screen.getByRole('heading', { name: 'Anbar B' })).toBeTruthy()
     expect(hasUnsavedChanges()).toBe(false)
   })
@@ -603,7 +611,24 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     fireEvent.click(button(az['form.action.save']))
 
     await screen.findByText(az['form.saved'])
-    expect(api.sent('PUT', `${PATH}/w-1`)[0].body).toEqual({ code: 'MAIN', name: 'Əsas anbar', isActive: false })
+    expect(api.sent('PUT', `${PATH}/w-1`)[0].body).toEqual({ code: 'MAIN', name: 'Əsas anbar', isActive: false, kind: 'warehouse' })
+  })
+
+  it('sets the kind of a warehouse to shop and shows the saved one (ERPCO-688)', async () => {
+    const api = stubApi({ [`PUT ${PATH}/w-1`]: () => json(200, { ...warehouses[0], kind: 'shop' }) })
+    await openList()
+    fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
+    const kind = () => screen.getByLabelText<HTMLSelectElement>(az['journal.column.kind'])
+    expect([...kind().options].map((option) => option.textContent)).toEqual(['Anbar', 'Mağaza'])
+    expect(kind().value).toBe('warehouse')
+
+    fireEvent.change(kind(), { target: { value: 'shop' } })
+    fireEvent.click(button(az['form.action.save']))
+
+    await screen.findByText(az['form.saved'])
+    expect(api.sent('PUT', `${PATH}/w-1`)[0].body).toEqual({ code: 'MAIN', name: 'Əsas anbar', isActive: true, kind: 'shop' })
+    expect(kind().value).toBe('shop')
+    expect(hasUnsavedChanges()).toBe(false)
   })
 
   it('locks the fields while the warehouse is being saved, so nothing typed is lost', async () => {

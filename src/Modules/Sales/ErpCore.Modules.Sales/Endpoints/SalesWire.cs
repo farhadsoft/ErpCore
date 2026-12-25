@@ -81,7 +81,8 @@ internal static class SalesWire
                 rate.RateCode,
                 DecimalText.Amount(rate.Net),
                 DecimalText.Amount(rate.Vat),
-                DecimalText.Amount(rate.Net + rate.Vat)))]);
+                DecimalText.Amount(rate.Net + rate.Vat)))],
+            preview.IsVatPayer);
 
     public static InvoiceResponse Response(InvoiceView invoice, bool withCost) =>
         new(
@@ -129,7 +130,9 @@ internal static class SalesWire
                 withCost && line.UnitCost is { } unitCost ? DecimalText.Format(unitCost) : null,
                 line.NewUnitPrice is { } newUnitPrice ? DecimalText.Format(newUnitPrice) : null,
                 line.CreditableQuantity is { } creditable ? DecimalText.Format(creditable) : null,
-                line.CurrentUnitPrice is { } current ? DecimalText.Format(current) : null))],
+                line.CurrentUnitPrice is { } current ? DecimalText.Format(current) : null,
+                line.CharacteristicId,
+                line.Characteristic))],
             invoice.Version,
             invoice.CustomerName,
             invoice.MarkedForDeletion,
@@ -140,7 +143,8 @@ internal static class SalesWire
             invoice.PriceListName,
             invoice.EmployeeId,
             invoice.EmployeeName,
-            invoice.OrderNumber);
+            invoice.OrderNumber,
+            invoice.IsVatPayer);
 
     public static object Response(InvoiceAvailabilityView view) => new
     {
@@ -156,6 +160,8 @@ internal static class SalesWire
             reservedByOthers = DecimalText.Format(line.ReservedByOthers),
             free = DecimalText.Format(line.Free),
             @short = line.Short,
+            characteristicId = line.CharacteristicId,
+            characteristic = line.Characteristic,
         }),
     };
 
@@ -175,7 +181,9 @@ internal static class SalesWire
                 DecimalText.Format(line.DiscountPercent),
                 line.ProductName,
                 line.UnitCode,
-                line.OpenQuantity is { } open ? DecimalText.Format(open) : null))],
+                line.OpenQuantity is { } open ? DecimalText.Format(open) : null,
+                line.CharacteristicId,
+                line.Characteristic))],
             order.Version,
             order.CustomerName,
             order.MarkedForDeletion,
@@ -234,7 +242,12 @@ internal sealed record OrderBody(
     string? Comment = null,
     Guid? PriceListId = null);
 
-internal sealed record OrderLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
+internal sealed record OrderLineBody(
+    Guid ProductId,
+    JsonElement? Quantity,
+    JsonElement? UnitPrice,
+    JsonElement? DiscountPercent,
+    Guid? CharacteristicId = null);
 
 /// <summary>
 /// The optional body of a post: the employee who did the work (without one the signed-in user's own employee is stamped), and the
@@ -254,7 +267,12 @@ internal sealed record InvoiceOrderBody(
     int? Version = null,
     IReadOnlyList<SellLineBody>? Lines = null);
 
-internal sealed record SellLineBody(Guid OrderLineId, JsonElement? Quantity, JsonElement? UnitPrice = null, JsonElement? DiscountPercent = null);
+internal sealed record SellLineBody(
+    Guid OrderLineId,
+    JsonElement? Quantity,
+    JsonElement? UnitPrice = null,
+    JsonElement? DiscountPercent = null,
+    Guid? CharacteristicId = null);
 
 /// <summary>The money of an invoice body that was priced but not saved; every amount is a decimal string.</summary>
 internal sealed record InvoicePreviewResponse(
@@ -263,7 +281,8 @@ internal sealed record InvoicePreviewResponse(
     string Vat,
     string Gross,
     IReadOnlyList<PreviewLineResponse> Lines,
-    IReadOnlyList<PreviewRateResponse> Rates);
+    IReadOnlyList<PreviewRateResponse> Rates,
+    bool IsVatPayer);
 
 internal sealed record PreviewLineResponse(
     int LineNo,
@@ -289,7 +308,12 @@ internal sealed record InvoiceBody(
     string? Comment = null,
     Guid? PriceListId = null);
 
-internal sealed record InvoiceLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
+internal sealed record InvoiceLineBody(
+    Guid ProductId,
+    JsonElement? Quantity,
+    JsonElement? UnitPrice,
+    JsonElement? DiscountPercent,
+    Guid? CharacteristicId = null);
 
 /// <summary>A credit note request: <c>kind</c> is <c>return</c> (the default) or <c>price</c>.</summary>
 internal sealed record CreditNoteBody(string? IssueDate, IReadOnlyList<CreditLineBody>? Lines, string? Kind = null);
@@ -333,7 +357,9 @@ internal sealed record OrderLineResponse(
     string DiscountPercent,
     string? ProductName = null,
     string? UnitCode = null,
-    string? OpenQuantity = null);
+    string? OpenQuantity = null,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null);
 
 internal sealed record InvoiceResponse(
     Guid Id,
@@ -373,7 +399,8 @@ internal sealed record InvoiceResponse(
     string? PriceListName = null,
     Guid? EmployeeId = null,
     string? EmployeeName = null,
-    string? OrderNumber = null);
+    string? OrderNumber = null,
+    bool IsVatPayer = true);
 
 internal sealed record InvoiceLineResponse(
     Guid Id,
@@ -393,4 +420,6 @@ internal sealed record InvoiceLineResponse(
     string? UnitCost,
     string? NewUnitPrice = null,
     string? CreditableQuantity = null,
-    string? CurrentUnitPrice = null);
+    string? CurrentUnitPrice = null,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null);

@@ -185,6 +185,14 @@ public sealed partial class LocationScopeTests
                 await AnswersAsync("other", await BffHarness.PutJsonAsync(member, $"/api/inventory/counts/{countB}/lines", lines), HttpStatusCode.NotFound, NotFound);
                 await AnswersAsync("own", await BffHarness.PutJsonAsync(member, $"/api/inventory/counts/{countA}/lines", lines), HttpStatusCode.OK);
             },
+            ["POST /inventory/counts/unposted-documents"] = async () =>
+            {
+                object Asked(Guid warehouse) => new { warehouseId = warehouse, productIds = new[] { product } };
+                const string Path = "/api/inventory/counts/unposted-documents";
+                await PostsAsync("own", Path, Asked(a), HttpStatusCode.OK);
+                await PostsAsync("other", Path, Asked(b), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsAsync("unknown", Path, Asked(Guid.CreateVersion7()), HttpStatusCode.Forbidden, OutOfScope);
+            },
             ["POST /inventory/counts/{id:guid}/post"] = async () =>
             {
                 await PostsAsync("other", $"/api/inventory/counts/{countB}/post", new { }, HttpStatusCode.NotFound, NotFound);
@@ -203,6 +211,15 @@ public sealed partial class LocationScopeTests
                 await ReceivesAsync("sent from the member's own", goingB, "4", HttpStatusCode.Forbidden, OutOfScope);
                 await ReceivesAsync("a receipt, not a transfer", receiptA, "1", HttpStatusCode.Conflict, "inventory.transfer_not_on_the_way");
                 await ReceivesAsync("sent to the member's own", comingA, "3", HttpStatusCode.OK);
+            },
+            // The rows a member sees of a product kept by series are in SeriesSaleTests; here the named warehouse is refused.
+            ["GET /inventory/stock/characteristics"] = async () =>
+            {
+                var path = $"/api/inventory/stock/characteristics?productId={product}";
+                await GetsAsync(path, HttpStatusCode.OK);
+                await GetsAsync($"{path}&warehouseId={a}", HttpStatusCode.OK);
+                await GetsAsync($"{path}&warehouseId={b}", HttpStatusCode.Forbidden, OutOfScope);
+                await GetsAsync($"{path}&warehouseId={Guid.CreateVersion7()}", HttpStatusCode.Forbidden, OutOfScope);
             },
             ["POST /inventory/receipts"] = async () =>
             {

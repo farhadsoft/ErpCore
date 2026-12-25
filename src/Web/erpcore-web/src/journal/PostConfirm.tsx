@@ -13,6 +13,8 @@ export function PostConfirm({
   details,
   lines,
   pending,
+  notice,
+  waiting = false,
   consequence,
   onConfirm,
   onCancel,
@@ -26,6 +28,9 @@ export function PostConfirm({
    * without it the totals of `lines` stay.
    */
   pending?: { failed: boolean; amount?: ReactNode; onRetry: () => void }
+  /** A warning about the posting, under the lines. It refuses nothing; `waiting` keeps Yes off until it is known. */
+  notice?: ReactNode
+  waiting?: boolean
   consequence: MessageKey
   onConfirm: () => void
   onCancel: () => void
@@ -43,12 +48,17 @@ export function PostConfirm({
       className={lines || pending ? 'posting' : undefined}
       title={intl.formatMessage(message(title))}
       details={details}
-      list={pending ? <PendingLines failed={pending.failed} onRetry={retry} /> : lines && <PostLines {...lines} />}
+      list={
+        <>
+          {pending ? <PendingLines failed={pending.failed} onRetry={retry} /> : lines && <PostLines {...lines} />}
+          {notice}
+        </>
+      }
       totals={pending?.amount === undefined ? totals : [amountRow(intl.formatMessage(message('form.totals.gross')), pending.amount)]}
       message={intl.formatMessage(message(consequence))}
       confirmLabel={intl.formatMessage(message('journal.confirm.yes'))}
       cancelLabel={intl.formatMessage(message('journal.confirm.no'))}
-      confirmDisabled={pending !== undefined}
+      confirmDisabled={pending !== undefined || waiting}
       cancelRef={no}
       onConfirm={onConfirm}
       onCancel={onCancel}

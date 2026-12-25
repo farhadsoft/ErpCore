@@ -156,6 +156,11 @@ internal static class IdempotentRoutes
                 var draft = await world.DraftAsync(3m);
                 return new RouteCall($"/api/sales/invoices/{draft}/post", new { }, world.InvoiceNumbersAsync);
             }),
+        new("vat-statuses", "sales", typeof(SalesDbContext), "POST /api/sales/vat-statuses", HttpStatusCode.Created, "id", "sales.vat_statuses",
+            world => Task.FromResult(new RouteCall(
+                "/api/sales/vat-statuses",
+                new { effectiveFrom = Today, isVatPayer = false },
+                () => world.CountAsync($"SELECT count(*) FROM sales.vat_statuses WHERE tenant_id = '{world.Tenant}'")))),
         new("receipts", "inventory", typeof(InventoryDbContext), "POST /api/inventory/receipts", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
             async world =>
             {

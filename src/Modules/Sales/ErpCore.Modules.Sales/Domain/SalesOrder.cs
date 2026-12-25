@@ -186,6 +186,9 @@ internal sealed class SalesOrderLine : ITenantOwned
 
     public Guid ProductId { get; private set; }
 
+    /// <summary>The value of the product's characteristic the customer asked for (plan 58 part B: a series, say).</summary>
+    public Guid? CharacteristicId { get; private set; }
+
     public decimal Quantity { get; private set; }
 
     public decimal UnitPrice { get; private set; }
@@ -207,8 +210,9 @@ internal sealed class SalesOrderLine : ITenantOwned
             UnitPrice = draft.UnitPrice,
             DiscountPercent = draft.DiscountPercent,
             PriceDocumentId = draft.PriceDocumentId,
+            CharacteristicId = draft.CharacteristicId,
         };
 }
 
 /// <summary>One order line as it arrives: no money is computed for an order, only for the invoice it becomes.</summary>
-internal sealed record OrderLineDraft(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent, Guid? PriceDocumentId = null);
+internal sealed record OrderLineDraft(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent, Guid? PriceDocumentId = null, Guid? CharacteristicId = null);

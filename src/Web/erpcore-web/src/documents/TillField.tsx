@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
-import { message } from '../i18n/locale'
+import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import type { PaymentMethod } from '../sales/payments'
 import { useFailureText } from './useFailureText'
 import { useAuth } from '../auth/AuthProvider'
-import { ownWarehouses } from '../auth/session'
+import { onlyWarehouse, ownWarehouses } from '../auth/session'
 
 /** A till is a warehouse that is in use; the list also answers the ones that are not. */
 const active = (list: readonly WarehouseName[]) => list.filter((warehouse) => warehouse.isActive !== false)
@@ -17,7 +17,7 @@ const TILL_REFUSALS = ['payments.till_required', 'payments.till_invalid']
 
 /**
  * The till that takes or gives cash and card money. It is asked only when the server cannot tell the till by itself or the user has a choice,
- * starts at the invoice's shop, and for a bank payment it is neither shown nor sent. Without a till in the request the server applies its own default.
+ * starts at the invoice's shop, or without one at the only shop of a member limited to one, and for a bank payment it is neither shown nor sent. Without a till in the request the server applies its own default.
  */
 export function useTill(invoiceWarehouseId: string | null | undefined, method: PaymentMethod) {
   const [tills, setTills] = useState<readonly WarehouseName[]>([])
@@ -49,7 +49,7 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
 
   const own = ownWarehouses(user, tills)
   const shown = asks(tills)
-  const wanted = chosen ?? invoiceWarehouseId ?? ''
+  const wanted = chosen ?? invoiceWarehouseId ?? onlyWarehouse(user)
   const value = own.some((till) => till.id === wanted) ? wanted : ''
 
   /** Whether the field now says why the request was refused; if not, the window has to. */
@@ -80,7 +80,8 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
   }
 }
 
-export function TillField({ till }: { till: ReturnType<typeof useTill> }) {
+/** `label`: what a screen calls the place whose till it is, when that is not "till". */
+export function TillField({ till, label = 'payment.till' }: { till: ReturnType<typeof useTill>; label?: MessageKey }) {
   const intl = useIntl()
   const id = useId()
   const select = useRef<HTMLSelectElement>(null)
@@ -93,7 +94,7 @@ export function TillField({ till }: { till: ReturnType<typeof useTill> }) {
   if (!till.shown) return null
   return (
     <div className="field">
-      <label htmlFor={id}>{intl.formatMessage(message('payment.till'))}</label>
+      <label htmlFor={id}>{intl.formatMessage(message(label))}</label>
       <select
         ref={select}
         id={id}

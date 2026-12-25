@@ -253,6 +253,16 @@ internal static class LedgerEndpoints
             .RequirePermission(LedgerPermissions.Read)
             .WithSummary("Lists the postings the ledger refused, with the account to fix");
 
+        group.MapGet("/unposted", async (ILedgerService ledger, CancellationToken cancellationToken) =>
+            {
+                var result = await ledger.ListUnpostedAsync(cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : LedgerProblems.Failure(result.Error!);
+            })
+            .RequirePermission(LedgerPermissions.Read)
+            .WithSummary("Lists the posted documents that have no journal entry")
+            .WithDescription("Recorded more than 15 minutes ago and neither booked nor refused; a refused one is listed under "
+                + "posting-failures. `total` counts them all, `documents` has the oldest 200.");
+
         group.MapPost("/posting-failures/{id:guid}/retry", async (
                 Guid id,
                 ILedgerService ledger,

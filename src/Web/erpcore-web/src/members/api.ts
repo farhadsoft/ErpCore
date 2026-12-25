@@ -66,4 +66,25 @@ export const setMemberRoles = (membershipId: string, roles: string[]) =>
     body: JSON.stringify({ roles }),
   })
 
+/** The answer of the host for one member; a null `priceListId` is the company's default list, the percent a decimal string. */
+export type SellingLimit =
+  | { limited: true; priceListId: string | null; maxDiscountPercent: string }
+  | { limited: false; priceListId: null; maxDiscountPercent: null }
+
+export type LimitInput = { priceListId: string | null; maxDiscountPercent: string }
+
+const sellingLimit = (membershipId: string) => `/api/identity/members/${membershipId}/selling-limit`
+
+export const getSellingLimit = (membershipId: string, signal: AbortSignal) =>
+  getJson<SellingLimit>(sellingLimit(membershipId), signal)
+
+export const setSellingLimit = (membershipId: string, limit: LimitInput) =>
+  send(sellingLimit(membershipId), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(limit),
+  })
+
+export const liftSellingLimit = (membershipId: string) => send(sellingLimit(membershipId), { method: 'DELETE' })
+
 export const disableMember = (membershipId: string) => post(`/api/identity/members/${membershipId}/disable`, {})

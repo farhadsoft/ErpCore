@@ -94,6 +94,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const { pathname } = new URL(String(input), window.location.origin)
+      if (pathname === '/api/inventory/counts/unposted-documents') return json(200, { total: 0, documents: [] })
       if (pathname === '/api/identity/company') return json(200, { baseCurrency: 'AZN' })
       if (pathname === '/api/inventory/counts/c-1' || pathname === '/api/inventory/counts/c-1/lines') return json(200, stored)
       if (pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
@@ -121,9 +122,11 @@ const units = () => [...document.querySelectorAll('.document-lines .quantity-uni
 /** What a screen reader says about the quantity box beside its name. */
 const described = (label: string) =>
   document.getElementById(screen.getByLabelText(label).getAttribute('aria-describedby') ?? '')?.textContent
-const post = () => {
+const post = async () => {
   fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${az['journal.confirm.yes']}`) }))
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: new RegExp(`^${az['journal.confirm.yes']}`) })
+  await vi.waitFor(() => expect(confirm.disabled).toBe(false))
+  fireEvent.click(confirm)
 }
 
 describe('a stock document being entered (GH #967)', () => {
@@ -157,7 +160,7 @@ describe('a stock document being entered (GH #967)', () => {
     type(at(az['form.line.product']), 'p-tea')
     type(at(az['posting.quantity']), '5')
     type(at(az['posting.unitCost']), '0')
-    post()
+    await post()
 
     const warning = await screen.findByText((text) => text.includes('Çay, CAY'))
     expect(warning.textContent).toBe(az['stockDoc.zeroCost.receipt'].replace('{line}', '1').replace('{product}', 'Çay, CAY'))
@@ -181,7 +184,7 @@ describe('a stock document being entered (GH #967)', () => {
     fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
     type(at(az['form.line.product'], 2), 'p-flour')
     type(at(az['posting.quantity'], 2), '130')
-    post()
+    await post()
 
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain(
@@ -216,7 +219,7 @@ describe('a stock count being entered (GH #967)', () => {
     show(<CountForm id="c-1" onClose={() => {}} />)
     await waitFor(() => expect(codes()).toEqual(['UN']))
 
-    post()
+    await post()
 
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain(

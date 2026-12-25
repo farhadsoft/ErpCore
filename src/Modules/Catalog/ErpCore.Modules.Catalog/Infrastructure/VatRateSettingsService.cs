@@ -123,7 +123,9 @@ internal sealed class VatRateSettingsService(
 
             if (current is null)
             {
-                db.VatRateSettings.Add(VatRateSetting.Create(tenantId, rate.Code, isEnabled, isDefault, now));
+                current = VatRateSetting.Create(tenantId, rate.Code, isEnabled, isDefault, now);
+                db.VatRateSettings.Add(current);
+                settings.Add(current);
             }
             else if (current.IsEnabled != isEnabled || current.IsDefault != isDefault || (isDefault && !wasDefault))
             {
@@ -142,8 +144,9 @@ internal sealed class VatRateSettingsService(
                 $"VAT rate {rate.Code} was changed by another request at the same time; reload and try again."));
         }
 
-        return Result.Success(new VatRateDto(
-            rate.Code, rate.Percent, rate.Category, rate.Label, rate.ValidFrom, rate.ValidTo, isEnabled, isDefault));
+        // Answered as the list reads it, not as it was sent: a non-payer's "not subject" stays the default (#1191).
+        return Result.Success(VatRateSettings.Merge(rates, settings, on, lastNonPayerDay, profile.TimeZone)
+            .Single(candidate => candidate.Code == rate.Code));
     }
 
     /// <summary>
