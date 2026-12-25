@@ -79,6 +79,8 @@ Open **Sales > Customer orders**.
 2. Press **Create based on** and choose **Sales invoice**. The order's warehouse is already chosen; pick one if the order names none. Choose the date, then press **Create**.
 3. A draft invoice opens. The order shows **Invoiced** and can no longer be changed.
 
+**Line limits.** Each line needs a quantity above 0, a price of 0 or more and a discount from 0 to 100. Otherwise the order is not saved, whether it is new or a change to a saved one, and what you typed stays on screen.
+
 No invoice is made from an order that is not saved or is marked for deletion.
 
 **Reserved goods.** An open order reserves its goods, and so does the draft invoice made from it, until the invoice is posted or the document is marked for deletion. Services are not reserved. The [stock report](reports.md) shows what is reserved and what is free. An order without a warehouse is counted on the report's **No warehouse** line. A reservation does not stop another document from being posted: posting checks only the stock that is there.
@@ -165,7 +167,9 @@ On a phone, **Print** does not download the file at once: the PDF opens on a scr
 | "Fill in: …" | A required value is missing; the message names it (with the line number) | Fill it in |
 | "The document was not saved: …" | The server refused the save, for example because someone else changed the draft (`sales.stale_version`) | Read the reason; reopen the draft if it changed |
 | "The document was not posted: …" | For example not enough stock, or a missing VAT exemption basis | Correct the value the reason names |
-| "The document was not posted: The issue date is after today." | The app shows this sentence for two cases: the date is after today in the company's time zone, **or** it is earlier than the latest posted invoice (for a credit note: credit note) of that year | Use today or earlier, but not before that latest date. If that latest date is after today (possible for an invoice posted before the upgrade), wait until that day |
+| "The document was not posted: The issue date is after today." | The date is after today in the company's time zone | Use today or an earlier date |
+| "The document was not posted: The issue date is earlier than the latest posted invoice (date)…" (`sales.issue_date_before_last`) | An invoice with a later date is already posted this year, in any warehouse | Use that date or a later one. If that day has not come yet (possible after an upgrade or a change of time zone), post on that day |
+| "The document was not posted: This credit note is dated earlier than the latest posted credit note (date)…" (`sales.credit_note_date_before_last`) | A credit note with a later date is already posted, and a saved credit note cannot be changed | Create a new credit note dated that day or later and mark this one for deletion |
 | "The document was not posted: A product's unit changed after this draft was saved; open the draft, check the quantity and save it again." (`sales.line_unit_stale`, 400) | The unit of a product on a line was changed after the draft was saved | Open the draft, check the quantity and save it again. |
 | "You do not have access to sales documents." | Your role has no permission | Ask an Admin |
 

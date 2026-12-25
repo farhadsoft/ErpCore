@@ -49,7 +49,9 @@ public sealed class StockMovementAppendOnlyTests(PostgresFixture postgres) : ICl
                  {
                      ("UPDATE inventory.stock_movements SET quantity = 5", "UPDATE"),
                      ("DELETE FROM inventory.stock_movements", "DELETE"),
-                     ("TRUNCATE inventory.stock_movements", "TRUNCATE"),
+                     // A transfer receipt line references a movement, so a plain TRUNCATE is refused before any trigger runs;
+                     // with CASCADE the movements' own trigger is the first to refuse.
+                     ("TRUNCATE inventory.stock_movements CASCADE", "TRUNCATE"),
                  })
         {
             var failure = await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(owner, statement, Ct));

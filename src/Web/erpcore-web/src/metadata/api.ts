@@ -25,6 +25,15 @@ export function shortageOf(body: unknown): StockShortage | undefined {
     : undefined
 }
 
+/** The products an `inventory.count_moved` refusal names, or undefined for any other problem. */
+export function movedOf(body: unknown): string[] | undefined {
+  const facts = body as { code?: unknown; products?: unknown } | null
+  if (facts?.code !== 'inventory.count_moved' || !Array.isArray(facts.products)) return undefined
+  return facts.products.flatMap((product: { productId?: unknown } | null) =>
+    typeof product?.productId === 'string' ? [product.productId] : [],
+  )
+}
+
 /** A bound an `inventory.posting_invalid` refusal names: the rule broken and its maximum, as the wire's decimal text. */
 export interface InputLimit {
   rule: 'source_key_length' | 'line_count' | 'amount_range' | string
@@ -45,6 +54,8 @@ export type PriceFacts =
   // Not a price rule, but read the same way: a receipt dated on or before a count of one of its products (GH #786).
   | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string }
   | { code: 'identity.period_closed'; closedUntil: string }
+  // Not before the latest posted document of its kind and year (decision 117).
+  | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string }
 
 /*
  * The longest text taken for each name: twice what the server stores (64, 200 and 100 characters), because JavaScript counts some
@@ -60,6 +71,8 @@ const PRICE_FACTS = {
   'sales.price_date_not_allowed': { from: day, to: day },
   'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
   'identity.period_closed': { closedUntil: day },
+  'sales.issue_date_before_last': { lastDate: day },
+  'sales.credit_note_date_before_last': { lastDate: day },
 }
 
 /** The price facts a problem body carries, or undefined when its code has none or any of them is missing or not well formed. */
@@ -83,6 +96,8 @@ export class ProblemError extends Error {
   /** The 32 hex digits of the answer's trace, when the host sent a valid one (what support looks a failure up by). */
   readonly traceId: string | undefined
   readonly price: PriceFacts | undefined
+  /** The products whose stock moved since a count of them was typed. */
+  readonly moved: string[] | undefined
 
   constructor(
     status: number,
@@ -94,6 +109,7 @@ export class ProblemError extends Error {
     limit?: InputLimit,
     traceId?: string,
     price?: PriceFacts,
+    moved?: string[],
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -105,6 +121,7 @@ export class ProblemError extends Error {
     this.limit = limit
     this.traceId = traceId
     this.price = price
+    this.moved = moved
   }
 }
 
@@ -135,7 +152,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body))
 }
 
 export async function readJson<T>(response: Response): Promise<T> {

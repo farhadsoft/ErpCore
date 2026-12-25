@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
@@ -73,6 +74,14 @@ internal sealed class SalesService(
         "sales.vat_status_changed",
         "VAT status changed, open and save the document.");
 
+    /// <summary>The code and prefix of the customer order series: <c>SF/2026/0001</c>.</summary>
+    private const string OrderSeries = "SF";
+
+    private static readonly Error OrderYearInvalid = new(
+        "numbering.year_invalid",
+        "An order date is between the years 2000 and 9999.",
+        new Dictionary<string, IReadOnlyList<string>> { ["/orderDate"] = ["An order date is between the years 2000 and 9999."] });
+
     private static readonly Error CommentTooLong = new(
         "sales.comment_invalid",
         "The comment is at most 1000 characters.",
@@ -133,7 +142,8 @@ internal sealed class SalesService(
         {
             var known = await query.Select(order => order.CustomerId).Distinct().ToListAsync(cancellationToken);
             var matching = await CustomersNamedAsync(known, text, cancellationToken);
-            query = query.Where(order => matching.Contains(order.CustomerId));
+            var pattern = LikePattern.ContainsFolded(text);
+            query = query.Where(order => matching.Contains(order.CustomerId) || EF.Functions.ILike(order.Number, pattern, "\\"));
         }
 
         // Newest first: the ids are version-7 GUIDs, so the id order is the creation order, and the cursor is the last id of a page.
@@ -146,11 +156,13 @@ internal sealed class SalesService(
         var lines = await LinesOfAsync([.. orders.Select(order => order.Id)], cancellationToken);
         var names = await parties.GetNamesAsync([.. orders.Select(order => order.CustomerId).Distinct()], cancellationToken);
         var listNames = await PriceListNamesAsync(orders.Select(order => order.PriceListId), cancellationToken);
+        var invoiceNumbers = await InvoiceNumbersAsync(orders.Select(order => order.InvoiceId), cancellationToken);
         return Result.Success<IReadOnlyList<OrderView>>([.. orders.Select(order =>
             OrderViewOf(order, lines) with
             {
                 CustomerName = names.GetValueOrDefault(order.CustomerId),
                 PriceListName = NameOf(listNames, order.PriceListId),
+                InvoiceNumber = order.InvoiceId is { } made ? invoiceNumbers.GetValueOrDefault(made.Value) : null,
             })]);
     }
 
@@ -209,10 +221,9 @@ internal sealed class SalesService(
             return Result.Failure<OrderView>(invalid);
         }
 
-        if (LineError(input.Lines?.Select(line => new LineInput(line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m, "0"))).Count > 0)
+        if (OrderLinesError(input.Lines) is { } unreadable)
         {
-            // Quantity, price and discount rules are the calculator's; a zero rate keeps it from asking for a VAT policy.
-            return Result.Failure<OrderView>(new Error("sales.lines_invalid", "An order line needs a quantity, a price and a discount between 0 and 100."));
+            return Result.Failure<OrderView>(unreadable);
         }
 
         if (await OrderProductsAsync(input.Lines!, cancellationToken) is { } unusable)
@@ -255,8 +266,21 @@ internal sealed class SalesService(
         var rows = DraftRows(order.Value, input.Lines!, await MarksAsync(input.PriceListId, input.OrderDate, created, [], cancellationToken));
         await db.OrderLines.AddRangeAsync(rows, cancellationToken);
         var view = await NamedAsync(OrderViewOf(order.Value, rows), cancellationToken);
+
+        // The number is taken last and on the transaction that saves the order: a refused or failed save gives it back, and the
+        // series row, which every new order of the company and year waits for, is held only for the save itself.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var number = await NextOrderNumberAsync(input.OrderDate.Year, transaction.GetDbTransaction(), cancellationToken);
+        if (number.IsFailure)
+        {
+            return Result.Failure<OrderView>(number.Error!);
+        }
+
+        order.Value.AssignNumber(number.Value);
+        view = view with { Number = number.Value };
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return Result.Success(view);
     }
 
@@ -287,6 +311,11 @@ internal sealed class SalesService(
         if (input.Version is not { } version || version != order.Version)
         {
             return Result.Failure<OrderView>(Stale);
+        }
+
+        if (OrderLinesError(input.Lines) is { } unreadable)
+        {
+            return Result.Failure<OrderView>(unreadable);
         }
 
         if (await OrderProductsAsync(input.Lines ?? [], cancellationToken) is { } unusable)
@@ -359,6 +388,7 @@ internal sealed class SalesService(
 
     public async Task<Result> DeleteOrderAsync(Guid id, CancellationToken cancellationToken)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var order = await db.Orders.FirstOrDefaultAsync(entity => entity.Id == new SalesOrderId(id), cancellationToken);
         if (order is null || !await dataScope.SeesAsync(order.WarehouseId, cancellationToken))
         {
@@ -370,11 +400,18 @@ internal sealed class SalesService(
             return Result.Failure(new Error("sales.order_invoiced", "An invoiced order is not deleted."));
         }
 
+        // An order numbered by the upgrade may be deleted before its year has a counter. The counter is made first, past this order's
+        // number, so the number is never given again. The one expected failure is left unread: a year the series does not take (an
+        // old order from before 2000) gets no counter, and no new order can take a number of that year either.
+        var year = OrderNumberYear(order.Number);
+        await EnsureOrderSeriesAsync(year, transaction.GetDbTransaction(), cancellationToken);
+
         db.OrderLines.RemoveRange(await db.OrderLines.Where(line => line.OrderId == order.Id).ToListAsync(cancellationToken));
         db.Orders.Remove(order);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -411,6 +448,12 @@ internal sealed class SalesService(
         if (order.DeletionMarked)
         {
             return Result.Failure<InvoiceView>(Marked);
+        }
+
+        // Compared under the row lock: an order changed elsewhere since the caller read it is not invoiced unseen (decision 122).
+        if (input.Version is { } seen && seen != order.Version)
+        {
+            return Result.Failure<InvoiceView>(Stale);
         }
 
         var orderLines = await db.OrderLines.AsNoTracking()
@@ -593,11 +636,13 @@ internal sealed class SalesService(
         var lines = await InvoiceLinesOfAsync([.. invoices.Select(invoice => invoice.Id)], cancellationToken);
         var names = await parties.GetNamesAsync([.. invoices.Select(invoice => invoice.CustomerId).Distinct()], cancellationToken);
         var listNames = await PriceListNamesAsync(invoices.Select(invoice => invoice.PriceListId), cancellationToken);
+        var orderNumbers = await OrderNumbersAsync(invoices.Select(invoice => invoice.OrderId), cancellationToken);
         return Result.Success<IReadOnlyList<InvoiceView>>([.. invoices.Select(invoice =>
             View(invoice, LinesOf(lines, invoice.Id)) with
             {
                 CustomerName = names.GetValueOrDefault(invoice.CustomerId),
                 PriceListName = NameOf(listNames, invoice.PriceListId),
+                OrderNumber = invoice.OrderId is { } made ? orderNumbers.GetValueOrDefault(made.Value) : null,
             })]);
     }
 
@@ -613,7 +658,7 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        var view = await WithPriceListAsync(View(invoice, lines), cancellationToken);
+        var view = await WithReferencesAsync(View(invoice, lines), cancellationToken);
         if (invoice.Kind != InvoiceKind.Invoice || invoice.Status != InvoiceStatus.Posted)
         {
             return Result.Success(view);
@@ -773,7 +818,7 @@ internal sealed class SalesService(
             cancellationToken);
         var rows = lines.Select((line, index) => InvoiceLine.Create(tenantId, invoice.Value.Id, index + 1, line with { PriceDocumentId = marks[index] })).ToList();
         await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
-        var view = await WithPriceListAsync(View(invoice.Value, rows), cancellationToken);
+        var view = await WithReferencesAsync(View(invoice.Value, rows), cancellationToken);
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
         if (owned is not null)
@@ -923,7 +968,7 @@ internal sealed class SalesService(
             await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Result.Success(await WithPriceListAsync(View(invoice, rows), cancellationToken));
+            return Result.Success(await WithReferencesAsync(View(invoice, rows), cancellationToken));
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -1139,14 +1184,14 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        return Result.Success(await WithPriceListAsync(View(invoice, lines), cancellationToken));
+        return Result.Success(await WithReferencesAsync(View(invoice, lines), cancellationToken));
     }
 
-    public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, CancellationToken cancellationToken)
+    public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, int? version, CancellationToken cancellationToken)
     {
         try
         {
-            return await PostCommandAsync(invoiceId, employeeId, cancellationToken);
+            return await PostCommandAsync(invoiceId, employeeId, version, cancellationToken);
         }
         catch (InvalidOperationException exception) when (Contended(exception))
         {
@@ -1164,7 +1209,11 @@ internal sealed class SalesService(
         }
     }
 
-    private async Task<Result<InvoiceView>> PostCommandAsync(Guid invoiceId, Guid? employeeId, CancellationToken cancellationToken)
+    private async Task<Result<InvoiceView>> PostCommandAsync(
+        Guid invoiceId,
+        Guid? employeeId,
+        int? version,
+        CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -1218,6 +1267,12 @@ internal sealed class SalesService(
         if (invoice.DeletionMarked)
         {
             return Refuse(invoice, Marked);
+        }
+
+        // Compared under the row lock: a draft changed elsewhere since the caller read it is not posted unseen (decision 122).
+        if (version is { } seen && seen != invoice.Version)
+        {
+            return Refuse(invoice, Stale);
         }
 
         // One credit note at a time per corrected invoice: the remaining quantities read below are only true under this lock, so two
@@ -1461,9 +1516,17 @@ internal sealed class SalesService(
             .MaxAsync(other => (DateOnly?)other.IssueDate, cancellationToken);
         if (latest is { } last && invoice.IssueDate < last)
         {
+            // A code of its own, with the date to use (decision 117). A credit-note draft cannot be changed, so its advice differs.
+            // The latest date may be after today (the company's time zone moved), so neither message says it can be used now.
+            var (code, message) = invoice.Kind == InvoiceKind.CreditNote
+                ? ("sales.credit_note_date_before_last",
+                    $"The credit note's date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted credit note ({last:yyyy-MM-dd}): create a new credit note dated that day or later and mark this one for deletion.")
+                : ("sales.issue_date_before_last",
+                    $"The issue date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted invoice ({last:yyyy-MM-dd}): use that date or a later one.");
             return Refuse(invoice, new Error(
-                "sales.issue_date_out_of_order",
-                $"The issue date {invoice.IssueDate:yyyy-MM-dd} is before the last posted {series} date {last:yyyy-MM-dd}."));
+                code,
+                message,
+                Extensions: new Dictionary<string, object?> { ["lastDate"] = last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }));
         }
 
         // A price change moves no stock: only an invoice and a return touch the warehouse.
@@ -1595,7 +1658,7 @@ internal sealed class SalesService(
 
         // Every refusal is behind this point: a keyed request's answer joins the transaction, so the posting, its number and the key
         // that remembers them commit together.
-        var view = await WithPriceListAsync(View(invoice, lines), cancellationToken);
+        var view = await WithReferencesAsync(View(invoice, lines), cancellationToken);
         await idempotency.RecordAsync(db, view);
 
         // The flush saves the invoice, its lines, the movements the stock service tracked, the key, the envelope and commits this
@@ -1886,6 +1949,12 @@ internal sealed class SalesService(
             : new Error("sales.customer_invalid", "The customer is not an active customer of this company.");
     }
 
+    /// <summary>The refusal of an order whose lines are out of range; creating and changing an order ask the same.</summary>
+    private static Error? OrderLinesError(IReadOnlyList<OrderLineInput>? lines) =>
+        LineError(lines?.Select(line => new LineInput(line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m, "0"))).Count > 0
+            ? new Error("sales.lines_invalid", "An order line needs a quantity, a price and a discount between 0 and 100.")
+            : null;
+
     /// <summary>The line rules a draft order shares with an invoice, without involving VAT: an order carries no taxes.</summary>
     private static IReadOnlyList<string> LineError(IEnumerable<LineInput>? lines) =>
         lines is null
@@ -2006,17 +2075,104 @@ internal sealed class SalesService(
             lines.Add(line with { ProductName = product?.Name, UnitCode = product?.UnitCode });
         }
 
+        var invoiceNumbers = await InvoiceNumbersAsync([view.InvoiceId is { } made ? new InvoiceId(made) : null], cancellationToken);
         return view with
         {
             CustomerName = names.GetValueOrDefault(view.CustomerId),
             Lines = lines,
             PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken),
+            InvoiceNumber = view.InvoiceId is { } invoiced ? invoiceNumbers.GetValueOrDefault(invoiced) : null,
         };
     }
 
-    /// <summary>The invoice with the name of its price list, which the catalog owns.</summary>
-    private async Task<InvoiceView> WithPriceListAsync(InvoiceView view, CancellationToken cancellationToken) =>
-        view with { PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken) };
+    /// <summary>
+    /// The invoice with what its own rows do not hold: the name of its price list, which the catalog owns, and the number of the
+    /// order it was made from.
+    /// </summary>
+    private async Task<InvoiceView> WithReferencesAsync(InvoiceView view, CancellationToken cancellationToken)
+    {
+        var orderNumbers = await OrderNumbersAsync([view.OrderId is { } made ? new SalesOrderId(made) : null], cancellationToken);
+        return view with
+        {
+            PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken),
+            OrderNumber = view.OrderId is { } order ? orderNumbers.GetValueOrDefault(order) : null,
+        };
+    }
+
+    /// <summary>The orders' numbers by id; an order of a shop outside the member's scope is left out.</summary>
+    private async Task<Dictionary<Guid, string>> OrderNumbersAsync(IEnumerable<SalesOrderId?> orderIds, CancellationToken cancellationToken)
+    {
+        var ids = orderIds.OfType<SalesOrderId>().Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var query = db.Orders.AsNoTracking().Where(order => ids.Contains(order.Id));
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var shops = scope.WarehouseIds.ToArray();
+            query = query.Where(order => order.WarehouseId != null && shops.Contains(order.WarehouseId.Value));
+        }
+
+        var rows = await query.Select(order => new { order.Id, order.Number }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.Id.Value, row => row.Number);
+    }
+
+    /// <summary>
+    /// The numbers of the invoices by id: only posted ones have a number, and one of a shop outside the member's scope is left out.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> InvoiceNumbersAsync(IEnumerable<InvoiceId?> invoiceIds, CancellationToken cancellationToken)
+    {
+        var ids = invoiceIds.OfType<InvoiceId>().Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var query = db.Invoices.AsNoTracking().Where(invoice => ids.Contains(invoice.Id) && invoice.Number != null);
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var shops = scope.WarehouseIds.ToArray();
+            query = query.Where(invoice => shops.Contains(invoice.WarehouseId));
+        }
+
+        var rows = await query.Select(invoice => new { invoice.Id, invoice.Number }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.Id.Value, row => row.Number!);
+    }
+
+    /// <summary>The next number of the company's order series for the order date's year, on the transaction that saves the order.</summary>
+    private async Task<Result<string>> NextOrderNumberAsync(int year, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var number = await numbers.NextAsync(OrderSeries, year, transaction, cancellationToken);
+        if (number.Error?.Code == "numbering.series_not_found")
+        {
+            var created = await EnsureOrderSeriesAsync(year, transaction, cancellationToken);
+            number = created.IsFailure
+                ? Result.Failure<string>(created.Error!)
+                : await numbers.NextAsync(OrderSeries, year, transaction, cancellationToken);
+        }
+
+        // The year is the order date's, so the refusal names that field.
+        return number.Error?.Code == "numbering.year_invalid" ? Result.Failure<string>(OrderYearInvalid) : number;
+    }
+
+    /// <summary>
+    /// Creates the year's counter when it is missing, past the numbers this company's orders of that year already hold: the upgrade
+    /// numbered the orders that existed, and Sales may not write another module's table.
+    /// </summary>
+    private async Task<Result> EnsureOrderSeriesAsync(int year, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        // The year and the count are read from the number itself: an order keeps its number when its date moves to another year.
+        var given = await db.Database
+            .SqlQuery<long>($"SELECT COALESCE(MAX(split_part(number, '/', 3)::bigint), 0) AS \"Value\" FROM sales.orders WHERE split_part(number, '/', 2) = {year.ToString("D4", CultureInfo.InvariantCulture)}")
+            .SingleAsync(cancellationToken);
+        return await numbers.EnsureAfterAsync(OrderSeries, OrderSeries, year, given, transaction, cancellationToken);
+    }
+
+    private static int OrderNumberYear(string number) => int.Parse(number.Split('/')[1], CultureInfo.InvariantCulture);
 
     private async Task<string?> PriceListNameAsync(Guid? id, CancellationToken cancellationToken) =>
         id is { } list ? (await priceLists.FindAsync(list, cancellationToken))?.Name : null;
@@ -2044,7 +2200,8 @@ internal sealed class SalesService(
             WarehouseId: order.WarehouseId,
             Comment: order.Comment,
             CreatedBy: order.CreatedBy,
-            PriceListId: order.PriceListId);
+            PriceListId: order.PriceListId,
+            Number: order.Number);
 
     private static OrderView OrderViewOf(SalesOrder order, IReadOnlyList<SalesOrderLine> lines) =>
         new(
@@ -2060,7 +2217,8 @@ internal sealed class SalesService(
             WarehouseId: order.WarehouseId,
             Comment: order.Comment,
             CreatedBy: order.CreatedBy,
-            PriceListId: order.PriceListId);
+            PriceListId: order.PriceListId,
+            Number: order.Number);
 
     private static InvoiceView View(Invoice invoice, IReadOnlyList<InvoiceLine> lines) =>
         new(

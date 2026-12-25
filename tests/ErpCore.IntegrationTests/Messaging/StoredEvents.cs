@@ -1,0 +1,80 @@
+using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
+
+namespace ErpCore.IntegrationTests.Messaging;
+
+/// <summary>
+/// Every event as a release stored it, with what it means. A release that changes the shape of an event adds its own sample and
+/// leaves the older ones: a company can upgrade with messages of any of them still waiting.
+/// The 0.1.6 samples were not captured from a running 0.1.6: they are its events (unchanged since that release) as Wolverine's
+/// serializer writes them without settings of ours, which is how 0.1.6 stored them.
+/// </summary>
+internal static class StoredEvents
+{
+    private static readonly Currency Azn = new("AZN");
+    private static readonly TenantId Company = new(new Guid("0199f000-0000-7000-8000-000000000001"));
+    private static readonly DateOnly Day = new(2026, 12, 24);
+    private static readonly DateTimeOffset At = new(2026, 12, 24, 21, 30, 0, TimeSpan.FromHours(4));
+
+    public static IReadOnlyList<(string Release, object Event, string Json)> All { get; } =
+    [
+        (
+            "0.1.6",
+            new StockMoved(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), "sale", new Guid("0199f000-0000-7000-8000-000000000004"), new Guid("0199f000-0000-7000-8000-000000000005"), -2.5m, new Money(-25.00m, Azn), At, "sales:invoice:0199f000-0000-7000-8000-000000000006", new Guid("0199f000-0000-7000-8000-000000000009"), Day, new Guid("0199f000-0000-7000-8000-000000000007")),
+            """
+            {"movementId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"documentId":"0199f000-0000-7000-8000-000000000003","kind":"sale","warehouseId":"0199f000-0000-7000-8000-000000000004","productId":"0199f000-0000-7000-8000-000000000005","quantity":-2.5,"totalCost":{"amount":-25.00,"currency":{"code":"AZN"}},"occurredAt":"2026-12-24T21:30:00+04:00","sourceKey":"sales:invoice:0199f000-0000-7000-8000-000000000006","actorUserId":"0199f000-0000-7000-8000-000000000009","documentDate":"2026-12-24","reversesMovementId":"0199f000-0000-7000-8000-000000000007"}
+            """),
+        (
+            "0.1.6",
+            new JournalEntryPosted(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"entryId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new PartyCreated(new Guid("0199f000-0000-7000-8000-000000000002"), Company, IsCustomer: true, IsSupplier: true, new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"partyId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"isCustomer":true,"isSupplier":true,"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new PaymentRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "bank", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"paymentId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"invoiceId":"0199f000-0000-7000-8000-000000000003","paymentDate":"2026-12-24","method":"bank","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new PaymentRefunded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "bank", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"refundId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"invoiceId":"0199f000-0000-7000-8000-000000000003","refundDate":"2026-12-24","method":"bank","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new PaymentReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), new Guid("0199f000-0000-7000-8000-000000000004"), Day, "bank", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalPaymentId":"0199f000-0000-7000-8000-000000000003","invoiceId":"0199f000-0000-7000-8000-000000000004","reversalDate":"2026-12-24","method":"bank","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new RefundReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), new Guid("0199f000-0000-7000-8000-000000000004"), Day, "bank", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalRefundId":"0199f000-0000-7000-8000-000000000003","invoiceId":"0199f000-0000-7000-8000-000000000004","reversalDate":"2026-12-24","method":"bank","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new SalesInvoicePosted(new Guid("0199f000-0000-7000-8000-000000000002"), Company, "FV 1/12/2026", Day, new Guid("0199f000-0000-7000-8000-000000000003"), new Money(100.00m, Azn), new Money(18.00m, Azn), new Money(118.00m, Azn), [new SalesPostingLine("goods", "18", new Money(100.00m, Azn), new Money(18.00m, Azn))], new Money(60.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"invoiceId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"number":"FV 1/12/2026","issueDate":"2026-12-24","customerId":"0199f000-0000-7000-8000-000000000003","net":{"amount":100.00,"currency":{"code":"AZN"}},"vat":{"amount":18.00,"currency":{"code":"AZN"}},"gross":{"amount":118.00,"currency":{"code":"AZN"}},"lines":[{"productKind":"goods","vatRateCode":"18","net":{"amount":100.00,"currency":{"code":"AZN"}},"vat":{"amount":18.00,"currency":{"code":"AZN"}}}],"costOfGoods":{"amount":60.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.6",
+            new SalesCreditNotePosted(new Guid("0199f000-0000-7000-8000-000000000002"), new Guid("0199f000-0000-7000-8000-000000000004"), Company, "KOR 1/12/2026", Day, new Guid("0199f000-0000-7000-8000-000000000003"), new Money(100.00m, Azn), new Money(18.00m, Azn), new Money(118.00m, Azn), [new SalesPostingLine("goods", "18", new Money(100.00m, Azn), new Money(18.00m, Azn))], new Money(60.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"creditNoteId":"0199f000-0000-7000-8000-000000000002","invoiceId":"0199f000-0000-7000-8000-000000000004","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"number":"KOR 1/12/2026","issueDate":"2026-12-24","customerId":"0199f000-0000-7000-8000-000000000003","net":{"amount":100.00,"currency":{"code":"AZN"}},"vat":{"amount":18.00,"currency":{"code":"AZN"}},"gross":{"amount":118.00,"currency":{"code":"AZN"}},"lines":[{"productKind":"goods","vatRateCode":"18","net":{"amount":100.00,"currency":{"code":"AZN"}},"vat":{"amount":18.00,"currency":{"code":"AZN"}}}],"costOfGoods":{"amount":60.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+    ];
+}

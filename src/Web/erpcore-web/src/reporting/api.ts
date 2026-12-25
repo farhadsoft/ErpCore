@@ -364,3 +364,83 @@ export function stockReconciliationLine(reconciliation: Reconciliation, format: 
 export function amount(value: string, format: DisplayFormat, currency?: string): string {
   return currency ? formatMoney(value, currency, format) : formatAmount(value, format)
 }
+
+/** A line of Income by product (ERPCO-601). `cost` and `income` are null as the server leaves them: no price, or a service. */
+export interface IncomeRow {
+  productId: string
+  name: string
+  code: string
+  unit: string | null
+  quantity: string | null
+  sales: string
+  cost: string | null
+  income: string | null
+  noPrice: boolean
+}
+
+/** What the reports by product share: one page of lines, and totals that cover the whole report or search. */
+export interface ProductPage<Row, Totals> {
+  from: string
+  to: string
+  currency: string
+  showVat: boolean
+  rows: Row[]
+  rowCount: number
+  nextCursor: string | null
+  totals: Totals
+  /** Sent with the first page of the whole company's report only. */
+  reconciliation: Reconciliation | null
+}
+
+export interface IncomeTotals {
+  unit: string | null
+  quantity: string | null
+  sales: string
+  cost: string
+  income: string
+  noPriceProducts: number
+  leftOutSales: string
+}
+
+export interface IncomeReport extends ProductPage<IncomeRow, IncomeTotals> {
+  /** Null when the sales are compared with their booked cost. */
+  priceListId: string | null
+  priceListName: string | null
+}
+
+export function getIncomeReport(query: URLSearchParams, signal?: AbortSignal): Promise<IncomeReport> {
+  return read<IncomeReport>(`/api/reporting/income-by-product?${query}`, signal)
+}
+
+export function incomeExportLink(format: 'csv' | 'xlsx', query: URLSearchParams): string {
+  const parameters = new URLSearchParams(query)
+  parameters.set('format', format)
+  return `/api/reporting/income-by-product/export?${parameters}`
+}
+
+/** `net` and `vat` are null when the report has no VAT: the company is no payer and charged none. */
+export interface ProductSalesAmounts {
+  unit: string | null
+  quantity: string | null
+  net: string | null
+  vat: string | null
+  gross: string
+}
+
+export interface ProductSalesRow extends ProductSalesAmounts {
+  productId: string
+  name: string
+  code: string
+}
+
+export type ProductSalesReport = ProductPage<ProductSalesRow, ProductSalesAmounts>
+
+export function getProductSales(query: URLSearchParams, signal?: AbortSignal): Promise<ProductSalesReport> {
+  return read<ProductSalesReport>(`/api/reporting/sales-by-product?${query}`, signal)
+}
+
+export function productSalesExportLink(format: 'csv' | 'xlsx', query: URLSearchParams): string {
+  const parameters = new URLSearchParams(query)
+  parameters.set('format', format)
+  return `/api/reporting/sales-by-product/export?${parameters}`
+}

@@ -2,7 +2,7 @@
 
 A one-week trial script for a small shop owner: goods receipt, sale, payment, return, stock count. Every step was tried on a test installation on 23 December 2026, on `main` (71eedd15f). The pictures show the Azerbaijani screens, signed in as Administrator. All names and figures are made up.
 
-> **Draft.** The Azerbaijani page has not been read by a native speaker. Dates in the pictures show 23.12.2026, the day the pictures were taken.
+> **Draft.** The Azerbaijani page has not been read by a native speaker. The dates in the pictures (23.12.2026 and 24.12.2026) are test data.
 
 **Work in a trial company, not a real one.** This page promises nothing about legality: tax and accounting duties stay with the company, so ask your accountant if in doubt.
 

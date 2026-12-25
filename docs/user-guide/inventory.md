@@ -38,6 +38,7 @@ Role needed: `inventory.write` for stock counts; `inventory.settings.manage` (`A
 2. Read or update negative-stock policy with `GET /api/inventory/settings` and `PUT /api/inventory/settings` (`{ "allowNegativeStock": false }`).
 3. List counts with `GET /api/inventory/counts` (`inventory.read`). Filter by `status` (`draft` or `posted`), `warehouseId`, and `from`/`to` (the day the count was started, by the company's time zone). Newest first, at most 500.
 4. Read one count with `GET /api/inventory/counts/{id}`. After posting, each line shows `expectedQuantity` and `difference` (counted minus expected).
+   The server keeps each line's book quantity from the moment the product is first on the draft. Posting answers `409 inventory.count_moved` when the stock has changed since or no quantity was kept, until the line is sent again with `recounted: true`. `version` (`?version=` on the line replace, `version` in the post body) refuses a change made on a stale read: `409 inventory.count_stale` (`StockPostingService.AdjustAsync`, `InventoryService.SetCountLinesAsync`, `CountMovedTests.cs`).
 5. A line for a service product is refused when the count is posted: `400 inventory.product_not_stocked`, pointer `/lines/{i}/productId`. Create and line replace still accept it. Nothing is posted and the count stays a draft (`StockPostingService.AdjustAsync`, `CountPostingTests.cs`, PR #446).
 
 ### 3. Add or change a warehouse (UI)
@@ -56,7 +57,7 @@ Role needed: `inventory.read` to see, `inventory.write` to save and post. Merged
 1. Open **Warehouse > Stocktaking** (az **Anbar > İnventarizasiya**). The list shows date, warehouse, number of lines and status. **Period** and **Filter** (status, warehouse) narrow it.
 2. Press **Create**. The form is titled "New stock count". Choose an active warehouse. It cannot change after the count is created.
 3. Add lines: **Product** and **Counted quantity** (zero or more, at most 4 decimals). Press **Save** to keep a draft.
-4. Press **Post** or **Post and close** and confirm. Unsaved changes are saved first. Stock is adjusted to the counted quantities. A count with a service product is refused and stays a draft; remove that line (the product picker still offers services, `inventory/CountForm.tsx`, PR #446).
+4. Press **Post** or **Post and close** and confirm. Unsaved changes are saved first. Stock is adjusted to the counted quantities. If the stock of a product changed after it was counted, posting is refused, the line is marked and offers **Counted again** (`CountMovedTests.cs`). A count with a service product is refused and stays a draft; remove that line (the product picker still offers services, `inventory/CountForm.tsx`, PR #446).
 5. Result: the posted count is read-only and shows **Expected** and **Difference** per line. A count cannot be posted from the list.
 
 **Retrying a new count (PR #439, GH #279).** If the answer to the first **Save** is lost, pressing **Save** again does not make a second draft:

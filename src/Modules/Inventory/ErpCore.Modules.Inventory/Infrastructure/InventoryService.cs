@@ -36,6 +36,8 @@ internal sealed class InventoryService(
 
     private static readonly Error CountPosted = new("inventory.count_posted", "The stock count is already posted.");
 
+    private static readonly Error CountStale = new("inventory.count_stale", "The count changed since it was read; reload it and try again.");
+
     public async Task<Result<IReadOnlyList<WarehouseDto>>> ListWarehousesAsync(CancellationToken cancellationToken)
     {
         var warehouses = await db.Warehouses
@@ -112,10 +114,28 @@ internal sealed class InventoryService(
             return Result.Failure<WarehouseDto>(invalid);
         }
 
+        // A warehouse with goods still on the way, to it or from it, stays active. A send holds both warehouse rows until it commits,
+        // so this lock waits for it and the look after the lock sees it; a send that comes later reads the warehouse as inactive.
+        var deactivating = warehouse.IsActive && !input.IsActive;
+        await using var transaction = deactivating ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (deactivating && await OpenTransfersAsync(warehouse.Id, cancellationToken) is { Count: > 0 } open)
+        {
+            var message = $"Goods are still on the way to or from this warehouse ({string.Join(", ", open)}); receive them first.";
+            return Result.Failure<WarehouseDto>(new Error(
+                "inventory.warehouse_has_open_transfers",
+                message,
+                new Dictionary<string, IReadOnlyList<string>> { ["/isActive"] = [message] },
+                new Dictionary<string, object?> { ["documents"] = open }));
+        }
+
         warehouse.Update(input.Code!, input.Name!, input.IsActive, clock.UtcNow);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -135,6 +155,22 @@ internal sealed class InventoryService(
         }
 
         return Result.Success(View(warehouse));
+    }
+
+    /// <summary>The numbers of the open transfers from or to the warehouse, read after its row is locked in the caller's transaction.</summary>
+    private async Task<List<string?>> OpenTransfersAsync(WarehouseId warehouse, CancellationToken cancellationToken)
+    {
+        var id = warehouse.Value;
+        await db.Warehouses
+            .FromSql($"SELECT * FROM inventory.warehouses WHERE id = {id} FOR UPDATE")
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        return await db.Documents
+            .Where(document => document.TransitState == StockTransitStates.Open
+                && (document.WarehouseId == warehouse || document.TargetWarehouseId == warehouse))
+            .OrderBy(document => document.Number)
+            .Select(document => document.Number)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<Result<InventorySettingsDto>> GetSettingsAsync(CancellationToken cancellationToken) =>
@@ -203,7 +239,8 @@ internal sealed class InventoryService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var count = StockCount.Create(tenantId, warehouse, clock.UtcNow);
         db.Counts.Add(count);
-        AddLines(count, input.Lines);
+        var book = await BookAsync(warehouse, [.. (input.Lines ?? []).Select(line => line.ProductId)], cancellationToken);
+        AddLines(count, input.Lines, line => book.GetValueOrDefault(line.ProductId));
         await db.SaveChangesAsync(cancellationToken);
 
         var view = await ViewAsync(count.Id, cancellationToken);
@@ -216,9 +253,13 @@ internal sealed class InventoryService(
     public async Task<Result<StockCountView>> SetCountLinesAsync(
         Guid id,
         IReadOnlyList<CountLineInput> lines,
+        int? version,
         CancellationToken cancellationToken)
     {
-        var count = await db.Counts.FirstOrDefaultAsync(entity => entity.Id == new StockCountId(id), cancellationToken);
+        // The row lock a posting takes too: the draft check, the version check and the write are one step, so a save cannot
+        // replace the lines of a count that is being posted, and of two saves of one version only the first is taken.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var count = await LockCountAsync(id, cancellationToken);
         if (count is null)
         {
             return Result.Failure<StockCountView>(NotFound);
@@ -229,16 +270,30 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(CountPosted);
         }
 
+        if (count.IsStale(version))
+        {
+            return Result.Failure<StockCountView>(CountStale);
+        }
+
         if ((InvalidLines(lines) ?? await UnknownProductAsync(lines, cancellationToken)) is { } invalid)
         {
             return Result.Failure<StockCountView>(invalid);
         }
 
         var existing = await db.CountLines.Where(line => line.StockCountId == count.Id).ToListAsync(cancellationToken);
+        // A product already on the draft keeps the book quantity it was first typed against, whatever number is typed now; a line
+        // that kept none keeps none. Only a new line, or one counted again, reads the balance (decision 121).
+        var kept = existing.DistinctBy(line => line.ProductId).ToDictionary(line => line.ProductId, line => line.ExpectedQuantity);
+        bool ReadsBook(CountLineInput line) => line.Recounted || !kept.ContainsKey(line.ProductId);
+        var book = await BookAsync(count.WarehouseId, [.. lines.Where(ReadsBook).Select(line => line.ProductId)], cancellationToken);
+
         db.CountLines.RemoveRange(existing);
-        AddLines(count, lines);
+        AddLines(count, lines, line => ReadsBook(line) ? book.GetValueOrDefault(line.ProductId) : kept[line.ProductId]);
+        count.Touch();
         await db.SaveChangesAsync(cancellationToken);
-        return Result.Success(await ViewAsync(count.Id, cancellationToken));
+        var view = await ViewAsync(count.Id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success(view);
     }
 
     public async Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken)
@@ -341,7 +396,7 @@ internal sealed class InventoryService(
             : Result.Failure<StockCountView>(NotFound);
     }
 
-    public async Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken)
+    public async Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, int? version, CancellationToken cancellationToken)
     {
         // The employee is settled before the transaction: the own record is saved on Identity's connection.
         var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
@@ -356,9 +411,7 @@ internal sealed class InventoryService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
 
-        var count = await db.Counts
-            .FromSql($"SELECT * FROM inventory.stock_counts WHERE id = {id} FOR UPDATE")
-            .SingleOrDefaultAsync(cancellationToken);
+        var count = await LockCountAsync(id, cancellationToken);
         if (count is null)
         {
             return Result.Failure<StockCountView>(NotFound);
@@ -367,6 +420,11 @@ internal sealed class InventoryService(
         if (!count.IsDraft)
         {
             return Result.Failure<StockCountView>(CountPosted);
+        }
+
+        if (count.IsStale(version))
+        {
+            return Result.Failure<StockCountView>(CountStale);
         }
 
         var profile = await profiles.GetCurrentAsync(cancellationToken);
@@ -592,13 +650,28 @@ internal sealed class InventoryService(
         return null;
     }
 
-    private void AddLines(StockCount count, IReadOnlyList<CountLineInput>? lines)
+    private void AddLines(StockCount count, IReadOnlyList<CountLineInput>? lines, Func<CountLineInput, decimal?> expected)
     {
         foreach (var line in lines ?? [])
         {
-            db.CountLines.Add(StockCountLine.Create(count.TenantId, count.Id, line.ProductId, line.CountedQuantity));
+            db.CountLines.Add(StockCountLine.Create(count.TenantId, count.Id, line.ProductId, line.CountedQuantity, expected(line)));
         }
     }
+
+    private Task<StockCount?> LockCountAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Counts
+            .FromSql($"SELECT * FROM inventory.stock_counts WHERE id = {id} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>The book quantity of products in one warehouse now; a product with no balance row has nothing on hand.</summary>
+    private async Task<Dictionary<Guid, decimal>> BookAsync(
+        WarehouseId warehouse,
+        IReadOnlyCollection<Guid> productIds,
+        CancellationToken cancellationToken) =>
+        await db.Balances
+            .AsNoTracking()
+            .Where(balance => balance.WarehouseId == warehouse && productIds.Contains(balance.ProductId))
+            .ToDictionaryAsync(balance => balance.ProductId, balance => balance.Quantity, cancellationToken);
 
     private static WarehouseDto View(Warehouse warehouse) =>
         new(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive, warehouse.Version);
@@ -610,7 +683,12 @@ internal sealed class InventoryService(
             .AsNoTracking()
             .Where(line => line.StockCountId == id)
             .OrderBy(line => line.ProductId)
-            .Select(line => new CountLineView(line.Id.Value, line.ProductId, line.CountedQuantity, line.ExpectedQuantity))
+            // A draft does not show the book quantity it keeps: whoever counts is not told what the books say.
+            .Select(line => new CountLineView(
+                line.Id.Value,
+                line.ProductId,
+                line.CountedQuantity,
+                count.IsDraft ? null : line.ExpectedQuantity))
             .ToListAsync(cancellationToken);
 
         return new StockCountView(
@@ -622,7 +700,8 @@ internal sealed class InventoryService(
             count.DocumentDate,
             lines,
             count.EmployeeId,
-            count.EmployeeName);
+            count.EmployeeName,
+            count.Version);
     }
 
     private async Task<bool> AllowNegativeStockAsync(CancellationToken cancellationToken)

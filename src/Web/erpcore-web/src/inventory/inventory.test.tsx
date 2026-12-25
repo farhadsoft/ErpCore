@@ -463,6 +463,72 @@ describe('stock count form (ERPCO-249)', () => {
     )
   })
 
+  it('marks what moved after it was counted, and says "counted again" on that one save only (decision 121)', async () => {
+    let version = 3
+    const api = stubApi({
+      [`GET ${COUNTS}`]: () => json(200, [summary]),
+      [`GET ${COUNTS}/c-1`]: () => json(200, { ...draftCount, version }),
+      [`PUT ${COUNTS}/c-1/lines`]: () => json(200, { ...draftCount, version: ++version }),
+      [`POST ${COUNTS}/c-1/post`]: () =>
+        json(409, {
+          title: 'The stock of these products moved after they were counted: SD-1 Süd 1 L.',
+          code: 'inventory.count_moved',
+          products: [{ productId: 'p-1', productCode: 'SD-1', productName: 'Süd 1 L' }],
+        }),
+    })
+    await openStoredCount()
+    const recounted = `${az['count.recounted']} (sətir 1)`
+    expect(screen.queryByRole('button', { name: recounted })).toBeNull()
+
+    fireEvent.click(button(az['journal.action.post']))
+    fireEvent.click(button(az['journal.confirm.yes']))
+
+    expect((await screen.findByRole('alert')).textContent).toContain(az['refusal.inventory.count_moved'])
+    expect(bodyRows()[0].dataset.refused).toBe('quantity')
+    expect(screen.getByLabelText(quantity).getAttribute('aria-invalid')).toBe('true')
+    // The post carries the version the save before it was answered with.
+    expect(api.sent('POST', `${COUNTS}/c-1/post`)[0].body).toEqual({ version: 4 })
+
+    type(quantity, '6')
+    fireEvent.click(button(recounted))
+    await screen.findByText(az['form.saved'])
+    fireEvent.click(button(az['form.action.save']))
+    await waitFor(() => expect(api.sent('PUT', `${COUNTS}/c-1/lines`)).toHaveLength(3))
+
+    const saves = api.sent('PUT', `${COUNTS}/c-1/lines`)
+    expect(saves.map((save) => save.query.get('version'))).toEqual(['3', '4', '5'])
+    expect(saves.map((save) => save.body)).toEqual([
+      [{ productId: 'p-1', countedQuantity: '7' }],
+      [{ productId: 'p-1', countedQuantity: '6', recounted: true }],
+      // The fake server answers its own stored 7, which the screen then shows.
+      [{ productId: 'p-1', countedQuantity: '7' }],
+    ])
+    expect(screen.queryByRole('button', { name: recounted })).toBeNull()
+    expect(bodyRows()[0].dataset.refused).toBeUndefined()
+  })
+
+  it('keeps the mark when the "counted again" save is refused', async () => {
+    let saves = 0
+    stubApi({
+      [`GET ${COUNTS}`]: () => json(200, [summary]),
+      [`GET ${COUNTS}/c-1`]: () => json(200, { ...draftCount, version: 1 }),
+      [`PUT ${COUNTS}/c-1/lines`]: () =>
+        ++saves === 1
+          ? json(200, { ...draftCount, version: 2 })
+          : json(409, { title: 'The count changed since it was read.', code: 'inventory.count_stale' }),
+      [`POST ${COUNTS}/c-1/post`]: () =>
+        json(409, { title: 'Moved.', code: 'inventory.count_moved', products: [{ productId: 'p-1' }] }),
+    })
+    await openStoredCount()
+    fireEvent.click(button(az['journal.action.post']))
+    fireEvent.click(button(az['journal.confirm.yes']))
+
+    fireEvent.click(await screen.findByRole('button', { name: `${az['count.recounted']} (sətir 1)` }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(az['refusal.inventory.count_stale']))
+    expect(bodyRows()[0].dataset.refused).toBe('quantity')
+  })
+
   it('asks before leaving unsaved work', async () => {
     stubApi({ [`GET ${COUNTS}`]: () => json(200, []) })
     await openNewCount()

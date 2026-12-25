@@ -22,6 +22,19 @@ internal static class StockDocumentKinds
         [StockMovementKinds.Receipt, StockMovementKinds.Issue, StockMovementKinds.Transfer, StockMovementKinds.Opening, Legacy];
 }
 
+/// <summary>
+/// Where the goods of a transfer sent with "receiving must be confirmed" are. A transfer posted in one step, and every other
+/// document, has none: it reads as received.
+/// </summary>
+internal static class StockTransitStates
+{
+    /// <summary>Some of what was sent is in no warehouse yet.</summary>
+    public const string Open = "open";
+
+    /// <summary>Everything that was sent has been closed.</summary>
+    public const string Closed = "closed";
+}
+
 /// <summary>The number series of the stock documents; a series is also its own prefix (<c>MD/2026/0001</c>).</summary>
 internal static class StockDocumentSeries
 {
@@ -140,6 +153,15 @@ internal sealed class StockDocument : ITenantOwned
     [PersonalData]
     public string? EmployeeName { get; private set; }
 
+    /// <summary>
+    /// <see cref="StockTransitStates"/> of a transfer sent in two steps, else empty. It is the one thing that changes on a posted
+    /// document besides a cancellation, from open to closed, and only under the row lock of an action on it.
+    /// </summary>
+    public string? TransitState { get; private set; }
+
+    /// <summary>Every sent quantity is closed. The caller holds the row lock and has seen the state open.</summary>
+    public void CloseTransit() => TransitState = StockTransitStates.Closed;
+
     /// <summary>A document created and posted in one step.</summary>
     public static StockDocument CreatePosted(
         StockDocumentId id,
@@ -156,7 +178,8 @@ internal sealed class StockDocument : ITenantOwned
         Guid? supplierId,
         string? supplierName,
         string? supplierDocumentNumber,
-        string? comment) =>
+        string? comment,
+        bool onTheWay = false) =>
         new()
         {
             Id = id,
@@ -173,6 +196,7 @@ internal sealed class StockDocument : ITenantOwned
             PostedAt = postedAt,
             EmployeeId = employeeId,
             EmployeeName = employeeName,
+            TransitState = onTheWay ? StockTransitStates.Open : null,
             SupplierId = supplierId,
             SupplierName = supplierName,
             SupplierDocumentNumber = supplierDocumentNumber,

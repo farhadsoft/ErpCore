@@ -146,7 +146,8 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
             row.line.UnitCode,
             row.WarehouseId == Guid.Empty ? null : row.WarehouseId,
             row.SaleDate,
-            row.OriginalSaleDate))];
+            row.OriginalSaleDate,
+            row.line.ProductKind))];
     }
 
     public async Task<IReadOnlySet<Guid>> InWarehousesAsync(

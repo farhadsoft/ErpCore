@@ -222,17 +222,25 @@ internal static class LedgerEndpoints
                 ILedgerService ledger,
                 CancellationToken cancellationToken) =>
             {
-                if (body.Date is null)
+                var date = ParseDate(body.Date, "/date");
+                if (date.IsFailure)
+                {
+                    return LedgerProblems.Failure(date.Error!);
+                }
+
+                if (date.Value is not { } day)
                 {
                     return LedgerProblems.Failure(new Error("ledger.request_invalid", "A reversal needs a date."));
                 }
 
-                var result = await ledger.ReverseAsync(id, DateOnly.ParseExact(body.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), cancellationToken);
+                var result = await ledger.ReverseAsync(id, day, cancellationToken);
                 return result.IsSuccess ? Results.Ok(View(result.Value)) : LedgerProblems.Failure(result.Error!);
             })
             .RequirePermission(LedgerPermissions.Manage)
             .WithSummary("Reverses an entry with a storno entry")
-            .WithDescription("A second reversal of the same entry is a conflict: an entry is corrected once.");
+            .WithDescription("The date is not before the entry's own (`ledger.reverse_date_early`, 409), and not after today in the company's "
+                + "time zone, or the entry's date when that is later (`ledger.reverse_date_future`, 400). A second reversal of the same entry "
+                + "is a conflict: an entry is corrected once.");
 
         group.MapGet("/posting-failures", async (
                 bool? unresolved,
@@ -308,7 +316,7 @@ internal static class LedgerProblems
         {
             "ledger.account_unknown" or "ledger.entry_not_found" or "ledger.posting_failure_not_found" => StatusCodes.Status404NotFound,
             "ledger.already_reversed" or "ledger.code_taken" or "ledger.write_contended" or "ledger.reverse_payment_instead"
-                or "ledger.opening_not_reversible" => StatusCodes.Status409Conflict,
+                or "ledger.opening_not_reversible" or "ledger.reverse_date_early" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
 

@@ -1,9 +1,16 @@
 import type { IntlShape } from 'react-intl'
-import { message } from '../i18n/locale'
+import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import { unitOfLine, type Draft } from './draft'
 import { refusedAt, refusedLine, type Refused } from './refusedAt'
+
+/**
+ * The next step for a short stock. A member who may not write stock cannot receive the goods, and must not be sent to another
+ * warehouse for goods that are in this one (GH #1139).
+ */
+export const shortStockAdvice = (mayReceive: boolean): MessageKey =>
+  mayReceive ? 'form.availability.next' : 'form.availability.next.noReceipt'
 
 /**
  * Why a sales document was not posted, as its form and its list both say it (GH #814): the sentence, with the line the refusal
@@ -15,6 +22,7 @@ export function postRefusal(
   reason: (cause: unknown, unit?: string | null) => Said,
   cause: unknown,
   sent: Draft,
+  mayReceive: boolean,
 ): { said: Said; refused: Refused | null } {
   const refused = refusedAt(cause, sent)
   const line = refusedLine(refused)
@@ -25,5 +33,5 @@ export function postRefusal(
     intl.formatMessage(message(line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
   )
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
-  return { said: lacking ? { ...failed, next: intl.formatMessage(message('form.availability.next')) } : failed, refused }
+  return { said: lacking ? { ...failed, next: intl.formatMessage(message(shortStockAdvice(mayReceive))) } : failed, refused }
 }

@@ -474,6 +474,26 @@ internal sealed partial class StockPostingService(
             return Result.Failure<PostedStock>(wrongState);
         }
 
+        // Sent now and received later: the goods leave the source and reach the target only by a receipt. Every transfer is written
+        // here, so no way of posting one can take goods into the target without it.
+        var onTheWay = posting.Kind == StockMovementKinds.Transfer && rules.RequireTransferReceipt;
+        if (onTheWay)
+        {
+            // Without a document there is nothing to receive against.
+            if (numbering is null)
+            {
+                return Result.Failure<PostedStock>(new Error(
+                    "inventory.transfer_needs_document",
+                    "This company receives its transfers, so a transfer is posted as a document."));
+            }
+
+            // Before the balance rows, as every writer of a transfer takes them.
+            if (await LockWarehousesAsync(posting, cancellationToken) is { } inactive)
+            {
+                return Result.Failure<PostedStock>(inactive);
+            }
+        }
+
         var lines = EmptyForNew(posting.Lines, tenantId);
         if (count is not null)
         {
@@ -486,7 +506,7 @@ internal sealed partial class StockPostingService(
             lines = adjusted.Value;
         }
 
-        var pairs = Touched(posting, lines);
+        var pairs = Touched(posting, lines, intoTarget: !onTheWay);
         var balances = await LockAsync(pairs, tenantId, cancellationToken);
         var parts = await PartsAsync(pairs, tenantId, rules, cancellationToken);
 
@@ -537,50 +557,8 @@ internal sealed partial class StockPostingService(
             number = taken.Value;
         }
 
-        var movements = new List<StockMovement>(lines.Count);
-        var events = new List<StockMoved>(lines.Count);
-        var lineNo = 1;
-
-        void Record(
-            WarehouseId warehouse,
-            Guid productId,
-            string kind,
-            decimal quantity,
-            decimal unitCost,
-            decimal totalCost,
-            Guid? state = null)
-        {
-            var movement = StockMovement.Create(
-                tenantId,
-                documentId,
-                lineNo++,
-                kind,
-                warehouse,
-                productId,
-                quantity,
-                unitCost,
-                totalCost,
-                occurredAt,
-                documentDate,
-                posting.SourceKey,
-                tenant.UserId,
-                state is { } added ? new StockStateId(added) : null);
-            db.Movements.Add(movement);
-            movements.Add(movement);
-            events.Add(new StockMoved(
-                movement.Id.Value,
-                tenantId,
-                documentId,
-                kind,
-                warehouse.Value,
-                productId,
-                quantity,
-                new Money(totalCost, currency),
-                occurredAt,
-                posting.SourceKey,
-                tenant.UserId,
-                documentDate));
-        }
+        var batch = new MovementBatch(
+            db, tenantId, documentId, firstLineNo: 1, currency, occurredAt, documentDate, posting.SourceKey, tenant.UserId);
 
         foreach (var line in lines)
         {
@@ -594,7 +572,7 @@ internal sealed partial class StockPostingService(
                     var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
                     parts.Move(source, state: null, line.Quantity);
                     source.Apply(after);
-                    Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, cost);
+                    batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, cost);
                 }
                 else
                 {
@@ -607,7 +585,7 @@ internal sealed partial class StockPostingService(
                     var (after, cost) = StockCosting.Issue(source.State, -line.Quantity);
                     parts.Move(source, state: null, line.Quantity);
                     source.Apply(after);
-                    Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, -cost);
+                    batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, -cost);
                 }
             }
             else if (posting.Kind is StockMovementKinds.Receipt or StockMovementKinds.Opening)
@@ -616,7 +594,7 @@ internal sealed partial class StockPostingService(
                 var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
                 parts.Move(source, state: null, line.Quantity);
                 source.Apply(after);
-                Record(source.WarehouseId, line.ProductId, posting.Kind, line.Quantity, unitCost, cost);
+                batch.Record(source.WarehouseId, line.ProductId, posting.Kind, line.Quantity, unitCost, cost);
             }
             else if (posting.Kind == StockMovementKinds.Issue)
             {
@@ -629,11 +607,10 @@ internal sealed partial class StockPostingService(
                 var (after, cost) = StockCosting.Issue(source.State, line.Quantity);
                 parts.Move(source, line.StateId, -line.Quantity);
                 source.Apply(after);
-                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Issue, -line.Quantity, unitCost, -cost, line.StateId);
+                batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.Issue, -line.Quantity, unitCost, -cost, line.StateId);
             }
             else
             {
-                var target = balances[(posting.TargetWarehouseId!.Value, line.ProductId)];
                 if (IsShort(parts.Available(source, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
                     return Result.Failure<PostedStock>(await ShortAsync(parts, source, line.StateId, line.Quantity, cancellationToken));
@@ -643,20 +620,20 @@ internal sealed partial class StockPostingService(
                 var (afterSource, cost) = StockCosting.Issue(source.State, line.Quantity);
                 parts.Move(source, line.StateId, -line.Quantity);
                 source.Apply(afterSource);
-                Record(source.WarehouseId, line.ProductId, StockMovementKinds.Transfer, -line.Quantity, unitCost, -cost, line.StateId);
+                batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.Transfer, -line.Quantity, unitCost, -cost, line.StateId);
 
-                parts.Move(target, line.StateId, line.Quantity);
-                target.Apply(StockCosting.ReceiveAtCost(target.State, line.Quantity, cost));
-                Record(target.WarehouseId, line.ProductId, StockMovementKinds.Transfer, line.Quantity, StockCosting.Round(cost / line.Quantity, StockCosting.UnitDecimals), cost, line.StateId);
+                if (!onTheWay)
+                {
+                    batch.TransferIn(
+                        parts, balances[(posting.TargetWarehouseId!.Value, line.ProductId)], line.StateId, line.Quantity, cost);
+                }
             }
         }
 
         // Each line fits its column on its own, but a balance it lands on, or a count's difference, may not.
-        if (movements.Any(movement => !StockLimits.InRange(movement.Quantity) || !StockLimits.InRange(movement.UnitCost)
-                || Math.Abs(movement.TotalCost) > StockLimits.Total)
-            || balances.Values.Any(balance => !StockLimits.InRange(balance.Quantity) || !StockLimits.InRange(balance.LastUnitCost)
-                || Math.Abs(balance.TotalCost) > StockLimits.Total)
-            || parts.All.Any(part => !StockLimits.InRange(part.Quantity)))
+        var movements = batch.Movements;
+        var events = batch.Events;
+        if (!FitsColumns(movements, balances.Values, parts))
         {
             return Result.Failure<PostedStock>(StockLimits.BalanceOutOfRange());
         }
@@ -685,7 +662,37 @@ internal sealed partial class StockPostingService(
         }
 
         var result = new StockPostingResult(documentId, [.. movements.Select(movement => View(movement, currency))], events);
-        return Result.Success(new PostedStock(result, number, documentDate, now));
+        return Result.Success(new PostedStock(result, number, documentDate, now, onTheWay));
+    }
+
+    private static bool FitsColumns(IReadOnlyList<StockMovement> movements, IEnumerable<StockBalance> balances, LockedParts parts) =>
+        !movements.Any(movement => !StockLimits.InRange(movement.Quantity) || !StockLimits.InRange(movement.UnitCost)
+                || Math.Abs(movement.TotalCost) > StockLimits.Total)
+            && !balances.Any(balance => !StockLimits.InRange(balance.Quantity) || !StockLimits.InRange(balance.LastUnitCost)
+                || Math.Abs(balance.TotalCost) > StockLimits.Total)
+            && !parts.All.Any(part => !StockLimits.InRange(part.Quantity));
+
+    /// <summary>
+    /// Holds both warehouses of a transfer that goes on the way until this transaction ends, and reads whether they are active under
+    /// that hold: a deactivation takes the row too, so either it sees this transfer or this transfer sees it inactive. In id order,
+    /// for two transfers running opposite ways.
+    /// </summary>
+    private async Task<Error?> LockWarehousesAsync(StockPosting posting, CancellationToken cancellationToken)
+    {
+        Guid[] ids = [posting.WarehouseId, posting.TargetWarehouseId!.Value];
+        var held = await db.Warehouses
+            .FromSql($"SELECT * FROM inventory.warehouses WHERE id = ANY({ids}) ORDER BY id FOR SHARE")
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        foreach (var id in ids)
+        {
+            if (!held.Any(warehouse => warehouse.Id.Value == id && warehouse.IsActive))
+            {
+                return WarehouseNotFound(id);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -772,7 +779,11 @@ internal sealed partial class StockPostingService(
             : await numbers.NextAsync(series, year, transaction, cancellationToken);
     }
 
-    /// <summary>The count's adjustments: expected from the locked balance, and one signed difference per line that does not match.</summary>
+    /// <summary>
+    /// The count's adjustments: one signed difference per line that does not match the book quantity it kept. Under the balance
+    /// locks, a line whose kept quantity is not the balance any more, or that kept none, refuses the whole count and every such
+    /// product is named (decision 121): the program cannot tell whether a later document happened before or after the counting.
+    /// </summary>
     private async Task<Result<IReadOnlyList<StockPostingLine>>> AdjustAsync(StockCount count, CancellationToken cancellationToken)
     {
         if (!await ActiveAsync(count.WarehouseId.Value, cancellationToken))
@@ -789,6 +800,7 @@ internal sealed partial class StockPostingService(
         var balances = await LockAsync(pairs, count.TenantId, cancellationToken);
 
         var adjustments = new List<StockPostingLine>();
+        var moved = new HashSet<Guid>();
         foreach (var (line, index) in lines.Select((line, index) => (line, index)))
         {
             if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
@@ -804,12 +816,28 @@ internal sealed partial class StockPostingService(
             }
 
             var expected = balances[(count.WarehouseId.Value, line.ProductId)].State.Quantity;
-            line.SetExpected(expected);
+            if (line.ExpectedQuantity != expected)
+            {
+                moved.Add(line.ProductId);
+                continue;
+            }
+
             var difference = line.CountedQuantity - expected;
             if (difference != 0)
             {
                 adjustments.Add(new StockPostingLine(line.ProductId, difference, null));
             }
+        }
+
+        if (moved.Count > 0)
+        {
+            return Result.Failure<IReadOnlyList<StockPostingLine>>(await MovedErrorAsync(
+                "inventory.count_moved",
+                "The stock of these products moved after they were counted, or no quantity was kept for them; count them again",
+                "has to be counted again.",
+                [.. lines.Select(line => line.ProductId)],
+                moved,
+                cancellationToken));
         }
 
         return Result.Success<IReadOnlyList<StockPostingLine>>(adjustments);
@@ -1104,13 +1132,13 @@ internal sealed partial class StockPostingService(
     /// The pairs a posting touches, each once, ordered the same way for every caller: two postings that share a product cannot take
     /// their locks in opposite orders and deadlock.
     /// </summary>
-    private static List<(Guid Warehouse, Guid Product)> Touched(StockPosting posting, IReadOnlyList<StockPostingLine> lines)
+    private static List<(Guid Warehouse, Guid Product)> Touched(StockPosting posting, IReadOnlyList<StockPostingLine> lines, bool intoTarget)
     {
         var pairs = new List<(Guid Warehouse, Guid Product)>();
         foreach (var line in lines)
         {
             pairs.Add((posting.WarehouseId, line.ProductId));
-            if (posting.Kind == StockMovementKinds.Transfer)
+            if (posting.Kind == StockMovementKinds.Transfer && intoTarget)
             {
                 pairs.Add((posting.TargetWarehouseId!.Value, line.ProductId));
             }
@@ -1259,4 +1287,9 @@ internal sealed partial class StockPostingService(
 internal sealed record DocumentNumbering(Guid? DocumentId, string Series);
 
 /// <summary>A finished posting with the values its one clock read and its series gave it.</summary>
-internal sealed record PostedStock(StockPostingResult Posting, string? Number, DateOnly DocumentDate, DateTimeOffset PostedAt);
+internal sealed record PostedStock(
+    StockPostingResult Posting,
+    string? Number,
+    DateOnly DocumentDate,
+    DateTimeOffset PostedAt,
+    bool OnTheWay = false);

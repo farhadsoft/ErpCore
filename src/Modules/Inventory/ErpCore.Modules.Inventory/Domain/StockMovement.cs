@@ -139,6 +139,12 @@ internal sealed class InventorySettings : ITenantOwned
     public bool AllowNegativeStock { get; private set; }
 
     /// <summary>
+    /// Whether a transfer is received in a second step: posting it only takes the goods out of the source, and they are on the way
+    /// until the receiving side records what arrived. Off by default, and not yet in the settings API.
+    /// </summary>
+    public bool RequireTransferReceipt { get; private set; }
+
+    /// <summary>
     /// The company switch "Goods have states" (plan 58), off by default. No route sets it yet: it ships with the screens (plan 58, PR S4).
     /// </summary>
     public bool UseStates { get; private set; }

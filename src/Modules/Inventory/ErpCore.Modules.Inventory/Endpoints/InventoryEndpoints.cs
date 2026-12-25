@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Http;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Inventory.Infrastructure;
 using ErpCore.Modules.Inventory.Application;
@@ -96,6 +97,7 @@ internal static class InventoryEndpoints
             .RequirePermission(InventoryPermissions.Opening)
             .ScopeRefused()
             .Idempotent<StockDocumentDetail>("inventory", Cancelled)
+            .BodyMayBeMissing()
             .WithSummary("Cancels an opening stock document by reversal movements")
             .WithDescription("The body is optional: { employeeId? } names the employee who cancels, by default the signed-in user's own (identity.employee_unknown, identity.employee_inactive). The stock is taken back by opening_cancel movements dated like the document, and each journal entry is the mirror of the one the opening booked (waiting among the ledger's posting failures while that one is not posted); the document and its number stay, with cancelledAt, cancelledBy and reversalDocumentId set, and the answer is the document with lines and reversalLines. "
                 + "It is refused when the document is already cancelled (inventory.cancel_already_cancelled), is not opening stock (inventory.cancel_not_opening), is dated in the company's closed period (identity.period_closed, with closedUntil), or a product of it has another stock movement in the warehouse (inventory.opening_cancel_moved, every such line named); movements of cancelled opening documents do not count.");
@@ -146,6 +148,39 @@ internal static class InventoryEndpoints
             .ScopeRefused()
             .WithSummary("One receipt, issue, transfer or opening stock document with its lines")
             .WithDescription("A line shows the quantity and cost as entered: positive on an issue, and once per moved product on a transfer. A cancelled opening document also has reversalLines, the movements that took it back, with negative quantities and costs. Amounts are decimal strings, never JSON numbers. unitCost and totalCost are left out without inventory.cost.read.");
+
+        group.MapPost("/documents/{id:guid}/receipts", async (
+                Guid id,
+                TransferReceiptBody body,
+                HttpRequest request,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+            {
+                // Required here, unlike on a posting: without it a plain retry of "5 arrived" would take in 10.
+                if (string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header]))
+                {
+                    return InventoryProblems.Failure(new Error(
+                        "inventory.idempotency_key_required",
+                        "A receipt needs an Idempotency-Key header, one for each press and the same on a retry of it."));
+                }
+
+                var input = InventoryWire.ToReceipt(body);
+                if (input.IsFailure)
+                {
+                    return InventoryProblems.Failure(input.Error!);
+                }
+
+                var result = await documents.ReceiveAsync(id, input.Value, body.EmployeeId, cancellationToken);
+                return result.IsSuccess ? Received(result.Value) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.TransferReceive)
+            // Until location scope covers transfers (the receiver at the target), a member limited to shops is refused.
+            .ScopeRefused()
+            .Idempotent<StockDocumentDetail>("inventory", Received)
+            .WithSummary("Records what arrived of a transfer that is on the way")
+            .WithDescription("The body is { lines: [{ lineNo, good, damagedIn, damagedBack, extra, reason, note }], wrongItems: [{ productId, quantity, note }], note, employeeId }; quantities are decimal strings. "
+                + "Every line of the document is listed once by its lineNo, good included even when it is 0; good and damagedIn are taken into the target warehouse at the cost the goods were sent at, damagedBack stays on the way as going back, and what does not arrive is short (reason short or wrong_goods). More than is still expected is inventory.transfer_more_than_open; extra and wrongItems are noted only and never become stock. "
+                + "The receipt is dated the company's today and refused in the closed period. An Idempotency-Key header is required (inventory.idempotency_key_required). Refused on a transfer that was not sent in two steps (inventory.transfer_not_on_the_way) or has nothing left on the way (inventory.transfer_closed). The answer is the document with its receipts.");
 
         group.MapGet("/balances", async (
                 Guid warehouseId,
@@ -293,7 +328,7 @@ internal static class InventoryEndpoints
             .RequirePermission(InventoryPermissions.Read)
             .ScopeRefused()
             .WithSummary("One stock count with its lines: counted, expected and their difference")
-            .WithDescription("Expected and difference are null until the count is posted; the expected quantity is filled from the balance at posting.");
+            .WithDescription("Expected and difference are null until the count is posted.");
 
         group.MapPost("/counts", async (
                 CountBody body,
@@ -319,7 +354,8 @@ internal static class InventoryEndpoints
                 Guid id,
                 IReadOnlyList<CountLineBody> body,
                 IInventoryService inventory,
-                CancellationToken cancellationToken) =>
+                CancellationToken cancellationToken,
+                [FromQuery] int? version = null) =>
             {
                 var lines = InventoryWire.ToCountLines(body);
                 if (lines.IsFailure)
@@ -327,13 +363,16 @@ internal static class InventoryEndpoints
                     return InventoryProblems.Failure(lines.Error!);
                 }
 
-                var result = await inventory.SetCountLinesAsync(id, lines.Value, cancellationToken);
+                var result = await inventory.SetCountLinesAsync(id, lines.Value, version, cancellationToken);
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
             .ScopeRefused()
             .WithSummary("Replaces the counted lines of a draft stock count")
-            .WithDescription("A counted quantity is a decimal string, never a JSON number. A posted count refuses a change with inventory.count_posted.");
+            .WithDescription(
+                "A counted quantity is a decimal string, never a JSON number. A product already on the draft keeps the book quantity it was first "
+                + "counted against, unless its line says recounted: true. A version query that is not the stored one is refused with "
+                + "inventory.count_stale, and a posted count refuses a change with inventory.count_posted.");
 
         group.MapPost("/counts/{id:guid}/post", async (
                 Guid id,
@@ -341,13 +380,16 @@ internal static class InventoryEndpoints
                 CancellationToken cancellationToken,
                 [FromBody] CountPostBody? body = null) =>
             {
-                var result = await inventory.PostCountAsync(id, body?.EmployeeId, cancellationToken);
+                var result = await inventory.PostCountAsync(id, body?.EmployeeId, body?.Version, cancellationToken);
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
             .ScopeRefused()
+            .BodyMayBeMissing()
             .WithSummary("Posts the count: one count_adjustment per non-zero difference")
-            .WithDescription("The expected quantity is filled from the locked balance at posting. The count takes the next IV number, even when nothing differs.");
+            .WithDescription(
+                "Each difference is measured against the book quantity kept when the line was counted. When a balance is no longer that, the post "
+                + "is refused with inventory.count_moved and names the products. The count takes the next IV number, even when nothing differs.");
 
         return group;
     }
@@ -407,6 +449,12 @@ internal static class InventoryEndpoints
 
     /// <summary>The answer to a cancel: the document as it now is. The cancel records exactly this into its key row.</summary>
     private static IResult Cancelled(StockDocumentDetail document) =>
+        new CostAwareResult(
+            StatusCodes.Status200OK,
+            seesCost => Results.Ok(InventoryWire.Document(document, seesCost)));
+
+    /// <summary>The answer to a receipt: the document as it now is. The receipt records exactly this into its key row.</summary>
+    private static IResult Received(StockDocumentDetail document) =>
         new CostAwareResult(
             StatusCodes.Status200OK,
             seesCost => Results.Ok(InventoryWire.Document(document, seesCost)));

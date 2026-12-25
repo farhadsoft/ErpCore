@@ -42,7 +42,7 @@ Yerdəyişmə dərhal baş verir. Mağazadan məhsulu qəbul etməsi barədə ay
 2. Hesabat hər anbarı onun məhsulları ilə göstərir: **Miqdar**, **Rezervdə**, **Sərbəst** və **Dəyər**.
 3. Bir yerə baxmaq üçün **Parametrlər…** basın, **Anbar** seçin və **Yarat** basın ([hesabatlar](reports.md)).
 
-**Satış** və **Anbar** rolları bu hesabatı aça bilmir. Onlar **Anbar > Anbar hərəkətləri** bəndini açıb anbara görə süzə bilər. Orada qalıq yox, mədaxil və məxaric hərəkətləri görünür.
+**Satış** və **Anbar** rolları bu hesabatı aça bilmir. Onlarda **Anbar > Anbar qalıqları** bəndi (**Satış** altında da var) mal axtarışını açır: tapılan hər malın hər anbardakı miqdarı görünür, maya dəyəri və qiymət göstərilmir.
 
 ## 5. Mağazadan satın
 

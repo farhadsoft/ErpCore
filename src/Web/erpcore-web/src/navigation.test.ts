@@ -17,6 +17,7 @@ const REACHABLE = [
   'goodsIssue',
   'goodsReceipt',
   'goodsTransfer',
+  'incomeByProduct',
   'members',
   'movements',
   'openingStock',
@@ -33,6 +34,7 @@ const REACHABLE = [
   'reports:stock',
   'returns',
   'sales',
+  'salesByProduct',
   'settings:company',
   'settings:formats',
   'stocktaking',
@@ -172,5 +174,24 @@ describe('stock balances', () => {
   it('shows no item to a member who lacks one of the two reads', () => {
     expect(stockItems(member('inventory.read', 'sales.read'))).toEqual([])
     expect(stockItems(member('catalog.read', 'sales.read'))).toEqual([])
+  })
+})
+
+describe('income by product (ERPCO-601)', () => {
+  const income = (user: SessionUser) => idsOf(visibleNavigation(user)).filter((id) => id.endsWith('.income'))
+
+  it('is under Sales and in Reports, and only for a member with both the sales report and the costs', () => {
+    expect(income(member('reporting.sales', 'inventory.cost.read'))).toEqual(['sales.income', 'reports.income'])
+    expect(income(member('reporting.sales'))).toEqual([])
+    expect(income(member('inventory.cost.read', 'inventory.read'))).toEqual([])
+  })
+})
+
+describe('sales by product (ERPCO-601)', () => {
+  const byProduct = (user: SessionUser) => idsOf(visibleNavigation(user)).filter((id) => id.endsWith('.byProduct'))
+
+  it('is under Sales and in Reports for a member with the sales report, without the right to read costs', () => {
+    expect(byProduct(member('reporting.sales'))).toEqual(['sales.byProduct', 'reports.byProduct'])
+    expect(byProduct(member('inventory.cost.read', 'inventory.read'))).toEqual([])
   })
 })

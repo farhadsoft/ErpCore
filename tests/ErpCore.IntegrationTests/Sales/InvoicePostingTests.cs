@@ -143,7 +143,7 @@ public sealed class InvoicePostingTests(PostgresFixture postgres) : IAsyncLifeti
         context.UserId = null;
         var service = scope.ServiceProvider.GetRequiredService<ISalesService>();
 
-        var result = await service.PostAsync(draft, null, Ct);
+        var result = await service.PostAsync(draft, null, version: null, Ct);
 
         Assert.Equal("sales.actor_required", result.Error?.Code);
         Assert.Equal(0L, await LedgerEntriesAsync(draft));

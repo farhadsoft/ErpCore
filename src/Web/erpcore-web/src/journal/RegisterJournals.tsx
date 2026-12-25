@@ -352,7 +352,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
           )
         }
         // A payment is not created here: the line says where, to a member who may record one.
-        why={can(user, 'payments.write') ? 'journal.why.payments' : undefined}
+        why={can(user, 'payments.write') ? (canReverse ? 'journal.why.payments' : 'journal.why.payments.noReverse') : undefined}
         filters={<PeriodPopover value={period} onChange={choosePeriod} />}
         exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to }} />}
         columns={[

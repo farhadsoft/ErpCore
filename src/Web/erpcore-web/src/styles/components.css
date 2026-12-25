@@ -2896,6 +2896,80 @@ fieldset.form-body {
   color: var(--red-on-chrome);
 }
 
+/*
+ * Sales and Income by product (ERPCO-601). A long report keeps its column names at the top and its totals above the status bar, so
+ * neither the page nor the paper may scroll sideways around it; names wrap instead.
+ */
+.records.report-page:has(table.product-report),
+.report-page .report-paper:has(> table.product-report) {
+  overflow: visible;
+}
+
+.report-page .report-paper table.product-report thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+
+.report-page .report-paper table.product-report tfoot {
+  position: sticky;
+  z-index: 2;
+  /* The status bar's height: the totals stop above it. */
+  bottom: 29px;
+}
+
+.report-page .report-paper table.product-report tbody td.negative {
+  color: var(--error);
+}
+
+.report-page .report-paper table.product-report tr.left-out td {
+  border-color: var(--rule);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+  text-align: start;
+}
+
+.product-report .on-phone {
+  display: none;
+}
+
+.report-formula {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+.report-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+  font-size: var(--text-13);
+}
+
+.report-search label {
+  display: flex;
+  flex: 0 1 20rem;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.report-more,
+.report-changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+  font-size: var(--text-13);
+}
+
+.report-print-note {
+  display: none;
+}
+
 /* The product card (Product.dc.html): its buttons, then three columns of labelled fields, then the prices. */
 .product-card .card-form {
   display: grid;
@@ -3229,8 +3303,17 @@ fieldset.form-body {
   .side-nav,
   .status-bar,
   .update-banner,
-  .report-page :is(.report-tabs, .report-parameters) {
+  .report-page :is(.report-tabs, .report-parameters, .report-search, .report-more, .report-changed) {
     display: none;
+  }
+
+  .report-print-note {
+    display: block;
+  }
+
+  /* On paper nothing sticks: the column names and the totals are printed where they stand. */
+  .report-page .report-paper table.product-report :is(thead th, tfoot) {
+    position: static;
   }
 
   .app-columns {

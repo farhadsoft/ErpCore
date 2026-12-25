@@ -29,9 +29,11 @@ public sealed record StockBalanceDto(decimal Quantity, Money AverageCost, Money 
 }
 
 /// <summary>
-/// The stock of a company at one date. <see cref="Value"/> is the sum of the movement costs, so it equals the balance table's total
-/// (<c>StockCostingTests</c> pins that invariant). <see cref="NotPostedValue"/> is the value of the movements the ledger never posts
-/// itself — transfers — so a report can tell a real difference from a known one.
+/// The stock of a company at one date. <see cref="Value"/> is what the company's goods cost: the sum of the movement costs, which
+/// equals the balance table's total (<c>StockCostingTests</c> pins that invariant), plus the cost of the goods on the way
+/// (<see cref="OnTheWay"/>), which are in no warehouse's <see cref="Rows"/>. <see cref="NotPostedValue"/> is the value of what the
+/// ledger never posts itself — transfers, apart from the goods still on the way — so a report can tell a real difference from a
+/// known one.
 /// <see cref="CountMovements"/> are the count adjustments that carried a cost: the ledger posts them, but those recorded before it did
 /// have no entry and never get one, so the report tells them from the ones still in flight by their time.
 /// <see cref="PostableMovements"/> are the movements the ledger's stock rule should have posted (a warehouse receipt or issue that did
@@ -42,7 +44,17 @@ public sealed record StockAsOfReport(
     Money Value,
     Money NotPostedValue,
     IReadOnlyList<PostableMovement> PostableMovements,
-    IReadOnlyList<CountMovement> CountMovements);
+    IReadOnlyList<CountMovement> CountMovements,
+    IReadOnlyList<StockOnTheWayRow> OnTheWay);
+
+/// <summary>
+/// What one row of goods on the way is: the warehouse they are going to, the product, and whether they are going back there, to the
+/// sender, or are on their way to the receiver.
+/// </summary>
+public sealed record StockOnTheWayKey(Guid DestinationWarehouseId, Guid ProductId, bool GoingBack);
+
+/// <summary>Goods of transfers sent in two steps that had arrived in no warehouse at the date, at the cost they were sent at.</summary>
+public sealed record StockOnTheWayRow(StockOnTheWayKey Key, decimal Quantity, Money Value);
 
 /// <summary><see cref="Mismatched"/> counts the products in a warehouse whose parts do not add up to the balance.</summary>
 public sealed record StockPartsCheck(int Mismatched)

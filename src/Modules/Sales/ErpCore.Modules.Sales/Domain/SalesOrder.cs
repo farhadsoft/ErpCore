@@ -24,6 +24,12 @@ internal sealed class SalesOrder : ITenantOwned
 
     public TenantId TenantId { get; private set; }
 
+    /// <summary>
+    /// The order's number, such as <c>SF/2026/0007</c>, taken on the transaction of its first save (GH #823). Its year is the order
+    /// date's year at that moment, and it never changes afterwards.
+    /// </summary>
+    public string Number { get; private set; } = null!;
+
     public Guid CustomerId { get; private set; }
 
     public DateOnly OrderDate { get; private set; }
@@ -92,6 +98,18 @@ internal sealed class SalesOrder : ITenantOwned
             CreatedAt = now,
             UpdatedAt = now,
         });
+    }
+
+    /// <summary>Takes the number the series gave; an order is numbered once, before it is first saved.</summary>
+    public void AssignNumber(string number)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (Number is not null)
+        {
+            throw new InvalidOperationException("An order is numbered once.");
+        }
+
+        Number = number;
     }
 
     public Result SetCustomer(

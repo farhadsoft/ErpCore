@@ -23,12 +23,14 @@ public sealed class ReportingModule : IModule
     {
         services.AddPermissions(ReportingPermissions.All);
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<IProductReports, ProductReports>();
+        services.AddScoped<CostReads>();
         services.AddScoped<GlobalSearch>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapGroup("/api/reporting").ScopeRefused().MapReporting();
+        app.MapGroup("/api/reporting").ScopeRefused().MapReporting().MapProductReports();
         app.MapGroup("/api/search").ScopeFiltered().MapSearch();
     }
 }

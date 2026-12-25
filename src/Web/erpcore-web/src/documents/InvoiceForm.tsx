@@ -366,7 +366,7 @@ function InvoiceEditor({
         setBusy(false)
         return
       }
-      const { said, refused } = postRefusal(intl, reason, cause, shown)
+      const { said, refused } = postRefusal(intl, reason, cause, shown, can(user, 'inventory.write'))
       setRefused(refused)
       setError(said)
       setBusy(false)

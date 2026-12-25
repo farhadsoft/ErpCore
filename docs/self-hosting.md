@@ -105,6 +105,8 @@ Every row is checked at startup. A missing certificate prints one line to stderr
 
 The certificate *paths* are fixed in `deploy/docker-compose.yml` (`/certs/signing.pfx`, `/certs/encryption.pfx`, `/certs/dataprotection.pfx`); the files themselves live in `./certs` on the host. Generate them as described under [OpenIddict certificates](#openiddict-certificates) and [Data Protection keys](#data-protection-keys).
 
+**Check the server's clock; the app does not.** ErpCore takes every "today" from it. Run `date -u` on the server and compare the answer with a second source, such as a phone (the answer is in UTC). A clock that is a day ahead dates documents a day ahead, and after it is put right a new invoice or credit note dated before the last posted one of its series is refused (`sales.issue_date_out_of_order`).
+
 ## Database roles and connection strings
 
 ErpCore uses PostgreSQL row-level security (RLS) for tenant isolation. Superusers and table owners bypass RLS, so the running application never connects as one. Two roles, two connection strings:
@@ -587,6 +589,8 @@ Restore onto a new server or an empty database volume, from a clone at the versi
 ```sh
 scripts/restore.sh <backup folder>
 ```
+
+A restore loses the work entered after the backup, and the numbers come back: invoice numbers issued since the backup are handed out again. Keep the PDFs of those invoices and tell the buyers.
 
 If your clone has no `.env` yet, the script takes it from the backup, as it does `certs/`, `data/files/` and `plugins/`. In order it: unpacks the files and gives `data/files` to the app's user; builds the app from this clone (before the database is touched); starts PostgreSQL; creates the roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper` (they belong to the whole server, so the dump does not carry them); runs `pg_restore --clean --if-exists --exit-on-error`; empties `identity.bff_sessions`, so a session signed out after the backup cannot come back; starts the app; waits for `/health`; and compares the five row counts with `counts.txt`. It prints the seconds of every step and exits non-zero on any failure or difference. The build takes a few minutes on a small server.
 

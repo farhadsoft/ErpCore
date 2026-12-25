@@ -50,6 +50,10 @@ public static class WolverineExtensions
             options.Policies.AutoApplyTransactions();
             options.Policies.UseDurableLocalQueues();
 
+            // A durable message is read back from the store after a restart, on a replay, or under a very large load, so every type in an
+            // event must survive the trip: MessageRoundTripTests sends each event through this serializer.
+            options.UseSystemTextJsonForSerialization(json => json.Converters.Add(new CurrencyMessageConverter()));
+
             // A handler runs in the company of its message: the middleware reads the tenant and the actor from the event, before the
             // handler opens a connection, because a background listener has no request to copy them from.
             options.Policies.AddMiddleware<MessageTenantMiddleware>(
@@ -70,7 +74,8 @@ public static class WolverineExtensions
             // A database fault is usually transient (a dropped connection, a lock timeout): retry it briefly, then park it. Any other
             // exception is parked at once, because retrying a bug loops forever. A parked message lands in
             // wolverine.wolverine_dead_letters, a global table an operator drains (see docs/self-hosting.md).
-            options.OnException<NpgsqlException>()
+            // The rule is for every handler of every module, so a handler has to bear a second run of the same message.
+            options.OnException<Exception>(HasDatabaseCause, "a database fault anywhere in the chain")
                 .RetryWithCooldown(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5));
             options.OnException<Exception>().MoveToErrorQueue();
 
@@ -78,5 +83,22 @@ public static class WolverineExtensions
         });
 
         return builder;
+    }
+
+    // The whole chain, not the outer type or the first inner one: EF Core wraps a transient fault of a query in an
+    // InvalidOperationException, and one of SaveChanges in an InvalidOperationException around a DbUpdateException.
+    // Every database error counts, a refused write (a constraint) too, on purpose: it costs about six seconds before it is
+    // parked, and a list of the transient error codes would miss one sooner or later.
+    private static bool HasDatabaseCause(Exception exception)
+    {
+        for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is NpgsqlException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

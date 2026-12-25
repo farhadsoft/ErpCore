@@ -57,6 +57,9 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
           })
         case 'identity.period_closed':
           return intl.formatMessage(message('refusalFacts.identity.period_closed'), { date: formatDate(price.closedUntil, format) })
+        case 'sales.issue_date_before_last':
+        case 'sales.credit_note_date_before_last':
+          return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.lastDate, format) })
         case 'sales.price_date_not_allowed':
           return intl.formatMessage(
             message(price.from === price.to ? 'refusalFacts.sales.price_date_not_allowed.day' : 'refusalFacts.sales.price_date_not_allowed'),

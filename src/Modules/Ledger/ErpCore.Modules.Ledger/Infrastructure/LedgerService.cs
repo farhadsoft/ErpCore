@@ -374,6 +374,14 @@ internal sealed class LedgerService(
             return Result.Failure<EntryView>(closed);
         }
 
+        // Checked here and not in JournalEntry.Reverse: the undo of a document posts its own date, which its own rules allowed.
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var today = CompanyTime.Today(clock.UtcNow, profile?.TimeZone ?? CompanyTime.Utc);
+        if (ReversalDateRefusal(date, entry.Date, today) is { } refused)
+        {
+            return Result.Failure<EntryView>(refused);
+        }
+
         var lines = await db.JournalLines.AsNoTracking()
             .Where(line => line.EntryId == entry.Id)
             .OrderBy(line => line.LineNo)
@@ -381,7 +389,6 @@ internal sealed class LedgerService(
 
         var domainLines = lines.Select(line => line.ToLine()).ToList();
 
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
         var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
         var reversal = entry.Reverse(date, clock.UtcNow, PostingTexts.Reversal(language, entry.Description, entry.SourceEventId));
         db.JournalEntries.Add(reversal);
@@ -400,6 +407,19 @@ internal sealed class LedgerService(
         }
 
         return Result.Success(await ViewAsync(reversal, cancellationToken));
+    }
+
+    // The same window as the undo of a payment: between the two dates the trial balance would otherwise show the reversal of
+    // something not yet booked.
+    private static Error? ReversalDateRefusal(DateOnly date, DateOnly entryDate, DateOnly today)
+    {
+        if (date < entryDate)
+        {
+            return new Error("ledger.reverse_date_early", "The date cannot be before the date of the entry.");
+        }
+
+        var latest = entryDate > today ? entryDate : today;
+        return date > latest ? new Error("ledger.reverse_date_future", "The date is too late.") : null;
     }
 
     public async Task<Result<IReadOnlyList<PostingFailureView>>> ListFailuresAsync(
@@ -427,16 +447,23 @@ internal sealed class LedgerService(
                 $"No posting failure has the id {failureId}."));
         }
 
+        // A row stored before 0.1.7 may hold no currency (GH #1140). Every event's money is in the company's base currency, which
+        // is set once at sign-up, so that is the missing one.
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { BaseCurrency: var currency })
+        {
+            return Result.Failure<PostingFailureView>(NoTenant());
+        }
+
         // The retry posts exactly what the handler would have: the same source type and the same builder, from the stored payload.
         var posted = failure.SourceType switch
         {
-            PostingRules.SalesInvoice => await RetrySalesInvoiceAsync(failure.Payload, cancellationToken),
-            PostingRules.SalesCreditNote => await RetryCreditNoteAsync(failure.Payload, cancellationToken),
-            PostingRules.InventoryMovement or PostingRules.InventoryOpening => await RetryStockAsync(failure.Payload, cancellationToken),
-            PostingRules.Payment => await RetryPaymentAsync(failure.Payload, cancellationToken),
-            PostingRules.Refund => await RetryRefundAsync(failure.Payload, cancellationToken),
-            PostingRules.PaymentReversal => await RetryPaymentReversalAsync(failure.Payload, cancellationToken),
-            PostingRules.RefundReversal => await RetryRefundReversalAsync(failure.Payload, cancellationToken),
+            PostingRules.SalesInvoice => await RetrySalesInvoiceAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.SalesCreditNote => await RetryCreditNoteAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.InventoryMovement or PostingRules.InventoryOpening => await RetryStockAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.Payment => await RetryPaymentAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.Refund => await RetryRefundAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.PaymentReversal => await RetryPaymentReversalAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.RefundReversal => await RetryRefundReversalAsync(failure.Payload, currency, cancellationToken),
             _ => Result.Failure(new Error("ledger.source_unknown", $"No retry exists for '{failure.SourceType}'.")),
         };
 
@@ -452,51 +479,51 @@ internal sealed class LedgerService(
         return Result.Success(View(failure));
     }
 
-    private async Task<Result> RetrySalesInvoiceAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetrySalesInvoiceAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<SalesInvoicePosted>(payload)
+        var message = LedgerPayload.Deserialize<SalesInvoicePosted>(payload, currency)
             ?? throw new InvalidOperationException("A stored sales invoice payload is not readable.");
         return await posting.PostAsync(message, PostingRules.SalesInvoice, message.InvoiceId, PostingRules.For, cancellationToken);
     }
 
-    private async Task<Result> RetryCreditNoteAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetryCreditNoteAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<SalesCreditNotePosted>(payload)
+        var message = LedgerPayload.Deserialize<SalesCreditNotePosted>(payload, currency)
             ?? throw new InvalidOperationException("A stored credit note payload is not readable.");
         return await posting.PostAsync(message, PostingRules.SalesCreditNote, message.CreditNoteId, PostingRules.For, cancellationToken);
     }
 
-    private async Task<Result> RetryPaymentAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetryPaymentAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<PaymentRecorded>(payload)
+        var message = LedgerPayload.Deserialize<PaymentRecorded>(payload, currency)
             ?? throw new InvalidOperationException("A stored payment payload is not readable.");
         return await posting.PostPaymentAsync(message, cancellationToken);
     }
 
-    private async Task<Result> RetryRefundAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetryRefundAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<PaymentRefunded>(payload)
+        var message = LedgerPayload.Deserialize<PaymentRefunded>(payload, currency)
             ?? throw new InvalidOperationException("A stored refund payload is not readable.");
         return await posting.PostRefundAsync(message, cancellationToken);
     }
 
-    private async Task<Result> RetryPaymentReversalAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetryPaymentReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<PaymentReversed>(payload)
+        var message = LedgerPayload.Deserialize<PaymentReversed>(payload, currency)
             ?? throw new InvalidOperationException("A stored payment reversal payload is not readable.");
         return await posting.PostPaymentReversalAsync(message, cancellationToken);
     }
 
-    private async Task<Result> RetryRefundReversalAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetryRefundReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<RefundReversed>(payload)
+        var message = LedgerPayload.Deserialize<RefundReversed>(payload, currency)
             ?? throw new InvalidOperationException("A stored refund reversal payload is not readable.");
         return await posting.PostRefundReversalAsync(message, cancellationToken);
     }
 
-    private async Task<Result> RetryStockAsync(string payload, CancellationToken cancellationToken)
+    private async Task<Result> RetryStockAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
-        var message = LedgerPayload.Deserialize<StockMoved>(payload)
+        var message = LedgerPayload.Deserialize<StockMoved>(payload, currency)
             ?? throw new InvalidOperationException("A stored stock movement payload is not readable.");
         return await posting.PostAsync(message, PostingRules.SourceTypeOf(message.Kind), message.MovementId, PostingRules.For, cancellationToken);
     }

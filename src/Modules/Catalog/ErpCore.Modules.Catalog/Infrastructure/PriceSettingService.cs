@@ -196,7 +196,7 @@ internal sealed class PriceSettingService(
         return Result.Success();
     }
 
-    public async Task<Result<PriceSettingView>> PostAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<Result<PriceSettingView>> PostAsync(Guid id, int? version, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -220,6 +220,12 @@ internal sealed class PriceSettingService(
         if (document.Status != PriceSettingStatus.Draft)
         {
             return Result.Failure<PriceSettingView>(NotDraft);
+        }
+
+        // Compared under the row lock: a draft changed elsewhere since the caller read it is not posted unseen (decision 122).
+        if (version is { } seen && seen != document.Version)
+        {
+            return Result.Failure<PriceSettingView>(Contended);
         }
 
         // One reading of the clock, after the waits, for the date rule, the number's year and the posting time: a post that queued
@@ -337,6 +343,15 @@ internal sealed class PriceSettingService(
         }
 
         var hidden = await HiddenListIdsAsync(cancellationToken);
+
+        // What the caller may see of the dependants is settled before the lock: under it, no read waits for a second connection.
+        var answerers = dependants.ToList();
+        var access = new List<DependantsAccess>(answerers.Count);
+        foreach (var answerer in answerers)
+        {
+            access.Add(await answerer.AccessAsync(cancellationToken));
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await PriceLock.TakeAsync(db, tenantId, cancellationToken);
         var document = await LockedAsync(id, cancellationToken);
@@ -410,10 +425,11 @@ internal sealed class PriceSettingService(
         var named = new List<string>();
         var namedIds = new List<string>();
         var namedKinds = new List<string>();
-        foreach (var answerer in dependants)
+        var dbTransaction = transaction.GetDbTransaction();
+        for (var index = 0; index < answerers.Count; index++)
         {
             // At most ten are named over all answerers; each one is still asked, because the total needs its answer.
-            var answer = await answerer.PostedAsync(document.Id.Value, 10 - named.Count, cancellationToken);
+            var answer = await answerers[index].PostedAsync(document.Id.Value, 10 - named.Count, access[index], dbTransaction, cancellationToken);
             total += answer.Total;
             named.AddRange(answer.Items.Select(item => $"{item.Kind} {item.Number}, {item.Date:dd.MM.yyyy}"));
             // The same documents in the same order, beside the text, so the screen can link each one (decision 3 of the plan).

@@ -42,9 +42,12 @@ export type Count = {
   documentDate?: string | null
   employeeId?: string | null
   employeeName?: string | null
+  /** Sent back with a save and with the post, so neither acts on a count that was changed meanwhile. */
+  version?: number
 }
 
-export type CountLineInput = { productId: string; countedQuantity: string }
+/** `recounted` makes the server read the book quantity of this line again; it is sent once, never kept in the draft. */
+export type CountLineInput = { productId: string; countedQuantity: string; recounted?: boolean }
 
 /** One page of counts, newest first; the start of the next page comes in the `Next-Cursor` header. */
 export async function listCounts(
@@ -93,15 +96,16 @@ export async function createCount(warehouseId: string, lines: CountLineInput[], 
 }
 
 /** Replaces a draft's lines; the warehouse of a count never changes. */
-export async function setCountLines(id: string, lines: CountLineInput[]): Promise<Count> {
+export async function setCountLines(id: string, lines: CountLineInput[], version?: number): Promise<Count> {
+  const url = `/api/inventory/counts/${id}/lines${version === undefined ? '' : `?version=${version}`}`
   return withTimeout(async (signal) =>
-    readJson<Count>(await apiFetch(`/api/inventory/counts/${id}/lines`, { ...jsonRequest(lines, 'PUT'), signal })),
+    readJson<Count>(await apiFetch(url, { ...jsonRequest(lines, 'PUT'), signal })),
   )
 }
 
-export async function postCount(id: string, employeeId?: string): Promise<Count> {
-  // Without a name there is no body: the server then takes the signed-in user's own record.
-  const request = employeeId ? jsonRequest({ employeeId }, 'POST') : { method: 'POST' }
+export async function postCount(id: string, version?: number, employeeId?: string): Promise<Count> {
+  // Without a name the server takes the signed-in user's own record.
+  const request = jsonRequest({ ...(employeeId && { employeeId }), version }, 'POST')
   return withTimeout(async (signal) =>
     readJson<Count>(await apiFetch(`/api/inventory/counts/${id}/post`, { ...request, signal })),
   )
@@ -140,8 +144,9 @@ export const POST_TIMEOUT_MS = 30_000
 /**
  * Runs a write that must not wait forever: with no answer within `POST_TIMEOUT_MS` the request is aborted, the caller's
  * catch sees the abort and says the outcome is unknown. A stock posting and `createCount` carry an idempotency key, so
- * their retry is safe; `setCountLines` is a PUT that replaces the lines, so repeating it is harmless; posting a count has
- * no key, which is why its caller looks the count up again before it says anything (`reloadCount`).
+ * their retry is safe; `setCountLines` replaces the lines and carries the count's version, so a repeat after a lost answer
+ * is refused as stale instead of applied twice; posting a count has no key, which is why its caller looks the count up again
+ * before it says anything (`reloadCount`).
  */
 export async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
   const controller = new AbortController()

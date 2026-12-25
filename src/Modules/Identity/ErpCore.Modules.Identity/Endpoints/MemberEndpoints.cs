@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Audit.Contracts;
@@ -28,6 +29,9 @@ internal static class MemberEndpoints
         group.MapPut("/members/{membershipId:guid}/roles", SetRolesAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
         group.MapGet("/members/{membershipId:guid}/scope", GetScopeAsync).RequirePermission(IdentityPermissions.MembersRead).ScopeRefused();
         group.MapPut("/members/{membershipId:guid}/scope", SetScopeAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapGet("/members/{membershipId:guid}/selling-limit", GetSellingLimitAsync).RequirePermission(IdentityPermissions.MembersRead).ScopeRefused();
+        group.MapPut("/members/{membershipId:guid}/selling-limit", SetSellingLimitAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapDelete("/members/{membershipId:guid}/selling-limit", LiftSellingLimitAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
         group.MapPost("/members/{membershipId:guid}/disable", DisableAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
         group.MapPost("/members/{membershipId:guid}/sessions/revoke", RevokeSessionsAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
         group.MapPost("/members/{membershipId:guid}/invitation/resend", ResendAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
@@ -98,6 +102,41 @@ internal static class MemberEndpoints
             _ => Results.NoContent());
     }
 
+    private static async Task<IResult> GetSellingLimitAsync(Guid membershipId, HttpContext context, [FromServices] IMemberAdmin members) =>
+        ToResult(await members.GetSellingLimitAsync(membershipId, context.RequestAborted), limit => Results.Ok(new SellingLimitResponse(
+            limit is not null,
+            limit?.PriceListId,
+            limit is null ? null : SharedKernel.DecimalText.Format(limit.MaxDiscountPercent))));
+
+    private static Task<IResult> SetSellingLimitAsync(
+        Guid membershipId,
+        [FromBody] SellingLimitBody body,
+        HttpContext context,
+        [FromServices] IMemberAdmin members)
+    {
+        // A limit without a discount is the strictest one: the price of the list itself is the lowest price.
+        var percent = 0m;
+        if (body.MaxDiscountPercent is { ValueKind: not JsonValueKind.Null } sent
+            && (sent.ValueKind != JsonValueKind.String || !SharedKernel.DecimalText.TryParse(sent.GetString(), out percent)))
+        {
+            return Task.FromResult(Failure(new SharedKernel.Error("identity.max_discount_invalid", "The largest discount is a decimal string.")));
+        }
+
+        return WriteSellingLimitAsync(membershipId, new MemberSellingLimit(body.PriceListId, percent), context, members);
+    }
+
+    private static Task<IResult> LiftSellingLimitAsync(Guid membershipId, HttpContext context, [FromServices] IMemberAdmin members) =>
+        WriteSellingLimitAsync(membershipId, limit: null, context, members);
+
+    private static async Task<IResult> WriteSellingLimitAsync(
+        Guid membershipId,
+        MemberSellingLimit? limit,
+        HttpContext context,
+        IMemberAdmin members) =>
+        ActingUser(context) is { } actingUserId
+            ? ToResult(await members.SetSellingLimitAsync(membershipId, limit, actingUserId, context.RequestAborted), _ => Results.NoContent())
+            : Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "The token does not name a user");
+
     private static async Task<IResult> DisableAsync(
         Guid membershipId,
         HttpContext context,
@@ -160,7 +199,8 @@ internal static class MemberEndpoints
             // Refused because of who the caller is, not because of the request: 403.
             "identity.cannot_grant_unheld_permission" or "identity.cannot_change_own_roles"
                 or "identity.cannot_disable_self" or "identity.cannot_revoke_own_sessions" or "identity.last_admin"
-                or "identity.cannot_manage_higher_member" or "identity.cannot_change_own_scope" => StatusCodes.Status403Forbidden,
+                or "identity.cannot_manage_higher_member" or "identity.cannot_change_own_scope"
+                or "identity.cannot_change_own_selling_limit" => StatusCodes.Status403Forbidden,
 
             // Too many invitation emails from this company, or to this address too soon.
             "identity.invitation_rate_limited" => StatusCodes.Status429TooManyRequests,
@@ -181,6 +221,11 @@ internal static class MemberEndpoints
         IReadOnlyList<Guid>? WarehouseIds = null);
 
     internal sealed record ScopeBody(bool? RestrictLocations, IReadOnlyList<Guid>? WarehouseIds);
+
+    /// <summary>A null list is the company's default one; <paramref name="MaxDiscountPercent"/> is a decimal string, 0 when left out.</summary>
+    internal sealed record SellingLimitBody(Guid? PriceListId, JsonElement? MaxDiscountPercent);
+
+    internal sealed record SellingLimitResponse(bool Limited, Guid? PriceListId, string? MaxDiscountPercent);
 
     internal sealed record RolesBody(IReadOnlyList<string>? Roles);
 }

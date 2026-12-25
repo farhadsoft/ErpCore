@@ -71,7 +71,7 @@ ErpCore ribasız qurulub: heç bir növ borc artımı hesablamır, hesaba yazmı
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v1-sales-journal-az-dark.png 1x, docs/assets/screenshots/ui-v1-sales-journal-az-dark@2x.png 2x">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/ui-v1-sales-journal-az-light.png 1x, docs/assets/screenshots/ui-v1-sales-journal-az-light@2x.png 2x">
-    <img alt="Satış jurnalı: tərtib olunmuş və layihə qaimələrinin siyahısı, məbləğlərlə" src="docs/assets/screenshots/ui-v1-sales-journal-az-light.png">
+    <img alt="Satış jurnalı: təsdiqlənmiş və qaralama qaimələrinin siyahısı, məbləğlərlə" src="docs/assets/screenshots/ui-v1-sales-journal-az-light.png">
   </picture>
 </a>
 

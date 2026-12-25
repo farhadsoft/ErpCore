@@ -15,6 +15,9 @@ internal static class ReportingLimits
 {
     public const int PageSize = 500;
 
+    /// <summary>A page of a report by product: 100 lines, then "show 100 more".</summary>
+    public const int ProductPageSize = 100;
+
     public const int ExportRows = ErpCore.Infrastructure.Export.ExportLimits.Rows;
 }
 
@@ -114,7 +117,8 @@ internal sealed record StockReportView(
 
 /// <summary>
 /// One product's holding; with a grouping, one warehouse's holding of one product. <see cref="Reserved"/> is null on a past date
-/// <see cref="Free"/> is the balance minus it, and may be negative.
+/// <see cref="Free"/> is the balance minus it, and may be negative. A row with <see cref="OnTheWay"/> (<c>to</c> or <c>back</c>) is
+/// goods in no warehouse, going to <see cref="WarehouseId"/>: it comes after every other row and is in no warehouse's or group's figures.
 /// </summary>
 internal sealed record StockRow(
     Guid ProductId,
@@ -124,7 +128,8 @@ internal sealed record StockRow(
     Guid? WarehouseId = null,
     string? WarehouseName = null,
     decimal? Reserved = null,
-    string? Unit = null)
+    string? Unit = null,
+    string? OnTheWay = null)
 {
     public decimal? Free => Reserved is { } reserved ? Quantity - reserved : null;
 }

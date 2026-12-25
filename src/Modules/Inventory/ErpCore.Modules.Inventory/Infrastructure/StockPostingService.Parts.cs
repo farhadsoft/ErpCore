@@ -15,7 +15,7 @@ internal sealed partial class StockPostingService
     /// The company's stock switches, read with one statement. Parts are kept while the switch is on, and afterwards for as long as the
     /// company holds any: goods left in another state stay apart when the switch is off again, so New stays counted by itself.
     /// </summary>
-    private sealed record StockRules(bool AllowNegative, bool UseStates, bool HoldsParts)
+    private sealed record StockRules(bool AllowNegative, bool RequireTransferReceipt, bool UseStates, bool HoldsParts)
     {
         public bool TracksParts => UseStates || HoldsParts;
     }
@@ -23,9 +23,10 @@ internal sealed partial class StockPostingService
     private async Task<StockRules> RulesAsync(TenantId tenantId, CancellationToken cancellationToken) =>
         await db.Settings
             .Where(settings => settings.TenantId == tenantId)
-            .Select(settings => new StockRules(settings.AllowNegativeStock, settings.UseStates, db.BalanceParts.Any()))
+            .Select(settings => new StockRules(
+                settings.AllowNegativeStock, settings.RequireTransferReceipt, settings.UseStates, db.BalanceParts.Any()))
             .FirstOrDefaultAsync(cancellationToken)
-        ?? new StockRules(AllowNegative: false, UseStates: false, HoldsParts: false);
+        ?? new StockRules(AllowNegative: false, RequireTransferReceipt: false, UseStates: false, HoldsParts: false);
 
     /// <summary>
     /// Why a state named on a line cannot be taken: the company has not switched states on, the posting is one that is always New, or
@@ -160,7 +161,7 @@ internal sealed partial class StockPostingService
     private sealed record StateShortage(Guid? State, string Name, IReadOnlyList<(Guid? State, string Name, decimal Quantity)> Others);
 
     /// <summary>The parts of one posting's balances, changed in memory and saved with them.</summary>
-    private sealed class LockedParts(
+    internal sealed class LockedParts(
         InventoryDbContext db,
         TenantId tenantId,
         Dictionary<(Guid Warehouse, Guid Product), List<StockBalancePart>> rows)

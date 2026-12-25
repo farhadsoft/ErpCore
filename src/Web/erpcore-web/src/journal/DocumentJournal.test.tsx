@@ -10,6 +10,10 @@ import uk from '../locales/uk.json'
 import type { InvoiceSummary } from '../sales/api'
 import { DocumentJournal } from './DocumentJournal'
 
+// Nobody holds a permission unless a test gives one; only the short-stock advice asks here.
+const signedIn = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: signedIn }) }))
+
 const postedInvoice: InvoiceSummary = {
   id: 'i-0001',
   kind: 'invoice',
@@ -183,6 +187,7 @@ describe('DocumentJournal', () => {
 
   afterEach(async () => {
     cleanup()
+    signedIn.permissions = []
     // saveBlob revokes on a 0 ms timer; let it run before the stubs go.
     await new Promise((resolve) => setTimeout(resolve, 0))
     vi.restoreAllMocks()
@@ -621,6 +626,7 @@ describe('DocumentJournal', () => {
       `For support: inventory.insufficient_stock · ${TRACE}`,
     ],
   ] as const)('says a refused post in %s as the document does: the unit, the next step, the reference apart', async (locale, sentence, next, reference) => {
+    signedIn.permissions = ['inventory.write']
     await refusedPost(
       { ...shortage, productId: 'p-2', productCode: 'P-2', productName: 'Yağ 5W-30', available: '2.0000', requested: '5.0000', traceId },
       locale,
@@ -631,6 +637,13 @@ describe('DocumentJournal', () => {
     expect(part('.problem-reference')).toBe(reference)
     expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('asks a member who may not receive goods to ask someone who may (GH #1139)', async () => {
+    signedIn.permissions = ['sales.read', 'sales.post']
+    await refusedPost({ ...shortage, traceId }, 'en')
+
+    expect(part('.problem-next')).toBe(en['form.availability.next.noReceipt'])
   })
 
   it('names the line a refusal points at, gives no next step for another refusal, and closes on OK', async () => {

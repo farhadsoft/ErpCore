@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Auditing;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Domain;
 using ErpCore.Modules.Inventory.Contracts;
@@ -34,6 +35,7 @@ internal sealed partial class MemberAdmin(
     IHttpContextAccessor http,
     HostSessionRevoker sessions,
     IWarehouseQuery warehouses,
+    IPriceListQuery priceLists,
     IOptions<LocationScopeRelease> locationScope) : IMemberAdmin
 {
     public async Task<IReadOnlyList<MemberSummary>> ListAsync(CancellationToken cancellationToken)
@@ -297,6 +299,66 @@ internal sealed partial class MemberAdmin(
         return Result.Success();
     }
 
+    public async Task<Result<MemberSellingLimit?>> GetSellingLimitAsync(Guid membershipId, CancellationToken cancellationToken)
+    {
+        var tenant = Current;
+        var id = new TenantMembershipId(membershipId);
+        if (!await db.Memberships.AnyAsync(m => m.Id == id && m.TenantId == tenant, cancellationToken))
+        {
+            return Result.Failure<MemberSellingLimit?>(MemberNotFound);
+        }
+
+        return Result.Success(await db.MembershipSellingLimits
+            .Where(l => l.MembershipId == id && l.TenantId == tenant)
+            .Select(l => new MemberSellingLimit(l.PriceListId, l.MaxDiscountPercent))
+            .SingleOrDefaultAsync(cancellationToken));
+    }
+
+    public async Task<Result> SetSellingLimitAsync(
+        Guid membershipId,
+        MemberSellingLimit? limit,
+        Guid actingUserId,
+        CancellationToken cancellationToken)
+    {
+        var tenant = Current;
+        var id = new TenantMembershipId(membershipId);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockCompanyAsync(tenant, cancellationToken);
+
+        var membership = await db.Memberships.SingleOrDefaultAsync(m => m.Id == id && m.TenantId == tenant, cancellationToken);
+        if (membership is null)
+        {
+            return Result.Failure(MemberNotFound);
+        }
+
+        if (membership.UserId == actingUserId)
+        {
+            return Result.Failure(new Error("identity.cannot_change_own_selling_limit", "You cannot change your own selling limit."));
+        }
+
+        if (!await DominatesAsync(actingUserId, id, tenant, cancellationToken))
+        {
+            return Result.Failure(HigherMember);
+        }
+
+        // As for the locations: an invited member can be limited before the first sign-in, a withdrawn invitation is nobody.
+        if (membership.Status == MembershipStatus.Revoked)
+        {
+            return Result.Failure(InvitationErrors.Revoked);
+        }
+
+        if (limit is not null && await SellingLimitRefusalAsync(id, tenant, limit, cancellationToken) is { } refused)
+        {
+            return Result.Failure(refused);
+        }
+
+        await WriteSellingLimitAsync(tenant, id, limit, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
     public async Task<Result> DisableAsync(Guid membershipId, Guid actingUserId, CancellationToken cancellationToken)
     {
         var tenant = Current;
@@ -520,6 +582,7 @@ internal sealed partial class MemberAdmin(
             await db.SaveChangesAsync(cancellationToken);
         }
 
+        // The selling limit stays: without it the member would come back with no lowest price at all.
         db.MembershipRoles.RemoveRange(db.MembershipRoles.Where(link => link.MembershipId == membership.Id));
         return true;
     }
@@ -581,6 +644,58 @@ internal sealed partial class MemberAdmin(
         }
 
         db.MembershipLocations.AddRange(shops.Select(shop => new MembershipLocation(tenant, id, shop)));
+    }
+
+    /// <summary>Why a selling limit cannot be given, or null.</summary>
+    private async Task<Error?> SellingLimitRefusalAsync(
+        TenantMembershipId id,
+        TenantId tenant,
+        MemberSellingLimit limit,
+        CancellationToken cancellationToken)
+    {
+        var roleIds = await db.MembershipRoles
+            .Where(link => link.MembershipId == id && link.TenantId == tenant)
+            .Select(link => link.RoleId)
+            .ToListAsync(cancellationToken);
+        if (await GrantsAllAsync(roleIds, tenant, cancellationToken))
+        {
+            return new Error("identity.member_has_full_access", "A member with full access cannot have a selling limit.");
+        }
+
+        if (!MembershipSellingLimit.IsValidPercent(limit.MaxDiscountPercent))
+        {
+            return new Error("identity.max_discount_invalid", "The largest discount is 0 to 100 with at most 2 decimals.");
+        }
+
+        // The query leaves the cost list out, so naming it is the same answer as naming one that does not exist.
+        return limit.PriceListId is { } list && await priceLists.FindAsync(list, cancellationToken) is null
+            ? new Error("identity.price_list_not_found", "The price list does not exist in this company.")
+            : null;
+    }
+
+    /// <summary>Writes or removes the member's selling limit; a tracked change, so it is audited. The caller saves.</summary>
+    private async Task WriteSellingLimitAsync(
+        TenantId tenant,
+        TenantMembershipId id,
+        MemberSellingLimit? limit,
+        CancellationToken cancellationToken)
+    {
+        var saved = await db.MembershipSellingLimits.SingleOrDefaultAsync(l => l.MembershipId == id && l.TenantId == tenant, cancellationToken);
+        if (limit is null)
+        {
+            if (saved is not null)
+            {
+                db.MembershipSellingLimits.Remove(saved);
+            }
+        }
+        else if (saved is null)
+        {
+            db.MembershipSellingLimits.Add(new MembershipSellingLimit(tenant, id, limit.PriceListId, limit.MaxDiscountPercent));
+        }
+        else
+        {
+            saved.Change(limit.PriceListId, limit.MaxDiscountPercent);
+        }
     }
 
     /// <summary>

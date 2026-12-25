@@ -105,6 +105,10 @@ internal static class ReportingWire
                 value = Cost(row.Value),
                 reserved = Quantity(row.Reserved),
                 free = Quantity(row.Free),
+                // Set only on a row of goods on the way, with the warehouse they are going to.
+                warehouseId = row.WarehouseId,
+                warehouseName = row.WarehouseName,
+                onTheWay = row.OnTheWay,
             }),
             totalQuantity = Quantity(view.TotalQuantity),
             totalUnit = view.TotalUnit,
@@ -130,6 +134,7 @@ internal static class ReportingWire
                 value = Cost(row.Value),
                 reserved = Quantity(row.Reserved),
                 free = Quantity(row.Free),
+                onTheWay = row.OnTheWay,
             }),
             groups = (view.Groups ?? []).Select(group => new
             {
@@ -212,6 +217,71 @@ internal static class ReportingWire
                 value = Cost(view.StockValue),
                 outOfStockProducts = view.OutOfStockProducts,
             },
+    };
+
+    public static object ProductSales(ProductSalesView view) => new
+    {
+        from = Date(view.From),
+        to = Date(view.To),
+        currency = view.Currency,
+        showVat = view.ShowVat,
+        rows = view.Rows.Select(row => new
+        {
+            productId = row.ProductId,
+            name = row.Name,
+            code = row.Code,
+            unit = row.Unit,
+            quantity = Quantity(row.Quantity),
+            net = view.ShowVat ? DecimalText.Amount(row.Net) : null,
+            vat = view.ShowVat ? DecimalText.Amount(row.Vat) : null,
+            gross = DecimalText.Amount(row.Gross),
+        }),
+        rowCount = view.RowCount,
+        nextCursor = view.NextCursor,
+        totals = new
+        {
+            unit = view.Totals.Unit,
+            quantity = Quantity(view.Totals.Quantity),
+            net = view.ShowVat ? DecimalText.Amount(view.Totals.Net) : null,
+            vat = view.ShowVat ? DecimalText.Amount(view.Totals.Vat) : null,
+            gross = DecimalText.Amount(view.Totals.Gross),
+        },
+        reconciliation = view.LedgerCheck is null ? null : Reconciliation(view.LedgerCheck),
+    };
+
+    public static object ProductIncome(ProductIncomeView view) => new
+    {
+        from = Date(view.From),
+        to = Date(view.To),
+        currency = view.Currency,
+        showVat = view.ShowVat,
+        priceListId = view.PriceListId,
+        priceListName = view.PriceListName,
+        rows = view.Rows.Select(row => new
+        {
+            productId = row.Product.ProductId,
+            name = row.Product.Name,
+            code = row.Product.Code,
+            unit = row.Product.Unit,
+            quantity = Quantity(row.Product.Quantity),
+            sales = DecimalText.Amount(row.Product.Net),
+            cost = Cost(row.Cost),
+            income = Cost(row.Income),
+            noPrice = row.NoPrice,
+        }),
+        rowCount = view.RowCount,
+        nextCursor = view.NextCursor,
+        totals = new
+        {
+            unit = view.Totals.Unit,
+            quantity = Quantity(view.Totals.Quantity),
+            sales = DecimalText.Amount(view.Totals.Net),
+            cost = DecimalText.Amount(view.Totals.Cost),
+            income = DecimalText.Amount(view.Totals.Income),
+            noPriceProducts = view.Totals.NoPriceProducts,
+            leftOutSales = DecimalText.Amount(view.Totals.LeftOutNet),
+        },
+        reconciliation = view.LedgerCheck is null ? null : Reconciliation(view.LedgerCheck),
     };
 
     private static ReconciliationResponse Reconciliation(ReconciliationView view, StockPartsCheck? parts = null) => new(

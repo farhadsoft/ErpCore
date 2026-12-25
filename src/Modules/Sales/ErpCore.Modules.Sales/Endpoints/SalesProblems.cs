@@ -31,6 +31,8 @@ internal static class SalesProblems
                 or "inventory.already_posted"
                 or "sales.exemption_basis_missing"
                 or "sales.issue_date_out_of_order"
+                or "sales.issue_date_before_last"
+                or "sales.credit_note_date_before_last"
                 or "sales.sale_date_out_of_range"
                 or "sales.seller_tax_id_missing"
                 or "sales.base_currency_invalid"

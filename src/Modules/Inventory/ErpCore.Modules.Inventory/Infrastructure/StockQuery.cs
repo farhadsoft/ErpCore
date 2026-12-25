@@ -79,12 +79,94 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             .Select(movement => new { movement.Id, movement.TotalCost, movement.OccurredAt })
             .ToListAsync(cancellationToken);
 
+        // Sent and not yet arrived: in no warehouse's rows, still the company's. The sent movement took the cost out and nothing has
+        // put it back, so it is added to the value and no longer counts among what the ledger never posts.
+        var onTheWay = await OnTheWayAsync(asOf, currency, cancellationToken);
+        var onTheWayValue = onTheWay.Sum(row => row.Value.Amount);
+
         return new StockAsOfReport(
             rows,
-            new Money(rows.Sum(row => row.Value.Amount), currency),
-            new Money(notPosted, currency),
+            new Money(rows.Sum(row => row.Value.Amount) + onTheWayValue, currency),
+            new Money(notPosted + onTheWayValue, currency),
             [.. postable.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))],
-            [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))]);
+            [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))],
+            onTheWay);
+    }
+
+    /// <summary>
+    /// The goods on the way at the end of <paramref name="asOf"/>: of each transfer sent by then, what the actions dated by then had
+    /// not closed. Only documents that are open today, or were closed or changed later than the date, can have any.
+    /// </summary>
+    private async Task<List<StockOnTheWayRow>> OnTheWayAsync(DateOnly asOf, Currency currency, CancellationToken cancellationToken)
+    {
+        var documents = await db.Documents.AsNoTracking()
+            .Where(document => document.TransitState != null
+                && document.DocumentDate <= asOf
+                && (document.TransitState == StockTransitStates.Open
+                    || db.TransferReceipts.Any(receipt => receipt.DocumentId == document.Id && receipt.ReceiptDate > asOf)))
+            .Select(document => new { document.Id, document.WarehouseId, document.TargetWarehouseId })
+            .ToListAsync(cancellationToken);
+        if (documents.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = documents.Select(document => document.Id).ToList();
+        var movementDocumentIds = ids.Select(id => id.Value).ToList();
+        var sent = await db.Movements.AsNoTracking()
+            .Where(movement => movementDocumentIds.Contains(movement.DocumentId)
+                && movement.Kind == StockMovementKinds.Transfer
+                && movement.Quantity < 0m)
+            .ToListAsync(cancellationToken);
+        var done = await (
+                from row in db.TransferReceiptLines.AsNoTracking()
+                join receipt in db.TransferReceipts.AsNoTracking() on row.ReceiptId equals receipt.Id
+                where ids.Contains(receipt.DocumentId) && receipt.ReceiptDate <= asOf && row.SentMovementId != null
+                select new { row.SentMovementId, row.Outcome, row.Quantity })
+            .ToListAsync(cancellationToken);
+        var byLine = done.ToLookup(row => row.SentMovementId!.Value, row => (row.Outcome, row.Quantity));
+        var ends = documents.ToDictionary(
+            document => document.Id.Value,
+            document => (Source: document.WarehouseId.Value, Target: document.TargetWarehouseId!.Value.Value));
+
+        var parts = new List<(StockOnTheWayKey Key, decimal Quantity, decimal Cost)>();
+        foreach (var movement in sent)
+        {
+            var quantity = -movement.Quantity;
+            var cost = -movement.TotalCost;
+            var progress = SentLineProgress.Of(byLine[movement.Id]);
+            var open = quantity - progress.Closed;
+            if (open == 0m)
+            {
+                continue;
+            }
+
+            // By running totals, as the actions book it: what is going back comes first, the rest is what never arrived.
+            var closedCost = StockCosting.ClosedCost(cost, quantity, progress.Closed);
+            var backCost = StockCosting.ClosedCost(cost, quantity, progress.Closed + progress.GoingBack) - closedCost;
+            var (source, target) = ends[movement.DocumentId];
+            if (progress.GoingBack > 0m)
+            {
+                parts.Add((new StockOnTheWayKey(source, movement.ProductId, GoingBack: true), progress.GoingBack, backCost));
+            }
+
+            if (open > progress.GoingBack)
+            {
+                parts.Add((
+                    new StockOnTheWayKey(target, movement.ProductId, GoingBack: false),
+                    open - progress.GoingBack,
+                    cost - closedCost - backCost));
+            }
+        }
+
+        return
+        [
+            .. parts.GroupBy(part => part.Key)
+                .Select(group => new StockOnTheWayRow(
+                    group.Key,
+                    group.Sum(part => part.Quantity),
+                    new Money(group.Sum(part => part.Cost), currency))),
+        ];
     }
 
     public async Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken)

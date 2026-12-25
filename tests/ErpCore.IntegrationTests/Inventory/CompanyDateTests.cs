@@ -206,10 +206,10 @@ public sealed class CompanyDateTests(PostgresFixture postgres) : IAsyncLifetime,
         var changed = await company.PutJsonAsync("/api/identity/company/time-zone", new { timeZone = "UTC" });
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
 
-        foreach (var date in new[] { earlier, latest })
+        foreach (var (date, code) in new[] { (earlier, "sales.issue_date_before_last"), (latest, "sales.issue_date_out_of_order") })
         {
             var invoice = await company.DraftAsync(customer, warehouse, product, 1m, 20.00m, issueDate: date);
-            Assert.Equal("sales.issue_date_out_of_order", await SalesHarness.CodeOf(await company.PostAsync(invoice)));
+            Assert.Equal(code, await SalesHarness.CodeOf(await company.PostAsync(invoice)));
         }
 
         _harness.Clock.Advance(TimeSpan.FromHours(4));

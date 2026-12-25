@@ -2,6 +2,43 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.7] - 2026-12-25
+
+### Read before you upgrade
+
+- **Journal entries can be missing in every version from 0.1.0 to 0.1.6**, after a stop of the app (backup, upgrade, restart) or a replay. A very large load can meet it without a restart. Before the upgrade and before its backup, stop posting and wait until no report says **Posting in progress**, because the backup script stops the app and starts the old version again. After the upgrade, retry the refused postings, an original before its undo: `POST /api/ledger/posting-failures/{id}/retry`. Full steps are in the release notes.
+- **The upgrade numbers the customer orders you already have** (a database migration), per company and order-date year, in the order they were created.
+- **A stock count saved before the upgrade must be counted again** (**Counted again** on each line).
+
+### Added
+
+- **Income by product screen**, under Sales, Reports and in the Reports section: sales less the booked cost, or less the prices of a price list on the days of sale; by warehouse, period and product; CSV or XLSX. Needs `reporting.sales` and `inventory.cost.read`.
+- **Sales by product screen**, under Sales, Reports and in the Reports section: what each product sold in a period, returns and credit notes taken off; by warehouse and product; CSV or XLSX. Needs `reporting.sales`.
+- **Sales by product and Income by product (API).** `GET /api/reporting/sales-by-product` and `GET /api/reporting/income-by-product`, with `/export` as CSV or XLSX. Income by product also needs `inventory.cost.read`.
+- **Customer orders have a number**, for example `SF/2026/0007`, given at the first save. The order list search finds it; the order and invoice CSV and XLSX lists have a new column for it. The screens do not show it yet.
+- **A member's lowest selling price can be stored (API only):** `/api/identity/members/{membershipId}/selling-limit`. No sale is checked against it yet.
+- **Posting can name the version it saw (API only):** posting an invoice, invoicing an order and posting a price document take an optional `version`; a document changed since then answers 409 and nothing is posted or created. The screens do not send it yet, so on screen a change made in another window is not noticed at posting.
+- **Transfers that are sent and then received: server part, not switched on.** New right `inventory.transfer.receive`, given by the upgrade to the roles named `Sales` and `Warehouse`. Transfers behave as before. Additive database migrations.
+
+### Changed
+
+- **The app gets 45 seconds to stop** instead of Docker's 10 (`stop_grace_period` in `deploy/docker-compose.yml`), so that postings in hand can finish.
+
+### Fixed
+
+- **A document can be posted when no employee is chosen.** Posting an invoice or cancelling opening stock failed (404) for a user with no employee record, or with a role that cannot read the employee list.
+- **A journal entry read back after a stop or a replay is booked**, and an already refused one can be retried. See above.
+- **A short database interruption no longer leaves a document out of the journal.** The posting is tried again by itself, after 0.1, 1 and 5 seconds. A longer interruption can still leave it refused, and `/health` shows it. Postings refused before the upgrade are not retried by it: use the steps in the first section.
+- **A hand reversal of a journal entry checks its date** (API). It is refused before the entry's date (`409` `ledger.reverse_date_early`) and after the later of that date and today (`400` `ledger.reverse_date_future`); a badly written date is `400` `ledger.request_invalid`, not `500`.
+- **A stock count no longer books a difference the counter did not see.** The book quantity is kept from the first save of the product on the count; if the stock changed after that, posting is refused (`409` `inventory.count_moved`), the lines are marked and offer **Counted again**. A change made on an old read of the count is refused (`409` `inventory.count_stale`; the API takes `version` optionally). An additive database migration.
+- **A changed customer order keeps the line rules of a new one** (`400 sales.lines_invalid`).
+- **A date that is too early is now named as such.** Posting an invoice or a credit note dated before the latest posted one said "The issue date is after today". It now says that the date is earlier than the latest posted one, and gives that date. A saved credit note cannot be changed: create a new one. API: `409` `sales.issue_date_before_last` or `sales.credit_note_date_before_last`, with `lastDate`; `sales.issue_date_out_of_order` now means only a date after today.
+- **A seller is told who can help.** With too little stock, a member who cannot receive goods is told to ask the warehouse keeper or an administrator. On the payment entries, a member who cannot reverse a wrong entry reads who can.
+
+### Documentation
+
+- New: what is new in 0.1.7 (az, en). The API appendix lists the opening-stock file routes and the product report routes. The several shops page says how the Sales and Warehouse roles see the quantity in each warehouse. Self-hosting says to check the server's clock.
+
 ## [0.1.6] - 2026-12-24
 
 ### Added

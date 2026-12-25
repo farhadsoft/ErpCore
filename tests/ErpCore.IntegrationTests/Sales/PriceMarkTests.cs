@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.Modules.Catalog.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ErpCore.IntegrationTests.Sales;
 
@@ -330,6 +332,42 @@ public sealed class PriceMarkTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal([inOwn.ToString()], limitedIds);
         Assert.Contains("2 posted document(s)", limitedText);
         Assert.DoesNotContain(inOther.ToString(), limitedText);
+    }
+
+    /// <summary>
+    /// The answer reads on the connection and transaction Catalog gives it, and opens none of its own (Security's LOW on PR F: under the
+    /// price lock a second pooled connection could starve). Proof: a change made in the caller's open transaction, not yet committed,
+    /// is seen by the answer, and a second connection would not see it.
+    /// </summary>
+    [Fact]
+    public async Task The_dependants_answer_reads_on_the_callers_transaction()
+    {
+        var document = await PostedDocumentAsync(_product, "10");
+        var other = Guid.NewGuid();
+        var invoice = await PostedInvoiceAsync(_product, "10");
+
+        await using var scope = _sales.Handler.Factory.Services.CreateAsyncScope();
+        var answerer = scope.ServiceProvider.GetServices<IPriceDocumentDependants>().Single();
+        var everything = new DependantsAccess(true, null);
+
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await using var transaction = await owner.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(owner, "ALTER TABLE sales.invoice_lines DISABLE TRIGGER USER", Ct);
+        await TestDatabase.ExecuteAsync(owner, $"UPDATE sales.invoice_lines SET price_document_id = '{other}' WHERE invoice_id = '{invoice}'", Ct);
+
+        // Seen from the caller's transaction the invoice stands on the other id now, and no longer on the document.
+        Assert.Equal(1, (await answerer.PostedAsync(other, 10, everything, transaction, Ct)).Total);
+        Assert.Equal(0, (await answerer.PostedAsync(document, 10, everything, transaction, Ct)).Total);
+        await transaction.RollbackAsync(Ct);
+
+        Assert.Equal(1, (await Answer(answerer, document)).Total);
+    }
+
+    private async Task<PriceDocumentDependantsResult> Answer(IPriceDocumentDependants answerer, Guid document)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await using var transaction = await owner.BeginTransactionAsync(Ct);
+        return await answerer.PostedAsync(document, 10, new DependantsAccess(true, null), transaction, Ct);
     }
 
     /// <summary>M45: another company's invoice that carries the same document id never blocks and is never named.</summary>

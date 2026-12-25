@@ -79,6 +79,8 @@ Sifariş və ya qaimədə 1000 simvoladək şərh ola bilər. Onu sifariş və y
 2. **Əsasında yarat** basıb **Satış qaiməsi** seçin. Sifarişin anbarı artıq seçilmiş olur; sifarişdə anbar yoxdursa, seçin. Tarixi seçin, sonra **Yarat** basın.
 3. Qaralama qaimə açılır. Sifariş **Qaimə yazılıb** statusu alır və daha dəyişdirilmir.
 
+**Sətirlərin hədləri.** Hər sətirdə miqdar 0-dan böyük, qiymət 0 və ya daha çox, endirim isə 0-dan 100-ə qədər olmalıdır. Əks halda sifariş yadda saxlanmır (yeni sifariş də, saxlanmış sifarişdəki dəyişiklik də); yazdıqlarınız ekranda qalır.
+
 Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmır.
 
 **Rezerv edilən məhsullar.** Açıq sifariş, həmçinin ondan yaradılmış qaralama qaimə, qaimə təsdiqlənənə və ya sənəd silinməyə işarələnənə qədər məhsullarını rezerv edir. Xidmətlər rezerv edilmir. [Anbar hesabatı](reports.md) nəyin rezervdə, nəyin sərbəst olduğunu göstərir. Anbarı olmayan sifariş hesabatın **Anbarsız** sətrində sayılır. Rezerv başqa sənədin təsdiqlənməsinə mane olmur: təsdiqlənmə yalnız anbardakı qalığı yoxlayır.
@@ -165,7 +167,9 @@ Telefonda **Çap** faylı dərhal yükləmir: PDF ayrıca ekranda açılır, tə
 | "Doldurun: …" | Tələb olunan dəyər yoxdur; mesaj onu (sətir nömrəsi ilə) adlandırır | Doldurun |
 | "Sənəd saxlanmadı: …" | Server saxlamadan imtina etdi, məsələn qaralamanı başqası dəyişib (`sales.stale_version`) | Səbəbi oxuyun; dəyişibsə, qaralamanı yenidən açın |
 | "Sənəd təsdiqlənmədi: …" | Məsələn, anbarda kifayət qədər qalıq yoxdur və ya ƏDV azadolma əsası çatışmır | Səbəbdə adı çəkilən dəyəri düzəldin |
-| "Sənəd təsdiqlənmədi: Verilmə tarixi bugünkü tarixdən sonradır." | Proqram bu cümləni iki halda göstərir: tarix şirkətin saat qurşağındakı bu gündən sonradır **və ya** həmin ilin son təsdiqlənmiş qaiməsinin (kredit qaiməsi üçün: kredit qaiməsinin) tarixindən əvvəldir | Bu gün və ya daha əvvəlki, amma həmin son tarixdən əvvəl olmayan tarix yazın. O son tarix bu gündən sonradırsa (yeniləmədən əvvəl təsdiqlənmiş qaimədə mümkündür), həmin günü gözləyin |
+| "Sənəd təsdiqlənmədi: Verilmə tarixi bugünkü tarixdən sonradır." | Tarix şirkətin saat qurşağındakı bu gündən sonradır | Bu günü və ya daha əvvəlki tarixi yazın |
+| "Sənəd təsdiqlənmədi: Verilmə tarixi son təsdiqlənmiş qaimənin tarixindən (tarix) əvvəldir…" (`sales.issue_date_before_last`) | Həmin ildə, istənilən anbar üzrə, daha sonrakı tarixli qaimə artıq təsdiqlənib | Həmin tarixi və ya daha sonrakını yazın. O gün hələ gəlməyibsə (yeniləmədən və ya saat qurşağı dəyişəndən sonra mümkündür), həmin gün təsdiqləyin |
+| "Sənəd təsdiqlənmədi: Bu kredit qaiməsinin tarixi son təsdiqlənmiş kredit qaiməsinin tarixindən (tarix) əvvəldir…" (`sales.credit_note_date_before_last`) | Daha sonrakı tarixli kredit qaiməsi artıq təsdiqlənib, yadda saxlanmış kredit qaiməsi isə dəyişdirilmir | Həmin və ya daha sonrakı tarixlə yeni kredit qaiməsi yaradın, bunu isə silinməyə işarələyin |
 | "Sənəd təsdiqlənmədi: Bu qaralama saxlanandan sonra məhsulun ölçü vahidi dəyişib; qaralamanı açın, miqdarı yoxlayın və yenidən saxlayın." (`sales.line_unit_stale`, 400) | Sətirdəki məhsulun vahidi qaralama saxlanandan sonra dəyişib | Qaralamanı açın, miqdarı yoxlayın və yenidən saxlayın. |
 | "Satış sənədlərinə girişiniz yoxdur." | Rolunuzda icazə yoxdur | Administratora müraciət edin |
 

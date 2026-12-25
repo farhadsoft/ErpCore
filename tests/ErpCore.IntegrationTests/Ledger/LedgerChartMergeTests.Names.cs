@@ -82,7 +82,7 @@ public sealed partial class LedgerChartMergeTests
         await company.TrackedAsync(() => company.ReceiveAsync(warehouse, product, 5m, 10.00m));
         var entry = Assert.Single(await StringsAsync(company, "SELECT id::text FROM ledger.journal_entries"));
 
-        var reversed = await company.PostJsonAsync($"/api/ledger/entries/{entry}/reverse", new { date = "2026-12-10" });
+        var reversed = await company.PostJsonAsync($"/api/ledger/entries/{entry}/reverse", new { date = company.Today });
         Assert.True(reversed.StatusCode == HttpStatusCode.OK, await reversed.Content.ReadAsStringAsync(Ct));
 
         var texts = await StringsAsync(company, "SELECT description FROM ledger.journal_entries WHERE reverses_entry_id IS NOT NULL");

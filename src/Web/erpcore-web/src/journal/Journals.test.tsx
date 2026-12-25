@@ -416,14 +416,18 @@ describe('lists that say why there is nothing to press (GH #820)', () => {
     expect(screen.queryByRole('toolbar')).toBeNull()
   })
 
-  it('says where a payment is recorded to a member who may record one', async () => {
+  it.each([
+    [['payments.write', 'payments.reverse'], 'journal.why.payments'],
+    [['payments.write'], 'journal.why.payments.noReverse'],
+  ] as const)('says where a payment is recorded to a member who may record one (%s)', async (permissions, key) => {
     stubApi(() => json([]))
-    signedIn.permissions = ['payments.write']
+    signedIn.permissions = [...permissions]
     show(<PaymentsJournal />)
 
     await screen.findByText(az['journal.empty.rows'])
-    expect(words['journal.why.payments']).toBeTruthy()
-    expect(why()).toBe(words['journal.why.payments'])
+    expect(words[key]).toBeTruthy()
+    // A member who may reverse also has the line of the Reverse button above this one.
+    expect(screen.getByText(words[key]).closest('.off-reasons')).not.toBeNull()
   })
 
   it('says nothing about recording a payment to a member who may not', async () => {

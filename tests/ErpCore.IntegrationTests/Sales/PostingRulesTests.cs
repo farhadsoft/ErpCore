@@ -46,7 +46,8 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
         var refused = await _sales.PostAsync(earlier);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("sales.issue_date_out_of_order", await SalesHarness.CodeOf(refused));
+        Assert.Equal("sales.issue_date_before_last", await SalesHarness.CodeOf(refused));
+        Assert.Equal("2026-11-28", await LastDateOf(refused));
 
         var (next, _) = await DraftAsync(setup);
         Assert.Equal("FV/2026/0002", (await _sales.PostAndReadAsync(next)).GetProperty("number").GetString());
@@ -66,11 +67,39 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
         var (early, _) = await DraftAsync(setup, issueDate: "2026-01-02");
         var refused = await _sales.PostAsync(early);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("sales.issue_date_out_of_order", await SalesHarness.CodeOf(refused));
+        Assert.Equal("sales.issue_date_before_last", await SalesHarness.CodeOf(refused));
+        Assert.Equal("2026-01-05", await LastDateOf(refused));
 
         // ...while the 2025 series continues in its own order.
         var (later2025, _) = await DraftAsync(setup, issueDate: "2025-12-31");
         Assert.Equal("FV/2025/0002", (await _sales.PostAndReadAsync(later2025)).GetProperty("number").GetString());
+    }
+
+    [Fact]
+    public async Task A_credit_note_draft_older_than_the_latest_posted_credit_note_says_to_make_a_new_one()
+    {
+        var setup = await SetupAsync();
+        var (invoice, _) = await DraftAsync(setup, issueDate: "2026-11-20");
+        var posted = await _sales.PostAndReadAsync(invoice);
+        var line = posted.GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
+
+        async Task<Guid> CreditDraftAsync(string issueDate)
+        {
+            var created = await _sales.Handler.PostJsonAsync(
+                $"/api/sales/invoices/{invoice}/credit-notes",
+                new { issueDate, lines = new[] { new { invoiceLineId = line, quantity = "0.25" } } });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        }
+
+        var older = await CreditDraftAsync("2026-11-21");
+        await _sales.PostAndReadAsync(await CreditDraftAsync("2026-11-28"));
+
+        var refused = await _sales.PostAsync(older);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("sales.credit_note_date_before_last", await SalesHarness.CodeOf(refused));
+        Assert.Equal("2026-11-28", await LastDateOf(refused));
     }
 
     [Fact]
@@ -119,6 +148,9 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal("sales.base_currency_invalid", await SalesHarness.CodeOf(refused));
     }
+
+    private static async Task<string?> LastDateOf(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).TryGetProperty("lastDate", out var day) ? day.GetString() : null;
 
     private sealed record Setup(Guid Warehouse, Guid Customer, Guid Product);
 

@@ -6,6 +6,8 @@ export type View =
   | 'dashboard'
   | 'records'
   | 'reports'
+  | 'incomeByProduct'
+  | 'salesByProduct'
   | 'trialBalance'
   | 'accountCard'
   | 'postingFailures'
@@ -93,6 +95,16 @@ const stockReport: Destination = { view: 'reports', tab: 'stock' }
 const receivablesReport: Destination = { view: 'reports', tab: 'receivables' }
 const warehouses: Destination = { view: 'warehouses' }
 
+/** Sales by product, under Sales and in the Reports section, with the sales report's right. */
+function salesByProductItem(id: string): NavItem {
+  return item(id, 'nav.item.salesByProduct', { view: 'salesByProduct' }, 'reporting.sales')
+}
+
+/** Income by product, under Sales and in the Reports section: it needs the sales report's right and the right to read costs. */
+function incomeItem(id: string): NavItem {
+  return itemAll(id, 'nav.item.incomeByProduct', { view: 'incomeByProduct' }, 'reporting.sales', 'inventory.cost.read')
+}
+
 /** Without the stock report, a member who reads stock and the catalog looks a product's quantities up (GH #893). */
 const stockLookup: NonNullable<NavItem['otherwise']> = {
   dest: { view: 'stockLookup' },
@@ -153,6 +165,8 @@ export const SECTIONS: readonly Section[] = [
           item('sales.analysis', 'nav.item.salesAnalysis', salesReport, 'reporting.sales'),
           item('sales.receivables', 'nav.item.receivables', receivablesReport, 'reporting.receivables'),
           stockItem('sales.stock'),
+          salesByProductItem('sales.byProduct'),
+          incomeItem('sales.income'),
         ],
       },
     ],
@@ -254,6 +268,8 @@ export const SECTIONS: readonly Section[] = [
         items: [
           item('reports.analysis', 'nav.item.salesAnalysis', salesReport, 'reporting.sales'),
           item('reports.receivables', 'nav.item.receivables', receivablesReport, 'reporting.receivables'),
+          salesByProductItem('reports.byProduct'),
+          incomeItem('reports.income'),
         ],
       },
       {

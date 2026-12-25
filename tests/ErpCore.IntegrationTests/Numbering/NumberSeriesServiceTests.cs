@@ -131,6 +131,24 @@ public sealed class NumberSeriesServiceTests(PostgresFixture postgres) : IClassF
     }
 
     [Fact]
+    public async Task EnsureAfterAsync_continues_past_the_given_number_and_never_moves_an_existing_series()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, TenantId.New(), cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        Assert.True((await _service.EnsureAfterAsync("SF", "SF", 2026, 7, transaction, cancellationToken)).IsSuccess);
+        Assert.Equal("SF/2026/0008", (await _service.NextAsync("SF", 2026, transaction, cancellationToken)).Value);
+
+        // A later caller with an older or a higher count changes nothing: the series counts on from where it is.
+        Assert.True((await _service.EnsureAfterAsync("SF", "SF", 2026, 2, transaction, cancellationToken)).IsSuccess);
+        Assert.True((await _service.EnsureAfterAsync("SF", "SF", 2026, 90, transaction, cancellationToken)).IsSuccess);
+        Assert.Equal("SF/2026/0009", (await _service.NextAsync("SF", 2026, transaction, cancellationToken)).Value);
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    [Fact]
     public async Task EnsureAsync_disappears_with_the_callers_transaction()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

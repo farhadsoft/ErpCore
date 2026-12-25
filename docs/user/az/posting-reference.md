@@ -115,7 +115,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - **Verdiyiniz tarixlə** yeni yazılış yaranır: eyni hesablar və məbləğlər, debet və kredit yerləri dəyişmiş. Təsvir: Azərbaycanda `Storno: {köhnə mətn}`, digər ölkələrdə `Reversal: {köhnə mətn}` (ən çoxu 200 simvol). Köhnə mətn yalnız daxili identifikator idisə (köhnə əks yazılış), mətn sadəcə `Storno` / `Reversal` olur. İlkin yazılış qalır.
 - İlkin qalıq yazılışı əl ilə əks yazılışla geri qaytarılmır (`409 ledger.opening_not_reversible`). Əvəzinə ilkin qalıq sənədini ləğv edin.
 - Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
-- Server tarixi ilkin yazılışın tarixi ilə tutuşdurmur.
+- Tarix ilkin yazılışın tarixindən əvvəl ola bilməz (`409 ledger.reverse_date_early`), həmin tarixlə şirkətin vaxt qurşağında bu gündən hansı gecdirsə, ondan sonra da ola bilməz (`400 ledger.reverse_date_future`).
 - Ödənişin, pul qaytarmanın və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin və ya qaytarmanın özünü geri alın.
 - **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi təsdiqlənmiş qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
 - Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər birinə ayrıca əks yazılış edilir.

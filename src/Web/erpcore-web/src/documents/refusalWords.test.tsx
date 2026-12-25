@@ -6,13 +6,16 @@ import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { json, line, stored, stubApi, wrap } from './testing'
 
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
+// Everything is allowed unless a test says otherwise; only the short-stock advice and the dates ask here.
+const member = vi.hoisted(() => ({ permissions: ['*'] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: member.permissions } }) }))
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({}), useRecordSummaries: () => ({}) }))
 
 beforeEach(() => resetUnsavedChanges())
 afterEach(() => {
   cleanup()
+  member.permissions = ['*']
   vi.unstubAllGlobals()
 })
 
@@ -169,5 +172,72 @@ describe('the warning before posting has two cases (GH #814)', () => {
       'Çörək: 10 Piece in the warehouse, 8 Piece of it reserved, this document asks for 5 Piece.',
       'The reservation does not stop posting, but the documents that reserved the goods may then be short.',
     ])
+  })
+})
+
+describe('a too-early issue date says the real cause and the date to use (decision 117, GH #1139)', () => {
+  const early = (code: string, lastDate?: string) => () => problem({ code, lastDate, traceId: PARENT })
+
+  it.each([
+    [
+      'sales.issue_date_before_last',
+      'Sənəd təsdiqlənmədi: Verilmə tarixi son təsdiqlənmiş qaimənin tarixindən (03.12.2026) əvvəldir. Həmin tarixi və ya daha sonrakını yazın; o gün hələ gəlməyibsə, həmin gün təsdiqləyin.',
+    ],
+    [
+      'sales.credit_note_date_before_last',
+      'Sənəd təsdiqlənmədi: Bu kredit qaiməsinin tarixi son təsdiqlənmiş kredit qaiməsinin tarixindən (03.12.2026) əvvəldir. 03.12.2026 və ya daha sonrakı tarixlə yenisini yaradın, bunu isə silinməyə işarələyin; o gün hələ gəlməyibsə, yenisini həmin gün təsdiqləyin.',
+    ],
+  ])('words %s in az, with the latest date in the company format', async (code, said) => {
+    await refusedPost(early(code, '2026-12-03'))
+
+    expect(sentence()).toBe(said)
+    expect(reference()).toBe(`Dəstək üçün: ${code} · ${TRACE}`)
+  })
+
+  it.each([
+    [
+      'sales.issue_date_before_last',
+      'The document was not posted: The issue date is earlier than the latest posted invoice (2026-12-03). Use that date or a later one; if that day has not come yet, post on that day.',
+    ],
+    [
+      'sales.credit_note_date_before_last',
+      'The document was not posted: This credit note is dated earlier than the latest posted credit note (2026-12-03). Create a new one dated 2026-12-03 or later and mark this one for deletion; if that day has not come yet, post the new one on that day.',
+    ],
+  ])('words %s in en', async (code, said) => {
+    await refusedPost(early(code, '2026-12-03'), () => void inEnglish(), 'Post', 'Yes')
+
+    expect(sentence()).toBe(said)
+  })
+
+  it.each(['sales.issue_date_before_last', 'sales.credit_note_date_before_last'] as const)(
+    'still says the cause of %s when the server sends no date',
+    async (code) => {
+      await refusedPost(early(code), () => void inEnglish(), 'Post', 'Yes')
+
+      expect(sentence()).toBe(`The document was not posted: ${en[`refusal.${code}`]}`)
+    },
+  )
+})
+
+describe('a member who cannot receive goods is told whom to ask (GH #1139)', () => {
+  const advice =
+    'Reduce the quantity, or if the wrong warehouse is chosen, choose the right one. If the goods are here but not in stock, ask the warehouse keeper or an administrator to receive them.'
+  const seller = () => {
+    member.permissions = ['sales.read', 'sales.write', 'sales.post', 'inventory.read']
+  }
+
+  it('under a refused post', async () => {
+    seller()
+    await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
+
+    expect(next()).toBe(advice)
+  })
+
+  it('in the warning before posting', async () => {
+    seller()
+
+    expect(await warningOf([SHORT_MILK], () => void inEnglish())).toContain(
+      `Posting will be refused unless the company allows negative stock. ${advice}`,
+    )
   })
 })

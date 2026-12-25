@@ -32,7 +32,7 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 
    ![](../img/stock-documents/01-receipt.png)
 
-5. **Təsdiqlə və bağla** (Ctrl+Enter) və ya **Təsdiqlə** basın. "Sənəd təsdiqlənsin?" sualı açılır. Orada hər sətir (ad, kod, miqdar, vahid), sonra **Sətir sayı** və hər vahid üzrə **Cəmi miqdar** göstərilir. Mədaxildə hər sətrin vahid maya dəyəri, məbləği və **Cəmi maya dəyəri (ƏDV-siz)** də var. Aşağıdakı şəkil sətirlər suala əlavə edilməzdən əvvəl çəkilib. **Bəli** basın (Enter **Bəli** demir). **Təsdiqlə və bağla** təsdiqləmədən sonra jurnala qaytarır; **Təsdiqlə** formanı açıq saxlayır.
+5. **Təsdiqlə və bağla** (Ctrl+Enter) və ya **Təsdiqlə** basın. "Sənəd təsdiqlənsin?" sualı açılır. Orada hər sətir (ad, kod, miqdar, vahid), sonra **Sətir sayı** və hər vahid üzrə **Cəmi miqdar** göstərilir. Mədaxildə hər sətrin vahid maya dəyəri, məbləği və **Cəmi maya dəyəri (ƏDV-siz)** də var. **Bəli** basın (Enter **Bəli** demir). **Təsdiqlə və bağla** təsdiqləmədən sonra jurnala qaytarır; **Təsdiqlə** formanı açıq saxlayır.
 
    ![](../img/stock-documents/02-confirm.png)
 

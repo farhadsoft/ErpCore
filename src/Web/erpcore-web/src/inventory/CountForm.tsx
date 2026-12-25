@@ -141,6 +141,8 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Said | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // The products the last refused post named: their stock moved after they were counted.
+  const [moved, setMoved] = useState<string[]>([])
 
   const readOnly = count?.status === 'posted'
   const warehouseName =
@@ -183,7 +185,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
     edit({ lines: draft.lines.map((line) => (line.key === key ? { ...line, ...patch } : line)) })
 
   /** "Product (line 2)": what a line's field is called, on screen readers and in the list of what is missing. */
-  const atLine = (key: 'form.line.product' | 'count.counted', line: number) =>
+  const atLine = (key: 'form.line.product' | 'count.counted' | 'count.recounted', line: number) =>
     intl.formatMessage(message('form.required.line'), { field: intl.formatMessage(message(key)), line })
 
   /** The lines as the question before posting shows them: how many, and what was counted of each. */
@@ -231,11 +233,15 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
     return false
   }
 
-  /** Creates the count or replaces its lines. The answer orders lines by product, so the order on screen is kept. */
-  async function save(): Promise<Count> {
+  /**
+   * Creates the count or replaces its lines. The answer orders lines by product, so the order on screen is kept.
+   * `recounted` names the one product the person says they counted again, for this save only.
+   */
+  async function save(recounted?: string): Promise<Count> {
     const lines = inputOf(draft.lines)
+    const sent = lines.map((line) => (line.productId === recounted ? { ...line, recounted: true } : line))
     const next = count
-      ? await setCountLines(count.id, lines)
+      ? await setCountLines(count.id, sent, count.version)
       : await keys.run(JSON.stringify({ warehouseId: draft.warehouseId, lines }), (idempotencyKey) =>
           createCount(draft.warehouseId, lines, idempotencyKey),
         )
@@ -252,13 +258,14 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
     return next
   }
 
-  async function onSave() {
+  async function onSave(recounted?: string) {
     setConfirm(null)
     setError(null)
     if (!complete()) return
     setBusy(true)
     try {
-      await save()
+      await save(recounted)
+      if (recounted) setMoved((current) => current.filter((productId) => productId !== recounted))
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
       setError(inSentence(reason(cause), (said) => saveFailure(intl, said)))
@@ -281,8 +288,8 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
     setBusy(true)
     let target: Count
     try {
-      // A count carries no version: its stored lines may have changed since it was opened, and posting cannot be
-      // undone. Saving first posts what is on screen.
+      // Posting cannot be undone, so what is on screen is saved first; a count changed elsewhere since it was opened is
+      // refused by its version.
       target = await save()
     } catch (cause) {
       setError(withTrace(inSentence(reason(cause), (said) => saveFailure(intl, said)), cause))
@@ -290,7 +297,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       return
     }
     try {
-      const posted = await postCount(target.id, employee.employeeId)
+      const posted = await postCount(target.id, target.version, employee.employeeId)
       // The parent may keep this form on screen after closing it; nothing may stay busy either way.
       if (!close) setCount(posted)
       setBusy(false)
@@ -304,6 +311,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       // An answer under 500 says nothing was posted; no answer, or a server fault, leaves the outcome unknown.
       const answered =
         cause instanceof ForbiddenError || (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
+      if (cause instanceof ProblemError && cause.moved) setMoved(cause.moved)
       // Posting a count has no idempotency key, so a lost answer is settled by looking, never by guessing: a count the
       // server already posted (also the refusal `inventory.count_posted` of a retry) becomes read-only, not "not posted".
       const alreadyPosted = cause instanceof ProblemError && cause.code === 'inventory.count_posted'
@@ -491,8 +499,9 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
             {draft.lines.map((line, index) => {
               const posted = stored(line.productId)
               const n = index + 1
+              const stale = !readOnly && moved.includes(line.productId)
               return (
-                <tr key={line.key} {...table.rowProps(line.key)}>
+                <tr key={line.key} {...table.rowProps(line.key)} data-refused={stale ? 'quantity' : undefined}>
                   <td data-card="index">{n}</td>
                   <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
                     {readOnly ? (
@@ -520,17 +529,30 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
                     {readOnly ? (
                       counted(line.countedQuantity, line.productId)
                     ) : (
-                      <QuantityEntry unit={unitOf(line)}>
-                        {(unitId) => (
-                          <DecimalInput
-                            label={atLine('count.counted', n)}
-                            describedBy={unitId}
-                            value={line.countedQuantity}
-                            show={shown}
-                            onChange={(countedQuantity) => editLine(line.key, { countedQuantity })}
-                          />
+                      <>
+                        <QuantityEntry unit={unitOf(line)}>
+                          {(unitId) => (
+                            <DecimalInput
+                              label={atLine('count.counted', n)}
+                              describedBy={unitId}
+                              invalid={stale}
+                              value={line.countedQuantity}
+                              show={shown}
+                              onChange={(countedQuantity) => editLine(line.key, { countedQuantity })}
+                            />
+                          )}
+                        </QuantityEntry>
+                        {stale && (
+                          <button
+                            type="button"
+                            className="journal-button"
+                            aria-label={atLine('count.recounted', n)}
+                            onClick={() => void onSave(line.productId)}
+                          >
+                            {intl.formatMessage(message('count.recounted'))}
+                          </button>
                         )}
-                      </QuantityEntry>
+                      </>
                     )}
                   </td>
                   {readOnly && (

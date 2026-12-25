@@ -1538,6 +1538,54 @@
   }
 }
 
+/*
+ * Sales and Income by product on a phone (ERPCO-601): the name and the main figure, under them the code, the quantity with its
+ * unit and the other two amounts in one run; the totals and the sentence about lines without a price share the dark foot.
+ */
+@media screen and (max-width: 600px) {
+  .product-report .on-phone {
+    display: inline;
+  }
+
+  .product-report .off-phone {
+    display: none;
+  }
+
+  .report-page .report-paper table.product-report[data-cards] :is(tbody, tfoot) tr {
+    column-gap: 4px;
+  }
+
+  .report-page .report-paper table.product-report[data-cards] tr > [data-label] {
+    text-align: start;
+  }
+
+  .report-page .report-paper table.product-report[data-cards] tr > [data-label='']::before {
+    content: none;
+  }
+
+  .report-page .report-paper table.product-report[data-cards] :is(tbody, tfoot) tr > [data-label]:not([data-empty]) ~ [data-label]:not([data-empty])::before {
+    content: '· ' attr(data-label) ' ';
+  }
+
+  .report-page .report-paper table.product-report[data-cards] tr.left-out > td {
+    flex: 1 1 100%;
+    order: 4;
+    background: none;
+    color: inherit;
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  .report-page .report-paper table.product-report tfoot {
+    background: var(--chrome);
+    color: var(--on-chrome);
+  }
+
+  .report-search label {
+    flex: 1 1 100%;
+  }
+}
+
 /* The books on a phone: an account or a line is a card, and the totals stay at the foot of the screen. */
 @media screen and (max-width: 600px) {
   .records.report-page:has(table.books),

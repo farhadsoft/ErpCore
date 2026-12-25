@@ -22,6 +22,8 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 
     private const string BeforeSupplier = "20261224132351_AddGoodsStateParts";
 
+    private const string BeforeTransferReceipts = "20261224150000_AddReceiptSupplier";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -244,6 +246,69 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             // With only New left it goes back, and forward again.
             await TestDatabase.ExecuteAsync(after, "DELETE FROM inventory.stock_balance_parts WHERE state_id <> tenant_id", Ct);
             await MigrateAsync(database, BeforeStateParts, role);
+            await MigrateAsync(database, target: null, role);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("received")]
+    public async Task Transfer_receipts_cannot_be_reverted_while_goods_are_on_the_way_or_were_received(string state)
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            var tenant = Guid.CreateVersion7();
+            var document = Guid.CreateVersion7();
+            await using (var owner = new NpgsqlConnection(DatabaseConnection(database)))
+            {
+                await owner.OpenAsync(Ct);
+                var transit = state == "open" ? "open" : "closed";
+                await TestDatabase.ExecuteAsync(
+                    owner,
+                    $"""
+                    INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, document_date, warehouse_id, target_warehouse_id, transit_state, deletion_marked, created_at, posted_at)
+                    VALUES ('{document}', '{tenant}', 'transfer', 'posted', DATE '2026-12-22', '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', '{transit}', false, now(), now())
+                    """,
+                    Ct);
+                if (state == "received")
+                {
+                    await TestDatabase.ExecuteAsync(
+                        owner,
+                        $"""
+                        INSERT INTO inventory.stock_transfer_receipts (id, tenant_id, document_id, kind, receipt_date, recorded_at, employee_id, employee_name)
+                        VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{document}', 'received', DATE '2026-12-22', now(), '{Guid.CreateVersion7()}', 'Clerk')
+                        """,
+                        Ct);
+                }
+            }
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeTransferReceipts, role));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Transfer_receipts_revert_and_apply_again_on_a_database_with_no_goods_on_the_way()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            await MigrateAsync(database, BeforeTransferReceipts, role);
             await MigrateAsync(database, target: null, role);
         }
         finally

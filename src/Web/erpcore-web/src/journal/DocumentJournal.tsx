@@ -3,6 +3,8 @@ import { ProblemText } from '../components/ProblemText'
 import { documentName } from '../documents/documentName'
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { usePhone } from '../components/usePhone'
 import { draftOf } from '../documents/draft'
@@ -72,6 +74,7 @@ type Props = {
 export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, userId }: Props) {
   const { visit } = useWindowState()
   const intl = useIntl()
+  const { user } = useAuth()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
 
@@ -216,7 +219,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
       reload()
     } catch (cause) {
       // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
-      if (!employee.refused(cause)) setRefusal(postRefusal(intl, failure, cause, draftOf(read)).said)
+      if (!employee.refused(cause)) setRefusal(postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said)
     } finally {
       markBusy(row.id, false)
     }

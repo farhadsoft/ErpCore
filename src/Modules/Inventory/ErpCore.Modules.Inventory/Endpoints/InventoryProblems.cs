@@ -18,13 +18,15 @@ internal static class InventoryProblems
             "inventory.not_found" or "inventory.warehouse_not_found" or "inventory.product_not_found" or "inventory.state_not_found" =>
                 StatusCodes.Status404NotFound,
             "inventory.already_posted" or "inventory.count_posted" or "inventory.warehouse_code_taken"
-                or "identity.employee_inactive" or "inventory.supplier_inactive" or "inventory.insufficient_stock" or "inventory.counted_since" or "inventory.warehouse_stale"
+                or "identity.employee_inactive" or "inventory.supplier_inactive" or "inventory.insufficient_stock" or "inventory.counted_since" or "inventory.count_moved" or "inventory.count_stale" or "inventory.warehouse_stale"
                 or "inventory.write_contended"
                 or "inventory.opening_stock_moved" or "inventory.opening_chart_unready"
                 or "inventory.opening_cancel_moved" or "inventory.cancel_already_cancelled" or "inventory.cancel_not_opening"
                 or "numbering.format_stale" or "numbering.series_busy" or "catalog.code_series_exhausted"
                 or "metadata.import_running" or "metadata.import_busy"
                 or "inventory.state_name_taken" or "inventory.state_new_fixed" or "inventory.state_stale"
+                or "inventory.transfer_needs_document" or "inventory.transfer_not_on_the_way" or "inventory.transfer_closed"
+                or "inventory.transfer_more_than_open" or "inventory.warehouse_has_open_transfers"
                 or "inventory.states_off" or "inventory.state_in_use"
                 => StatusCodes.Status409Conflict,
             "inventory.source_key_reserved" or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid"

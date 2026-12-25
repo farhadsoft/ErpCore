@@ -21,10 +21,15 @@ internal interface IInventoryService
 
     Task<Result<StockCountView>> CreateCountAsync(CountInput input, CancellationToken cancellationToken);
 
-    Task<Result<StockCountView>> SetCountLinesAsync(Guid id, IReadOnlyList<CountLineInput> lines, CancellationToken cancellationToken);
+    /// <summary>Replaces the lines of a draft under the count's row lock; <paramref name="version"/>, when given, must be the stored one.</summary>
+    Task<Result<StockCountView>> SetCountLinesAsync(
+        Guid id,
+        IReadOnlyList<CountLineInput> lines,
+        int? version,
+        CancellationToken cancellationToken);
 
     /// <summary>Posts one adjustment per counted difference, in one transaction with the count's own status change.</summary>
-    Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken);
+    Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, int? version, CancellationToken cancellationToken);
 
     /// <summary>The company's stock counts, newest first, filtered by status, warehouse and the day they were started (UTC, inclusive).</summary>
     Task<Result<StockCountList>> ListCountsAsync(CountFilter filter, CancellationToken cancellationToken);
@@ -63,7 +68,8 @@ internal sealed record InventorySettingsInput(bool AllowNegativeStock);
 /// <summary>The body of a count creation: <c>{"warehouseId":"…","lines":[{"productId":"…","countedQuantity":7}]}</c>.</summary>
 internal sealed record CountInput(Guid WarehouseId, IReadOnlyList<CountLineInput>? Lines);
 
-internal sealed record CountLineInput(Guid ProductId, decimal CountedQuantity);
+/// <summary><c>Recounted</c> says the person counted the line again, so its book quantity is read again.</summary>
+internal sealed record CountLineInput(Guid ProductId, decimal CountedQuantity, bool Recounted = false);
 
 internal sealed record StockCountView(
     Guid Id,
@@ -74,7 +80,8 @@ internal sealed record StockCountView(
     DateOnly? DocumentDate,
     IReadOnlyList<CountLineView> Lines,
     Guid? EmployeeId = null,
-    string? EmployeeName = null);
+    string? EmployeeName = null,
+    int Version = 1);
 
 /// <summary>
 /// The stock count list filter; <c>Status</c> is <c>draft</c> or <c>posted</c>, and <c>Cursor</c> is the id of the last count of the

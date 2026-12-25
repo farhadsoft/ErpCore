@@ -24,7 +24,7 @@ internal sealed class NumberSeriesService : INumberSeriesService
     // loser inserts nothing and then takes the number from the winner's row.
     private const string EnsureSql = """
         INSERT INTO numbering.number_series (id, tenant_id, code, prefix, year, last_value)
-        VALUES (@id, current_setting('app.tenant_id')::uuid, @code, @prefix, @year, 0)
+        VALUES (@id, current_setting('app.tenant_id')::uuid, @code, @prefix, @year, @last)
         ON CONFLICT (tenant_id, code, year) DO NOTHING
         """;
 
@@ -58,8 +58,18 @@ internal sealed class NumberSeriesService : INumberSeriesService
         return Result.Success(string.Create(CultureInfo.InvariantCulture, $"{reader.GetString(0)}/{year}/{reader.GetInt64(1):D4}"));
     }
 
-    public async Task<Result> EnsureAsync(string seriesCode, string prefix, int year, DbTransaction transaction, CancellationToken cancellationToken)
+    public Task<Result> EnsureAsync(string seriesCode, string prefix, int year, DbTransaction transaction, CancellationToken cancellationToken) =>
+        EnsureAfterAsync(seriesCode, prefix, year, 0, transaction, cancellationToken);
+
+    public async Task<Result> EnsureAfterAsync(
+        string seriesCode,
+        string prefix,
+        int year,
+        long lastNumber,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(lastNumber);
         ArgumentNullException.ThrowIfNull(transaction);
         if (Validate(seriesCode, prefix, year) is { } error)
         {
@@ -76,6 +86,7 @@ internal sealed class NumberSeriesService : INumberSeriesService
         AddParameter(command, "code", seriesCode);
         AddParameter(command, "prefix", prefix);
         AddParameter(command, "year", year);
+        AddParameter(command, "last", lastNumber);
 
         // Zero rows affected means the series already existed; the stored prefix stays as it is, so renumbering a series is an
         // explicit data change, never a side effect of the next document.

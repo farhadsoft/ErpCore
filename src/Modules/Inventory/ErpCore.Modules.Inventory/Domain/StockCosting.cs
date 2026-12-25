@@ -53,6 +53,25 @@ internal static class StockCosting
             LastUnitCost = quantity > 0 && cost >= 0 ? Round(cost / quantity, UnitDecimals) : balance.LastUnitCost,
         };
 
+    /// <summary>
+    /// The part of a sent line's cost that belongs to the first <paramref name="closed"/> units of it. One action takes the difference
+    /// of this before and after it, so the parts of a line add up exactly to its cost once all of it is closed, and none has the
+    /// opposite sign of the cost, whatever the order of the actions.
+    /// </summary>
+    public static decimal ClosedCost(decimal sentCost, decimal sentQuantity, decimal closed)
+    {
+        if (closed == sentQuantity)
+        {
+            return sentCost;
+        }
+
+        // Multiplied first, so a tie in the third decimal stays a tie; divided first only where the product would not fit.
+        var cost = closed == 0m || Math.Abs(sentCost) <= decimal.MaxValue / closed
+            ? sentCost * closed / sentQuantity
+            : sentCost * (closed / sentQuantity);
+        return Round(cost, TotalDecimals);
+    }
+
     /// <summary>Stock going out at the moving average; emptying the balance takes its whole remaining cost.</summary>
     public static (StockBalanceState Balance, decimal Cost) Issue(StockBalanceState balance, decimal quantity)
     {

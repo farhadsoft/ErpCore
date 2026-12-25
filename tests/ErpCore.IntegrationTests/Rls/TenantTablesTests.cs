@@ -33,6 +33,9 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["catalog.price_setting_lists.position"] = 1,
         ["inventory.stock_documents.kind"] = "receipt",
         ["inventory.stock_documents.status"] = "draft",
+        // A line with no sent movement, which only an "extra" may be, is what the required columns alone make.
+        ["inventory.stock_transfer_receipt_lines.outcome"] = "extra",
+        ["inventory.stock_transfer_receipts.kind"] = "received",
         ["numbering.number_series.year"] = 2026,
         ["numbering.series_formats.digits"] = (short)5,
         ["numbering.series_formats.year_part"] = (short)0,

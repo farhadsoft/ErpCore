@@ -139,7 +139,8 @@ internal static class SalesWire
             invoice.PriceListId,
             invoice.PriceListName,
             invoice.EmployeeId,
-            invoice.EmployeeName);
+            invoice.EmployeeName,
+            invoice.OrderNumber);
 
     public static object Response(InvoiceAvailabilityView view) => new
     {
@@ -181,7 +182,9 @@ internal static class SalesWire
             order.Comment,
             order.CreatedBy,
             order.PriceListId,
-            order.PriceListName);
+            order.PriceListName,
+            order.Number,
+            order.InvoiceNumber);
 
     public static object Response(PriceListInfo list) => new
     {
@@ -219,11 +222,17 @@ internal sealed record OrderBody(
 
 internal sealed record OrderLineBody(Guid ProductId, JsonElement? Quantity, JsonElement? UnitPrice, JsonElement? DiscountPercent);
 
-/// <summary>The optional body of a post: the employee who did the work. Without one the signed-in user's own employee is stamped.</summary>
-internal sealed record PostBody(Guid? EmployeeId);
+/// <summary>
+/// The optional body of a post: the employee who did the work (without one the signed-in user's own employee is stamped), and the
+/// version of the draft the caller saw. A draft changed since that version is not posted; without a version nothing is compared.
+/// </summary>
+internal sealed record PostBody(Guid? EmployeeId, int? Version = null);
 
-/// <summary>Invoicing an order: without <c>WarehouseId</c> the invoice takes the order's warehouse.</summary>
-internal sealed record InvoiceOrderBody(string? IssueDate, string? SaleDate, Guid? WarehouseId = null);
+/// <summary>
+/// Invoicing an order: without <c>WarehouseId</c> the invoice takes the order's warehouse. <c>Version</c> is the order's, as the
+/// caller saw it: an order changed since is not invoiced; without a version nothing is compared.
+/// </summary>
+internal sealed record InvoiceOrderBody(string? IssueDate, string? SaleDate, Guid? WarehouseId = null, int? Version = null);
 
 /// <summary>The money of an invoice body that was priced but not saved; every amount is a decimal string.</summary>
 internal sealed record InvoicePreviewResponse(
@@ -280,7 +289,9 @@ internal sealed record OrderResponse(
     string? Comment = null,
     Guid? CreatedBy = null,
     Guid? PriceListId = null,
-    string? PriceListName = null);
+    string? PriceListName = null,
+    string? Number = null,
+    string? InvoiceNumber = null);
 
 internal sealed record OrderLineResponse(
     Guid Id,
@@ -329,7 +340,8 @@ internal sealed record InvoiceResponse(
     Guid? PriceListId = null,
     string? PriceListName = null,
     Guid? EmployeeId = null,
-    string? EmployeeName = null);
+    string? EmployeeName = null,
+    string? OrderNumber = null);
 
 internal sealed record InvoiceLineResponse(
     Guid Id,

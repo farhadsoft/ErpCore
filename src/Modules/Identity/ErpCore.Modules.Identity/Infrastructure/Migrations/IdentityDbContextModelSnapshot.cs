@@ -208,6 +208,34 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                     b.ToTable("membership_scopes", "identity");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipSellingLimit", b =>
+                {
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_id");
+
+                    b.Property<decimal>("MaxDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("max_discount_percent");
+
+                    b.Property<Guid?>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("MembershipId")
+                        .HasName("pk_membership_selling_limits");
+
+                    b.ToTable("membership_selling_limits", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_membership_selling_limits_max_discount_percent", "max_discount_percent BETWEEN 0 AND 100");
+                        });
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Role", b =>
                 {
                     b.Property<Guid>("Id")
@@ -985,6 +1013,16 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_membership_scopes_tenant_memberships_membership_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.MembershipSellingLimit", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Identity.Domain.TenantMembership", null)
+                        .WithOne()
+                        .HasForeignKey("ErpCore.Modules.Identity.Domain.MembershipSellingLimit", "MembershipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_selling_limits_tenant_memberships_membership_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Role", b =>

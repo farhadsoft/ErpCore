@@ -177,6 +177,16 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 world.MovementsAsync));
         },
 
+        // Refused inside the receipt's transaction, after the document was locked: more than is on the way.
+        ["transfer-receipts"] = async world =>
+        {
+            var transfer = await world.TransferOnTheWayAsync();
+            return ("transfer-receipts", new RouteCall(
+                $"/api/inventory/documents/{transfer}/receipts",
+                new { lines = new[] { new { lineNo = 1, good = "5" } } },
+                world.ReceiptsAsync));
+        },
+
         // Refused before the count's transaction opens: the warehouse is not one of the company's.
         ["counts"] = world => Task.FromResult(("counts", new RouteCall(
             "/api/inventory/counts",

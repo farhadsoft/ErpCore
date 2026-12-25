@@ -2,7 +2,7 @@
 
 Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış, ödəniş, qaytarma, say. Hər addım 23 dekabr 2026-da `main` (71eedd15f) üzərində sınaq stendində yoxlanıb. Şəkillər Azərbaycan dilindədir, Administrator kimi çəkilib. Bütün adlar və rəqəmlər uydurulub.
 
-> **Qaralama.** Azərbaycanca mətni ana dili daşıyıcısı yoxlamayıb. Şəkillərdəki 23.12.2026 tarixi onların çəkildiyi gündür.
+> **Qaralama.** Azərbaycanca mətni ana dili daşıyıcısı yoxlamayıb. Şəkillərdəki 23.12.2026 və 24.12.2026 tarixləri sınaq məlumatıdır.
 
 **Sınaq şirkətində işləyin, həqiqi şirkətdə yox.** Bu səhifə heç nəyin qanuna uyğunluğunu vəd etmir: vergi və uçot qaydalarına görə məsuliyyət şirkətin özündədir, sualınız varsa mühasibinizdən soruşun.
 

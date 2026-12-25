@@ -1064,11 +1064,11 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         using (SaveChangesCanceller.Arm(scope.ServiceProvider.GetRequiredService<InventoryDbContext>(), cancelled))
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                async () => await inventory.PostCountAsync(countId, employee, cancelled.Token));
+                async () => await inventory.PostCountAsync(countId, employee, null, cancelled.Token));
         }
 
         // The retry reads the count as stored, a draft, and posts one adjustment.
-        var retried = await inventory.PostCountAsync(countId, employee, Ct);
+        var retried = await inventory.PostCountAsync(countId, employee, null, Ct);
         Assert.True(retried.IsSuccess, retried.Error?.Message);
         Assert.Equal(2, await CommittedMovementsAsync(product));
         Assert.Equal(7m, Amount((await BalanceAsync(warehouse, product)).GetProperty("quantity")));

@@ -51,8 +51,14 @@ internal static class ReportTables
         // A mixed-unit report has no reserved total, so the rows say too whether there are reservations.
         var reserved = view.TotalReserved is not null || view.Rows.Any(row => row.Reserved is not null);
         var cost = view.TotalValue is not null;
+        var onTheWay = view.Rows.Any(row => row.OnTheWay is not null);
         List<ExportColumn> columns = breakdown ? [new ExportColumn("Warehouse", ExportCellKind.Text)] : [];
         columns.Add(new ExportColumn("Product", ExportCellKind.Text));
+        if (onTheWay)
+        {
+            columns.Add(new ExportColumn("On the way", ExportCellKind.Text));
+        }
+
         columns.Add(new ExportColumn("Quantity", ExportCellKind.Quantity));
         columns.Add(new ExportColumn("Unit", ExportCellKind.Text));
         if (cost)
@@ -68,8 +74,19 @@ internal static class ReportTables
 
         IReadOnlyList<ExportCell> Row(StockRow row)
         {
-            List<ExportCell> cells = breakdown ? [ExportCell.Of(row.WarehouseName ?? string.Empty)] : [];
+            // Goods on the way are in no warehouse, so the Warehouse column stays empty and summing by it leaves them out.
+            List<ExportCell> cells = breakdown ? [ExportCell.Of(row.OnTheWay is null ? row.WarehouseName ?? string.Empty : string.Empty)] : [];
             cells.Add(ExportCell.Of(row.ProductName));
+            if (onTheWay)
+            {
+                cells.Add(ExportCell.Of(row.OnTheWay switch
+                {
+                    "to" => $"On the way to {row.WarehouseName}",
+                    "back" => $"Going back to {row.WarehouseName}",
+                    _ => string.Empty,
+                }));
+            }
+
             cells.Add(ExportCell.Quantity(row.Quantity));
             cells.Add(Unit(row.Unit));
             if (cost)
@@ -88,6 +105,11 @@ internal static class ReportTables
 
         List<ExportCell> total = [ExportCell.Of("Total")];
         if (breakdown)
+        {
+            total.Add(ExportCell.Of(string.Empty));
+        }
+
+        if (onTheWay)
         {
             total.Add(ExportCell.Of(string.Empty));
         }
@@ -150,6 +172,102 @@ internal static class ReportTables
                 ExportCell.Money(view.Totals.CreditBalance),
                 ExportCell.Money(view.Totals.Total),
             ]);
+
+    /// <summary>Sales by product. A company without VAT has one amount column and no word about VAT.</summary>
+    public static ExportTable ProductSales(ProductSalesView view)
+    {
+        IReadOnlyList<ExportCell> Row(string name, string code, string? unit, decimal? quantity, decimal net, decimal vat, decimal gross) =>
+        [
+            ExportCell.Of(name),
+            ExportCell.Of(code),
+            Unit(unit),
+            Quantity(quantity),
+            .. view.ShowVat
+                ? (ExportCell[])[ExportCell.Money(net), ExportCell.Money(vat), ExportCell.Money(gross)]
+                : [ExportCell.Money(gross)],
+        ];
+
+        return new(
+            $"Sales by product {view.From:yyyy-MM-dd}..{view.To:yyyy-MM-dd}",
+            $"sales-by-product-{view.From:yyyy-MM-dd}-{view.To:yyyy-MM-dd}",
+            [
+                .. ProductColumns,
+                .. view.ShowVat
+                    ? (ExportColumn[])
+                    [
+                        new ExportColumn("Net", ExportCellKind.Money),
+                        new ExportColumn("VAT", ExportCellKind.Money),
+                        new ExportColumn("Gross", ExportCellKind.Money),
+                    ]
+                    : [new ExportColumn("Amount", ExportCellKind.Money)],
+            ],
+            [.. view.Rows.Select(row => Row(row.Name, row.Code, row.Unit, row.Quantity, row.Net, row.Vat, row.Gross))],
+            Row("Total", string.Empty, view.Totals.Unit, view.Totals.Quantity, view.Totals.Net, view.Totals.Vat, view.Totals.Gross));
+    }
+
+    /// <summary>
+    /// Income by product. The cost and income of a row without a price say so, and the cost of a service is empty; the total leaves the
+    /// rows without a price out of cost and income, as the screen does, and a line under it gives their sales. At a list's prices the
+    /// cost column names the list.
+    /// </summary>
+    public static ExportTable ProductIncome(ProductIncomeView view)
+    {
+        IReadOnlyList<IReadOnlyList<ExportCell>> rows =
+        [
+            .. view.Rows.Select(row => (IReadOnlyList<ExportCell>)
+            [
+                ExportCell.Of(row.Product.Name),
+                ExportCell.Of(row.Product.Code),
+                Unit(row.Product.Unit),
+                Quantity(row.Product.Quantity),
+                ExportCell.Money(row.Product.Net),
+                row.Cost is { } cost ? ExportCell.Money(cost) : ExportCell.Of(row.NoPrice ? NoPrice : string.Empty),
+                row.Income is { } income ? ExportCell.Money(income) : ExportCell.Of(NoPrice),
+            ]),
+        ];
+        IReadOnlyList<ExportCell> total =
+        [
+            ExportCell.Of("Total"),
+            ExportCell.Of(string.Empty),
+            Unit(view.Totals.Unit),
+            Quantity(view.Totals.Quantity),
+            ExportCell.Money(view.Totals.Net),
+            ExportCell.Money(view.Totals.Cost),
+            ExportCell.Money(view.Totals.Income),
+        ];
+        IReadOnlyList<ExportCell> leftOut =
+        [
+            ExportCell.Of("Of it without a price"),
+            ExportCell.Of(string.Empty),
+            ExportCell.Of(string.Empty),
+            ExportCell.Of(string.Empty),
+            ExportCell.Money(view.Totals.LeftOutNet),
+            ExportCell.Of(string.Empty),
+            ExportCell.Of(string.Empty),
+        ];
+        var hasLeftOut = view.Totals.NoPriceProducts > 0;
+        return new(
+            $"Income by product {view.From:yyyy-MM-dd}..{view.To:yyyy-MM-dd}",
+            $"income-by-product-{view.From:yyyy-MM-dd}-{view.To:yyyy-MM-dd}",
+            [
+                .. ProductColumns,
+                new ExportColumn("Sales", ExportCellKind.Money),
+                new ExportColumn(view.PriceListName is { } list ? $"Cost (at {list})" : "Cost", ExportCellKind.Money),
+                new ExportColumn("Income", ExportCellKind.Money),
+            ],
+            hasLeftOut ? [.. rows, total] : rows,
+            hasLeftOut ? leftOut : total);
+    }
+
+    private const string NoPrice = "No price";
+
+    private static readonly ExportColumn[] ProductColumns =
+    [
+        new("Product", ExportCellKind.Text),
+        new("Code", ExportCellKind.Text),
+        new("Unit", ExportCellKind.Text),
+        new("Quantity", ExportCellKind.Quantity),
+    ];
 
     /// <summary>A quantity cell, empty where the report would have to add different units.</summary>
     private static ExportCell Quantity(decimal? quantity) =>

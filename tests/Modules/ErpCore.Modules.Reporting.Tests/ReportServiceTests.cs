@@ -302,6 +302,92 @@ public sealed class ReportServiceTests
         Assert.Equal(175m, sales.Sum(row => row.Net));
     }
 
+    private static StockOnTheWayRow Travelling(Guid destination, Guid product, decimal quantity, decimal value, bool goingBack = false) =>
+        new(new StockOnTheWayKey(destination, product, goingBack), quantity, new Money(value, new Currency("PLN")));
+
+    private static readonly StockOnTheWayRow[] OnTheRoad =
+    [
+        Travelling(Branch, Widget, 4m, 40.00m),
+        Travelling(Branch, Widget, 1m, 10.00m, goingBack: true),
+        Travelling(Main, Gold, 2m, 1000.00m),
+    ];
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(nameof(StockGrouping.Warehouse))]
+    [InlineData(nameof(StockGrouping.Product))]
+    public async Task Goods_on_the_way_have_their_own_rows_and_count_in_the_value_but_in_no_warehouse(string? groupedBy)
+    {
+        StockGrouping? grouping = groupedBy is null ? null : Enum.Parse<StockGrouping>(groupedBy);
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var view = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, grouping, WithCost: true), ct)).Value;
+
+        var apart = view.Rows.Where(row => row.OnTheWay is not null).ToList();
+        Assert.Equal(3, apart.Count);
+        Assert.Equal(apart, view.Rows.TakeLast(3));
+        Assert.Contains(apart, row => row is { OnTheWay: "to", WarehouseName: "Branch", Quantity: 4m, Value: 40.00m });
+        Assert.Contains(apart, row => row is { OnTheWay: "back", WarehouseName: "Branch", Quantity: 1m, Value: 10.00m });
+        Assert.Contains(apart, row => row is { OnTheWay: "to", WarehouseName: "Main", Quantity: 2m, Value: 1000.00m });
+        Assert.Equal(1600.07m, view.TotalValue);
+        Assert.Equal(6m, view.TotalQuantity);
+        if (view.Groups is { } groups)
+        {
+            Assert.Equal(550.07m, groups.Sum(group => group.Value));
+        }
+    }
+
+    [Fact]
+    public async Task A_warehouse_filter_shows_goods_going_to_it_apart_and_out_of_its_total()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var view = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, WarehouseId: Branch, WithCost: true), ct)).Value;
+
+        Assert.Equal(["back", "to"], view.Rows.Where(row => row.OnTheWay is not null).Select(row => row.OnTheWay));
+        Assert.All(view.Rows.Where(row => row.OnTheWay is not null), row => Assert.Equal(Branch, row.WarehouseId));
+        Assert.Equal(479.97m, view.TotalValue);
+        Assert.Equal(-1m, view.TotalQuantity);
+    }
+
+    [Fact]
+    public async Task A_product_filter_keeps_only_that_products_goods_on_the_way()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var view = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, ProductContains: "widget", WithCost: true), ct)).Value;
+
+        Assert.All(view.Rows, row => Assert.Equal(Widget, row.ProductId));
+        Assert.Equal(2, view.Rows.Count(row => row.OnTheWay is not null));
+        Assert.Equal(100.07m, view.TotalValue);
+    }
+
+    [Fact]
+    public async Task Walking_one_row_at_a_time_returns_both_kinds_of_one_product_and_destination()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var all = new List<StockRow>();
+        string? cursor = null;
+        do
+        {
+            var view = (await service.StockAsync(new StockReportQuery(To, 1, cursor, WithCost: true), ct)).Value;
+            all.AddRange(view.Rows);
+            cursor = view.NextCursor;
+        }
+        while (cursor is not null);
+
+        Assert.Equal(5, all.Count);
+        Assert.Equal(3, all.Count(row => row.OnTheWay is not null));
+    }
+
     private static bool Contiguous(IEnumerable<Guid> keys)
     {
         var list = keys.ToList();
@@ -626,10 +712,11 @@ public sealed class ReportServiceTests
         IReadOnlyList<OpenRefund>? refunds = null,
         FakeLedger? ledger = null,
         string? goldUnit = null,
-        IReadOnlyList<CountMovement>? counts = null) =>
+        IReadOnlyList<CountMovement>? counts = null,
+        IReadOnlyList<StockOnTheWayRow>? onTheWay = null) =>
         new(
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
-            new FakeStock(stock ?? [], counts ?? []),
+            new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
             new FakeWarehouses(),
             new FakeReceivables(payments ?? [], refunds ?? []),
             ledger ?? new FakeLedger(posting, failures, ledgerCredit),
@@ -643,7 +730,7 @@ public sealed class ReportServiceTests
         new(From, To, SalesGrouping.Customer, null, null, limit, null);
 
     private static PostedLineInfo Line(Guid invoice, Guid customer, decimal net) =>
-        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN", "C62", Main, new DateOnly(2026, 1, 15), null);
+        new(invoice, SalesDocumentKinds.Invoice, customer, new DateOnly(2026, 1, 15), Guid.NewGuid(), "Widget", 1m, "23", net, net * 0.23m, net * 1.23m, "PLN", "C62", Main, new DateOnly(2026, 1, 15), null, "goods");
 
     private static PostedLineInfo PriceChange(decimal net) =>
         Line(Guid.NewGuid(), Customer, net) with { Kind = SalesDocumentKinds.CreditNote, ProductId = Widget, Quantity = 0m };
@@ -708,7 +795,10 @@ public sealed class ReportServiceTests
             [.. sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? invoices : [], .. others.Where(other => other.Type == sourceType).Select(other => other.Id)];
     }
 
-    private sealed class FakeStock(IReadOnlyList<StockAsOfRow> rows, IReadOnlyList<CountMovement> counts) : IStockQuery
+    private sealed class FakeStock(
+        IReadOnlyList<StockAsOfRow> rows,
+        IReadOnlyList<CountMovement> counts,
+        IReadOnlyList<StockOnTheWayRow> onTheWay) : IStockQuery
     {
         public Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken) =>
             Task.FromResult(StockBalanceDto.Empty(new Currency("PLN")));
@@ -716,10 +806,11 @@ public sealed class ReportServiceTests
         public Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken) =>
             Task.FromResult(new StockAsOfReport(
                 rows,
-                new Money(rows.Sum(row => row.Value.Amount), new Currency("PLN")),
+                new Money(rows.Sum(row => row.Value.Amount) + onTheWay.Sum(row => row.Value.Amount), new Currency("PLN")),
                 Money.Zero(new Currency("PLN")),
                 [],
-                counts));
+                counts,
+                onTheWay));
 
         public Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken) =>
             Task.FromResult<StockPartsCheck?>(null);

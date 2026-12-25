@@ -46,6 +46,7 @@ internal static class SalesExportEndpoints
                     [
                         new ExportColumn("Id", ExportCellKind.Text),
                         new ExportColumn("Order date", ExportCellKind.Date),
+                        new ExportColumn("Number", ExportCellKind.Text),
                         new ExportColumn("Customer id", ExportCellKind.Text),
                         new ExportColumn("Customer", ExportCellKind.Text),
                         new ExportColumn("Status", ExportCellKind.Text),
@@ -60,6 +61,7 @@ internal static class SalesExportEndpoints
                         [
                             ExportCell.Of(order.Id),
                             ExportCell.Date(order.OrderDate),
+                            ExportCell.Of(order.Number ?? string.Empty),
                             ExportCell.Of(order.CustomerId),
                             ExportCell.Of(order.CustomerName ?? string.Empty),
                             ExportCell.Of(order.Status),
@@ -124,6 +126,7 @@ internal static class SalesExportEndpoints
                         new ExportColumn("Gross", ExportCellKind.Money),
                         new ExportColumn("Corrects invoice id", ExportCellKind.Text),
                         new ExportColumn("Order id", ExportCellKind.Text),
+                        new ExportColumn("Order number", ExportCellKind.Text),
                         new ExportColumn("Posted at", ExportCellKind.Date),
                         new ExportColumn("Marked for deletion", ExportCellKind.Text),
                         new ExportColumn("Comment", ExportCellKind.Text),
@@ -151,6 +154,7 @@ internal static class SalesExportEndpoints
                             ExportCell.Money(invoice.Gross),
                             ExportCell.Of(invoice.CorrectsInvoiceId),
                             ExportCell.Of(invoice.OrderId),
+                            ExportCell.Of(invoice.OrderNumber ?? string.Empty),
                             invoice.PostedAt is { } posted ? ExportCell.Instant(posted) : ExportCell.Of(string.Empty),
                             ExportCell.Of(invoice.MarkedForDeletion ? "true" : "false"),
                             ExportCell.Of(invoice.Comment ?? string.Empty),

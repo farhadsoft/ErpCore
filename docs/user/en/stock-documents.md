@@ -32,7 +32,7 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 
    ![](../img/stock-documents/01-receipt.png)
 
-5. Press **Post and close** (Ctrl+Enter) or **Post**. The question "Post the document?" opens. It lists each line (name, code, quantity, unit), then **Lines** (their number) and **Total quantity** of each unit. A receipt also shows each line's unit cost and amount, and **Total cost (without VAT)**. The picture below was taken before the lines were added to the question. Press **Yes** (Enter does not confirm). **Post and close** returns to the journal after posting; **Post** keeps the form open.
+5. Press **Post and close** (Ctrl+Enter) or **Post**. The question "Post the document?" opens. It lists each line (name, code, quantity, unit), then **Lines** (their number) and **Total quantity** of each unit. A receipt also shows each line's unit cost and amount, and **Total cost (without VAT)**. Press **Yes** (Enter does not confirm). **Post and close** returns to the journal after posting; **Post** keeps the form open.
 
    ![](../img/stock-documents/02-confirm.png)
 

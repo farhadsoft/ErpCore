@@ -49,6 +49,8 @@ import { HomePage } from './pages/HomePage'
 import { TrialBalance } from './ledger/TrialBalance'
 import { Employees } from './employees/Employees'
 import { Members } from './members/Members'
+import { IncomeByProductPage } from './pages/IncomeByProductPage'
+import { SalesByProductPage } from './pages/SalesByProductPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { StudioPage } from './pages/StudioPage'
 import { CompanyFormatProvider } from './i18n/companyFormat'
@@ -376,6 +378,10 @@ function content(
       return <DashboardPage key={id} onOpen={onOpen} />
     case 'reports':
       return <ReportsPage key={id} initialTab={dest.tab} userId={userId} tenantId={tenantId} />
+    case 'incomeByProduct':
+      return <IncomeByProductPage key={id} />
+    case 'salesByProduct':
+      return <SalesByProductPage key={id} />
     case 'stockLookup':
       return <StockLookup key={id} />
     case 'trialBalance':

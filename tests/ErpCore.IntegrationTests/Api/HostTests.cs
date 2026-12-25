@@ -330,6 +330,11 @@ public sealed class HostTests(PostgresFixture postgres) : IAsyncLifetime, IClass
         var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.StartsWith("3.", document.RootElement.GetProperty("openapi").GetString(), StringComparison.Ordinal);
         Assert.Contains("/api/metadata/entities/{name}", document.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name));
+
+        // A route whose body may be missing still describes that body.
+        var post = document.RootElement.GetProperty("paths").GetProperty("/api/sales/invoices/{id}/post").GetProperty("post");
+        Assert.True(post.TryGetProperty("requestBody", out var body), post.GetRawText());
+        Assert.True(body.GetProperty("content").TryGetProperty("application/json", out _), body.GetRawText());
     }
 
     [Fact]

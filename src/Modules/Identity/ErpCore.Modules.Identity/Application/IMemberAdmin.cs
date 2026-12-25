@@ -55,6 +55,19 @@ internal interface IMemberAdmin
         Guid actingUserId,
         CancellationToken cancellationToken);
 
+    /// <summary>The selling limit saved for one member, null when there is none. Errors: <c>identity.member_not_found</c>.</summary>
+    Task<Result<MemberSellingLimit?>> GetSellingLimitAsync(Guid membershipId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets the lowest price one member, invited members included, may sell at, or lifts it with a null <paramref name="limit"/>.
+    /// Refuses your own membership (<c>identity.cannot_change_own_selling_limit</c>), a member whose access exceeds your own
+    /// (<c>identity.cannot_manage_higher_member</c>), a revoked invitation (<c>identity.invitation_revoked</c>), a limit for a member
+    /// who holds every permission (<c>identity.member_has_full_access</c>), a discount that is not 0 to 100 with at most 2 decimals
+    /// (<c>identity.max_discount_invalid</c>) and a price list the company does not have or that is its cost list
+    /// (<c>identity.price_list_not_found</c>). Errors: <c>identity.member_not_found</c>.
+    /// </summary>
+    Task<Result> SetSellingLimitAsync(Guid membershipId, MemberSellingLimit? limit, Guid actingUserId, CancellationToken cancellationToken);
+
     /// <summary>
     /// Disables one member of the current company. Refuses your own membership (<c>identity.cannot_disable_self</c>), a member whose
     /// access exceeds your own (<c>identity.cannot_manage_higher_member</c>), the last
@@ -105,6 +118,9 @@ internal sealed record MemberSummary(
 
 /// <summary>The location limit in effect for a member; no warehouse under a limit means no location.</summary>
 internal sealed record MemberScope(bool RestrictLocations, IReadOnlyList<Guid> WarehouseIds);
+
+/// <summary>A member's lowest selling price: a price list (null for the company's default one) less a discount.</summary>
+internal sealed record MemberSellingLimit(Guid? PriceListId, decimal MaxDiscountPercent);
 
 internal sealed record MemberName(Guid UserId, string Email);
 

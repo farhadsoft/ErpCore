@@ -24,4 +24,18 @@ public interface INumberSeriesService
     /// <c>numbering.year_invalid</c>.
     /// </summary>
     Task<Result> EnsureAsync(string seriesCode, string prefix, int year, DbTransaction transaction, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="EnsureAsync"/> for a series whose first numbers were given before its counter existed: a missing series is created
+    /// with <paramref name="lastNumber"/> as given already, so the next number is one above it. An existing series is left untouched,
+    /// whatever <paramref name="lastNumber"/> says: a counter never moves back and is never raised from outside. The caller reads
+    /// <paramref name="lastNumber"/> from its own documents, on this same transaction.
+    /// </summary>
+    Task<Result> EnsureAfterAsync(
+        string seriesCode,
+        string prefix,
+        int year,
+        long lastNumber,
+        DbTransaction transaction,
+        CancellationToken cancellationToken);
 }

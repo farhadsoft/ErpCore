@@ -1,8 +1,10 @@
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Http;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 namespace ErpCore.Modules.Catalog.Endpoints;
@@ -65,14 +67,19 @@ internal static class PriceSettingEndpoints
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Deletes a draft; a posted or unposted document is never deleted");
 
-        group.MapPost("/price-setting/documents/{id:guid}/post", async (Guid id, IPriceSettingService service, CancellationToken cancellationToken) =>
+        group.MapPost("/price-setting/documents/{id:guid}/post", async (
+                Guid id,
+                IPriceSettingService service,
+                CancellationToken cancellationToken,
+                [FromBody] PriceSettingPostInput? body = null) =>
             {
-                var result = await service.PostAsync(id, cancellationToken);
+                var result = await service.PostAsync(id, body?.Version, cancellationToken);
                 return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
             })
             .RequirePermission(CatalogPermissions.PricesPost)
+            .BodyMayBeMissing()
             .WithSummary("Posts a draft: writes its prices from the document date, takes the number and freezes the document")
-            .WithDescription("422 names the row that fails; 409 when the document is not a draft.");
+            .WithDescription("422 names the row that fails; 409 when the document is not a draft, and 409 catalog.write_contended when the body carries a version and the draft changed since it.");
 
         group.MapPost("/price-setting/documents/{id:guid}/unpost", async (Guid id, IPriceSettingService service, CancellationToken cancellationToken) =>
             {

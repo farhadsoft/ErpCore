@@ -1,6 +1,7 @@
 using System.Text;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Inventory.Application;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,7 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
 
     private static readonly Error InUse = Field(
         "inventory.state_in_use",
-        "Goods in this state are still in stock, so it cannot be deactivated.",
+        "Goods in this state are still in stock or on the way, so it cannot be deactivated.",
         "/isActive");
 
     private static readonly Error Stale = new("inventory.state_stale", "The state changed since it was read; reload it and try again.");
@@ -97,8 +98,12 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
         }
 
         var (name, canBeSold, isActive) = read.Value;
+        // Goods are in a part or on the way, and a send or a receipt moves them from one to the other in one commit. The parts are
+        // read on both sides of the transfers, so the goods are seen whichever of the two commits in between.
         if (state.IsActive && !isActive
-            && await db.BalanceParts.AnyAsync(part => part.StateId == stateId && part.Quantity != 0, cancellationToken))
+            && (await HeldAsync(stateId, cancellationToken)
+                || await OnTheWayAsync(stateId, cancellationToken)
+                || await HeldAsync(stateId, cancellationToken)))
         {
             return Result.Failure<StockStateDto>(InUse);
         }
@@ -121,6 +126,28 @@ internal sealed class StockStates(InventoryDbContext db, ITenantContext tenant, 
         }
 
         return Result.Success(View(state));
+    }
+
+    private Task<bool> HeldAsync(StockStateId stateId, CancellationToken cancellationToken) =>
+        db.BalanceParts.AnyAsync(part => part.StateId == stateId && part.Quantity != 0, cancellationToken);
+
+    /// <summary>
+    /// Whether a transfer that is still open sent goods in the state. A line already received, of a transfer with another line open,
+    /// counts too.
+    /// </summary>
+    private async Task<bool> OnTheWayAsync(StockStateId stateId, CancellationToken cancellationToken)
+    {
+        var open = await db.Documents
+            .Where(document => document.TransitState == StockTransitStates.Open)
+            .Select(document => document.Id)
+            .ToListAsync(cancellationToken);
+        var ids = open.Select(id => id.Value).ToList();
+        return await db.Movements.AnyAsync(
+            movement => ids.Contains(movement.DocumentId)
+                && movement.StateId == stateId
+                && movement.Kind == StockMovementKinds.Transfer
+                && movement.Quantity < 0m,
+            cancellationToken);
     }
 
     private static Result<(string Name, bool CanBeSold, bool IsActive)> Read(StockStateInput input)

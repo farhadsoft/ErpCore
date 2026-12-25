@@ -155,6 +155,82 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
     }
 
     [Fact]
+    public async Task A_post_that_names_an_older_version_is_409_and_writes_no_price()
+    {
+        var product = await ProductAsync();
+        var date = Today().AddDays(32);
+        var draft = await CreateAsync(date, true, [(product, "4")]);
+        var seen = (await ReadAsync(Admin, $"{Documents}/{draft}")).GetProperty("version").GetInt32();
+
+        // Another window saves a different price.
+        var changed = await BffHarness.PutJsonAsync(Admin, $"{Documents}/{draft}", new
+        {
+            documentDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            comment = "changed elsewhere",
+            zeroPricesOff = true,
+            priceListIds = new[] { _retail },
+            lines = new[] { new { productId = product, cells = new[] { new { priceListId = _retail, newUnitPrice = "40" } } } },
+            version = seen,
+        });
+        Assert.True(changed.StatusCode == HttpStatusCode.OK, await changed.Content.ReadAsStringAsync(Ct));
+
+        var refused = await BffHarness.PostJsonAsync(Admin, $"{Documents}/{draft}/post", new { version = seen });
+        var body = await refused.Content.ReadAsStringAsync(Ct);
+        Assert.True(refused.StatusCode == HttpStatusCode.Conflict, body);
+        Assert.Equal("catalog.write_contended", Code(body));
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        Assert.Equal(0, await CountItemsAsync(owner, product, date, "true", null));
+
+        // After a refresh the same window posts what it now sees.
+        var current = await ReadAsync(Admin, $"{Documents}/{draft}");
+        Assert.Equal("draft", current.GetProperty("status").GetString());
+        var posted = await BffHarness.PostJsonAsync(Admin, $"{Documents}/{draft}/post", new { version = current.GetProperty("version").GetInt32() });
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(1, await CountItemsAsync(owner, product, date, "unit_price = 40", draft));
+    }
+
+    [Fact]
+    public async Task A_post_with_no_body_at_all_posts_the_document_as_the_price_screen_does()
+    {
+        var product = await ProductAsync();
+        var date = Today().AddDays(34);
+        var draft = await CreateAsync(date, true, [(product, "4")]);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Documents}/{draft}/post");
+        request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(Admin));
+        var posted = await Admin.SendAsync(request, Ct);
+
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        Assert.Equal(1, await CountItemsAsync(owner, product, date, "unit_price = 4", draft));
+    }
+
+    [Fact]
+    public async Task A_document_changed_while_its_post_waits_for_the_row_is_409()
+    {
+        var product = await ProductAsync();
+        var draft = await CreateAsync(Today().AddDays(33), true, [(product, "4")]);
+        var seen = (await ReadAsync(Admin, $"{Documents}/{draft}")).GetProperty("version").GetInt32();
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await using var held = await owner.BeginTransactionAsync(Ct);
+        var holderPid = await HolderPidAsync(owner, held);
+        await using (var change = new NpgsqlCommand($"UPDATE catalog.price_setting_documents SET version = version + 1 WHERE id = '{draft}'", owner, held))
+        {
+            Assert.Equal(1, await change.ExecuteNonQueryAsync(Ct));
+        }
+
+        var request = BffHarness.PostJsonAsync(Admin, $"{Documents}/{draft}/post", new { version = seen });
+        await WaitForWaitersAsync(holderPid, 1, request);
+        await held.CommitAsync(Ct);
+
+        var answered = await request;
+        var body = await answered.Content.ReadAsStringAsync(Ct);
+        Assert.True(answered.StatusCode == HttpStatusCode.Conflict, body);
+        Assert.Equal("catalog.write_contended", Code(body));
+        Assert.Equal(0, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.price_list_items WHERE source_document_id = '{draft}'", Ct));
+    }
+
+    [Fact]
     public async Task A_post_waits_for_the_header_row_and_then_finds_the_document_posted()
     {
         var product = await ProductAsync();

@@ -37,6 +37,8 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string RefundGrant = "20261224040000_GrantRefundReverseAndSellerRights";
 
+    private const string TransferReceiveGrant = "20261224160000_GrantTransferReceive";
+
     private const string ProbeGrantId = "29990101000000_ProbeGrant";
 
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
@@ -260,6 +262,51 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
             // Down takes back exactly what Up gave.
             Assert.All(await ReadPermissionsAsync(database), row => Assert.Equal(("Own role", "payments.read"), (row.Role, row.Permission)));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_receive_right_reaches_the_seller_and_the_warehouse_of_every_existing_company_and_no_other_role()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, RefundGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            foreach (var tenant in tenants)
+            {
+                await ExecuteAsync(DatabaseConnection(database), $"""
+                    INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES ('{Guid.CreateVersion7()}', '{tenant}', 'Own role')
+                    """);
+            }
+
+            await MigrateAsync(database, TransferReceiveGrant);
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["inventory.transfer.receive"], Permissions(granted, tenant, "Sales", string.Empty));
+                Assert.Equal(["inventory.transfer.receive"], Permissions(granted, tenant, "Warehouse", string.Empty));
+                Assert.Empty(Permissions(granted, tenant, "Accountant", string.Empty));
+                Assert.Empty(Permissions(granted, tenant, "Own role", string.Empty));
+            }
+
+            Assert.Equal(
+                Sorted(
+                [
+                    .. tenants.Select(tenant => Entry(tenant, "Sales", "Created", null, "inventory.transfer.receive")),
+                    .. tenants.Select(tenant => Entry(tenant, "Warehouse", "Created", null, "inventory.transfer.receive")),
+                ]),
+                await ReadTrailAsync(database, TransferReceiveGrant));
+
+            await MigrateAsync(database, RefundGrant);
+
+            Assert.Empty(await ReadPermissionsAsync(database));
         }
         finally
         {

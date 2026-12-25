@@ -42,7 +42,7 @@ The goods move at once. The shop does not have to confirm that they arrived. A p
 2. The report lists each warehouse with its products: **Quantity**, **Reserved**, **Free** and **Value**.
 3. To see one place, press **Settings…**, choose the **Warehouse** and press **Generate** ([reports](reports.md)).
 
-**Sales and Warehouse** roles cannot open this report. They can open **Warehouse > Stock movements** and filter it by warehouse. It lists what went in and out, not the balance.
+**Sales and Warehouse** roles cannot open this report. For them **Warehouse > Stock balances** (the item is also under **Sales**) opens a product search: it shows the quantity of each product found in each warehouse, without cost or price.
 
 ## 5. Sell from a shop
 

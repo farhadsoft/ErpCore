@@ -37,6 +37,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 28. [0.1.4 versiyasında yeniliklər](az/whats-new-0.1.4.md)
 29. [0.1.5 versiyasında yeniliklər](az/whats-new-0.1.5.md)
 30. [0.1.6 versiyasında yeniliklər](az/whats-new-0.1.6.md)
+31. [0.1.7 versiyasında yeniliklər](az/whats-new-0.1.7.md)
 
 ## English
 
@@ -71,6 +72,7 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 28. [What is new in 0.1.4](en/whats-new-0.1.4.md)
 29. [What is new in 0.1.5](en/whats-new-0.1.5.md)
 30. [What is new in 0.1.6](en/whats-new-0.1.6.md)
+31. [What is new in 0.1.7](en/whats-new-0.1.7.md)
 
 ## Qeydlər / Notes
 

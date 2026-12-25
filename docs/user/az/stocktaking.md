@@ -28,6 +28,14 @@ Anbarların siyahısını aparmaq, məhsulu mədaxil, məxaric və yerdəyişmə
 4. Qaralamanı saxlamaq üçün **Yadda saxla** basın. Əlaqə kəsildiyi üçün saxlama alınmasa, təkrar cəhddən əvvəl siyahıya baxın: qaralama artıq yarana bilər. Heç nə dəyişmədən **Yadda saxla** yenidən basılanda ikinci qaralama yaranmır.
 5. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir). Sualda sətirlər və onların sayı göstərilir.
 
+### Saydıqdan sonra qalıq dəyişibsə
+
+Proqram hər məhsulun uçot üzrə qalığını məhsul qaralamada ilk dəfə saxlananda yadda saxlayır. Sətrin miqdarını sonradan düzəltmək bunu dəyişmir. Sayımdan sonra qalıq dəyişibsə (satış, mədaxil, yerdəyişmə), təsdiqləmə rədd edilir, heç nə yazılmır və sətirlər işarələnir. Məhsulu yenidən sayın, miqdarı yazın və həmin sətirdə **Yenidən sayıldı** basın. Bu yeniləmədən əvvəl saxlanmış qaralamalarda qalıq yoxdur, ona görə onlar da yenidən sayılmalıdır.
+
+- Saydıqdan dərhal sonra saxlayın. Kağızda sayılıb satışdan sonra daxil edilən miqdarı proqram tuta bilməz.
+- Sayım gedərkən satış davam edirsə, rəf-rəf sayın və hər sənədi dərhal təsdiqləyin.
+- İnventarizasiya başqa pəncərədə dəyişdirilibsə, saxlama rədd edilir: pəncərəni bağlayıb sənədi yenidən açın.
+
 Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısı xidmətləri hələ də göstərir və **Yadda saxla** qaralamanı saxlayır, amma təsdiqləmə rədd edilir: "Sənəd təsdiqlənmədi: The product '{name}' is a service and has no stock. A service product has no stock. (inventory.product_not_stocked)" Heç nə təsdiqlənmir və inventarizasiya qaralama qalır. Sətri silib yenidən təsdiqləyin. Serverin cümləsi bütün dillərdə ingiliscədir. PR #446-dan əvvəl təsdiqlənmiş inventarizasiyaları bu dəyişiklik düzəltmir.
 
 ## Siyahıları yükləmək

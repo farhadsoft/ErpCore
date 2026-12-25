@@ -27,7 +27,9 @@ Role needed: `sales.write` (`Admin`, `Accountant`, or `Sales` in `StarterRoles.c
 
 1. Call `POST /api/sales/orders` with `{ "customerId": "<guid>", "orderDate": "yyyy-MM-dd", "lines": [{ "productId": "<guid>", "quantity": "1", "unitPrice": "10.00", "discountPercent": "0" }] }` and an optional `Idempotency-Key` header (at most 200 characters).
 2. Result: returns `201 Created` (`Location: /api/sales/orders/{id}`). When `Idempotency-Key` is sent, `IdempotencyRecorder` writes the rendered `201` answer into `sales.idempotency_keys` inside the same database transaction as the order (`SalesService.CreateOrderAsync`), and any repeat within 24 hours replays that response with `Idempotent-Replay: true` (`IdempotencyRouteTests.cs`).
+A new order gets its number at this first save, for example `SF/2026/0007`: one series per company and order-date year. A save that fails uses no number; a deleted order leaves a gap. The number never changes, also when the date moves to another year, and the number of a deleted order is not given again (`SalesService.cs`, `OrderNumberTests.cs`; GH #823). Orders that existed before the upgrade are numbered per company and order-date year in the order they were created (`OrderNumberMigrationTests.cs`). The order answer also carries `invoiceNumber` and the invoice answer `orderNumber`; each is empty for a document of a shop outside the reader's shops. The screen does not show the number yet.
 3. Optionally update (`PUT /api/sales/orders/{id}`) or delete (`DELETE /api/sales/orders/{id}`) while still a draft, or list/read via `GET /api/sales/orders` and `GET /api/sales/orders/{id}`.
+Creating and changing an order check the lines the same way: each quantity above 0, price not below 0, discount 0 to 100. Otherwise `400 sales.lines_invalid`, and a refused change leaves the order as it was (`OrderLinesError` in `SalesService.cs`, `OrderLineRangeTests.cs`, PR #1134).
 A new order, or a change to one, that names an inactive or a marked-for-deletion product is refused with `sales.product_invalid` (PR #267).
 4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`.
 
@@ -71,7 +73,7 @@ The end-user wording is in [../user/en/sales-documents.md](../user/en/sales-docu
 Role needed: `sales.read`. Merged in PR #235 (GH #233, GH #168).
 
 1. Call `GET /api/sales/invoices` with any of: `from`, `to` (issue date, `yyyy-MM-dd`, both inclusive), `q` (matches the number, the buyer name printed on a posted document, or the customer's current name; case-insensitive), `warehouseId` (the issuing warehouse), plus the older `kind`, `status`, `customerId`, `limit`, `cursor` (`SalesEndpoints.cs`, `InvoiceFilter` in `ISalesService.cs`).
-2. Call `GET /api/sales/orders` with any of: `from`, `to` (order date, inclusive), `q` (customer name), `customerId`, `limit`, `cursor`.
+2. Call `GET /api/sales/orders` with any of: `from`, `to` (order date, inclusive), `q` (order number or customer name), `customerId`, `limit`, `cursor`.
 3. Result: rows come **newest first**. Every invoice and order row now carries `customerName` (`SalesWire.cs`).
 4. **Behaviour change:** `cursor` now means "older than this id". Pass the last id of a page to get the next, older page. A client that stored a cursor from the old oldest-first order will skip or repeat rows (`SalesService.cs`, `OrderByDescending(... Id)`).
 5. Tests: `tests/ErpCore.IntegrationTests/Sales/JournalFilterTests.cs` (5 tests).
@@ -314,16 +316,27 @@ Start the demo stack (`scripts/local-up.sh --seed`) and sign in as the admin.
 
 These steps were written from the code and tests. Nobody has checked the window in a browser.
 
+## How to test it in the UI (order line limits, PR #1134)
+
+Role needed: `sales.write`. These steps follow the code; they were not run in a browser.
+
+1. Open **Sales > Customer orders** (az **Satış > Müştəri sifarişləri**) and open a saved draft order.
+2. Set **Quantity** (az **Miqdar**) of a line to `0` and press **Save** (az **Yadda saxla**).
+3. Expected: "The document was not saved: The lines are not valid: a document needs at least one line, and each line needs a quantity, a price and a discount between 0% and 100%. What you entered is kept and the form stays open." The message names no line (`OrderForm.tsx`, `en.json`).
+4. Set the quantity back and set **Discount (%)** to `101`, then press **Save**. Expected: the same message. A negative **Price** is refused the same way.
+5. If you tried a negative price, set it back to 0 or more. Set the discount to `100` and press **Save**. Expected: "Saved."
+
 ## Download the list as CSV or XLSX (PR #287; buttons: PR #297)
 
 1. Call `GET /api/sales/orders/export` and `GET /api/sales/invoices/export` (`sales.read`) with the list's filters and `format=csv` or `format=xlsx`.
 2. You also need `reporting.export` (starter roles: Admin and Accountant).
-3. Result: each call returns one file for one list and writes its own audit entry. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). 100,000 rows or more answers `413 reporting.export_too_large`.
+3. Result: each call returns one file for one list and writes its own audit entry. The orders file has a **Number** column and the invoices file an **Order number** column. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). 100,000 rows or more answers `413 reporting.export_too_large`.
 
 On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and search text) and **Sales documents** / **Returns** (period, search text, status, warehouse) (`components/ListExportLinks.tsx`). How to test: sign in as Admin, open one of these lists, press **CSV**; expected: a file downloads. A Sales or Warehouse user sees no buttons. Details: [API appendix](../user/en/api-appendix.md#download-lists-csv--xlsx). Tests: `tests/ErpCore.IntegrationTests/Reporting/ListExportTests.cs`.
 
 ## Limits and known gaps
 
+- An order saved before PR #1134 may still hold a line out of range: the change does not touch saved orders. Making an invoice from it is refused with `sales.lines_invalid`, because the invoice runs the line check too (`InvoiceOrderAsync` in `SalesService.cs`, `VatCalculator.cs`). Saving a change to it is refused until the line is corrected. TODO(verify): no test covers such an old order.
 - Invoices made from orders before PR #373 have no stored order link. Their structure does not show the order. Opened from the order, it still shows the invoice.
 - The structure window shows no stock movements or journal entries. Use **Actions** for those.
 

@@ -88,7 +88,8 @@ public sealed record PostedDocumentInfo(
 /// One line of a posted document, as stored at posting (the product's name is the snapshot, not a live reference).
 /// <see cref="Quantity"/> is 0 on a credit note that only lowers a price. <see cref="WarehouseId"/> is the shop, or null when the
 /// document names none. <see cref="OriginalSaleDate"/> is the sale date of the invoice a credit note corrects, null on an invoice: a
-/// return is priced on the day of its sale, not on its own <see cref="SaleDate"/>.
+/// return is priced on the day of its sale, not on its own <see cref="SaleDate"/>. <see cref="ProductKind"/> is the kind stored on the
+/// line (Catalog's <c>goods</c> or <c>service</c>): a service has no cost.
 /// </summary>
 public sealed record PostedLineInfo(
     Guid InvoiceId,
@@ -106,7 +107,8 @@ public sealed record PostedLineInfo(
     string UnitCode,
     Guid? WarehouseId,
     DateOnly SaleDate,
-    DateOnly? OriginalSaleDate);
+    DateOnly? OriginalSaleDate,
+    string ProductKind);
 
 /// <summary>The two kinds a posted document can be; the reports sum a credit note negative.</summary>
 public static class SalesDocumentKinds

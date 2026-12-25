@@ -12,8 +12,8 @@ internal enum StockCountStatus
 }
 
 /// <summary>
-/// A physical count of one warehouse. A draft accepts lines and changes them; posting it fixes the expected quantities, posts one
-/// adjustment per difference and links the count to the document that did it. A posted count never changes again.
+/// A physical count of one warehouse. A draft accepts lines and changes them; posting it posts one adjustment per difference against
+/// the book quantity each line kept (decision 121) and links the count to the document that did it. A posted count never changes again.
 /// </summary>
 internal sealed class StockCount : ITenantOwned
 {
@@ -41,6 +41,9 @@ internal sealed class StockCount : ITenantOwned
 
     public DateTimeOffset? PostedAt { get; private set; }
 
+    /// <summary>Goes up with every save of the lines and with the posting, so a screen that holds an older one is refused.</summary>
+    public int Version { get; private set; }
+
     /// <summary>The employee who counted, chosen or the signed-in user's own; fixed at posting.</summary>
     public Guid? EmployeeId { get; private set; }
 
@@ -58,7 +61,14 @@ internal sealed class StockCount : ITenantOwned
             WarehouseId = warehouseId,
             Status = StockCountStatus.Draft,
             CreatedAt = now,
+            Version = 1,
         };
+
+    /// <summary>True when the caller names a version other than the stored one; a caller that names none is taken as it comes.</summary>
+    public bool IsStale(int? seen) => seen is { } version && version != Version;
+
+    /// <summary>Records that the lines were replaced, under the count's row lock.</summary>
+    public void Touch() => Version++;
 
     /// <summary>Names the employee who counted, before the count is posted; a posted count keeps them for good.</summary>
     public void StampEmployee(Guid employeeId, string employeeName)
@@ -86,11 +96,15 @@ internal sealed class StockCount : ITenantOwned
         Number = number;
         DocumentDate = documentDate;
         PostedAt = now;
+        Version++;
         return Result.Success();
     }
 }
 
-/// <summary>One counted product. The expected quantity is filled at posting, from the locked balance, and is what the adjustment is measured against.</summary>
+/// <summary>
+/// One counted product. The expected quantity is the book quantity kept when the line was first typed, or counted again; the
+/// adjustment is measured against it, and posting is refused when the balance is no longer that (decision 121).
+/// </summary>
 internal sealed class StockCountLine : ITenantOwned
 {
     private StockCountLine()
@@ -109,7 +123,12 @@ internal sealed class StockCountLine : ITenantOwned
 
     public decimal? ExpectedQuantity { get; private set; }
 
-    public static StockCountLine Create(TenantId tenantId, StockCountId stockCountId, Guid productId, decimal countedQuantity) =>
+    public static StockCountLine Create(
+        TenantId tenantId,
+        StockCountId stockCountId,
+        Guid productId,
+        decimal countedQuantity,
+        decimal? expectedQuantity) =>
         new()
         {
             Id = StockCountLineId.New(),
@@ -117,9 +136,6 @@ internal sealed class StockCountLine : ITenantOwned
             StockCountId = stockCountId,
             ProductId = productId,
             CountedQuantity = countedQuantity,
+            ExpectedQuantity = expectedQuantity,
         };
-
-    public void SetCounted(decimal countedQuantity) => CountedQuantity = countedQuantity;
-
-    public void SetExpected(decimal expectedQuantity) => ExpectedQuantity = expectedQuantity;
 }

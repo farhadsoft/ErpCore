@@ -82,6 +82,12 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("allow_negative_stock");
 
+                    b.Property<bool>("RequireTransferReceipt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_transfer_receipt");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -227,6 +233,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
 
                     b.Property<Guid>("WarehouseId")
                         .HasColumnType("uuid")
@@ -390,6 +400,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("TransitState")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("transit_state");
+
                     b.Property<Guid>("WarehouseId")
                         .HasColumnType("uuid")
                         .HasColumnName("warehouse_id");
@@ -406,6 +421,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasDatabaseName("ux_stock_documents_tenant_kind_number")
                         .HasFilter("number IS NOT NULL");
 
+                    b.HasIndex("TenantId", "TransitState", "Id")
+                        .HasDatabaseName("ix_stock_documents_tenant_transit")
+                        .HasFilter("transit_state IS NOT NULL");
+
                     b.HasIndex("TenantId", "Kind", "DocumentDate", "Id")
                         .HasDatabaseName("ix_stock_documents_tenant_kind_date");
 
@@ -420,6 +439,8 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
 
                             t.HasCheckConstraint("ck_stock_documents_supplier", "(kind = 'receipt' OR (supplier_id IS NULL AND supplier_document_number IS NULL)) AND (supplier_id IS NULL) = (supplier_name IS NULL)");
+
+                            t.HasCheckConstraint("ck_stock_documents_transit", "transit_state IS NULL OR (kind = 'transfer' AND transit_state IN ('open', 'closed'))");
                         });
                 });
 
@@ -567,6 +588,132 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockTransferReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("EmployeeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("employee_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly>("ReceiptDate")
+                        .HasColumnType("date")
+                        .HasColumnName("receipt_date");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid?>("RecordedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_transfer_receipts");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_stock_transfer_receipts_document");
+
+                    b.ToTable("stock_transfer_receipts", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_transfer_receipts_kind", "kind IN ('received', 'returned', 'written_off')");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockTransferReceiptLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Cost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("cost");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<Guid?>("SentMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sent_movement_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_transfer_receipt_lines");
+
+                    b.HasIndex("ReceiptId")
+                        .HasDatabaseName("ix_stock_transfer_receipt_lines_receipt");
+
+                    b.HasIndex("SentMovementId")
+                        .HasDatabaseName("ix_stock_transfer_receipt_lines_sent");
+
+                    b.ToTable("stock_transfer_receipt_lines", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_transfer_receipt_lines_amounts", "quantity > 0 AND (sent_movement_id IS NOT NULL OR outcome = 'extra')");
+
+                            t.HasCheckConstraint("ck_stock_transfer_receipt_lines_outcome", "outcome IN ('good', 'damaged_in', 'damaged_back', 'short', 'extra', 'back_marked', 'back_unmarked', 'lost_open', 'lost_going_back')");
+
+                            t.HasCheckConstraint("ck_stock_transfer_receipt_lines_reason", "reason IS NULL OR reason IN ('short', 'damaged', 'wrong_goods', 'extra')");
+                        });
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.Warehouse", b =>
                 {
                     b.Property<Guid>("Id")
@@ -634,6 +781,32 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_stock_count_lines_stock_counts_stock_count_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockTransferReceipt", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Inventory.Domain.StockDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_transfer_receipts_stock_documents_document_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockTransferReceiptLine", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Inventory.Domain.StockTransferReceipt", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_transfer_receipt_lines_stock_transfer_receipts_receip");
+
+                    b.HasOne("ErpCore.Modules.Inventory.Domain.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("SentMovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stock_transfer_receipt_lines_stock_movements_sent_movement_");
                 });
 #pragma warning restore 612, 618
         }

@@ -18,8 +18,11 @@ internal interface IPriceSettingService
 
     Task<Result> DeleteAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>Posts a draft: writes its prices into the lists, takes the number, and freezes the document (GH #775 PR B2).</summary>
-    Task<Result<PriceSettingView>> PostAsync(Guid id, CancellationToken cancellationToken);
+    /// <summary>
+    /// Posts a draft: writes its prices into the lists, takes the number, and freezes the document (GH #775 PR B2).
+    /// <paramref name="version"/> is the draft's as the caller saw it: a draft changed since is refused.
+    /// </summary>
+    Task<Result<PriceSettingView>> PostAsync(Guid id, int? version, CancellationToken cancellationToken);
 
     /// <summary>Unposts a posted document: puts back what it replaced, or removes what it added, unless a later price replaced one of its rows.</summary>
     Task<Result<PriceSettingView>> UnpostAsync(Guid id, CancellationToken cancellationToken);
@@ -37,6 +40,9 @@ internal sealed record PriceSettingInput(
     IReadOnlyList<Guid>? PriceListIds,
     IReadOnlyList<PriceSettingLineInput>? Lines,
     int? Version);
+
+/// <summary>The optional body of a post: the version of the draft the caller saw. Without one nothing is compared.</summary>
+internal sealed record PriceSettingPostInput(int? Version = null);
 
 internal sealed record PriceSettingLineInput(Guid ProductId, IReadOnlyList<PriceSettingCellInput>? Cells);
 

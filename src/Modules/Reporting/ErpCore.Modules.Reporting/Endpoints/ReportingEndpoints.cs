@@ -304,7 +304,7 @@ internal static class ReportingEndpoints
     /// Writes the file and the trail row. The report is already materialised, so no database connection is bound while the writer runs or
     /// while a slow client reads the response.
     /// </summary>
-    private static async Task<IResult> FileAsync(
+    internal static async Task<IResult> FileAsync(
         ExportTable table,
         int rowCount,
         string? format,
@@ -329,7 +329,8 @@ internal static class ReportingEndpoints
     }
 }
 
-/// <summary>Reporting's RFC 7807 mapping: a mixed currency is a conflict, too large an export is 413, the rest is the caller's input.</summary>
+/// <summary>Reporting's RFC 7807 mapping: a mixed currency is a conflict, too large an export is 413, a cost without the right 403, an
+/// unknown price list 404, the rest is the caller's input.</summary>
 internal static class ReportingProblems
 {
     public static IResult Failure(Error error)
@@ -337,6 +338,8 @@ internal static class ReportingProblems
         var status = error.Code switch
         {
             "reporting.mixed_currency" => StatusCodes.Status409Conflict,
+            "reporting.cost_denied" => StatusCodes.Status403Forbidden,
+            "reporting.price_list_not_found" => StatusCodes.Status404NotFound,
             "reporting.export_too_large" => StatusCodes.Status413PayloadTooLarge,
             _ => StatusCodes.Status400BadRequest,
         };

@@ -30,9 +30,9 @@ public sealed partial class AuditedWriteTests
         ["src/Modules/Metadata/ErpCore.Modules.Metadata/Infrastructure/RecordStore.cs"] =
             "FromSqlRaw: the record list query (build/key/offset only through parameters), a read",
         ["src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/InventoryService.cs"] =
-            "FromSql: SELECT … FOR UPDATE on the stock count being posted, a lock, not a write",
+            "FromSql: SELECT … FOR UPDATE on the stock count being posted and on a warehouse being deactivated, locks, not writes",
         ["src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockDocumentService.cs"] =
-            "FromSql: SELECT … FOR UPDATE on the opening document being cancelled, a lock, not a write; the header change is saved through EF",
+            "FromSql: SELECT … FOR UPDATE on the opening document being cancelled or the transfer being received, a lock, not a write; the header change is saved through EF",
         ["src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockPostingService.cs"] =
             "ExecuteSql/FromSql: zero-row placeholder and row lock; the balance change itself is saved through EF",
         ["src/Modules/Sales/ErpCore.Modules.Sales/Infrastructure/SalesService.cs"] =

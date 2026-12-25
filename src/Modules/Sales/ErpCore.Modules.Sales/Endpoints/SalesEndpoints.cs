@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Http;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Sales.Infrastructure;
@@ -140,7 +141,7 @@ internal static class SalesEndpoints
 
                 var result = await sales.InvoiceOrderAsync(
                     id,
-                    new InvoiceOrderInput(issueDate, saleDate, body.WarehouseId ?? Guid.Empty),
+                    new InvoiceOrderInput(issueDate, saleDate, body.WarehouseId ?? Guid.Empty, body.Version),
                     cancellationToken);
                 return result.IsSuccess
                     ? InvoiceCreated(result.Value)
@@ -148,7 +149,8 @@ internal static class SalesEndpoints
             })
             .RequirePermission(SalesPermissions.Write)
             .ScopeFiltered()
-            .WithSummary("Turns a draft order into a draft invoice");
+            .WithSummary("Turns a draft order into a draft invoice")
+            .WithDescription("With the order's version in the body, an order changed since that version answers 409 sales.stale_version.");
 
         group.MapGet("/invoices", async (
                 string? kind,
@@ -392,14 +394,15 @@ internal static class SalesEndpoints
                     return SalesProblems.Failure(CreditPriceRequired);
                 }
 
-                var result = await sales.PostAsync(id, body?.EmployeeId, cancellationToken);
+                var result = await sales.PostAsync(id, body?.EmployeeId, body?.Version, cancellationToken);
                 return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Post)
             .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceOk)
+            .BodyMayBeMissing()
             .WithSummary("Posts a draft invoice or credit note")
-            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction.");
+            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version.");
 
         group.MapGet("/price-lists", async (ISalesService sales, CancellationToken cancellationToken) =>
                 Results.Ok((await sales.ListPriceListsAsync(cancellationToken)).Select(SalesWire.Response)))

@@ -40,7 +40,9 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
                 text => text == "invoiced" ? SalesOrderStatus.Invoiced : SalesOrderStatus.Draft).HasMaxLength(16);
             order.Property(entity => entity.Comment).HasMaxLength(DocumentComment.MaxLength);
             order.Property(entity => entity.Version).IsConcurrencyToken();
+            order.Property(entity => entity.Number).HasMaxLength(32).IsRequired();
             order.HasIndex(entity => entity.CustomerId);
+            order.HasIndex(entity => new { entity.TenantId, entity.Number }).IsUnique();
         });
 
         modelBuilder.Entity<SalesOrderLine>(line =>

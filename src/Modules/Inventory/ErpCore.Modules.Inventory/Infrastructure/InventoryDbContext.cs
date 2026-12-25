@@ -21,6 +21,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<StockDocument> Documents => Set<StockDocument>();
 
+    public DbSet<StockTransferReceipt> TransferReceipts => Set<StockTransferReceipt>();
+
+    public DbSet<StockTransferReceiptLine> TransferReceiptLines => Set<StockTransferReceiptLine>();
+
     public DbSet<StockCount> Counts => Set<StockCount>();
 
     public DbSet<StockCountLine> CountLines => Set<StockCountLine>();
@@ -84,6 +88,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             settings.ToTable("settings");
             settings.HasKey(entity => entity.Id);
             settings.Property(entity => entity.AllowNegativeStock).HasDefaultValue(false);
+            settings.Property(entity => entity.RequireTransferReceipt).HasDefaultValue(false);
             settings.Property(entity => entity.UseStates).HasDefaultValue(false);
             settings.HasIndex(entity => entity.TenantId)
                 .IsUnique()
@@ -103,6 +108,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                     "(kind = 'receipt' OR (supplier_id IS NULL AND supplier_document_number IS NULL)) AND (supplier_id IS NULL) = (supplier_name IS NULL)");
                 table.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
                 table.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
+                table.HasCheckConstraint(
+                    "ck_stock_documents_transit",
+                    "transit_state IS NULL OR (kind = 'transfer' AND transit_state IN ('open', 'closed'))");
             });
             document.HasKey(entity => entity.Id);
             document.Property(entity => entity.Kind).HasMaxLength(16).IsRequired();
@@ -115,6 +123,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             document.Property(entity => entity.SupplierDocumentNumber).HasMaxLength(StockLimits.SupplierDocumentNumberLength);
             document.Property(entity => entity.EmployeeName).HasMaxLength(100);
             document.Property(entity => entity.CancelledEmployeeName).HasMaxLength(100);
+            document.Property(entity => entity.TransitState).HasMaxLength(8);
+            document.HasIndex(entity => new { entity.TenantId, entity.TransitState, entity.Id })
+                .HasFilter("transit_state IS NOT NULL")
+                .HasDatabaseName("ix_stock_documents_tenant_transit");
             document.HasIndex(entity => new { entity.TenantId, entity.Kind, entity.Number })
                 .IsUnique()
                 .HasFilter("number IS NOT NULL")
@@ -124,6 +136,46 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             document.HasIndex(entity => new { entity.TenantId, entity.SupplierId })
                 .HasFilter("supplier_id IS NOT NULL")
                 .HasDatabaseName("ix_stock_documents_tenant_supplier");
+        });
+
+        modelBuilder.Entity<StockTransferReceipt>(receipt =>
+        {
+            receipt.ToTable("stock_transfer_receipts", table => table.HasCheckConstraint(
+                "ck_stock_transfer_receipts_kind", "kind IN ('received', 'returned', 'written_off')"));
+            receipt.HasKey(entity => entity.Id);
+            receipt.Property(entity => entity.Kind).HasMaxLength(16).IsRequired();
+            receipt.Property(entity => entity.Note).HasMaxLength(TransferReceiving.NoteLength);
+            receipt.Property(entity => entity.EmployeeName).HasMaxLength(100).IsRequired();
+            receipt.HasOne<StockDocument>().WithMany().HasForeignKey(entity => entity.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            receipt.HasIndex(entity => entity.DocumentId).HasDatabaseName("ix_stock_transfer_receipts_document");
+        });
+
+        modelBuilder.Entity<StockTransferReceiptLine>(line =>
+        {
+            line.ToTable("stock_transfer_receipt_lines", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_stock_transfer_receipt_lines_outcome",
+                    "outcome IN ('good', 'damaged_in', 'damaged_back', 'short', 'extra', 'back_marked', 'back_unmarked', 'lost_open', 'lost_going_back')");
+                table.HasCheckConstraint(
+                    "ck_stock_transfer_receipt_lines_reason",
+                    "reason IS NULL OR reason IN ('short', 'damaged', 'wrong_goods', 'extra')");
+                table.HasCheckConstraint(
+                    "ck_stock_transfer_receipt_lines_amounts",
+                    "quantity > 0 AND (sent_movement_id IS NOT NULL OR outcome = 'extra')");
+            });
+            line.HasKey(entity => entity.Id);
+            line.Property(entity => entity.Outcome).HasMaxLength(16).IsRequired();
+            line.Property(entity => entity.Quantity).HasPrecision(18, 4);
+            line.Property(entity => entity.Cost).HasPrecision(18, 2);
+            line.Property(entity => entity.Reason).HasMaxLength(16);
+            line.Property(entity => entity.Note).HasMaxLength(TransferReceiving.NoteLength);
+            line.HasOne<StockTransferReceipt>().WithMany().HasForeignKey(entity => entity.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<StockMovement>().WithMany().HasForeignKey(entity => entity.SentMovementId).OnDelete(DeleteBehavior.Restrict);
+            line.HasIndex(entity => entity.ReceiptId)
+                .HasDatabaseName("ix_stock_transfer_receipt_lines_receipt");
+            line.HasIndex(entity => entity.SentMovementId)
+                .HasDatabaseName("ix_stock_transfer_receipt_lines_sent");
         });
 
         modelBuilder.Entity<StockCount>(count =>

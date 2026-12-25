@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
 import { quantityText } from '../reporting/quantityText'
 import { listShortages, type AvailabilityLine } from '../sales/api'
+import { shortStockAdvice } from './postRefusal'
 
 /**
  * Warns that a stored draft invoice asks for more than is free in its warehouse. It only warns: nothing is blocked,
@@ -15,6 +18,7 @@ import { listShortages, type AvailabilityLine } from '../sales/api'
 export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; unitOf: (productId: string) => string | null }) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  const { user } = useAuth()
   const [lines, setLines] = useState<AvailabilityLine[]>([])
 
   useEffect(() => {
@@ -54,7 +58,7 @@ export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; 
           <p className="warning-title">{text('form.availability.short.title')}</p>
           {items('form.availability.short.line', short)}
           <p>
-            {text('form.availability.short.outcome')} {text('form.availability.next')}
+            {text('form.availability.short.outcome')} {text(shortStockAdvice(can(user, 'inventory.write')))}
           </p>
         </div>
       )}

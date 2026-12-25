@@ -159,6 +159,7 @@ public sealed class IdentityModule : IModule
                 $"{SessionAuditOptions.Section}:UnknownLoginDedupeSeconds must be between {SessionAuditOptions.MinimumRefreshDedupeSeconds} and {SessionAuditOptions.MaximumRefreshDedupeSeconds} seconds.")
             .ValidateOnStart();
         services.AddScoped<ITenantRoleQuery, TenantRoleQuery>();
+        services.AddScoped<ISellingLimitQuery, SellingLimitQuery>();
         services.AddScoped<EmployeeService>();
         services.AddScoped<IEmployeeAdmin>(provider => provider.GetRequiredService<EmployeeService>());
         services.AddScoped<IEmployeeDirectory>(provider => provider.GetRequiredService<EmployeeService>());

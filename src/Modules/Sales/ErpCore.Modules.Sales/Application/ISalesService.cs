@@ -50,8 +50,11 @@ internal interface ISalesService
     /// <summary>Marks (or unmarks) a draft invoice or credit note for deletion; a marked draft is not posted until it is unmarked.</summary>
     Task<Result<InvoiceView>> SetInvoiceDeletionMarkAsync(Guid id, bool marked, CancellationToken cancellationToken);
 
-    /// <summary>Numbers the document, moves the stock, snapshots the parties and publishes the event the ledger posts from.</summary>
-    Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Numbers the document, moves the stock, snapshots the parties and publishes the event the ledger posts from.
+    /// <paramref name="version"/> is the draft's as the caller saw it: a draft changed since is refused.
+    /// </summary>
+    Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, int? version, CancellationToken cancellationToken);
 
     /// <summary>The company's price lists, for the list a document names.</summary>
     Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken);
@@ -81,7 +84,7 @@ internal sealed record OrderInput(
 
 internal sealed record OrderLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
 
-internal sealed record InvoiceOrderInput(DateOnly IssueDate, DateOnly? SaleDate, Guid WarehouseId);
+internal sealed record InvoiceOrderInput(DateOnly IssueDate, DateOnly? SaleDate, Guid WarehouseId, int? Version = null);
 
 internal sealed record InvoiceInput(
     Guid CustomerId,
@@ -159,7 +162,9 @@ internal sealed record OrderView(
     string? Comment = null,
     Guid? CreatedBy = null,
     Guid? PriceListId = null,
-    string? PriceListName = null);
+    string? PriceListName = null,
+    string? Number = null,
+    string? InvoiceNumber = null);
 
 /// <summary>
 /// A draft invoice's stock check. <see cref="Short"/> is true when any line asks for more than is free; a posted invoice or a
@@ -226,7 +231,8 @@ internal sealed record InvoiceView(
     Guid? PriceListId = null,
     string? PriceListName = null,
     Guid? EmployeeId = null,
-    string? EmployeeName = null);
+    string? EmployeeName = null,
+    string? OrderNumber = null);
 
 internal sealed record InvoiceLineView(
     Guid Id,

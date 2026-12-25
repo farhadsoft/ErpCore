@@ -53,6 +53,8 @@ describe('SideNav (sub-menu of the active section)', () => {
       'Satış təhlili',
       'Debitor borcları',
       'Anbar qalıqları',
+      'Məhsul üzrə satış',
+      'Məhsul üzrə gəlir',
     ])
   })
 
@@ -126,7 +128,7 @@ describe('SideNav (sub-menu of the active section)', () => {
     expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Sənədlər', 'Kataloqlar', 'Hesabatlar'])
     expect(within(groups[0]).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ödəniş qəbzləri'])
     expect(within(groups[1]).getAllByRole('button').map((b) => b.textContent)).toEqual(['Məhsullar', 'Qiymət növləri'])
-    expect(within(groups[2]).getAllByRole('button').map((b) => b.textContent)).toEqual(['Satış təhlili'])
+    expect(within(groups[2]).getAllByRole('button').map((b) => b.textContent)).toEqual(['Satış təhlili', 'Məhsul üzrə satış'])
     for (const name of ['Satış sənədləri', 'Müştəri sifarişləri', 'Qaytarmalar', 'Müştərilər', 'Debitor borcları']) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }

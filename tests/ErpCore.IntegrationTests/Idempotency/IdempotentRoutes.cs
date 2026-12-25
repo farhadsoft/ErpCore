@@ -186,6 +186,15 @@ internal static class IdempotentRoutes
                     new { warehouseId = warehouse, lines = new[] { new { productId = product, countedQuantity = "3" } } },
                     () => world.CountAsync($"SELECT count(*) FROM inventory.stock_counts WHERE tenant_id = '{world.Tenant}'"));
             }),
+        new("transfer-receipts", "inventory", typeof(InventoryDbContext), "POST /api/inventory/documents/{id:guid}/receipts", HttpStatusCode.OK, "receipts", "inventory.stock_transfer_receipts",
+            async world =>
+            {
+                var transfer = await world.TransferOnTheWayAsync();
+                return new RouteCall(
+                    $"/api/inventory/documents/{transfer}/receipts",
+                    new { lines = new[] { new { lineNo = 1, good = "2" } } },
+                    world.ReceiptsAsync);
+            }),
     ];
 
     public static TheoryData<string> Names => [.. All.Select(route => route.Name)];
@@ -282,6 +291,24 @@ internal sealed class RouteWorld(SalesHarness sales)
 
         return (warehouse, product);
     }
+
+    /// <summary>A transfer of two units, sent in two steps and not yet received. The switch has no settings API yet.</summary>
+    public async Task<Guid> TransferOnTheWayAsync()
+    {
+        var (warehouse, product) = await StockAsync();
+        var target = await SecondWarehouseAsync();
+        var settings = await sales.PutJsonAsync("/api/inventory/settings", new { allowNegativeStock = false });
+        Assert.Equal(HttpStatusCode.OK, settings.StatusCode);
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(sales.Handler.OwnerConnectionString, Ct);
+        Assert.Equal(1, await TestDatabase.ExecuteAsync(owner, $"UPDATE inventory.settings SET require_transfer_receipt = true WHERE tenant_id = '{Tenant}'", Ct));
+        var sent = await sales.PostJsonAsync(
+            "/api/inventory/transfers",
+            new { warehouseId = warehouse, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "2" } } });
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+        return (await sent.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
+    }
+
+    public Task<long> ReceiptsAsync() => CountAsync($"SELECT count(*) FROM inventory.stock_transfer_receipts WHERE tenant_id = '{Tenant}'");
 
     public async Task<Guid> DraftAsync(decimal quantity, string issueDate = IdempotentRoutes.Today)
     {

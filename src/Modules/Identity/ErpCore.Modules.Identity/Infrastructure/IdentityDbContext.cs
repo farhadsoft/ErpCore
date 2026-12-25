@@ -37,6 +37,8 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
 
     public DbSet<MembershipLocation> MembershipLocations => Set<MembershipLocation>();
 
+    public DbSet<MembershipSellingLimit> MembershipSellingLimits => Set<MembershipSellingLimit>();
+
     /// <summary>The Data Protection key ring, so cookies and email tokens survive a restart and every instance shares them.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -173,6 +175,16 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
             entity.ToTable("membership_locations");
             entity.HasKey(e => new { e.MembershipId, e.WarehouseId });
             entity.HasOne<MembershipScope>().WithMany().HasForeignKey(e => e.MembershipId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<MembershipSellingLimit>(entity =>
+        {
+            entity.ToTable("membership_selling_limits", table => table.HasCheckConstraint(
+                "ck_membership_selling_limits_max_discount_percent",
+                "max_discount_percent BETWEEN 0 AND 100"));
+            entity.HasKey(e => e.MembershipId);
+            entity.Property(e => e.MaxDiscountPercent).HasPrecision(5, 2);
+            entity.HasOne<TenantMembership>().WithOne().HasForeignKey<MembershipSellingLimit>(e => e.MembershipId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // The policies (RlsSql) filter on exactly this column name; the context does not derive from ModuleDbContext, which sets it.

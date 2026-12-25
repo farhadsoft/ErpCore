@@ -103,6 +103,9 @@ services:
 
   erpcore-app:
     <<: *erpcore-image
+    # A stop waits for the background postings in hand. The app gives them at most 30 seconds; Docker's default would kill it
+    # after 10. 45 leaves 15 seconds to spare.
+    stop_grace_period: 45s
     depends_on:
       postgres:
         condition: service_healthy

@@ -33,7 +33,7 @@ internal sealed class ReportService(
     /// </summary>
     internal static readonly TimeSpan CountPostingWindow = TimeSpan.FromMinutes(10);
 
-    private static readonly Error MixedCurrency = new(
+    internal static readonly Error MixedCurrency = new(
         "reporting.mixed_currency",
         "#18 keeps one base currency per company, so a report never adds two currencies together. One of the documents in this range is in another currency.");
 
@@ -69,7 +69,9 @@ internal sealed class ReportService(
             unit);
 
         var reconciliation = await SalesReconciliationAsync(
-            query,
+            ledger,
+            query.From,
+            query.To,
             allLines,
             currency,
             filtered: query.CustomerId is not null || query.ProductId is not null,
@@ -110,19 +112,31 @@ internal sealed class ReportService(
                 group.Sum(row => row.Reserved)))
             .Where(row => query.WarehouseId is not { } warehouse || row.WarehouseId == warehouse)
             .ToList();
-        var names = await products.GetNamesAsync([.. source.Select(row => row.ProductId).Distinct()], cancellationToken);
+        // Goods on the way are in no warehouse. Under a warehouse filter those going to it show apart and stay out of its total.
+        var onTheWay = report.OnTheWay
+            .Where(row => query.WarehouseId is not { } warehouse || row.Key.DestinationWarehouseId == warehouse)
+            .ToList();
+        var names = await products.GetNamesAsync(
+            [.. source.Select(row => row.ProductId).Concat(onTheWay.Select(row => row.Key.ProductId)).Distinct()],
+            cancellationToken);
         string ProductName(Guid id) => names.GetValueOrDefault(id, id.ToString());
         if (!string.IsNullOrWhiteSpace(query.ProductContains))
         {
             var needle = Fold(query.ProductContains.Trim());
-            source = [.. source.Where(row => Fold(ProductName(row.ProductId)).Contains(needle, StringComparison.Ordinal))];
+            bool Matches(Guid product) => Fold(ProductName(product)).Contains(needle, StringComparison.Ordinal);
+            source = [.. source.Where(row => Matches(row.ProductId))];
+            onTheWay = [.. onTheWay.Where(row => Matches(row.Key.ProductId))];
         }
 
-        var units = await products.GetUnitCodesAsync([.. source.Select(row => row.ProductId).Distinct()], cancellationToken);
+        var units = await products.GetUnitCodesAsync(
+            [.. source.Select(row => row.ProductId).Concat(onTheWay.Select(row => row.Key.ProductId)).Distinct()],
+            cancellationToken);
+        var apart = await ApartAsync(onTheWay, ProductName, units, cancellationToken);
+        var apartValue = query.WarehouseId is null ? onTheWay.Sum(row => row.Value.Amount) : 0m;
         var reconciliation = query.WithCost ? await StockReconciliationAsync(report, query.AsOf, cancellationToken) : null;
         var view = query.Grouping is { } grouping
-            ? await ByWarehouseAsync(query, grouping, report, source, ProductName, units, reconciliation, cancellationToken)
-            : ByProductOnly(query, report, source, ProductName, units, reconciliation);
+            ? await ByWarehouseAsync(query, grouping, report, source, apart, apartValue, ProductName, units, reconciliation, cancellationToken)
+            : ByProductOnly(query, report, source, apart, apartValue, ProductName, units, reconciliation);
         if (reconciliation is not null)
         {
             // Beside the ledger check: the parts by goods state against the balances, as they are now (plan 58).
@@ -132,10 +146,53 @@ internal sealed class ReportService(
         return Result.Success(query.WithCost ? view : view.WithoutCost());
     }
 
+    /// <summary>
+    /// The rows of the goods on the way, with their page keys: <c>~</c> sorts after every hex id and after the "No warehouse" key,
+    /// so they are the last rows of the report, and the key carries the destination, the product and the kind.
+    /// </summary>
+    private async Task<List<(string Key, StockRow Row)>> ApartAsync(
+        List<StockOnTheWayRow> onTheWay,
+        Func<Guid, string> productName,
+        IReadOnlyDictionary<Guid, string> units,
+        CancellationToken cancellationToken)
+    {
+        if (onTheWay.Count == 0)
+        {
+            return [];
+        }
+
+        var warehouseNames = await warehouses.GetNamesAsync(
+            [.. onTheWay.Select(row => row.Key.DestinationWarehouseId).Distinct()],
+            cancellationToken);
+        return
+        [
+            .. onTheWay
+                .Select(row =>
+                {
+                    var (destination, product, goingBack) = row.Key;
+                    var kind = goingBack ? "back" : "to";
+                    return (
+                        Key: $"~{destination:N}{product:N}{kind}",
+                        Row: new StockRow(
+                            product,
+                            productName(product),
+                            row.Quantity,
+                            row.Value.Amount,
+                            destination,
+                            warehouseNames.GetValueOrDefault(destination, destination.ToString()),
+                            Unit: units.GetValueOrDefault(product),
+                            OnTheWay: kind));
+                })
+                .OrderBy(row => row.Key, StringComparer.Ordinal),
+        ];
+    }
+
     private static StockReportView ByProductOnly(
         StockReportQuery query,
         StockAsOfReport report,
         IReadOnlyList<Holding> source,
+        IReadOnlyList<(string Key, StockRow Row)> apart,
+        decimal apartValue,
         Func<Guid, string> productName,
         IReadOnlyDictionary<Guid, string> units,
         ReconciliationView? reconciliation)
@@ -153,24 +210,25 @@ internal sealed class ReportService(
             .ToList();
 
         var rows = holdings
-            .Select(holding => new StockRow(
+            .Select(holding => (Key: holding.ProductId.ToString("N"), Row: new StockRow(
                 holding.ProductId,
                 productName(holding.ProductId),
                 holding.Quantity,
                 holding.Value,
                 Reserved: query.WithReserved ? holding.Reserved : null,
-                Unit: units.GetValueOrDefault(holding.ProductId)))
+                Unit: units.GetValueOrDefault(holding.ProductId))))
             .ToList();
+        rows.AddRange(apart);
 
-        var page = Page(rows, query.Limit, query.Cursor, row => row.ProductId.ToString("N"));
+        var page = Page(rows, query.Limit, query.Cursor, row => row.Key);
         var (unit, shared) = SharedUnit(holdings.Select(holding => units.GetValueOrDefault(holding.ProductId)));
         decimal? total = shared ? holdings.Sum(holding => holding.Quantity) : null;
         return new StockReportView(
             query.AsOf,
             report.Value.Currency.Code,
-            page.Rows,
+            [.. page.Rows.Select(row => row.Row)],
             total,
-            query.Filtered ? holdings.Sum(holding => holding.Value) : report.Value.Amount,
+            query.Filtered ? holdings.Sum(holding => holding.Value) + apartValue : report.Value.Amount,
             page.NextCursor,
             reconciliation,
             TotalReserved: query.WithReserved && shared ? holdings.Sum(holding => holding.Reserved) : null,
@@ -187,6 +245,8 @@ internal sealed class ReportService(
         StockGrouping grouping,
         StockAsOfReport report,
         IReadOnlyList<Holding> source,
+        IReadOnlyList<(string Key, StockRow Row)> apart,
+        decimal apartValue,
         Func<Guid, string> productName,
         IReadOnlyDictionary<Guid, string> units,
         ReconciliationView? reconciliation,
@@ -219,6 +279,8 @@ internal sealed class ReportService(
                 units.GetValueOrDefault(row.ProductId))))
             .ToList();
 
+        rows.AddRange(apart);
+
         var groups = held
             .GroupBy(GroupKey)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
@@ -243,7 +305,7 @@ internal sealed class ReportService(
             report.Value.Currency.Code,
             [.. page.Rows.Select(row => row.Row)],
             totalShared ? held.Sum(row => row.Quantity) : null,
-            query.Filtered ? held.Sum(row => row.Value) : report.Value.Amount,
+            query.Filtered ? held.Sum(row => row.Value) + apartValue : report.Value.Amount,
             page.NextCursor,
             reconciliation,
             grouping,
@@ -253,7 +315,7 @@ internal sealed class ReportService(
     }
 
     /// <summary>Folds case the way the record search does: the Azerbaijani i, ı, I and İ are one letter.</summary>
-    private static string Fold(string text) =>
+    internal static string Fold(string text) =>
         text.Replace('İ', 'i').Replace('I', 'i').Replace('ı', 'i').ToLowerInvariant();
 
     public async Task<Result<ReceivablesReportView>> ReceivablesAsync(
@@ -369,7 +431,7 @@ internal sealed class ReportService(
             outOfStock));
     }
 
-    private static decimal Signed(PostedLineInfo line, decimal amount) =>
+    internal static decimal Signed(PostedLineInfo line, decimal amount) =>
         line.Kind == SalesDocumentKinds.CreditNote ? -amount : amount;
 
     private async Task<SalesRow[]> ByCustomerAsync(List<PostedLineInfo> lines, CancellationToken cancellationToken)
@@ -389,7 +451,7 @@ internal sealed class ReportService(
         ];
     }
 
-    private static SalesRow[] ByProduct(List<PostedLineInfo> lines) =>
+    internal static SalesRow[] ByProduct(IReadOnlyList<PostedLineInfo> lines) =>
     [
         .. lines
             .GroupBy(line => line.ProductId)
@@ -430,7 +492,7 @@ internal sealed class ReportService(
     // The unit stored on the line, not the product card's: a product's unit may have changed since the sale.
     // A line without a quantity (a price change) adds nothing, so its unit cannot make the row a mixed one; a row of such lines
     // only is zero, in their unit when they share it.
-    private static (decimal? Quantity, string? Unit) Quantity(IEnumerable<PostedLineInfo> lines)
+    internal static (decimal? Quantity, string? Unit) Quantity(IEnumerable<PostedLineInfo> lines)
     {
         var all = lines.ToList();
         var counted = all.Where(line => line.Quantity != 0m).ToList();
@@ -505,9 +567,12 @@ internal sealed class ReportService(
             current + days1To30 + days31To60 + days61To90 + over90 + credit);
     }
 
-    private async Task<ReconciliationView> SalesReconciliationAsync(
-        SalesReportQuery query,
-        List<PostedLineInfo> lines,
+    /// <summary>The posted sales of a period against the ledger's revenue; <paramref name="lines"/> is every posted line of it.</summary>
+    internal static async Task<ReconciliationView> SalesReconciliationAsync(
+        ILedgerBalanceQuery ledger,
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyList<PostedLineInfo> lines,
         Currency currency,
         bool filtered,
         CancellationToken cancellationToken)
@@ -515,8 +580,8 @@ internal sealed class ReportService(
         var invoices = lines.Where(line => line.Kind == SalesDocumentKinds.Invoice).Select(line => line.InvoiceId).Distinct().ToList();
         var notes = lines.Where(line => line.Kind == SalesDocumentKinds.CreditNote).Select(line => line.InvoiceId).Distinct().ToList();
 
-        var posted = await PostedIdsAsync(LedgerSourceTypes.SalesInvoice, query.From, query.To, cancellationToken);
-        posted.UnionWith(await PostedIdsAsync(LedgerSourceTypes.SalesCreditNote, query.From, query.To, cancellationToken));
+        var posted = new HashSet<Guid>(await ledger.PostedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, from, to, cancellationToken));
+        posted.UnionWith(await ledger.PostedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, from, to, cancellationToken));
         var failed = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, cancellationToken));
         failed.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, cancellationToken));
 
@@ -531,7 +596,7 @@ internal sealed class ReportService(
             .Count(id => !posted.Contains(id) && !failed.Contains(id));
 
         var subLedger = lines.Where(line => posted.Contains(line.InvoiceId)).Sum(line => Signed(line, line.Net));
-        var turnover = await ledger.TurnoverAsync("revenue", query.From, query.To, cancellationToken);
+        var turnover = await ledger.TurnoverAsync("revenue", from, to, cancellationToken);
         var ledgerNet = turnover.Credit - turnover.Debit;
         return new ReconciliationView(
             subLedger == ledgerNet,

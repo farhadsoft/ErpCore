@@ -115,7 +115,7 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 - It writes a new entry on **the date you give**, with the same accounts and amounts and debit and credit swapped. Description: `Storno: {old text}` in Azerbaijan, `Reversal: {old text}` elsewhere (at most 200 characters). When the old text was only an internal id (an older reversal), the text is just `Storno` / `Reversal`. The original entry stays.
 - An opening stock entry cannot be reversed by hand (`409 ledger.opening_not_reversible`). Cancel the opening stock document instead.
 - One entry is reversed once. A second try is refused. The reversal is an entry of its own and can itself be reversed.
-- The server does not check the date against the original entry.
+- The date cannot be before the date of the original entry (`409 ledger.reverse_date_early`), nor after the later of that date and today in the company's time zone (`400 ledger.reverse_date_future`).
 - The entry of a payment, of money given back or of an undo of either is not reversed here (`409`): undo the payment or the refund itself.
 - **Only the journal changes.** The invoice or credit note stays posted, stock does not move, and the amount the invoice owes does not change.
 - A manual stock document has one entry per line, so each is reversed separately.
