@@ -37,6 +37,8 @@ import { pick } from '../metadata/fields'
 import type { EntityDefinition, FieldDefinition, FieldOption, FieldType, LocalizedText } from '../metadata/types'
 import { AskAiPanel, type AiAnswer, type Previewed } from '../studio/AskAiPanel'
 import { useUnsavedChanges } from '../unsaved'
+import { useAuth } from '../auth/AuthProvider'
+import { isLimited } from '../auth/session'
 
 const FIELD_TYPES: FieldType[] = ['string', 'text', 'number', 'money', 'date', 'boolean', 'enum', 'reference']
 
@@ -127,6 +129,7 @@ interface Props {
  * with the version it read. Nothing here writes a definition directly — preview, apply, history and rollback are the only calls.
  */
 export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props) {
+  const limited = isLimited(useAuth().user)
   const text = useText()
   const locale = useIntl().locale.split('-')[0]
   const format = useDisplayFormat()
@@ -632,22 +635,25 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
           </section>
         </div>
 
-        <aside className="studio-side">
-          <AskAiPanel
-            entity={entity}
-            baseVersion={overlay.version}
-            busy={busy}
-            answer={pending?.ai}
-            changes={() => changes.current}
-            onProposal={({ patch, baseVersion, rationale, warnings }) =>
-              preview(patch, { baseVersion, ai: { rationale, warnings } })
-            }
-            onStale={report}
-            onReload={reload}
-            focusRequested={focusAssistant}
-            onFocused={onAssistantFocused}
-          />
-        </aside>
+        {/* The host refuses the assistant to a member limited to some shops (GH #620). */}
+        {!limited && (
+          <aside className="studio-side">
+            <AskAiPanel
+              entity={entity}
+              baseVersion={overlay.version}
+              busy={busy}
+              answer={pending?.ai}
+              changes={() => changes.current}
+              onProposal={({ patch, baseVersion, rationale, warnings }) =>
+                preview(patch, { baseVersion, ai: { rationale, warnings } })
+              }
+              onStale={report}
+              onReload={reload}
+              focusRequested={focusAssistant}
+              onFocused={onAssistantFocused}
+            />
+          </aside>
+        )}
       </div>
     </section>
   )

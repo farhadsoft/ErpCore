@@ -43,7 +43,7 @@ export type Count = {
   employeeId?: string | null
   employeeName?: string | null
   /** Sent back with a save and with the post, so neither acts on a count that was changed meanwhile. */
-  version?: number
+  version: number
 }
 
 /** `recounted` makes the server read the book quantity of this line again; it is sent once, never kept in the draft. */
@@ -103,7 +103,7 @@ export async function setCountLines(id: string, lines: CountLineInput[], version
   )
 }
 
-export async function postCount(id: string, version?: number, employeeId?: string): Promise<Count> {
+export async function postCount(id: string, version: number, employeeId?: string): Promise<Count> {
   // Without a name the server takes the signed-in user's own record.
   const request = jsonRequest({ ...(employeeId && { employeeId }), version }, 'POST')
   return withTimeout(async (signal) =>

@@ -40,6 +40,7 @@ internal static class LocationScopeTable
         "GET /ledger/entries/{id:guid}",
         "POST /ledger/entries/{id:guid}/reverse",
         "GET /ledger/posting-failures",
+        "POST /ledger/posting-failures/retry",
         "POST /ledger/posting-failures/{id:guid}/retry",
         "GET /ledger/roles",
         "PUT /ledger/roles/{role}",
@@ -56,46 +57,42 @@ internal static class LocationScopeTable
         "GET /reporting/stock",
         "GET /reporting/stock/export",
 
-        // Stock documents: refused until their filter lands, in the next part of GH #620.
-        "GET POST /inventory/counts",
-        "GET /inventory/counts/export",
-        "GET /inventory/counts/{id:guid}",
-        "PUT /inventory/counts/{id:guid}/lines",
-        "POST /inventory/counts/{id:guid}/post",
-        "GET /inventory/documents",
-        "GET /inventory/documents/{id:guid}",
-        "POST /inventory/documents/{id:guid}/receipts",
-        "POST /inventory/issues",
-        "GET /inventory/movements",
-        "GET /inventory/movements/export",
+        // Opening stock is entered once per company, by whoever sets it up; day totals are refused until the web part of GH #620.
         "POST /inventory/opening-stock",
         "POST /inventory/opening-stock/{id:guid}/cancel",
         "POST /inventory/opening-stock/import",
         "POST /inventory/opening-stock/import/apply",
         "GET /inventory/opening-stock/import/template",
-        "POST /inventory/receipts",
-        "POST /inventory/transfers",
         "GET /payments/day-totals",
+        "POST /payments/expense-articles",
+        "PUT /payments/expense-articles/{id:guid}",
     ];
 
-    /// <summary>Open by a named decision: stock of any warehouse, and warehouse names as transfer destinations.</summary>
+    /// <summary>Open by a named decision: stock of any warehouse, warehouse names as transfer destinations, and the expense articles.</summary>
     public static readonly string[] Open =
     [
         "GET /inventory/balances",
         "GET /inventory/stock",
         "GET /inventory/warehouses",
         "GET /inventory/warehouses/export",
+        "GET /payments/expense-articles",
+        "GET /payments/shop-expenses/articles",
     ];
 
-    /// <summary>The handler applies the scope. <see cref="LocationScopeTests"/> has a two-shop check for each.</summary>
-    public static readonly string[] Filtered =
+    /// <summary>
+    /// The handler applies the scope, in sales, payments and search. <see cref="LocationScopeTests"/> has a two-shop check for each.
+    /// </summary>
+    public static readonly string[] FilteredSales =
     [
+        "GET POST /payments/expenses",
+        "POST /payments/expenses/{id:guid}/reverse",
         "GET POST /payments/payments",
         "GET /payments/payments/export",
         "POST /payments/payments/{id:guid}/reverse",
         "GET /payments/receivables/{invoiceId:guid}",
         "POST /payments/refunds",
         "POST /payments/refunds/{id:guid}/reverse",
+        "GET POST /payments/shop-expenses",
         "GET POST /sales/invoices",
         "GET /sales/invoices/export",
         "POST /sales/invoices/preview",
@@ -117,6 +114,30 @@ internal static class LocationScopeTable
         "GET /search/",
     ];
 
+    /// <summary>
+    /// The handler applies the scope, in inventory: stock documents, counts and movements. <see cref="LocationScopeTests"/> has a
+    /// two-warehouse check for each.
+    /// </summary>
+    public static readonly string[] FilteredStock =
+    [
+        "GET POST /inventory/counts",
+        "GET /inventory/counts/export",
+        "GET /inventory/counts/{id:guid}",
+        "PUT /inventory/counts/{id:guid}/lines",
+        "POST /inventory/counts/{id:guid}/post",
+        "GET /inventory/documents",
+        "GET /inventory/documents/{id:guid}",
+        "POST /inventory/documents/{id:guid}/receipts",
+        "POST /inventory/issues",
+        "GET /inventory/movements",
+        "GET /inventory/movements/export",
+        "POST /inventory/receipts",
+        "POST /inventory/transfers",
+    ];
+
+    /// <summary>Every route whose handler applies the scope.</summary>
+    public static readonly string[] Filtered = [.. FilteredSales, .. FilteredStock];
+
     public static readonly string[] NotLocationData =
     [
         "GET POST /catalog/price-lists",
@@ -137,6 +158,8 @@ internal static class LocationScopeTable
         "POST /catalog/product-groups/{id:guid}/move",
         "POST /catalog/products/{id:guid}/barcodes",
         "DELETE /catalog/products/{id:guid}/barcodes/{barcodeId:guid}",
+        "GET POST /catalog/products/{id:guid}/characteristics",
+        "PUT /catalog/products/{id:guid}/characteristics/{valueId:guid}",
         "POST /catalog/products/{id:guid}/mark-for-deletion",
         "POST /catalog/products/{id:guid}/unmark-for-deletion",
         "GET PUT /catalog/settings/product-code",

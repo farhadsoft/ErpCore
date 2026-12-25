@@ -39,6 +39,10 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["numbering.number_series.year"] = 2026,
         ["numbering.series_formats.digits"] = (short)5,
         ["numbering.series_formats.year_part"] = (short)0,
+        ["payments.expense_articles.code"] = "other",
+        ["payments.money_out.category"] = "other",
+        ["payments.money_out.kind"] = "expense",
+        ["payments.money_out.method"] = "cash",
         ["payments.refunds.method"] = "cash",
     };
 
@@ -167,7 +171,7 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         return (long) (await command.ExecuteScalarAsync(cancellationToken))! > 0;
     }
 
-    /// <summary>The columns a row needs a value for: NOT NULL, no default, not generated.</summary>
+    /// <summary>The columns a row needs a value for: NOT NULL, no default, not generated; and a nullable one a CHECK asks for.</summary>
     private static async Task<List<Column>> RequiredColumnsAsync(NpgsqlConnection owner, TenantTable table, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(
@@ -175,12 +179,16 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
             SELECT column_name, udt_name, character_maximum_length
             FROM information_schema.columns
             WHERE table_schema = @schema AND table_name = @table
-              AND is_nullable = 'NO' AND column_default IS NULL AND is_generated = 'NEVER' AND is_identity = 'NO'
+              AND (is_nullable = 'NO' OR column_name = ANY(@checked))
+              AND column_default IS NULL AND is_generated = 'NEVER' AND is_identity = 'NO'
             ORDER BY ordinal_position
             """,
             owner);
         command.Parameters.AddWithValue("schema", table.Schema);
         command.Parameters.AddWithValue("table", table.Name);
+        command.Parameters.AddWithValue(
+            "checked",
+            CheckedValues.Keys.Where(key => key.StartsWith($"{table}.", StringComparison.Ordinal)).Select(key => key[(key.LastIndexOf('.') + 1)..]).ToArray());
         var columns = new List<Column>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

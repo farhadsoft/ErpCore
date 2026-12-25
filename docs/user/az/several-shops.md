@@ -47,7 +47,7 @@ Yerdəyişmə dərhal baş verir. Mağazadan məhsulu qəbul etməsi barədə ay
 ## 5. Mağazadan satın
 
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** basın.
-2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbar özü dolmur: onu hər dəfə seçin. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
+2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbar özü dolmur: onu hər dəfə seçin. Cəmi bir anbarla məhdudlaşdırılmısınızsa, həmin anbar özü dolur. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
 3. Məhsulları əlavə edib **Təsdiqlə** basın ([satış sənədləri](sales-documents.md)).
 
 Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, təsdiqləmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).
@@ -81,13 +81,31 @@ Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalı�
 | Ödəniş qeyd etmək | bəli | bəli | bəli | xeyr |
 | Kredit qaiməsi (qaytarma) | bəli | bəli | bəli | xeyr |
 
-Cədvəl dörd hazır rolu göstərir.
+Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər (hələ ekranı yoxdur).
 
-## Hələ nə məhdudlaşdırılmır
+## 8. İstifadəçini öz anbarları ilə məhdudlaşdırın
 
-Rol bir mağazaya yox, bütün şirkətə aiddir. **Hər satıcı bütün mağazaları görür** və qaimədə istənilən anbarı seçə bilər. **Anbar** rolundakı istifadəçi istənilən yerdə məhsul yerdəyişməsi edə və saya bilər.
+Məhdudiyyət qoyulmayıbsa, rol bütün şirkətə aiddir: satıcı bütün mağazaları görür. Bir istifadəçini məhdudlaşdırmaq üçün **Administrator** **Tənzimləmələr > İstifadəçilər və rollar** bəndini açır və
 
-Sonraya planlaşdırılıb, tətbiqdə hələ yoxdur: istifadəçini öz mağazası ilə məhdudlaşdırmaq və mağazalar üzrə satış hesabatı.
+- istifadəçinin sətrində **Anbarlar** düyməsini basır, və ya
+- dəvət formasında rolların altında seçim edir.
+
+**Yalnız seçilmiş anbarlar** seçin, anbarları işarələyin və yadda saxlayın. **Bütün anbarlar** məhdudiyyəti götürür. Sonradan yaradılan anbar siyahıya özü əlavə olunmur. Dəvət olunan şəxsi dəvəti qəbul etməzdən əvvəl də məhdudlaşdırmaq olar. Administratora məhdudiyyət qoyulmur və heç kim öz anbarlarını dəyişə bilməz.
+
+Server məhdudiyyəti istifadəçinin növbəti əməliyyatından tətbiq edir. Onun menyusu səhifəni yenilədikdən sonra dəyişir.
+
+| Məhdudiyyətli istifadəçi | |
+|---|---|
+| Qaimələr, sifarişlər, qaytarmalar, ödənişlər, anbar sənədləri, hərəkətlər, inventarizasiyalar | yalnız öz anbarlarınınkı; yeni sənəddə öz anbarı göstərilməlidir |
+| Cəmi bir anbarı varsa | yeni sənəddə həmin anbar özü dolur |
+| Anbarlar arası yerdəyişmə | hər iki tərəfdən görünür; yalnız öz anbarından göndərilir, istənilən anbara |
+| Nağd və kart | yalnız öz anbarının kassasına |
+| Məhsullar, müştərilər, qiymətlər | hamısı, əvvəlki kimi |
+| Məhsulun başqa anbarlardakı miqdarı (məhsul axtarışı) | görünür, maya dəyəri olmadan |
+| Hesabatlar, əsas göstəricilər, mühasibat, gün yekunu, audit jurnalı, istifadəçilər, AI köməkçi, ilkin qalıqlar | bağlıdır |
+| Anbar və işçi əlavə etmək və dəyişmək | bağlıdır |
+
+**Heç bir** anbarı olmayan məhdudiyyətli istifadəçi satış, ödəniş və anbar sənədlərini görmür və yarada bilmir. Sənəd nömrələri şirkət üzrə bir seriyadır, ona görə məhdudiyyətli istifadəçi nömrələrdə boşluq görür.
 
 ## Əlaqəli səhifələr
 

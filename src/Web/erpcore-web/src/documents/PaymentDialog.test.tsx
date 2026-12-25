@@ -165,3 +165,14 @@ describe('the till', () => {
     expect(till(dialog)).toBeNull()
   })
 })
+
+describe('a key another user already used', () => {
+  it('says to check the list, not that the payment was not recorded', async () => {
+    const { dialog, paid } = await open({ pay: () => json(409, { title: 'Used.', code: 'idempotency.key_used' }) })
+    save(dialog)
+    const shown = await within(dialog).findByRole('alert')
+    expect(shown.textContent).toContain('Bu artıq qeydə alınmış ola bilər. Yenidən cəhd etməzdən əvvəl siyahını yoxlayın.')
+    expect(shown.textContent).not.toContain('qeydə alınmadı')
+    expect(paid).not.toHaveBeenCalled()
+  })
+})

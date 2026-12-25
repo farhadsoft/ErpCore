@@ -56,6 +56,38 @@ public sealed class IdempotencyConstraintTests(PostgresFixture postgres, Unlocke
         await AssertOneCommandAsync(route, call, Guid.NewGuid().ToString(), before: 0);
     }
 
+    /// <summary>
+    /// Two members with one key, both past the lock and the key read: one records its command, and the other, colliding with the row
+    /// (a part payment) or refusing after it (a full one), is told the key is used and reads nothing of the winner's.
+    /// </summary>
+    [Theory]
+    [InlineData("10.00")]
+    [InlineData("73.80")]
+    public async Task Without_the_lock_another_user_who_loses_is_told_the_key_is_used(string amount)
+    {
+        var route = IdempotentRoutes.Named("payments");
+        var invoice = await _world.PostedInvoiceAsync();
+        var call = new RouteCall(
+            "/api/payments/payments",
+            new { invoiceId = invoice, amount, method = "bank", paymentDate = IdempotentRoutes.Today },
+            () => _world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{_world.Tenant}'"));
+        using var other = await OtherMember.WithoutCostsAsync(_company);
+        var key = Guid.NewGuid().ToString();
+        host.Probe.GateTransactions(key, route.Context, parties: 2);
+
+        var answers = await Task.WhenAll(
+            IdempotentRoutes.SendAsync(_company, call, key),
+            IdempotentRoutes.SendAsync(other.Client, call, key));
+
+        Assert.Equal(1, await call.Effect());
+        Assert.Single(answers, answer => answer.StatusCode == route.Success);
+        var refused = Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("idempotency.key_used", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.All(answers, answer => Assert.False(answer.Headers.Contains("Idempotent-Replay")));
+        var rows = await _world.KeyRowsAsync(route.Module, key);
+        Assert.Equal((1L, 0L), (rows.Answered, rows.Bodyless));
+    }
+
     private async Task AssertOneCommandAsync(IdempotentRoute route, RouteCall call, string key, long before)
     {
         host.Probe.GateTransactions(key, route.Context, parties: 2);

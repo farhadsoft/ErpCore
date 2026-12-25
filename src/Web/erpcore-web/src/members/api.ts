@@ -12,7 +12,12 @@ export type Member = {
   roles: string[]
   /** When a pending invitation stops being acceptable; null for every other status. */
   expiresAt: string | null
+  /** True when the member sees only the warehouses in `warehouseIds` (GH #620); never for a role that sees everything. */
+  restrictLocations: boolean
+  warehouseIds: string[]
 }
+
+export type Scope = Pick<Member, 'restrictLocations' | 'warehouseIds'>
 
 export type Role = { id: string; name: string; permissions: string[] }
 
@@ -29,10 +34,18 @@ async function send(url: string, init: RequestInit): Promise<void> {
 
 const post = (url: string, init: RequestInit) => send(url, { ...init, method: 'POST' })
 
-export const inviteMember = (email: string, roles: string[]) =>
+/** Without a `scope` the member is not limited; the body is then the one the host took before warehouses were chosen here. */
+export const inviteMember = (email: string, roles: string[], scope?: Scope) =>
   post('/api/identity/members/invitations', {
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, roles }),
+    body: JSON.stringify({ email, roles, ...scope }),
+  })
+
+export const setMemberScope = (membershipId: string, scope: Scope) =>
+  send(`/api/identity/members/${membershipId}/scope`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(scope),
   })
 
 const invitation = (membershipId: string, action: 'resend' | 'revoke', idempotencyKey: string) =>

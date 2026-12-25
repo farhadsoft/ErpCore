@@ -3,6 +3,7 @@ using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -19,7 +20,8 @@ internal sealed class VatRateSettingsService(
     CatalogDbContext db,
     ITenantContext tenant,
     IClock clock,
-    ITenantProfileQuery profiles) : IVatRateSettingsService
+    ITenantProfileQuery profiles,
+    IVatStatusQuery vatStatus) : IVatRateSettingsService
 {
     /// <summary>
     /// The prefix of the per-company lock key. It is not the bare company id the Ledger locks on every posting, so a VAT setting never
@@ -80,8 +82,19 @@ internal sealed class VatRateSettingsService(
             .Where(setting => setting.TenantId == tenantId)
             .ToListAsync(cancellationToken);
         var current = settings.FirstOrDefault(setting => setting.RateCode == rate.Code);
-        var wasEnabled = current?.IsEnabled ?? true;
-        var wasDefault = current?.IsDefault ?? false;
+        var lastNonPayerDay = await vatStatus.LastNonPayerDayAsync(on, cancellationToken);
+        var inForce = VatRateSettings.Merge(rates, settings, on, lastNonPayerDay, profile.TimeZone);
+        var was = inForce.Single(candidate => candidate.Code == rate.Code);
+        var wasEnabled = was.IsEnabled;
+        var wasDefault = was.IsDefault;
+
+        if (isDefault && !wasDefault && lastNonPayerDay >= on
+            && inForce.Any(other => other is { IsDefault: true, Category: VatCategory.NotSubject }))
+        {
+            return Result.Failure<VatRateDto>(new Error(
+                "catalog.vat_not_payer",
+                "The company is not a VAT payer, so its default VAT rate is \"not subject\"."));
+        }
 
         if (wasDefault && !isEnabled)
         {
@@ -112,8 +125,9 @@ internal sealed class VatRateSettingsService(
             {
                 db.VatRateSettings.Add(VatRateSetting.Create(tenantId, rate.Code, isEnabled, isDefault, now));
             }
-            else if (current.IsEnabled != isEnabled || current.IsDefault != isDefault)
+            else if (current.IsEnabled != isEnabled || current.IsDefault != isDefault || (isDefault && !wasDefault))
             {
+                // The last case chooses again a default from before the company was a non-payer: the new date makes it count.
                 current.Set(isEnabled, isDefault, now);
             }
 

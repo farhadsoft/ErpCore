@@ -37,6 +37,7 @@ export function PartnerCard({
   onCopy,
   onClose,
   onRoleAdded,
+  readOnly,
 }: {
   role: 'customer' | 'supplier'
   definition: EntityDefinition
@@ -56,6 +57,8 @@ export function PartnerCard({
   onCopy?: () => void
   onClose: () => void
   onRoleAdded: () => void
+  /** The member may not write parties: the card, its addresses and contacts are shown only. */
+  readOnly: boolean
 }) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
@@ -77,8 +80,9 @@ export function PartnerCard({
         definition={cardLayout(definition, t('partner.extraFields'))}
         {...form}
         className="card-form"
+        readOnly={readOnly}
         onChanged={onTyped}
-        actions={<ProductActions busy={form.busy} onCopy={onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
+        actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
       />
       {record ? (
         <PartyDetails
@@ -87,6 +91,7 @@ export function PartnerCard({
           country={typeof record.data.country === 'string' ? record.data.country : ''}
           onRoleAdded={onRoleAdded}
           roleSlot={roleSlot}
+          readOnly={readOnly}
         />
       ) : (
         <p className="muted">{t('partner.saveFirst')}</p>

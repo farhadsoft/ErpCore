@@ -62,6 +62,67 @@ public sealed class CountLedgerTests(PostgresFixture postgres) : IAsyncLifetime,
         await AssertReconciledAsync(Today);
     }
 
+    // Register 147: goods that only changed their series were neither lost nor found, and a product's difference is one entry.
+    [Fact]
+    public async Task A_count_between_two_series_books_only_the_difference_of_the_product()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var product = await _sales.CreateProductAsync("P-1");
+        await ExecuteAsOwnerAsync(
+            "INSERT INTO inventory.settings (id, tenant_id, allow_negative_stock, use_characteristics) "
+            + "VALUES (gen_random_uuid(), @tenant, false, true) ON CONFLICT (tenant_id) DO UPDATE SET use_characteristics = true");
+        await ExecuteAsOwnerAsync(
+            "UPDATE catalog.products SET has_characteristics = true WHERE tenant_id = @tenant AND id = @product",
+            ("product", product));
+        var wrong = await SeriesAsync(product, "A");
+        var right = await SeriesAsync(product, "B");
+        await _sales.TrackedAsync(async () =>
+        {
+            var received = await _sales.PostJsonAsync(
+                "/api/inventory/receipts",
+                new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "20", unitCost = "2", characteristicId = wrong } } });
+            Assert.Equal(HttpStatusCode.Created, received.StatusCode);
+        });
+
+        // A roll entered under the wrong series: 20 move from A to B.
+        var moved = await CountSeriesAsync(warehouse, product, (wrong, "0"), (right, "20"));
+
+        Assert.Equal(2, moved.Count);
+        foreach (var movement in moved)
+        {
+            Assert.Empty(await EntriesAsync(movement.MovementId));
+        }
+
+        await AssertReconciledAsync(Today);
+
+        // Back, and five more than the books say: one gain of those five.
+        var found = await CountSeriesAsync(warehouse, product, (wrong, "25"), (right, "0"));
+
+        var carrier = Assert.Single(found, movement => movement.TotalCost.Amount != 0m);
+        Assert.Equal(new() { ["330"] = 10.00m, ["760"] = -10.00m }, await EntryAsync(carrier.MovementId, Today));
+        Assert.Empty(await EntriesAsync(Assert.Single(found, movement => movement != carrier).MovementId));
+        await AssertReconciledAsync(Today);
+    }
+
+    /// <summary>A count of one product's series, posted: the movements it wrote.</summary>
+    private async Task<List<StockMoved>> CountSeriesAsync(Guid warehouse, Guid product, params (Guid Series, string Counted)[] lines)
+    {
+        var created = await _sales.PostJsonAsync(
+            "/api/inventory/counts",
+            new
+            {
+                warehouseId = warehouse,
+                lines = lines.Select(line => new { productId = product, countedQuantity = line.Counted, characteristicId = line.Series }),
+            });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var count = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+
+        var tracked = await _sales.TrackedAsync(async () =>
+            Assert.Equal(HttpStatusCode.OK, (await _sales.PostJsonAsync($"/api/inventory/counts/{count}/post", new { })).StatusCode));
+
+        return [.. tracked.Executed.MessagesOf<StockMoved>().Where(message => message.Kind == StockMovementKinds.CountAdjustment)];
+    }
+
     [Fact]
     public async Task A_refused_count_is_retried_on_the_counts_date_and_a_second_delivery_adds_nothing()
     {
@@ -149,6 +210,13 @@ public sealed class CountLedgerTests(PostgresFixture postgres) : IAsyncLifetime,
         var tracked = await _sales.TrackedAsync(async () => posted = await _sales.PostJsonAsync($"/api/inventory/counts/{id}/post", new { }));
         Assert.Equal(HttpStatusCode.OK, posted!.StatusCode);
         return Assert.Single(tracked.Executed.MessagesOf<StockMoved>(), moved => moved.Kind == StockMovementKinds.CountAdjustment);
+    }
+
+    private async Task<Guid> SeriesAsync(Guid product, string value)
+    {
+        var created = await _sales.PostJsonAsync($"/api/catalog/products/{product}/characteristics", new { value });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
 
     private async Task<JsonElement> ReadReportAsync(DateOnly asOf) =>

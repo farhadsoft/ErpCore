@@ -50,9 +50,13 @@ public sealed record StockPosting(
 /// <summary>
 /// One product and its quantity; <see cref="UnitCost"/> is required for a receipt and ignored otherwise. <see cref="StateId"/> is the
 /// goods state an issue or a transfer takes from (plan 58); empty, or the company's own id, is New. Every other posting is New, and a
-/// company that has not switched goods states on names none (<c>inventory.states_off</c>).
+/// company that has not switched goods states on names none (<c>inventory.states_off</c>). <see cref="CharacteristicId"/> is the value
+/// of the product's characteristic (a series, say) the line is of: a line of a product that tracks one names it
+/// (<c>inventory.characteristic_required</c>), except a sales return; a company that has not switched characteristics on names none
+/// (<c>inventory.characteristics_off</c>).
 /// </summary>
-public sealed record StockPostingLine(Guid ProductId, decimal Quantity, decimal? UnitCost, Guid? StateId = null);
+public sealed record StockPostingLine(
+    Guid ProductId, decimal Quantity, decimal? UnitCost, Guid? StateId = null, Guid? CharacteristicId = null);
 
 /// <summary>The posted document, its movements, and the events the caller publishes when it owns the transaction.</summary>
 public sealed record StockPostingResult(

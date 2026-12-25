@@ -24,14 +24,15 @@ import { useCompanyToday } from '../../today'
 import { useUnsavedChanges } from '../../unsaved'
 import { PriceListDialog } from '../PriceListDialog'
 import {
-  changePosting,
   currentPrices,
   CURRENT_CHUNK,
   deletePriceDocument,
   fillProducts,
   getPriceDocument,
   getPriceSettings,
+  postPriceDocument,
   savePriceDocument,
+  unpostPriceDocument,
   type FillRequest,
   type PriceDocument,
   type PriceDocumentStatus,
@@ -382,14 +383,23 @@ export function PriceSettingForm({
     setQuestion(null)
     if (!draft) return
     void run(async () => {
-      let documentId = draft.id
-      if (changed || documentId === null) {
+      let { id: documentId, version } = draft
+      if (changed || documentId === null || version === undefined) {
         const saved = await save(draft)
         // Kept even when posting is refused: the draft is on the server now.
         apply(saved)
         documentId = saved.id
+        version = saved.version
       }
-      apply(await changePosting(documentId, 'post'))
+      try {
+        apply(await postPriceDocument(documentId, version))
+      } catch (cause) {
+        if (!(cause instanceof ProblemError && cause.code === 'catalog.write_contended')) throw cause
+        // Changed elsewhere since it was read (decision 122). Nothing typed is unsaved here, so the stored document is shown.
+        apply(await getPriceDocument(documentId))
+        setFailure({ text: t('priceSetting.changedElsewhere') })
+        return
+      }
       if (close) onClose()
     })
   }
@@ -398,7 +408,7 @@ export function PriceSettingForm({
     setQuestion(null)
     const documentId = draft?.id
     if (!documentId) return
-    void run(async () => apply(await changePosting(documentId, 'unpost')))
+    void run(async () => apply(await unpostPriceDocument(documentId)))
   }
 
   function remove() {

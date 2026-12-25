@@ -40,6 +40,7 @@ internal static class InventoryExportEndpoints
                         new ExportColumn("Code", ExportCellKind.Text),
                         new ExportColumn("Name", ExportCellKind.Text),
                         new ExportColumn("Active", ExportCellKind.Text),
+                        new ExportColumn("Kind", ExportCellKind.Text),
                     ],
                     [
                         .. result.Value.Select(warehouse => (IReadOnlyList<ExportCell>)
@@ -48,6 +49,7 @@ internal static class InventoryExportEndpoints
                             ExportCell.Of(warehouse.Code),
                             ExportCell.Of(warehouse.Name),
                             ExportCell.Of(warehouse.IsActive ? "true" : "false"),
+                            ExportCell.Of(warehouse.Kind),
                         ]),
                     ],
                     null);
@@ -148,7 +150,7 @@ internal static class InventoryExportEndpoints
                     cancellationToken);
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock movements, newest first, as CSV or XLSX")
             .WithDescription("The movement list's filters (productId, warehouseId, from, to, sourceType with sourceId), without paging: "
@@ -209,7 +211,7 @@ internal static class InventoryExportEndpoints
                     cancellationToken);
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock counts, newest first, as CSV or XLSX")
             .WithDescription("The count list's filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date.");

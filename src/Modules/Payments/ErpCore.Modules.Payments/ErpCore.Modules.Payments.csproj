@@ -10,6 +10,8 @@
     <ProjectReference Include="..\..\Sales\ErpCore.Modules.Sales.Contracts\ErpCore.Modules.Sales.Contracts.csproj" />
     <ProjectReference Include="..\..\Inventory\ErpCore.Modules.Inventory.Contracts\ErpCore.Modules.Inventory.Contracts.csproj" />
     <ProjectReference Include="..\..\Identity\ErpCore.Modules.Identity.Contracts\ErpCore.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Numbering\ErpCore.Modules.Numbering.Contracts\ErpCore.Modules.Numbering.Contracts.csproj" />
+    <ProjectReference Include="..\..\Ledger\ErpCore.Modules.Ledger.Contracts\ErpCore.Modules.Ledger.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

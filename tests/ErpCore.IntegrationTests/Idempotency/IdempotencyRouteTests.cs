@@ -60,6 +60,20 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { date = IdempotentRoutes.Today, reason = "Typed twice" },
                 () => world.CountAsync($"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{world.Tenant}'")));
         },
+        // Inside the expense's transaction, after the company row is locked: the date is after today.
+        ["expenses"] = world => Task.FromResult(("expenses", new RouteCall(
+            "/api/payments/expenses",
+            new { date = "2099-01-01", category = "other", method = "bank", amount = "10.00" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")))),
+        // Inside the undo's transaction, after its lock: the expense is already taken back.
+        ["expense-undos"] = async world =>
+        {
+            var expense = await world.ExpenseAsync(undone: true);
+            return ("expense-undos", new RouteCall(
+                $"/api/payments/expenses/{expense}/reverse",
+                new { date = IdempotentRoutes.Today, reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")));
+        },
         ["orders"] = async world =>
         {
             var product = await world.ProductAsync();
@@ -72,6 +86,16 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                     lines = new[] { new { productId = product, quantity = "1", unitPrice = "10.00", discountPercent = "0" } },
                 },
                 () => world.CountAsync($"SELECT count(*) FROM sales.orders WHERE tenant_id = '{world.Tenant}'")));
+        },
+        // Refused under the order's lock: more than the order's one unit.
+        ["order-sales"] = async world =>
+        {
+            var order = await world.OrderAsync();
+            var line = await world.OrderLineAsync(order);
+            return ("order-sales", new RouteCall(
+                $"/api/sales/orders/{order}/invoice",
+                new { issueDate = IdempotentRoutes.Today, lines = new[] { new { orderLineId = line, quantity = "5" } } },
+                () => world.CountAsync($"SELECT count(*) FROM sales.invoices WHERE tenant_id = '{world.Tenant}'")));
         },
         ["invoices"] = async world =>
         {
@@ -135,7 +159,7 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 world.MovementsAsync));
         },
 
-        // The same refusal for a file, found under the balance locks.
+        // A refusal for a file, found under the balance locks: a row that would add stock names no cost.
         ["opening-stock-file"] = async world =>
         {
             await world.ProductAsync();
@@ -143,7 +167,7 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
             await world.StockAsync();
             return ("opening-stock-file", new RouteCall(
                 "/api/inventory/opening-stock/import/apply?asOf=2026-01-01",
-                RouteWorld.OpeningFile,
+                RouteWorld.OpeningFileWithoutCost,
                 world.MovementsAsync));
         },
 
@@ -279,7 +303,7 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
 
         if (refusal == "opening-stock-file")
         {
-            Assert.Contains("inventory.opening_row_moved", body, StringComparison.Ordinal);
+            Assert.Contains("inventory.opening_row_cost", body, StringComparison.Ordinal);
         }
 
         if (refusal == "opening-stock-cancel")

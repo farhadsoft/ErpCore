@@ -35,7 +35,8 @@ internal sealed class MovementBatch(
         decimal quantity,
         decimal unitCost,
         decimal totalCost,
-        Guid? state = null)
+        Guid? state = null,
+        Guid? characteristic = null)
     {
         var movement = StockMovement.Create(
             tenantId,
@@ -51,7 +52,8 @@ internal sealed class MovementBatch(
             date,
             sourceKey,
             userId,
-            state is { } added ? new StockStateId(added) : null);
+            state is { } added ? new StockStateId(added) : null,
+            characteristic);
         db.Movements.Add(movement);
         movements.Add(movement);
         events.Add(new StockMoved(
@@ -70,13 +72,14 @@ internal sealed class MovementBatch(
     }
 
     /// <summary>
-    /// The incoming side of a transfer at a cost already known: into the balance, into the part of the state the goods were sent in,
-    /// and as a movement. It is built here alone, whether the transfer is posted in one step or received later.
+    /// The incoming side of a transfer at a cost already known: into the balance, into the part of the characteristic and state the
+    /// goods were sent with, and as a movement. It is built here alone, whether the transfer is posted in one step or received later.
     /// </summary>
-    public void TransferIn(StockPostingService.LockedParts parts, StockBalance target, Guid? state, decimal quantity, decimal cost)
+    public void TransferIn(
+        StockPostingService.LockedParts parts, StockBalance target, Guid? characteristic, Guid? state, decimal quantity, decimal cost)
     {
-        // The part before the balance: a first state other than New starts its New part from what the balance held.
-        parts.Move(target, state, quantity);
+        // The part before the balance: a first characteristic or state starts the plain New part from what the balance held.
+        parts.Move(target, characteristic, state, quantity);
         target.Apply(StockCosting.ReceiveAtCost(target.State, quantity, cost));
         Record(
             target.WarehouseId,
@@ -85,6 +88,7 @@ internal sealed class MovementBatch(
             quantity,
             StockCosting.Round(cost / quantity, StockCosting.UnitDecimals),
             cost,
-            state);
+            state,
+            characteristic);
     }
 }

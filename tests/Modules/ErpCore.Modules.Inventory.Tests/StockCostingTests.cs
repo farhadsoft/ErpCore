@@ -130,6 +130,84 @@ public sealed class StockCostingTests
         Assert.Equal((1m, -0.05m), (after.Quantity, after.TotalCost));
     }
 
+    [Theory]
+    [InlineData(5, 15)]
+    [InlineData(-5, 15)]
+    [InlineData(-15, 15)]
+    [InlineData(-5, -2)]
+    public void A_count_with_one_difference_is_valued_as_a_receipt_or_an_issue(int difference, int held)
+    {
+        var balance = new StockBalanceState(held, 40.00m, 3.00m);
+        var (_, cost) = difference > 0
+            ? StockCosting.Receive(balance, difference, balance.AverageUnitCost)
+            : StockCosting.Issue(balance, -difference);
+
+        var adjusted = StockCosting.Adjust(balance, [difference]);
+
+        Assert.Equal(difference > 0 ? cost : -cost, Assert.Single(adjusted.Costs));
+        Assert.Equal(balance.AverageUnitCost, adjusted.UnitCost);
+    }
+
+    [Theory]
+    [InlineData(-20, 20)]
+    [InlineData(20, -20)]
+    public void Goods_that_only_change_their_value_change_neither_the_worth_nor_the_last_price(int first, int second)
+    {
+        var balance = new StockBalanceState(20m, 40.00m, 3.00m);
+
+        var adjusted = StockCosting.Adjust(balance, [first, second]);
+
+        Assert.Equal([0m, 0m], adjusted.Costs);
+        Assert.Equal(3.00m, adjusted.LastUnitCost);
+    }
+
+    [Fact]
+    public void Count_lines_add_up_to_the_value_of_their_whole_difference()
+    {
+        var balance = new StockBalanceState(3m, 10.00m, 4.00m);
+
+        var adjusted = StockCosting.Adjust(balance, [-1m, -1m, 4m]);
+
+        Assert.Equal([0m, 0m, 6.67m], adjusted.Costs);
+        Assert.Equal(3.3333m, adjusted.LastUnitCost);
+    }
+
+    [Fact]
+    public void A_count_that_empties_the_balance_takes_its_whole_remaining_cost()
+    {
+        // 30000 units worth 40000.00 average 1.3333, which comes to 39999.00.
+        var balance = new StockBalanceState(30000m, 40000.00m, 2.00m);
+
+        var adjusted = StockCosting.Adjust(balance, [-20000m, -10000m]);
+
+        Assert.Equal([-40000.00m, 0m], adjusted.Costs);
+    }
+
+    // The ledger books each movement with a value, so the whole difference has to be on one line.
+    [Theory]
+    [InlineData(new[] { -20, 25 }, new[] { 0, 10 })]
+    [InlineData(new[] { -25, 20 }, new[] { -10, 0 })]
+    [InlineData(new[] { -3, -5, 2 }, new[] { 0, -12, 0 })]
+    [InlineData(new[] { 3, -1, 3 }, new[] { 10, 0, 0 })]
+    public void A_count_puts_the_worth_of_its_whole_difference_on_one_line(int[] differences, int[] costs)
+    {
+        var balance = new StockBalanceState(30m, 60.00m, 3.00m);
+
+        var adjusted = StockCosting.Adjust(balance, [.. differences.Select(difference => (decimal)difference)]);
+
+        Assert.Equal(costs.Select(cost => (decimal)cost), adjusted.Costs);
+    }
+
+    [Fact]
+    public void An_average_below_a_cent_gives_no_line_of_a_shortage_a_gain()
+    {
+        var balance = new StockBalanceState(30000m, 1.60m, 0.0001m);
+
+        var adjusted = StockCosting.Adjust(balance, [-10000m, -10000m, -10000m]);
+
+        Assert.Equal([-1.60m, 0m, 0m], adjusted.Costs);
+    }
+
     [Property(Arbitrary = [typeof(StockGenerators)])]
     internal bool The_balance_total_is_the_sum_of_its_movement_costs_and_zero_when_empty(Movements input)
     {

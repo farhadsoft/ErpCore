@@ -55,10 +55,13 @@ internal sealed record StockQuantityView(Guid ProductId, Guid WarehouseId, decim
     public const int MaxProducts = 100;
 }
 
-/// <summary>The body of a warehouse creation or change: <c>{"code":"MAIN","name":"Main","isActive":true}</c>.</summary>
-internal sealed record WarehouseInput(string? Code, string? Name, bool IsActive);
+/// <summary>
+/// The body of a warehouse creation or change: <c>{"code":"MAIN","name":"Main","isActive":true,"kind":"shop"}</c>. Without a
+/// <c>kind</c> a new warehouse is a <c>warehouse</c> and a changed one keeps its own.
+/// </summary>
+internal sealed record WarehouseInput(string? Code, string? Name, bool IsActive, string? Kind = null);
 
-internal sealed record WarehouseDto(Guid Id, string Code, string Name, bool IsActive, int Version);
+internal sealed record WarehouseDto(Guid Id, string Code, string Name, bool IsActive, int Version, string Kind);
 
 /// <summary>The company's inventory settings; a company without a row uses the defaults (negative stock is refused).</summary>
 internal sealed record InventorySettingsDto(bool AllowNegativeStock);
@@ -68,8 +71,13 @@ internal sealed record InventorySettingsInput(bool AllowNegativeStock);
 /// <summary>The body of a count creation: <c>{"warehouseId":"…","lines":[{"productId":"…","countedQuantity":7}]}</c>.</summary>
 internal sealed record CountInput(Guid WarehouseId, IReadOnlyList<CountLineInput>? Lines);
 
-/// <summary><c>Recounted</c> says the person counted the line again, so its book quantity is read again.</summary>
-internal sealed record CountLineInput(Guid ProductId, decimal CountedQuantity, bool Recounted = false);
+/// <summary>
+/// <c>Recounted</c> says the person counted the line again, so its book quantity is read again. <c>CharacteristicId</c> names the
+/// counted value of the product's characteristic; <c>Characteristic</c> is the value typed as text instead, which is found or added to
+/// the product's list when the line is saved.
+/// </summary>
+internal sealed record CountLineInput(
+    Guid ProductId, decimal CountedQuantity, bool Recounted = false, Guid? CharacteristicId = null, string? Characteristic = null);
 
 internal sealed record StockCountView(
     Guid Id,
@@ -115,7 +123,8 @@ internal sealed record StockCountSummary(
     Guid? EmployeeId = null,
     string? EmployeeName = null);
 
-internal sealed record CountLineView(Guid Id, Guid ProductId, decimal CountedQuantity, decimal? ExpectedQuantity);
+internal sealed record CountLineView(
+    Guid Id, Guid ProductId, decimal CountedQuantity, decimal? ExpectedQuantity, Guid? CharacteristicId = null);
 
 /// <summary>
 /// The movement journal filter. <c>From</c> and <c>To</c> bound the day the movement happened, inclusive, in UTC: a movement's

@@ -1,7 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, isLimited, ownWarehouses } from '../auth/session'
 import type { SelectionRow } from '../components/SelectionDialog'
 import { message } from '../i18n/locale'
 import { createWarehouse, listWarehouses, type WarehouseName } from '../sales/api'
@@ -22,6 +22,7 @@ export function WarehouseSelect({
   label,
   disabled,
   activeOnly,
+  anyWarehouse,
   onChange,
   inputProps,
 }: {
@@ -31,20 +32,23 @@ export function WarehouseSelect({
   disabled?: boolean
   /** Offers only warehouses that stock can move in: the server refuses an inactive one. */
   activeOnly?: boolean
+  /** A transfer's destination: a member limited to some shops may send goods to any of them (GH #620). */
+  anyWarehouse?: boolean
   onChange: (id: string, label: string) => void
   inputProps?: LookupInputProps
 }) {
   const intl = useIntl()
-  // Without the right the server refuses the new warehouse, so the window does not offer one (GH #919).
-  const mayCreate = can(useAuth().user, 'inventory.write')
+  const { user } = useAuth()
+  // Without the right, or for a member limited to some shops, the server refuses a new warehouse (GH #919, GH #620).
+  const mayCreate = can(user, 'inventory.write') && !isLimited(user)
   const search = useCallback(async (query: string) => {
     const wanted = foldSearch(query.trim())
     const list = await listWarehouses()
-    return list
+    return (anyWarehouse ? list : ownWarehouses(user, list))
       .filter((warehouse) => !activeOnly || warehouse.isActive !== false)
       .filter((warehouse) => foldSearch(`${warehouse.code ?? ''} ${warehouse.name}`).includes(wanted))
       .map(rowOf)
-  }, [activeOnly])
+  }, [activeOnly, anyWarehouse, user])
 
   return (
     <LookupField

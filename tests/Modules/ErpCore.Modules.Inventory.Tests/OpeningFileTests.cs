@@ -74,46 +74,104 @@ public sealed class OpeningFileTests
         Assert.Equal((1.0001m, false), (rows[1].Quantity, rows[1].IsRounded));
     }
 
-    /// <summary>The rule for a product by what the warehouse holds of it and what the file says.</summary>
+    /// <summary>The rule for a row by what the book holds of its product and what the file says; the first rule that fits wins.</summary>
     [Theory]
     [InlineData("nothing", "5,10", "new", null)]
     [InlineData("nothing", "0,10", "empty", null)]
     [InlineData("nothing", ",", "empty", null)]
     [InlineData("nothing", "5,0", "invalid", "inventory.opening_row_cost")]
     [InlineData("nothing", "5,0.00001", "invalid", "inventory.opening_row_cost")]
-    [InlineData("moved", "5,10", "invalid", "inventory.opening_row_moved")]
-    [InlineData("moved", "0,0", "empty", null)]
-    [InlineData("opened", "5,10", "existing", null)]
-    [InlineData("opened", "4,10", "invalid", "inventory.opening_row_differs")]
-    [InlineData("opened", "5,11", "invalid", "inventory.opening_row_differs")]
-    [InlineData("opened", "0,0", "invalid", "inventory.opening_row_differs")]
-    [InlineData("opened and moved", "5,10", "existing", null)]
-    [InlineData("opened and moved", "4,10", "invalid", "inventory.opening_row_locked")]
-    [InlineData("opened with a moved one", "4,10", "invalid", "inventory.opening_row_locked")]
+    [InlineData("holds 3", "5,10", "new", null)]
+    [InlineData("holds 3", "5,0", "invalid", "inventory.opening_row_cost")]
+    [InlineData("holds 5", "5,10", "existing", null)]
+    [InlineData("holds 5", "5,0", "existing", null)]
+    [InlineData("holds 5", "4,10", "more", null)]
+    [InlineData("holds 5", "0,0", "more", null)]
+    [InlineData("holds 5, sold 6 since", "4,10", "more", null)]
+    [InlineData("holds 3, sold 4 since", "5,10", "below_zero", null)]
+    [InlineData("holds 3, sold 4 since", "3,10", "below_zero", null)]
+    [InlineData("short of 1", "5,10", "below_zero", null)]
+    [InlineData("short of 1", "0,0", "below_zero", null)]
+    [InlineData("counted", "5,10", "counted", null)]
+    [InlineData("counted", "3,10", "existing", null)]
+    [InlineData("counted and opened later", "5,10", "counted", null)]
+    [InlineData("opened later", "5,10", "later_opening", null)]
+    [InlineData("opened later", "3,10", "existing", null)]
+    [InlineData("holds 3 without cost", "5,10", "no_cost", null)]
+    [InlineData("holds 3 without cost", "5,0", "no_cost", null)]
+    [InlineData("on the way", "5,10", "not_received", null)]
+    [InlineData("on the way", "0,0", "not_received", null)]
+    [InlineData("on the way, holds 9", "5,10", "not_received", null)]
     public void What_a_load_does_with_a_row(string stock, string figures, string outcome, string? code)
     {
-        var document = Guid.CreateVersion7();
-        var pair = (Main.Id, Goods.Id);
-        var other = (Main.Id, Guid.CreateVersion7());
-        var openings = new Dictionary<(Guid, Guid), LiveOpening>();
-        if (stock.StartsWith("opened", StringComparison.Ordinal))
+        var book = stock switch
         {
-            openings[pair] = new LiveOpening(document, "IQ/2026/0001", 5m, 10m);
-            openings[other] = new LiveOpening(document, "IQ/2026/0001", 1m, 1m);
-        }
-
-        HashSet<(Guid, Guid)> moved = stock switch
-        {
-            "moved" or "opened and moved" => [pair],
-            "opened with a moved one" => [other],
-            _ => [],
+            "holds 3" => Held(3m, 30m),
+            "holds 5" => Held(5m, 50m),
+            "holds 5, sold 6 since" => Held(5m, 50m) with { MovedSince = -6m },
+            "holds 3, sold 4 since" => Held(3m, 30m) with { MovedSince = -4m },
+            "short of 1" => Held(-1m, -10m),
+            "counted" => Held(3m, 30m) with { IsCounted = true },
+            "counted and opened later" => Held(3m, 30m) with { IsCounted = true, HasLaterOpening = true },
+            "opened later" => Held(3m, 30m) with { HasLaterOpening = true },
+            "holds 3 without cost" => Held(3m, 0m),
+            "on the way" => OpeningBook.Nothing with { IsNotReceived = true },
+            "on the way, holds 9" => Held(9m, 90m) with { IsNotReceived = true },
+            _ => OpeningBook.Nothing,
         };
 
-        var row = Assert.Single(OpeningFileCheck.Run(Rows($"{Header}\nMAIN,P-1,{figures}"), new OpeningStockState(openings, moved)));
+        var row = Checked(figures, book);
 
         Assert.Equal((outcome, code), (row.Outcome, row.Errors.SingleOrDefault()?.Code));
-        Assert.DoesNotContain(row.Errors, error => error.Message.Contains("11", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Only_what_the_file_has_more_than_the_book_is_added()
+    {
+        var added = Checked("5,12", Held(3m, 30m));
+        var loaded = Checked("3,12", Held(3m, 30m));
+
+        Assert.Equal((2m, 24m), (added.Added, added.AddedCost));
+        Assert.Equal((0m, 0m), (loaded.Added, loaded.AddedCost));
+    }
+
+    /// <summary>An existing row says when the cost is another one: the opening's, or else the book's average.</summary>
+    [Theory]
+    [InlineData("opening", "5,10", false)]
+    [InlineData("opening", "5,11", true)]
+    [InlineData("average", "3,10", false)]
+    [InlineData("average", "3,11", true)]
+    public void An_existing_row_says_that_its_cost_differs(string from, string figures, bool differs)
+    {
+        var opening = new LiveOpening(Guid.CreateVersion7(), "IQ/2026/0001", new DateOnly(2026, 1, 1), 10m);
+        var book = from == "opening" ? Held(5m, 55m) with { Opening = opening } : Held(3m, 30m);
+
+        var row = Checked(figures, book);
+
+        Assert.Equal(("existing", differs), (row.Outcome, row.CostDiffers));
+        Assert.Equal(from == "opening" ? opening : null, row.Existing);
+    }
+
+    /// <summary>Only a row that will be added says which opening is there already.</summary>
+    [Fact]
+    public void A_row_added_on_top_of_an_opening_names_it()
+    {
+        var opening = new LiveOpening(Guid.CreateVersion7(), "IQ/2026/0001", new DateOnly(2026, 1, 1), 10m);
+        var book = Held(3m, 30m) with { Opening = opening };
+
+        Assert.Equal(opening, Checked("5,10", book).PriorOpening);
+        Assert.Null(Checked("3,10", book).PriorOpening);
+        Assert.Null(Checked("2,10", book).PriorOpening);
+        Assert.Null(Checked("5,10", Held(3m, 30m)).PriorOpening);
+    }
+
+    private static OpeningCheckedRow Checked(string figures, OpeningBook book) =>
+        Assert.Single(OpeningFileCheck.Run(
+            Rows($"{Header}\nMAIN,P-1,{figures}"),
+            new OpeningStockState(new Dictionary<(Guid, Guid, Guid?), OpeningBook> { [(Main.Id, Goods.Id, null)] = book })));
+
+    private static OpeningBook Held(decimal quantity, decimal cost) =>
+        OpeningBook.Nothing with { Quantity = quantity, ProductQuantity = quantity, Cost = cost };
 
     private static IReadOnlyList<OpeningFileRow> Rows(string csv)
     {

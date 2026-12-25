@@ -39,10 +39,11 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
     /// </summary>
     private static readonly Dictionary<string, string> AuthOnly = new(StringComparer.Ordinal)
     {
-        ["GET /api/identity/company"] = "the signed-in member's own company name, shown in the app shell",
+        ["GET /api/identity/company"] = "the company's profile (name, tax ids, legal form, address, contacts, IBAN, base currency, whether it has a logo and issues an e-qaimə), read by every member",
         ["GET /api/identity/company/calendar"] = "the company's time zone and today, which every member's forms and reports start from",
         ["GET /api/identity/company/display-format"] = "the company's date and number format every screen renders with",
         ["GET /api/identity/me/tenants"] = "the companies the signed-in user belongs to, for the company switcher",
+        ["GET /api/payments/expense-articles"] = "either payments.out or payments.articles is checked in the handler: The_expense_articles_open_to_either_permission",
         ["GET /api/search/"] = "each kind of hit needs its module's read permission in the handler (parties, catalog, sales)",
         ["GET /api/metadata/records/{entity}"] = "the entity's read permission is checked in the handler: record rows below",
         ["GET /api/metadata/records/{entity}/{id:guid}"] = "the entity's read permission is checked in the handler: record rows below",
@@ -83,6 +84,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/catalog/price-lists/export", "catalog.read", 200),
         new("GET", "/api/catalog/price-lists/export", "reporting.export", 200),
         new("GET", "/api/catalog/product-groups", "catalog.read", 200),
+        new("GET", "/api/catalog/products/{id:guid}/characteristics", "catalog.read", 404),
         new("GET", "/api/catalog/settings/product-code", "catalog.read", 200),
         new("GET", "/api/catalog/settings/product-code/preview", "catalog.read", 200),
         new("GET", "/api/catalog/units", "catalog.read", 200),
@@ -132,7 +134,10 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/parties/{id:guid}", "parties.read", 404),
         new("GET", "/api/parties/groups", "parties.read", 200),
         new("GET", "/api/payments/day-totals", "payments.read", 200),
+        new("GET", "/api/payments/expenses", "payments.out", 200),
         new("GET", "/api/payments/payments", "payments.read", 200),
+        new("GET", "/api/payments/shop-expenses", "payments.shop_expense", 409),
+        new("GET", "/api/payments/shop-expenses/articles", "payments.shop_expense", 200),
         new("GET", "/api/payments/payments/export", "payments.read", 200),
         new("GET", "/api/payments/payments/export", "reporting.export", 200),
         new("GET", "/api/payments/receivables/{invoiceId:guid}", "payments.read", 404),
@@ -174,6 +179,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/catalog/product-groups/{id:guid}/move", "catalog.write", 404),
         new("POST", "/api/catalog/product-groups/assign", "catalog.write", 400),
         new("POST", "/api/catalog/products/{id:guid}/barcodes", "catalog.write", 404),
+        new("POST", "/api/catalog/products/{id:guid}/characteristics", "catalog.write", 404),
         new("POST", "/api/catalog/products/{id:guid}/mark-for-deletion", "catalog.write", 404),
         new("POST", "/api/catalog/products/{id:guid}/unmark-for-deletion", "catalog.write", 404),
         new("POST", "/api/identity/members/{membershipId:guid}/disable", "identity.members.manage", 404),
@@ -196,6 +202,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/inventory/warehouses", "inventory.write", 400),
         new("POST", "/api/ledger/accounts", "ledger.manage", 400),
         new("POST", "/api/ledger/entries/{id:guid}/reverse", "ledger.manage", 400),
+        new("POST", "/api/ledger/posting-failures/retry", "ledger.manage", 200),
         new("POST", "/api/ledger/posting-failures/{id:guid}/retry", "ledger.manage", 404),
         new("POST", "/api/metadata/entities/{name}/overlay", "metadata.definitions.manage", 400),
         new("POST", "/api/metadata/entities/{name}/overlay/preview", "metadata.definitions.manage", 400),
@@ -206,7 +213,12 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/parties/groups", "parties.write", 400),
         new("POST", "/api/parties/groups/{id:guid}/move", "parties.write", 404),
         new("POST", "/api/parties/groups/assign", "parties.write", 400),
+        new("POST", "/api/payments/expense-articles", "payments.articles", 400),
+        new("POST", "/api/payments/expenses", "payments.out", 400),
+        new("POST", "/api/payments/expenses/{id:guid}/reverse", "payments.out", 400),
+        new("POST", "/api/payments/expenses/{id:guid}/reverse", "payments.reverse", 400),
         new("POST", "/api/payments/payments", "payments.write", 400),
+        new("POST", "/api/payments/shop-expenses", "payments.shop_expense", 400),
         new("POST", "/api/payments/payments/{id:guid}/reverse", "payments.reverse", 400),
         new("POST", "/api/payments/refunds", "payments.refund", 400),
         new("POST", "/api/payments/refunds/{id:guid}/reverse", "payments.reverse", 400),
@@ -228,6 +240,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/catalog/price-settings", "catalog.settings.manage", 422),
         new("PUT", "/api/catalog/price-lists/{id:guid}/items", "catalog.prices.post", 404),
         new("PUT", "/api/catalog/product-groups/{id:guid}", "catalog.write", 404),
+        new("PUT", "/api/catalog/products/{id:guid}/characteristics/{valueId:guid}", "catalog.write", 404),
         new("PUT", "/api/catalog/settings/product-code", "catalog.settings.manage", 400),
         new("PUT", "/api/catalog/vat-rates/{code}", "catalog.vat.manage", 400),
         new("PUT", "/api/identity/company", "identity.company.manage", 400),
@@ -242,6 +255,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/identity/members/{membershipId:guid}/selling-limit", "identity.members.manage", 404),
         new("PUT", "/api/inventory/counts/{id:guid}/lines", "inventory.write", 400),
         new("PUT", "/api/inventory/settings", "inventory.settings.manage", 200),
+        new("PUT", "/api/payments/expense-articles/{id:guid}", "payments.articles", 404),
         new("PUT", "/api/inventory/settings/warehouse-code", "inventory.settings.manage", 400),
         new("PUT", "/api/inventory/states/{id:guid}", "inventory.settings.manage", 404),
         new("PUT", "/api/inventory/warehouses/{id:guid}", "inventory.write", 404),
@@ -405,6 +419,19 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
             $"{method} {path} with every permission answered {(int)allowed.StatusCode}, expected {row.Allowed}: {await allowed.Content.ReadAsStringAsync(Ct)}");
     }
 
+    [Theory]
+    [InlineData("payments.out")]
+    [InlineData("payments.articles")]
+    public async Task The_expense_articles_open_to_either_permission(string either)
+    {
+        const string Articles = "/api/payments/expense-articles";
+        var member = await host.MemberWithAllButAsync("payments.out", "payments.articles");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(member.Browser, "GET", Articles)).StatusCode);
+
+        await host.GrantAsync(member, either);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(member.Browser, "GET", Articles)).StatusCode);
+    }
+
     private static void AssertSame(string what, HashSet<string> mapped, HashSet<string> listed)
     {
         var missing = mapped.Except(listed, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
@@ -506,12 +533,12 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
             }
         }
 
-        /// <summary>A member whose only role holds every declared permission except <paramref name="lacking"/>.</summary>
-        public async Task<Member> MemberWithAllButAsync(string lacking)
+        /// <summary>A member whose only role holds every declared permission except those of <paramref name="lacking"/>.</summary>
+        public async Task<Member> MemberWithAllButAsync(params string[] lacking)
         {
             var member = await InviteAsync(StarterRoles.Keys.First());
             var all = Harness.Factory.Services.GetRequiredService<PermissionSet>().All;
-            var role = await CreateRoleAsync(member.Email, [.. all.Where(permission => permission != lacking)]);
+            var role = await CreateRoleAsync(member.Email, [.. all.Where(permission => !lacking.Contains(permission))]);
             await SetRolesAsync(member.Email, role);
             return member with { Role = role };
         }

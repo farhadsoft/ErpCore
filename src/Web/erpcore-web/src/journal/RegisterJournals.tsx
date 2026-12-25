@@ -4,6 +4,8 @@ import { ProductName } from '../catalog/ProductName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { referenceOf } from '../i18n/useProblemTitle'
+import { ProblemError } from '../metadata/api'
 import { listMembers } from '../audit/api'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
@@ -37,7 +39,7 @@ import { usePeriodRange } from '../today'
 import { useAuth } from '../auth/AuthProvider'
 import { moveFocus } from '../components/arrowKeys'
 import { DayTotal, type DayChoice } from './DayTotal'
-import { can } from '../auth/session'
+import { can, isLimited } from '../auth/session'
 import { ActionKeys } from '../sales/actionKeys'
 import { PaymentEntry } from './PaymentEntry'
 import { ReverseDialog } from './ReverseDialog'
@@ -78,6 +80,7 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
   const [marking, setMarking] = useState(false)
   // The order the deletion question is about.
   const [asking, setAsking] = useState<SalesOrder | null>(null)
+  const mayWrite = can(useAuth().user, 'sales.write')
   const [hidden, toggleColumn] = useHiddenColumns('order', userId, ORDER_COLUMNS)
   const members = useMemberNames(!hidden.has('responsible'))
   const selected = journal.rows.find((order) => order.id === selectedId) ?? null
@@ -89,7 +92,10 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
       await markOrder(order.id, !order.markedForDeletion)
       journal.reload()
     } catch (cause) {
-      setActionError(intl.formatMessage(message('journal.mark.failed'), { reason: reason(cause) }))
+      // Refusing a mark, this code means a draft invoice; its plain sentence speaks of a sale that keeps an order from changing.
+      const draft = !order.markedForDeletion && cause instanceof ProblemError && cause.code === 'sales.order_has_documents'
+      const said = draft ? intl.formatMessage(message('order.mark.draft')) + referenceOf(cause) : reason(cause)
+      setActionError(intl.formatMessage(message('journal.mark.failed'), { reason: said }))
     } finally {
       setMarking(false)
     }
@@ -99,16 +105,18 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
   const actions: JournalActions = onOpen
     ? {
         create: onCreate && { kind: 'live', onClick: onCreate },
-        markDeleted: !selected
-          ? off('journal.reason.select')
-          : selected.status !== 'draft'
-            ? off('journal.reason.onlyDraft')
-            : {
-                kind: 'live',
-                label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
-                onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
-                busy: marking,
-              },
+        markDeleted: !mayWrite
+          ? undefined
+          : !selected
+            ? off('journal.reason.select')
+            : selected.status !== 'draft'
+              ? off('journal.reason.onlyDraft')
+              : {
+                  kind: 'live',
+                  label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
+                  onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
+                  busy: marking,
+                },
       }
     : {}
   const filtered = range.from !== null || range.to !== null || needle !== '' || customer.id !== '' || status !== ''
@@ -224,6 +232,9 @@ export function PaymentsJournal({ userId }: { userId?: string } = {}) {
   const intl = useIntl()
   const ids = useId()
   const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>('entries')
+  // The day total is refused to a member limited to some shops (GH #620).
+  const limited = isLimited(useAuth().user)
+  const tabs = PAYMENT_TABS.filter(([id]) => id !== 'day' || !limited)
   // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
   const [day, setDay] = useState<DayChoice>({ date: '', warehouseId: '' })
   const recorders = useRecorderNames()
@@ -235,7 +246,7 @@ export function PaymentsJournal({ userId }: { userId?: string } = {}) {
         <h2>{title}</h2>
       </div>
       <div role="tablist" className="document-tabs" aria-label={title} onKeyDown={(event) => moveFocus(event, 'horizontal')}>
-        {PAYMENT_TABS.map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id}
             type="button"

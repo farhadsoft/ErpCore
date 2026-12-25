@@ -1,9 +1,15 @@
 import { memo, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatMoney, formatQuantity, formatTrimmedQuantity, formatUnitCost } from '../i18n/format'
+import { formatDate, formatMoney, formatQuantity, formatTrimmedQuantity, formatUnitCost } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import type { OpeningDocumentSummary, OpeningRow, OpeningWarehouseTotals } from './openingFileApi'
+import type {
+  OpeningDocumentSummary,
+  OpeningOutcome,
+  OpeningRow,
+  OpeningUnnamed,
+  OpeningWarehouseTotals,
+} from './openingFileApi'
 import { useOpeningFileText } from './openingFileText'
 
 /* The tables of a checked and of a loaded opening stock file. A server that hides costs sends none, and no cost column shows. */
@@ -13,7 +19,22 @@ function useTableText() {
   return (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
 }
 
-/** What each warehouse gets, beside what it already holds from earlier loads: the figures to compare with the old records. */
+/** Why a row is not booked. Each outcome has its own words: none of them may read as "will be added". */
+const NOT_BOOKED: Partial<Record<OpeningOutcome, MessageKey>> = {
+  not_received: 'openingFile.outcome.notReceived',
+  more: 'openingFile.outcome.more',
+  below_zero: 'openingFile.outcome.belowZero',
+  counted: 'openingFile.outcome.counted',
+  later_opening: 'openingFile.outcome.laterOpening',
+  no_cost: 'openingFile.outcome.noCost',
+  no_value: 'openingFile.outcome.noValue',
+}
+
+/** A row the person has to act on or look at before the load. */
+const needsLook = (row: OpeningRow) =>
+  row.priorOpening !== undefined || row.costDiffers === true || !['new', 'existing', 'empty'].includes(row.outcome)
+
+/** What each warehouse gets, in pieces as the file and the book have them: the figures to compare with the old records. */
 export function WarehouseTotals({ warehouses, currency }: { warehouses: OpeningWarehouseTotals[]; currency: string }) {
   const text = useTableText()
   const format = useDisplayFormat()
@@ -21,6 +42,12 @@ export function WarehouseTotals({ warehouses, currency }: { warehouses: OpeningW
   const loaded = warehouses.some((warehouse) => warehouse.existingLineCount > 0)
   const money = (amount: string | undefined) => (amount === undefined ? '' : formatMoney(amount, currency, format))
   const count = (value: number) => formatQuantity(String(value), format)
+  const pieces = [
+    ['openingFile.head.file', 'fileQuantity'],
+    ['openingFile.head.book', 'bookQuantity'],
+    ['openingFile.head.add', 'addQuantity'],
+    ['openingFile.head.moved', 'movedSinceQuantity'],
+  ] as const
 
   return (
     <div className="journal">
@@ -30,10 +57,14 @@ export function WarehouseTotals({ warehouses, currency }: { warehouses: OpeningW
           <tr>
             <th>{text('openingFile.column.warehouse')}</th>
             <th>{text('openingFile.column.name')}</th>
+            {pieces.map(([head]) => (
+              <th key={head} className="amount">
+                {text(head)}
+              </th>
+            ))}
             <th className="amount">{text('openingFile.head.toLoad')}</th>
-            {costs && <th className="amount">{text('journal.column.totalCost')}</th>}
+            {costs && <th className="amount">{text('openingFile.head.addCost')}</th>}
             {loaded && <th className="amount">{text('openingFile.head.loadedLines')}</th>}
-            {loaded && costs && <th className="amount">{text('openingFile.head.loadedTotal')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -41,22 +72,22 @@ export function WarehouseTotals({ warehouses, currency }: { warehouses: OpeningW
             <tr key={warehouse.id}>
               <td data-card="title">{warehouse.code}</td>
               <td data-label={text('openingFile.column.name')}>{warehouse.name}</td>
+              {pieces.map(([head, field]) => (
+                <td key={head} className="amount" data-label={text(head)}>
+                  {formatTrimmedQuantity(warehouse[field], format)}
+                </td>
+              ))}
               <td className="amount" data-label={text('openingFile.head.toLoad')}>
                 {count(warehouse.lineCount)}
               </td>
               {costs && (
-                <td className="amount" data-card="amount" data-label={text('journal.column.totalCost')}>
+                <td className="amount" data-card="amount" data-label={text('openingFile.head.addCost')}>
                   {money(warehouse.totalCost)}
                 </td>
               )}
               {loaded && (
                 <td className="amount" data-label={text('openingFile.head.loadedLines')}>
                   {count(warehouse.existingLineCount)}
-                </td>
-              )}
-              {loaded && costs && (
-                <td className="amount" data-label={text('openingFile.head.loadedTotal')}>
-                  {money(warehouse.existingTotalCost)}
                 </td>
               )}
             </tr>
@@ -73,8 +104,11 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
   const format = useDisplayFormat()
   const { rowError } = useOpeningFileText()
   const invalid = rows.filter((row) => row.outcome === 'invalid').length
-  const [onlyBad, setOnlyBad] = useState(invalid > 0)
-  const shown = onlyBad && invalid > 0 ? rows.filter((row) => row.outcome === 'invalid') : rows
+  // Rows with errors are what to correct; without any, the ones to count or to look at.
+  const wanted = invalid > 0 ? rows.filter((row) => row.outcome === 'invalid') : rows.filter(needsLook)
+  const [only, setOnly] = useState(invalid > 0)
+  const shown = only && wanted.length > 0 ? wanted : rows
+  const quantity = (value: string | null | undefined) => (value ? formatTrimmedQuantity(value, format) : '—')
   const costs = rows.some((row) => row.unitCost !== undefined || row.totalCost !== undefined)
 
   const outcome = (row: OpeningRow) => {
@@ -89,14 +123,31 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
       )
     }
     if (row.outcome === 'existing') {
-      return row.documentNumber
-        ? text('openingFile.inDocument', { number: row.documentNumber })
-        : text('openingFile.outcome.existing')
+      return (
+        <>
+          {row.documentNumber
+            ? text('openingFile.inDocument', { number: row.documentNumber })
+            : text('openingFile.outcome.existing')}
+          {row.costDiffers && <div className="muted">{text('openingFile.row.costDiffers')}</div>}
+        </>
+      )
     }
     if (row.outcome === 'empty') return text('openingFile.outcome.empty')
+    // Anything but `new`, a code this bundle does not know included, is not added.
+    if (row.outcome !== 'new') return text(NOT_BOOKED[row.outcome] ?? 'openingFile.outcome.notBooked')
     return (
       <>
         {text('openingFile.outcome.new')}
+        {row.priorOpening && (
+          <div>
+            <strong>
+              {text('openingFile.row.priorOpening', {
+                date: formatDate(row.priorOpening.date, format),
+                number: row.priorOpening.documentNumber ?? '—',
+              })}
+            </strong>
+          </div>
+        )}
         {row.rounded && <div className="muted">{text('openingFile.row.rounded')}</div>}
       </>
     )
@@ -105,10 +156,10 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
   return (
     <div className="journal">
       <h3>{text('openingFile.rows')}</h3>
-      {invalid > 0 && invalid < rows.length && (
+      {wanted.length > 0 && wanted.length < rows.length && (
         <label className="check">
-          <input type="checkbox" checked={onlyBad} onChange={(event) => setOnlyBad(event.target.checked)} />
-          {text('openingFile.onlyBad')}
+          <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} />
+          {text(invalid > 0 ? 'openingFile.onlyBad' : 'openingFile.onlyLook')}
         </label>
       )}
       <table className="journal-table" data-cards aria-label={text('openingFile.rows')}>
@@ -118,9 +169,12 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
             <th>{text('form.line.product')}</th>
             <th>{text('openingFile.head.result')}</th>
             <th>{text('form.field.warehouse')}</th>
-            <th className="amount">{text('posting.quantity')}</th>
+            <th className="amount">{text('openingFile.head.file')}</th>
+            <th className="amount">{text('openingFile.head.book')}</th>
+            <th className="amount">{text('openingFile.head.add')}</th>
+            <th className="amount">{text('openingFile.head.moved')}</th>
             {costs && <th className="amount">{text('posting.unitCost')}</th>}
-            {costs && <th className="amount">{text('journal.column.totalCost')}</th>}
+            {costs && <th className="amount">{text('openingFile.head.fileCost')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -132,8 +186,17 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
               <td data-card="title">{[row.productCode, row.productName].filter(Boolean).join(' · ') || '—'}</td>
               <td data-label={text('openingFile.head.result')}>{outcome(row)}</td>
               <td data-label={text('form.field.warehouse')}>{row.warehouseCode || '—'}</td>
-              <td className="amount" data-label={text('posting.quantity')}>
-                {row.quantity ? formatTrimmedQuantity(row.quantity, format) : '—'}
+              <td className="amount" data-label={text('openingFile.head.file')}>
+                {quantity(row.quantity)}
+              </td>
+              <td className="amount" data-label={text('openingFile.head.book')}>
+                {quantity(row.book)}
+              </td>
+              <td className="amount" data-label={text('openingFile.head.add')}>
+                {quantity(row.toAdd)}
+              </td>
+              <td className="amount" data-label={text('openingFile.head.moved')}>
+                {quantity(row.movedSince)}
               </td>
               {costs && (
                 <td className="amount" data-label={text('posting.unitCost')}>
@@ -141,10 +204,46 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
                 </td>
               )}
               {costs && (
-                <td className="amount" data-card="amount" data-label={text('journal.column.totalCost')}>
+                <td className="amount" data-card="amount" data-label={text('openingFile.head.fileCost')}>
                   {row.totalCost ? formatMoney(row.totalCost, currency, format) : '—'}
                 </td>
               )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+})
+
+/** What the book holds in the file's warehouses and the file does not name: nothing is booked for it, so it is counted. */
+export const NotInFile = memo(function NotInFile({ products, count }: { products: OpeningUnnamed[]; count: number }) {
+  const text = useTableText()
+  const format = useDisplayFormat()
+  const total = (value: number) => formatQuantity(String(value), format)
+
+  return (
+    <div className="journal">
+      <h3>{text('openingFile.notInFile')}</h3>
+      {count > products.length && (
+        <p className="muted">{text('openingFile.notInFile.first', { shown: total(products.length), count: total(count) })}</p>
+      )}
+      <table className="journal-table" data-cards aria-label={text('openingFile.notInFile')}>
+        <thead>
+          <tr>
+            <th>{text('form.line.product')}</th>
+            <th>{text('form.field.warehouse')}</th>
+            <th className="amount">{text('openingFile.head.book')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products.map((product, index) => (
+            <tr key={index}>
+              <td data-card="title">{[product.productCode, product.productName].filter(Boolean).join(' · ') || '—'}</td>
+              <td data-label={text('form.field.warehouse')}>{product.warehouseCode}</td>
+              <td className="amount" data-card="amount" data-label={text('openingFile.head.book')}>
+                {formatTrimmedQuantity(product.quantity, format)}
+              </td>
             </tr>
           ))}
         </tbody>

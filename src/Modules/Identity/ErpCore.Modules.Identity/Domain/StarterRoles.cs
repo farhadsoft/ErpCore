@@ -19,7 +19,34 @@ internal static class StarterRoles
 {
     public const string Admin = "Admin";
 
+    /// <summary>Sells like <c>Sales</c>, and also records what the own shop spent today (decision 133).</summary>
+    public const string ShopManager = "Shop manager";
+
     private const string AllPermissions = "*";
+
+    /// <summary>What a seller may do. The shop manager's list is built from it, so a right added here reaches both.</summary>
+    private static readonly string[] SellerPermissions =
+    [
+        MetadataPermissions.DefinitionsRead,
+        MetadataPermissions.RecordsRead,
+        MetadataPermissions.RecordsWrite,
+        PartiesPermissions.Read,
+        PartiesPermissions.Write,
+        CatalogPermissions.Read,
+        InventoryPermissions.Read,
+        InventoryPermissions.TransferReceive,
+        SalesPermissions.Read,
+        SalesPermissions.Write,
+        SalesPermissions.Post,
+        SalesPermissions.Send,
+        SalesPermissions.Credit,
+        PaymentsPermissions.Read,
+        PaymentsPermissions.Write,
+        PaymentsPermissions.Refund,
+        ReportingPermissions.SalesReport,
+        ReportingPermissions.Dashboard,
+        IdentityPermissions.EmployeesRead,
+    ];
 
     /// <summary>Role name and the permissions it grants.</summary>
     public static IReadOnlyList<(string Name, string[] Permissions)> All { get; } =
@@ -49,6 +76,7 @@ internal static class StarterRoles
                 PaymentsPermissions.Write,
                 PaymentsPermissions.Refund,
                 PaymentsPermissions.Reverse,
+                PaymentsPermissions.Out,
                 ReportingPermissions.SalesReport,
                 ReportingPermissions.StockReport,
                 ReportingPermissions.ReceivablesReport,
@@ -57,28 +85,8 @@ internal static class StarterRoles
                 AuditPermissions.EntriesRead,
                 IdentityPermissions.EmployeesRead,
             ]),
-        ("Sales",
-            [
-                MetadataPermissions.DefinitionsRead,
-                MetadataPermissions.RecordsRead,
-                MetadataPermissions.RecordsWrite,
-                PartiesPermissions.Read,
-                PartiesPermissions.Write,
-                CatalogPermissions.Read,
-                InventoryPermissions.Read,
-                InventoryPermissions.TransferReceive,
-                SalesPermissions.Read,
-                SalesPermissions.Write,
-                SalesPermissions.Post,
-                SalesPermissions.Send,
-                SalesPermissions.Credit,
-                PaymentsPermissions.Read,
-                PaymentsPermissions.Write,
-                PaymentsPermissions.Refund,
-                ReportingPermissions.SalesReport,
-                ReportingPermissions.Dashboard,
-                IdentityPermissions.EmployeesRead,
-            ]),
+        ("Sales", SellerPermissions),
+        (ShopManager, [.. SellerPermissions, PaymentsPermissions.ShopExpense]),
         ("Warehouse",
             [
                 MetadataPermissions.DefinitionsRead,

@@ -16,10 +16,14 @@ internal static class OpeningStockImportWire
             preview.Currency.Code,
             preview.Counts,
             [.. preview.Rows
-                .Where(row => row.Outcome is OpeningOutcomes.New or OpeningOutcomes.Existing)
+                .Where(row => row.Outcome is not (OpeningOutcomes.Invalid or OpeningOutcomes.Empty))
                 .GroupBy(row => row.Row.Pair.Warehouse)
                 .Select(rows => Warehouse([.. rows], seesCost))],
-            [.. preview.Rows.Select(row => Row(row, seesCost))]);
+            [.. preview.Rows.Select(row => Row(row, seesCost))],
+            [.. preview.NotInFile.Select(product => new OpeningNotInFileResponse(
+                product.WarehouseCode, product.ProductCode, product.ProductName, DecimalText.Format(product.Quantity),
+                product.Characteristic))],
+            preview.NotInFileCount);
 
     public static OpeningLoadResponse Load(OpeningFileLoad load, bool seesCost) =>
         new(
@@ -45,9 +49,13 @@ internal static class OpeningStockImportWire
             warehouse.Code,
             warehouse.Name,
             added.Count,
-            Total(added.Sum(row => row.Row.TotalCost), seesCost),
+            Total(added.Sum(row => row.AddedCost), seesCost),
             loaded.Count,
-            Total(loaded.Sum(row => row.Row.TotalCost), seesCost));
+            Total(loaded.Sum(row => row.Row.TotalCost), seesCost),
+            DecimalText.Format(rows.Sum(row => row.Row.Quantity)),
+            DecimalText.Format(rows.Sum(row => row.Book.Quantity)),
+            DecimalText.Format(rows.Sum(row => row.Added)),
+            DecimalText.Format(rows.Sum(row => row.Book.MovedSince)));
     }
 
     private static OpeningRowResponse Row(OpeningCheckedRow checkedRow, bool seesCost)
@@ -56,6 +64,7 @@ internal static class OpeningStockImportWire
 
         // A row with an unreadable or oversized figure has nothing to show for it; the other bad rows show what was read.
         var isReadable = row.Errors.Count == 0;
+        var isChecked = checkedRow.Outcome != OpeningOutcomes.Invalid;
         return new(
             row.Number,
             checkedRow.Outcome,
@@ -68,21 +77,43 @@ internal static class OpeningStockImportWire
             row.IsRounded,
             checkedRow.Existing?.DocumentId,
             checkedRow.Existing?.Number,
-            checkedRow.Errors);
+            checkedRow.Errors,
+            isChecked ? DecimalText.Format(checkedRow.Book.Quantity) : null,
+            isChecked ? DecimalText.Format(checkedRow.Added) : null,
+            isChecked ? DecimalText.Format(checkedRow.Book.MovedSince) : null,
+            seesCost && checkedRow.CostDiffers ? true : null,
+            checkedRow.PriorOpening is { } prior ? new OpeningPriorResponse(prior.Date, prior.DocumentId, prior.Number) : null,
+            row.CharacteristicText);
     }
 
     private static string? Total(decimal amount, bool seesCost) => seesCost ? DecimalText.Amount(amount) : null;
 }
 
-/// <summary>The check of a file. <c>Warehouses</c> is what the owner compares with the old system.</summary>
+/// <summary>
+/// The check of a file. <c>Warehouses</c> is what the owner compares with the old system; <c>NotInFile</c> is what the book holds there
+/// and the file does not name.
+/// </summary>
 internal sealed record OpeningPreviewResponse(
     DateOnly AsOf,
     string Currency,
     OpeningFileCounts Counts,
     IReadOnlyList<OpeningWarehouseResponse> Warehouses,
-    IReadOnlyList<OpeningRowResponse> Rows);
+    IReadOnlyList<OpeningRowResponse> Rows,
+    IReadOnlyList<OpeningNotInFileResponse> NotInFile,
+    int NotInFileCount);
 
-/// <summary>One warehouse of the file: the lines a load would add, and the ones that are loaded already.</summary>
+/// <summary>A product to count: the book holds it at the date and the file says nothing of it.</summary>
+internal sealed record OpeningNotInFileResponse(
+    string WarehouseCode,
+    string? ProductCode,
+    string? ProductName,
+    string Quantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Characteristic = null);
+
+/// <summary>
+/// One warehouse of the file: the lines a load would add and what they cost, the ones the book holds already, and the pieces of all its
+/// listed rows as the file has them, as the book has them, as a load would add them, and as moved on or after the date.
+/// </summary>
 internal sealed record OpeningWarehouseResponse(
     Guid Id,
     string Code,
@@ -90,9 +121,17 @@ internal sealed record OpeningWarehouseResponse(
     int LineCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TotalCost,
     int ExistingLineCount,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExistingTotalCost);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExistingTotalCost,
+    string FileQuantity,
+    string BookQuantity,
+    string AddQuantity,
+    string MovedSinceQuantity);
 
-/// <summary>One row of the file. The document is the one that holds the row already.</summary>
+/// <summary>
+/// One row of the file. The document is the one that holds the row already; <c>CostDiffers</c> says that its cost is another one, and
+/// is left out, with the costs, for a caller who may not read them. <c>PriorOpening</c> is only there on a row that will be added to a
+/// product that has opening stock in that warehouse already. <c>Characteristic</c> is the value as the file writes it.
+/// </summary>
 internal sealed record OpeningRowResponse(
     int Row,
     string Outcome,
@@ -105,7 +144,16 @@ internal sealed record OpeningRowResponse(
     bool Rounded,
     Guid? DocumentId,
     string? DocumentNumber,
-    IReadOnlyList<OpeningRowError> Errors);
+    IReadOnlyList<OpeningRowError> Errors,
+    string? Book,
+    string? ToAdd,
+    string? MovedSince,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CostDiffers,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OpeningPriorResponse? PriorOpening,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Characteristic = null);
+
+/// <summary>The latest live opening document that holds the row's product in its warehouse.</summary>
+internal sealed record OpeningPriorResponse(DateOnly Date, Guid DocumentId, string? DocumentNumber);
 
 internal sealed record OpeningLoadResponse(
     DateOnly AsOf,

@@ -11,8 +11,8 @@ internal enum SalesOrderStatus
 }
 
 /// <summary>
-/// A customer's order. It stays a draft while its lines are edited; invoicing it copies the lines into a draft invoice and links the
-/// two, and a second attempt is refused so one order never produces two invoices.
+/// A customer's order. It stays a draft while something on it is unsold. Invoices take all or part of its lines; when nothing is
+/// left to sell it is invoiced, and it opens again if an invoice gives something back.
 /// </summary>
 internal sealed class SalesOrder : ITenantOwned
 {
@@ -61,6 +61,7 @@ internal sealed class SalesOrder : ITenantOwned
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>When the lines were last saved; a deletion mark does not move it.</summary>
     public DateTimeOffset UpdatedAt { get; private set; }
 
     /// <summary>The draft order is marked for deletion: still editable, never invoiced until it is unmarked.</summary>
@@ -133,6 +134,9 @@ internal sealed class SalesOrder : ITenantOwned
         return Result.Success();
     }
 
+    /// <summary>The lines are saved now, at the prices they carry.</summary>
+    public void LinesSaved(DateTimeOffset now) => UpdatedAt = now;
+
     /// <summary>Marks or unmarks the draft order for deletion; repeating either leaves the order untouched, version included.</summary>
     public Result SetDeletionMark(bool marked)
     {
@@ -150,23 +154,18 @@ internal sealed class SalesOrder : ITenantOwned
         return Result.Success();
     }
 
-    /// <summary>Links the invoice this order became; the second call is the expected failure <c>sales.order_already_invoiced</c>.</summary>
-    public Result Invoice(InvoiceId invoiceId)
+    /// <summary>
+    /// Takes what the order's live invoices say after one of them was made, edited, marked or unmarked: invoiced when nothing is
+    /// left to sell, open again when something is. <paramref name="firstInvoice"/> is the oldest of them. The version moves every
+    /// time, because a screen read before this shows another quantity left to sell.
+    /// </summary>
+    public void Recalculate(bool everythingSold, InvoiceId? firstInvoice)
     {
-        if (!IsDraft)
-        {
-            return Result.Failure(new Error("sales.order_already_invoiced", "The order is already invoiced."));
-        }
-
-        if (DeletionMarked)
-        {
-            return Result.Failure(new Error("sales.document_marked", "The order is marked for deletion; unmark it before invoicing."));
-        }
-
-        Status = SalesOrderStatus.Invoiced;
-        InvoiceId = invoiceId;
+        // A marked order is never "invoiced": the table refuses both at once.
+        var status = everythingSold && !DeletionMarked ? SalesOrderStatus.Invoiced : SalesOrderStatus.Draft;
+        Status = status;
+        InvoiceId = firstInvoice;
         Version++;
-        return Result.Success();
     }
 }
 

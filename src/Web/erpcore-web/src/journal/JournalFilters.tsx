@@ -7,6 +7,8 @@ import { message, type MessageKey } from '../i18n/locale'
 import { Popover } from './Popover'
 import { ALL_TIME, type PeriodChoice, type PeriodPreset } from './period'
 import { usePeriodRange } from '../today'
+import { useAuth } from '../auth/AuthProvider'
+import { ownWarehouses } from '../auth/session'
 
 const PRESETS: ReadonlyArray<[PeriodPreset, MessageKey]> = [
   ['thisMonth', 'journal.period.thisMonth'],
@@ -153,12 +155,13 @@ export function WarehouseSelect({
   onChange: (value: string) => void
 }) {
   const intl = useIntl()
+  const own = ownWarehouses(useAuth().user, options)
   return (
     <label>
       {intl.formatMessage(message('journal.column.warehouse'))}
       <select value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">{intl.formatMessage(message('journal.filter.warehouseAll'))}</option>
-        {options.map((option) => (
+        {own.map((option) => (
           <option key={option.id} value={option.id}>
             {option.name}
           </option>

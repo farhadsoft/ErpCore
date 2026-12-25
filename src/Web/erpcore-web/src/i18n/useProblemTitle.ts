@@ -49,11 +49,22 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
             list: price.listName,
             date: formatDate(price.on, format),
           })
+        case 'sales.price_below_minimum':
+          return intl.formatMessage(message('refusalFacts.sales.price_below_minimum'), {
+            productName: price.productName,
+            lowestPrice: showTyped(price.lowestPrice, format),
+          })
         case 'inventory.counted_since':
           return intl.formatMessage(message('refusalFacts.inventory.counted_since'), {
             code: price.productCode,
             name: price.productName,
             date: formatDate(price.countedOn, format),
+          })
+        case 'inventory.opened_since':
+          return intl.formatMessage(message('refusalFacts.inventory.opened_since'), {
+            code: price.productCode,
+            name: price.productName,
+            date: formatDate(price.openedOn, format),
           })
         case 'identity.period_closed':
           return intl.formatMessage(message('refusalFacts.identity.period_closed'), { date: formatDate(price.closedUntil, format) })
@@ -74,8 +85,11 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
   }
 }
 
-/** A failure as a document screen shows it (GH #814): the sentence, and apart from it the next step and what support needs. */
-export type Said = { text: string; next?: string; reference?: string }
+/**
+ * A failure as a document screen shows it (GH #814): the sentence, and apart from it the next step and what support needs.
+ * `alone` marks a sentence that is never put inside a longer one.
+ */
+export type Said = { text: string; next?: string; reference?: string; alone?: true }
 
 /**
  * What support needs to find a failure: `code · id` (no code part when the sentence already prints it, or the answer had none),
@@ -96,8 +110,15 @@ export function referenceOf(cause: unknown, codeShown = false): string {
 
 export const inlineRefusal = ({ text, reference }: Said): string => (reference === undefined ? text : `${text} [${reference}]`)
 
+/**
+ * Refusals that leave open whether the command was done: "The payment was not recorded: …" around one would say the opposite of
+ * its own sentence.
+ */
+const ALONE: ReadonlySet<string> = new Set(['idempotency.key_used'])
+
 /** A failure put inside a longer sentence ("The document was not posted: …"): what goes with it stays apart. */
-export const inSentence = (said: Said, sentence: (reason: string) => string): Said => ({ ...said, text: sentence(said.text) })
+export const inSentence = (said: Said, sentence: (reason: string) => string): Said =>
+  said.alone ? said : { ...said, text: sentence(said.text) }
 
 /** The server's own words and, when it sent one, its code: what a support ticket needs for a refusal this bundle cannot word. */
 function untranslated({ message: title, code }: ProblemError, fields: readonly string[]): string {
@@ -129,7 +150,10 @@ export function useProblemDetail(): (problem: ProblemError, unit?: string | null
   const translated = useTranslatedProblem()
   return (problem, unit) => {
     const said = translated(problem, unit)
-    if (said !== null) return { text: said, reference: supportReference(problem) }
+    if (said !== null) {
+      const alone = problem.code !== undefined && ALONE.has(problem.code)
+      return { text: said, reference: supportReference(problem), ...(alone ? { alone } : {}) }
+    }
     if (problem.status >= 500 && problem.code === undefined) {
       return { text: intl.formatMessage(message('problem.generic')), reference: supportReference(problem) }
     }

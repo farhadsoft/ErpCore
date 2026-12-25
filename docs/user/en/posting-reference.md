@@ -11,7 +11,7 @@ The Azerbaijani chart is a simplified placeholder, marked "draft – needs accou
 - The chart is loaded at the company's first posting, by the company's country. Accounts you added before are kept ([chart of accounts](chart-of-accounts.md#add-an-account)).
 - The account names are stored in Azerbaijani, as in the Ministry of Finance rules Q-15 of 09.12.2019, so every screen shows them in Azerbaijani. A company that got English names is renamed once, at its next posting; until it posts again it keeps them.
 - An entry is written in the company's base currency. A document in another currency is refused.
-- The entry is written shortly after the document, not in the same step. A refused entry is listed under **Reports > Posting failures**. The document stays posted. After the cause is fixed, retry is API only: `POST /api/ledger/posting-failures/{id}/retry`.
+- The entry is written shortly after the document, not in the same step. A refused entry is listed under **Reports > Posting failures**. The document stays posted. After the cause is fixed, choose **Retry all** there; one alone is retried by API only: `POST /api/ledger/posting-failures/{id}/retry`.
 
 ## Accounts
 
@@ -24,10 +24,13 @@ The Azerbaijani chart is a simplified placeholder, marked "draft – needs accou
 | `inventory` | 205 | Mallar | Goods |
 | `stock_count_gain` | 611 | Sair əməliyyat gəlirləri | Other operating income |
 | `stock_count_loss` | 731 | Sair əməliyyat xərcləri | Other operating expenses |
+| `expense_transport` | 711 | Kommersiya xərcləri | Commercial expenses |
+| `expense_other` | 721 | İnzibati xərclər | Administrative expenses |
 | `grni` (goods received, not invoiced) | 531 | Malsatan və podratçılara qısamüddətli kreditor borcları | Short-term payables to suppliers and contractors |
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 | `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (Azerbaijani chart `templates/charts-of-accounts/az.json`) |
+| `customer_advances` | 543 | Alınmış qısamüddətli avanslar | Short-term advances received (accountant to confirm) |
 
 A company can point a role at another account (`PUT /api/ledger/roles/{role}`, permission `ledger.manage`). Entries already written do not change.
 
@@ -76,6 +79,20 @@ Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (na
 
 A payment is recorded against one posted sales invoice and cannot exceed what is still owed. A payment is never edited. One recorded by mistake is reversed in **Sales > Payment receipts** with **Reverse** (permission `payments.reverse`; API: `POST /api/payments/payments/{id}/reverse`), on the date you give: the same accounts and amount with debit and credit swapped. Money given back is reversed the same way (`POST /api/payments/refunds/{id}/reverse`).
 
+## Expense
+
+API only for now (`POST /api/payments/expenses`, permission `payments.out`). Date: the **expense date**. Description: `Xərc {number} (icarə)` in Azerbaijan, `Expense {number} (rent)` elsewhere, with the word of the category; an article the company added goes to `expense_other` and prints the word of `other`; the comment is not in the journal.
+
+| Category | Debit | Credit | Amount |
+|---|---|---|---|
+| **Transport** | 711 | 221 (cash) or 223 (bank) | The amount spent, VAT included |
+| **Rent, salary, utilities, other** | 721 | 221 (cash) or 223 (bank) | The amount spent, VAT included |
+| **Reversal of an expense** | The credit account of the original | The debit account of the original | The original amount |
+
+- In Ukraine the accounts are 93 (transport) and 92 (the others). The Polish and German charts have no account for the two roles: until an administrator sets `expense_transport` and `expense_other`, each expense is listed under **Reports > Posting failures**, and a retry posts it afterwards.
+- A company that already has entries gets the account and its role with its first expense. If it already has an account with that code, nothing is added: set the role yourself.
+- An expense is undone with `POST /api/payments/expenses/{id}/reverse` once it is in the journal, to the accounts it was posted to.
+
 ## Manual stock receipt and goods issue
 
 These are **Warehouse > Goods receipt** and **Warehouse > Goods issue**. Date: an issue takes the day you press **Post**, by your company's time zone, and you cannot choose it. A receipt takes the **Date** on its form: today unless you pick an earlier day ([limits](stock-documents.md#date-of-a-goods-receipt)). Description: `Mal mədaxili` or `Mal məxarici` in Azerbaijan, `Stock receipt` or `Stock issue` elsewhere; one entry per line.
@@ -91,7 +108,7 @@ The stock movements made by a sales invoice or credit note write no entry of the
 
 ## Stock count
 
-**Warehouse > Stocktaking**, when a count is posted. One entry for each line with a difference. Date: the count's posting day, by your company's time zone. Description: `İnventarizasiya: artıq` or `İnventarizasiya: əskik` in Azerbaijan, `Stock count surplus` or `Stock count shortage` elsewhere.
+**Warehouse > Stocktaking**, when a count is posted. One entry for each product with a difference. Date: the count's posting day, by your company's time zone. Description: `İnventarizasiya: artıq` or `İnventarizasiya: əskik` in Azerbaijan, `Stock count surplus` or `Stock count shortage` elsewhere.
 
 | Difference | Debit | Credit | Amount |
 |---|---|---|---|
@@ -116,7 +133,7 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 - An opening stock entry cannot be reversed by hand (`409 ledger.opening_not_reversible`). Cancel the opening stock document instead.
 - One entry is reversed once. A second try is refused. The reversal is an entry of its own and can itself be reversed.
 - The date cannot be before the date of the original entry (`409 ledger.reverse_date_early`), nor after the later of that date and today in the company's time zone (`400 ledger.reverse_date_future`).
-- The entry of a payment, of money given back or of an undo of either is not reversed here (`409`): undo the payment or the refund itself.
+- The entry of a payment, of money given back, of an expense or of an undo of one of them is not reversed here (`409`): undo the payment, the refund or the expense itself.
 - **Only the journal changes.** The invoice or credit note stays posted, stock does not move, and the amount the invoice owes does not change.
 - A manual stock document has one entry per line, so each is reversed separately.
 
@@ -125,7 +142,7 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 - **Warehouse transfers.** No entry.
 - **Sales orders** and unposted drafts.
 - **Purchases:** purchase documents, supplier orders, supplier returns, supplier payments and input VAT are not built.
-- **Cash and bank documents** are not built, so the menu has no **Cash and bank** section yet. Customer payments are recorded from the invoice.
+- **Cash and bank documents** are not built, so the menu has no **Cash and bank** section yet. Customer payments are recorded from the invoice, expenses by the API.
 - **Manual journal entries** and **opening balances of accounts:** there is no screen or API to enter them. Opening stock (goods) has its own document: [opening stock](opening-stock.md).
 
 ## Where to check

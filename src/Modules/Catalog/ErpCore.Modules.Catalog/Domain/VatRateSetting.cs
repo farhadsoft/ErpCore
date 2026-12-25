@@ -74,6 +74,42 @@ internal static class VatRateSettings
         ];
     }
 
+    /// <summary>
+    /// The same list with the company's VAT status applied. A company that is not a VAT payer on <paramref name="on"/> has one possible
+    /// rate, "not subject": it is offered and is the default, whatever the settings say. Once it is a payer, only a default chosen after
+    /// <paramref name="lastNonPayerDay"/> counts, so the default is empty until the company chooses one again. A country without a
+    /// not-subject rate keeps the plain settings.
+    /// </summary>
+    public static IReadOnlyList<VatRateDto> Merge(
+        IReadOnlyList<VatRate> rates,
+        IReadOnlyCollection<VatRateSetting> settings,
+        DateOnly on,
+        DateOnly? lastNonPayerDay,
+        string timeZone)
+    {
+        var merged = Merge(rates, settings);
+        if (lastNonPayerDay is not { } last || !merged.Any(rate => rate.Category == VatCategory.NotSubject))
+        {
+            return merged;
+        }
+
+        if (last >= on)
+        {
+            return
+            [
+                .. merged.Select(rate => rate.Category == VatCategory.NotSubject
+                    ? rate with { IsEnabled = true, IsDefault = true }
+                    : rate with { IsDefault = false }),
+            ];
+        }
+
+        var chosenSince = settings
+            .Where(setting => setting.IsDefault && CompanyTime.Today(setting.UpdatedAt, timeZone) > last)
+            .Select(setting => setting.RateCode)
+            .ToHashSet(StringComparer.Ordinal);
+        return [.. merged.Select(rate => rate with { IsDefault = chosenSince.Contains(rate.Code) })];
+    }
+
     private static VatRateDto ToDto(VatRate rate, bool isEnabled, bool isDefault) =>
         new(rate.Code, rate.Percent, rate.Category, rate.Label, rate.ValidFrom, rate.ValidTo, isEnabled, isDefault);
 }

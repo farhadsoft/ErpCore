@@ -59,7 +59,8 @@ internal sealed record SentLine(
     decimal Quantity,
     decimal Cost,
     SentLineProgress Progress,
-    Guid? StateId = null)
+    Guid? StateId = null,
+    Guid? CharacteristicId = null)
 {
     /// <summary>Not yet closed, going back included: what is on the way.</summary>
     public decimal Open => Quantity - Progress.Closed;

@@ -199,7 +199,7 @@ public sealed class OrderNumberTests(PostgresFixture postgres, SharedHost host)
         await _company.ReceiveAsync(other, _product, 10m, 10m);
 
         // Each order is invoiced from the other shop than its own.
-        var (ownOrder, theirInvoice) = await InvoicedAsync(own, other);
+        var (ownOrder, _) = await InvoicedAsync(own, other);
         var (_, ownInvoice) = await InvoicedAsync(other, own);
         var (bothOrder, bothInvoice) = await InvoicedAsync(own, own);
 
@@ -207,7 +207,9 @@ public sealed class OrderNumberTests(PostgresFixture postgres, SharedHost host)
         await RestrictAsync(_company.Handler, member.Email, own);
 
         var order = await member.Browser.GetFromJsonAsync<JsonElement>($"/api/sales/orders/{ownOrder}", Ct);
-        Assert.Equal(theirInvoice, order.GetProperty("invoiceId").GetGuid());
+        Assert.Equal("invoiced", order.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, order.GetProperty("invoiceId").ValueKind);
+        Assert.Empty(order.GetProperty("invoices").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, order.GetProperty("invoiceNumber").ValueKind);
         var listedOrders = (await member.Browser.GetFromJsonAsync<JsonElement>("/api/sales/orders", Ct)).EnumerateArray().ToList();
         Assert.Equal(JsonValueKind.Null, listedOrders.Single(row => Id(row) == ownOrder).GetProperty("invoiceNumber").ValueKind);

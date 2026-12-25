@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.IntegrationTests.Auth;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ErpCore.IntegrationTests.Sales;
 
@@ -78,6 +80,28 @@ public sealed class CreditPriceRightTests(PostgresFixture postgres) : IAsyncLife
 
         var posted = await PostAsync(accountant.Browser, await IdOf(created));
         Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_member_without_sales_credit_posts_no_return_note_somebody_else_drafted()
+    {
+        var (invoice, line) = await PostedInvoiceAsync();
+        var drafted = await _sales.PostJsonAsync(Path(invoice), Return(line));
+        Assert.Equal(HttpStatusCode.Created, drafted.StatusCode);
+        var note = await IdOf(drafted);
+
+        // Every right but sales.credit, sales.post among them. No starter role is made so; a role made by hand can be.
+        var (member, email) = await MemberAsync("Sales");
+        var every = _sales.Handler.Factory.Services.GetRequiredService<PermissionSet>().All;
+        await LocationScopeSetup.GrantAsync(
+            _sales.Handler, _sales.Client, email, [.. every.Where(permission => permission != "sales.credit")]);
+
+        var refused = await PostAsync(member, note);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal("sales.credit_required", await SalesHarness.CodeOf(refused));
+
+        var shown = await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/sales/invoices/{note}", Ct);
+        Assert.Equal("draft", shown.GetProperty("status").GetString());
     }
 
     private static string Path(Guid invoice) => $"/api/sales/invoices/{invoice}/credit-notes";

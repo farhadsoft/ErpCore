@@ -18,7 +18,16 @@ const inputOf = (warehouse: Warehouse | null): WarehouseInput => ({
 })
 
 /** One warehouse: code, name and whether it is in use. The journal's row is the whole record, so opening loads nothing. */
-export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null; onClose: () => void }) {
+export function WarehouseForm({
+  initial,
+  onClose,
+  readOnly = false,
+}: {
+  initial: Warehouse | null
+  onClose: () => void
+  /** The member may not write warehouses: no Save, and no field can be changed. */
+  readOnly?: boolean
+}) {
   const intl = useIntl()
   const reason = useInventoryFailure()
   const errorId = useId()
@@ -125,13 +134,15 @@ export function WarehouseForm({ initial, onClose }: { initial: Warehouse | null;
       )}
 
       <form noValidate onSubmit={(event) => void onSave(event)}>
-        <div className="journal-toolbar">
-          <button type="submit" className="journal-button" disabled={busy}>
-            {intl.formatMessage(message('form.action.save'))}
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="journal-toolbar">
+            <button type="submit" className="journal-button" disabled={busy}>
+              {intl.formatMessage(message('form.action.save'))}
+            </button>
+          </div>
+        )}
         {/* Locked while saving: the answer replaces the draft, so anything typed meanwhile would be lost. */}
-        <fieldset className="form-body" disabled={busy}>
+        <fieldset className="form-body" disabled={busy || readOnly}>
           <div className="document-header">
             {field('code', 32)}
             {field('name', 200)}

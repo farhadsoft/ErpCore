@@ -18,7 +18,7 @@ Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 2. Ayın bütün mədaxil, məxaric və yerdəyişmə sənədlərini təsdiqləyin. Məxaric və yerdəyişmə təsdiqləndiyi günün tarixini alır. Mədaxil üçün əvvəlki gün seçə bilərsiniz ki, gec yazılan sənəd də həmin aya düşsün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)).
 3. **Satış > Satış sənədləri** açın və **Qaralama** vəziyyəti üzrə süzün. Aya aid qaimələri və kredit-notaları təsdiqləyin. **Mümkünsə, hər birini üzərindəki tarix günü təsdiqləyin** ([səbəbi](#fərq-haradan-yaranır)).
 4. Daxil olan ödənişləri yazın. Hər birinə əsl ödəniş tarixini qoyun.
-5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Ekranda təkrar düyməsi yoxdur: administratora deyin. Siyahının boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar bu siyahıda görünmür.
+5. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Səbəbini aradan qaldırın və **Hamısını təkrar et** düyməsini basın; düyməni görmürsünüzsə, administratora deyin. Siyahının boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar bu siyahıda görünmür.
 
 ## 2. Jurnal tarazdırmı?
 

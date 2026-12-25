@@ -29,7 +29,7 @@ Understand the main application screen: the top bar, the section bar, the sectio
 
    | Section | Items |
    |---|---|
-   | Sales | Sales documents, Customer orders, Payment receipts, Returns ([sales documents](sales-documents.md)); Customers ([partners](partners.md)); Products ([products](products.md)); Price lists; Sales analysis, Receivables, Stock balances ([reports](reports.md)) |
+   | Sales | Sales documents, Customer orders, Payment receipts, Returns ([sales documents](sales-documents.md)); Customers ([partners](partners.md)); Products ([products](products.md)); Price lists, [Price setting](set-prices.md#price-setting) (shown with `catalog.write`); Sales analysis, Receivables, Stock balances ([reports](reports.md)) |
    | Purchases | Suppliers; Products |
    | Warehouse | Goods receipt, Goods issue, Warehouse transfer, Stocktaking, Warehouses ([warehouses and stocktaking](stocktaking.md)); Products; Units (read-only); Stock balances; Stock movements |
    | Reports | Key figures ([dashboard](dashboard.md)), Sales analysis, Receivables, Stock balances, Trial balance, Account card, Posting failures ([reports](reports.md)) |

@@ -5,6 +5,9 @@ import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { json, posted, stored, stubApi, wrap } from './testing'
 
+// A member who may write and post sales documents: without sales.write the form opens locked (GH #1178).
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['sales.write', 'sales.post'] } }) }))
+
 // The reference search has its own tests; here it is a text field, as the real one is, and a choice is one click.
 vi.mock('./ReferenceSelect', () => ({
   ReferenceSelect: ({

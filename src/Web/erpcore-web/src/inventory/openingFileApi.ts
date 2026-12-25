@@ -14,10 +14,25 @@ export type OpeningRowError = {
   message: string
   /** The rows that repeat one another. */
   rows?: number[] | null
-  documentNumber?: string | null
 }
 
-export type OpeningOutcome = 'new' | 'existing' | 'empty' | 'invalid'
+/**
+ * What a load does with a row. The file means the start of its date and only file − book is booked: `new` is added, `existing` and
+ * `empty` are skipped, `invalid` refuses the whole file, and the rest are not booked: they are listed, to be counted.
+ */
+export type OpeningOutcome =
+  | 'new'
+  | 'existing'
+  | 'empty'
+  | 'invalid'
+  | 'not_received'
+  | 'more'
+  | 'below_zero'
+  | 'counted'
+  | 'later_opening'
+  | 'no_cost'
+  // A row that names a series, of a product the book holds without one.
+  | 'no_value'
 
 /** A server that does not show costs to this user leaves every cost out. */
 export type OpeningRow = {
@@ -32,9 +47,25 @@ export type OpeningRow = {
   rounded: boolean
   documentNumber?: string | null
   errors: OpeningRowError[]
+  /** The book at the date, what the load adds, and what moved on or after the date; null on a row that is wrong by itself. */
+  book?: string | null
+  toAdd?: string | null
+  movedSince?: string | null
+  /** Said of a row the book holds already, when the file's cost is not the book's. */
+  costDiffers?: boolean
+  /** The latest live opening that holds this product here, on a row that will be added to it. */
+  priorOpening?: { date: string; documentId: string; documentNumber?: string | null }
 }
 
-export type OpeningCounts = { total: number; new: number; existing: number; empty: number; invalid: number; rounded: number }
+export type OpeningCounts = {
+  total: number
+  new: number
+  existing: number
+  empty: number
+  invalid: number
+  rounded: number
+  notBooked: number
+}
 
 export type OpeningWarehouseTotals = {
   id: string
@@ -43,8 +74,16 @@ export type OpeningWarehouseTotals = {
   lineCount: number
   totalCost?: string
   existingLineCount: number
+  /** The file's cost of those rows, not the book's: it is not shown. */
   existingTotalCost?: string
+  fileQuantity: string
+  bookQuantity: string
+  addQuantity: string
+  movedSinceQuantity: string
 }
+
+/** A product the book holds in a warehouse of the file at the date, and the file does not name. */
+export type OpeningUnnamed = { warehouseCode: string; productCode?: string | null; productName?: string | null; quantity: string }
 
 export type OpeningPreview = {
   asOf: string
@@ -52,6 +91,9 @@ export type OpeningPreview = {
   counts: OpeningCounts
   warehouses: OpeningWarehouseTotals[]
   rows: OpeningRow[]
+  /** The first of them; `notInFileCount` is how many there are. */
+  notInFile: OpeningUnnamed[]
+  notInFileCount: number
 }
 
 export type OpeningDocumentSummary = {

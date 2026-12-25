@@ -52,6 +52,12 @@ internal sealed class Product : ITenantOwned, ICustomFields
 
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// Whether the product's stock is kept by a characteristic (series, shade, size; plan 58 part B). Goods only. Nothing sets it
+    /// yet: its route ships after every stock writer and line carries the value.
+    /// </summary>
+    public bool HasCharacteristics { get; private set; }
+
     /// <summary>Marked for deletion ("Silinməyə işarəli"): a state of its own, never read off <see cref="IsActive"/>.</summary>
     public bool DeletionMarked { get; private set; }
 
@@ -121,6 +127,14 @@ internal sealed class Product : ITenantOwned, ICustomFields
         if ((Problem(code, name, unitCode, vatRateCode) ?? ArticleProblem(article)) is { } invalid)
         {
             return Result.Failure(invalid);
+        }
+
+        if (HasCharacteristics && kind == ProductKind.Service)
+        {
+            return Result.Failure(Error(
+                "catalog.kind_tracks_characteristic",
+                "A product that tracks a characteristic stays goods: a service has no stock.",
+                "/kind"));
         }
 
         Code = code.Trim();

@@ -39,6 +39,7 @@ public sealed class InventoryModule : IModule
         services.AddScoped<IStockQuery, StockQuery>();
         services.AddScoped<ISalesCostQuery, SalesCostQuery>();
         services.AddScoped<IProductUsageQuery, StockProductUsage>();
+        services.AddScoped<ICharacteristicStockQuery, StockCharacteristicUsage>();
         services.AddScoped<IWarehouseQuery, WarehouseQuery>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<ICostAccess, CostAccess>();

@@ -31,11 +31,13 @@ type Props = {
   onProduct?: (line: LineDraft, productId: string) => Partial<LineDraft>
   /** A note under a line's price. */
   priceHint?: (line: LineDraft) => string | null
+  /** How much of the line at this index is sold and still open: two more columns, for an order something is sold from. */
+  progress?: (index: number) => { sold: string; open: string } | null
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, trimmed, onChange, onProduct, priceHint } = props
+  const { lines, amounts, totals, currency, readOnly, refused, trimmed, onChange, onProduct, priceHint, progress } = props
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
@@ -84,6 +86,8 @@ export function DocumentLines(props: Props) {
             <th>{intl.formatMessage(message('form.line.no'))}</th>
             <th>{intl.formatMessage(message('form.line.product'))}</th>
             <th className="amount">{intl.formatMessage(message('form.line.quantity'))}</th>
+            {progress && <th className="amount">{intl.formatMessage(message('order.line.sold'))}</th>}
+            {progress && <th className="amount">{intl.formatMessage(message('order.line.open'))}</th>}
             <th>{intl.formatMessage(message('form.line.unit'))}</th>
             <th className="amount">{intl.formatMessage(message('form.line.price'))}</th>
             <th className="amount">{intl.formatMessage(message('form.line.discount'))}</th>
@@ -99,6 +103,7 @@ export function DocumentLines(props: Props) {
             const marked = refused && refused.field !== 'date' && refused.key === line.key ? refused.field : null
             const invalid = (field: RefusedField) => marked === field || undefined
             const note = priceHint?.(line)
+            const done = progress?.(index)
             return (
               <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked ?? undefined}>
                 <td data-card="index">{index + 1}</td>
@@ -133,6 +138,16 @@ export function DocumentLines(props: Props) {
                     onChange={(quantity) => editLine(line.key, { quantity })}
                   />
                 </td>
+                {progress && (
+                  <td className="amount" data-label={intl.formatMessage(message('order.line.sold'))}>
+                    {done ? figure(done.sold, format) : missing}
+                  </td>
+                )}
+                {progress && (
+                  <td className="amount" data-label={intl.formatMessage(message('order.line.open'))}>
+                    <strong>{done ? figure(done.open, format) : missing}</strong>
+                  </td>
+                )}
                 <td data-label={intl.formatMessage(message('form.line.unit'))}>{unit ? unitName(intl, unit) : missing}</td>
                 <td className="amount" data-label={intl.formatMessage(message('form.line.price'))}>
                   <DecimalInput
@@ -167,7 +182,7 @@ export function DocumentLines(props: Props) {
           <tr>
             <td />
             <th scope="row">{intl.formatMessage(message('form.line.total'))}</th>
-            <td colSpan={4} />
+            <td colSpan={progress ? 6 : 4} />
             <td className="amount">{money(totals?.net)}</td>
             <td className="amount">{money(totals?.vat)}</td>
             <td className="amount">{money(totals?.gross)}</td>

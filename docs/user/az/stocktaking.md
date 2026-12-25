@@ -46,7 +46,7 @@ Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventar
 
 - Sayılmış hər məhsulun qalığı faktiki miqdara bərabər olur.
 - Təsdiqlənmiş inventarizasiya hər sətirdə **Uçot üzrə** miqdarı və **Fərq**-i göstərir və daha dəyişdirilmir.
-- Fərqi olan hər sətir bir az sonra jurnala yazılır: artıq gəlir kimi, əskik xərc kimi ([müxabirləşmələr arayışı](posting-reference.md)). İlkin qalığı daxil etmək üçün inventarizasiyadan istifadə etməyin: o, gəlirə yazılar.
+- Fərqi olan hər məhsul bir az sonra jurnala yazılır: artıq gəlir kimi, əskik xərc kimi ([müxabirləşmələr arayışı](posting-reference.md)). İlkin qalığı daxil etmək üçün inventarizasiyadan istifadə etməyin: o, gəlirə yazılar.
 
 ## Əlaqəli səhifələr
 

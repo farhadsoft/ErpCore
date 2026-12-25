@@ -295,6 +295,63 @@ describe('the price setting screen (GH #775 PR D)', () => {
     expect(sent.some((request) => request.method === 'PUT')).toBe(false)
   })
 
+  it('posts the version on screen, and after a save the version the save answered (decision 122)', async () => {
+    const sent = stubServer(
+      (request) => (request.method === 'PUT' ? json(document('draft', { version: 6 })) : undefined),
+      document('draft', { version: 5 }),
+    )
+    show()
+    await openStored()
+    const post = async () => {
+      fireEvent.click(postButton())
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
+      await waitFor(() => expect(sent.some((request) => request.path.endsWith('/post'))).toBe(true))
+      return sent.find((request) => request.path.endsWith('/post'))!.body
+    }
+    expect(await post()).toEqual({ version: 5 })
+
+    cleanup()
+    sent.length = 0
+    show()
+    await openStored()
+    fireEvent.change(cell('Satış', 1), { target: { value: '15' } })
+    expect(await post()).toEqual({ version: 6 })
+  })
+
+  it('shows the stored document when it was changed elsewhere, and posts that one next (decision 122)', async () => {
+    let posts = 0
+    let stored = document('draft', { version: 1 })
+    const sent = stubServer((request) => {
+      if (request.path.endsWith('/post')) {
+        posts += 1
+        if (posts > 1) return undefined
+        stored = document('draft', {
+          version: 2,
+          lines: [{ ...stored.lines[0], cells: [{ priceListId: 'retail', newUnitPrice: '99' }] }],
+        })
+        return json({ code: 'catalog.write_contended', title: 'Changed.' }, 409)
+      }
+      return request.method === 'GET' && request.path.endsWith('/documents/d-1') ? json(stored) : undefined
+    }, stored)
+    show()
+    await openStored()
+    const post = async () => {
+      fireEvent.click(postButton())
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
+    }
+    await post()
+
+    expect(await screen.findByText(az['priceSetting.changedElsewhere'])).toBeTruthy()
+    expect(cell('Satış', 1).value).toMatch(/^99/)
+
+    await post()
+    await screen.findByRole('heading', { name: az['priceSetting.title.numbered'].replace('{number}', 'PRS/2026/0001') })
+    expect(sent.filter((request) => request.path.endsWith('/post')).map((request) => request.body)).toEqual([
+      { version: 1 },
+      { version: 2 },
+    ])
+  })
+
   it('shows the documents that hold a price from this one when unposting is refused', async () => {
     stubServer(
       (request) =>

@@ -3,7 +3,6 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
-using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Payments.Domain;
@@ -27,10 +26,11 @@ internal sealed class PaymentsService(
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
     IReceivableQuery receivables,
-    IWarehouseQuery warehouses,
+    TillReader tills,
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
-    IDataScope dataScope) : IPaymentsService
+    IDataScope dataScope,
+    IEmployeeDirectory employees) : IPaymentsService
 {
     private const int MaxReasonLength = 500;
 
@@ -38,13 +38,20 @@ internal sealed class PaymentsService(
 
     private const int LastDayTotalsYear = 2100;
 
-    private static readonly Error TenantRequired = new("payments.tenant_required", "Payments live inside a company.");
+    internal static readonly Error TenantRequired = new("payments.tenant_required", "Payments live inside a company.");
 
-    private static readonly Error ActorRequired = new(
+    internal static readonly Error ActorRequired = new(
         "payments.actor_required",
         "Recording a payment needs the user who records it; the event carries that user to the ledger.");
 
-    private static readonly Error DateInvalid = new("payments.date_invalid", "A date is yyyy-MM-dd.");
+    internal static readonly Error DateInvalid = new("payments.date_invalid", "A date is yyyy-MM-dd.");
+
+    internal static readonly Error AmountInvalid = new(
+        "payments.amount_invalid",
+        "The amount is positive, at most 9999999999999999.99, with at most two decimals.");
+
+    /// <summary>The largest amount a payment, a refund or an expense may have: what a numeric(18,2) column holds.</summary>
+    private const decimal MaxAmount = 9_999_999_999_999_999.99m;
 
     private static readonly Error DateOutOfRange = new(
         "payments.date_invalid",
@@ -54,9 +61,9 @@ internal sealed class PaymentsService(
 
     private static readonly Error RefundNotFound = new("payments.refund_not_found", "This record was not found.");
 
-    private static readonly Error AlreadyReversed = new("payments.already_reversed", "This record is already undone.");
+    internal static readonly Error AlreadyReversed = new("payments.already_reversed", "This record is already undone.");
 
-    private static readonly Error NotReversible = new("payments.not_reversible", "An undo cannot be undone.");
+    internal static readonly Error NotReversible = new("payments.not_reversible", "An undo cannot be undone.");
 
     private static readonly Error UndoRefundFirst = new(
         "payments.undo_refund_first",
@@ -66,19 +73,11 @@ internal sealed class PaymentsService(
         "payments.reason_invalid",
         "Give a reason of 1 to 500 characters on one line.");
 
-    private static readonly Error OutOfScope = new(DataScopeMiddleware.OutOfScopeCode, "Outside your locations");
-
-    private static readonly Error TillInvalid = new(
-        "payments.till_invalid",
-        "The till is an active warehouse of this company, and a bank payment names none.");
-
-    private static readonly Error TillRequired = new(
-        "payments.till_required",
-        "Name the till: the invoice's warehouse is not active and the company has several.");
+    internal static readonly Error OutOfScope = new(DataScopeMiddleware.OutOfScopeCode, "Outside your locations");
 
     public async Task<Result<PaymentView>> RecordAsync(PaymentInput input, CancellationToken cancellationToken)
     {
-        var prepared = await PrepareAsync(input.InvoiceId, input.Method, input.Amount, input.WarehouseId, cancellationToken);
+        var prepared = await PrepareAsync(input.InvoiceId, input.Method, input.Amount, input.WarehouseId, input.EmployeeId, cancellationToken);
         if (prepared.IsFailure)
         {
             return Result.Failure<PaymentView>(prepared.Error!);
@@ -126,6 +125,8 @@ internal sealed class PaymentsService(
             input.Amount,
             write.Currency,
             write.Till,
+            write.Employee.Id,
+            write.Employee.Name,
             clock.UtcNow,
             write.Actor);
 
@@ -144,7 +145,7 @@ internal sealed class PaymentsService(
 
     public async Task<Result<PaymentView>> RecordRefundAsync(RefundInput input, CancellationToken cancellationToken)
     {
-        var prepared = await PrepareAsync(input.InvoiceId, input.Method, input.Amount, input.WarehouseId, cancellationToken);
+        var prepared = await PrepareAsync(input.InvoiceId, input.Method, input.Amount, input.WarehouseId, input.EmployeeId, cancellationToken);
         if (prepared.IsFailure)
         {
             return Result.Failure<PaymentView>(prepared.Error!);
@@ -191,6 +192,8 @@ internal sealed class PaymentsService(
             input.Amount,
             write.Currency,
             write.Till,
+            write.Employee.Id,
+            write.Employee.Name,
             clock.UtcNow,
             write.Actor);
 
@@ -209,7 +212,7 @@ internal sealed class PaymentsService(
 
     public async Task<Result<PaymentView>> ReverseAsync(ReversalInput input, CancellationToken cancellationToken)
     {
-        var accepted = Accept(input);
+        var accepted = Accept(tenant, input);
         if (accepted.IsFailure)
         {
             return Result.Failure<PaymentView>(accepted.Error!);
@@ -303,7 +306,7 @@ internal sealed class PaymentsService(
 
     public async Task<Result<PaymentView>> ReverseRefundAsync(ReversalInput input, CancellationToken cancellationToken)
     {
-        var accepted = Accept(input);
+        var accepted = Accept(tenant, input);
         if (accepted.IsFailure)
         {
             return Result.Failure<PaymentView>(accepted.Error!);
@@ -490,8 +493,8 @@ internal sealed class PaymentsService(
             : Result.Success(balance);
     }
 
-    /// <summary>What both undos check alike before they read the row: who undoes, a readable date and a reason on one line.</summary>
-    private Result<UndoRequest> Accept(ReversalInput input)
+    /// <summary>What every undo checks alike before it reads the row: who undoes, a readable date and a reason on one line.</summary>
+    internal static Result<UndoRequest> Accept(ITenantContext tenant, ReversalInput input)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -523,15 +526,20 @@ internal sealed class PaymentsService(
             : ReversalDateError(date, recordedOn, CompanyTime.Today(clock.UtcNow, profile.TimeZone));
     }
 
+    /// <summary>True for an amount a payment, a refund and an expense accept: positive, at most two decimals, not above what a row can hold.</summary>
+    internal static bool IsAmount(decimal amount) => amount is > 0m and <= MaxAmount && decimal.Round(amount, 2) == amount;
+
     /// <summary>
     /// What a payment and a refund check alike before the lock: who writes, the shape of the amount and method, the invoice, its
-    /// currency and the till. A posted invoice's currency and warehouse cannot change, so nothing here goes stale while the lock is awaited.
+    /// currency, the till and the employee. A posted invoice's currency and warehouse cannot change, so nothing here goes stale while
+    /// the lock is awaited.
     /// </summary>
     private async Task<Result<MoneyWrite>> PrepareAsync(
         Guid invoiceId,
         string method,
         decimal amount,
         Guid? namedTill,
+        Guid? namedEmployee,
         CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -550,18 +558,16 @@ internal sealed class PaymentsService(
             return Result.Failure<MoneyWrite>(TenantRequired);
         }
 
-        if (amount <= 0m || decimal.Round(amount, 2) != amount)
+        if (!IsAmount(amount))
         {
-            return Result.Failure<MoneyWrite>(new Error(
-                "payments.amount_invalid",
-                "The amount is positive with at most two decimals."));
+            return Result.Failure<MoneyWrite>(AmountInvalid);
         }
 
-        if (method is not ("cash" or "card" or "bank"))
+        if (!PaymentMethods.All.Contains(method))
         {
             return Result.Failure<MoneyWrite>(new Error(
                 "payments.method_invalid",
-                "The method is 'cash', 'card' or 'bank'."));
+                $"The method is one of: {string.Join(", ", PaymentMethods.All)}."));
         }
 
         // Another shop's invoice does not exist to a member limited to some locations: the same answer as no invoice (GH #620).
@@ -578,47 +584,23 @@ internal sealed class PaymentsService(
                 $"The invoice is in {invoice.Gross.Currency} and the company's base currency is {profile.BaseCurrency}."));
         }
 
-        var till = await TillAsync(method, namedTill, invoice.WarehouseId, cancellationToken);
+        var till = await tills.ResolveAsync(method, namedTill, invoice.WarehouseId, cancellationToken);
         if (till.IsFailure)
         {
             return Result.Failure<MoneyWrite>(till.Error!);
         }
 
         // The money goes into or out of the till's shop, so that shop has to be the member's as well.
-        return till.Value is { } shop && !await SeesAsync(shop, cancellationToken)
-            ? Result.Failure<MoneyWrite>(OutOfScope)
-            : Result.Success(new MoneyWrite(tenantId, actor, invoice.Gross.Currency, profile.TimeZone, till.Value));
-    }
-
-    /// <summary>
-    /// The shop whose till took or gave the money. Cash and card: the active warehouse the request names; else the invoice's, if it is
-    /// active; else the company's only one; else the request has to say. The bank has no till, so it keeps the invoice's warehouse and
-    /// a request may not name one. Null when there is none to name.
-    /// </summary>
-    private async Task<Result<Guid?>> TillAsync(string method, Guid? named, Guid? invoiceWarehouse, CancellationToken cancellationToken)
-    {
-        if (method == "bank")
+        if (till.Value is { } shop && !await SeesAsync(shop, cancellationToken))
         {
-            return named is null ? Result.Success(invoiceWarehouse) : Result.Failure<Guid?>(TillInvalid);
+            return Result.Failure<MoneyWrite>(OutOfScope);
         }
 
-        var active = await warehouses.ListActiveIdsAsync(cancellationToken);
-        if (named is { } till)
-        {
-            return active.Contains(till) ? Result.Success<Guid?>(till) : Result.Failure<Guid?>(TillInvalid);
-        }
-
-        if (invoiceWarehouse is { } shop && active.Contains(shop))
-        {
-            return Result.Success<Guid?>(shop);
-        }
-
-        return active.Count switch
-        {
-            0 => Result.Success<Guid?>(null),
-            1 => Result.Success<Guid?>(active[0]),
-            _ => Result.Failure<Guid?>(TillRequired),
-        };
+        // Last, because a first use writes the user's own employee on Identity's connection: a request refused above leaves no trace.
+        var employee = await EmployeeStamp.ResolveAsync(employees, namedEmployee, cancellationToken);
+        return employee.IsFailure
+            ? Result.Failure<MoneyWrite>(employee.Error!)
+            : Result.Success(new MoneyWrite(tenantId, actor, invoice.Gross.Currency, profile.TimeZone, till.Value, employee.Value));
     }
 
     /// <summary>The date a refund is written with, or the first date rule it breaks. A refund is never dated before what it gives back.</summary>
@@ -631,7 +613,7 @@ internal sealed class PaymentsService(
                 "The invoice has a payment or credit note dated after today; money can be given back from that date."));
         }
 
-        if (input.Method == "cash")
+        if (input.Method == PaymentMethods.Cash)
         {
             return input.RefundDate is null
                 ? Result.Success(today)
@@ -661,7 +643,7 @@ internal sealed class PaymentsService(
     /// The date rule an undo breaks, or null. It is never dated before the row it takes back, and not after the company's today unless
     /// that row is: a payment recorded with a later date is taken back on that date.
     /// </summary>
-    private static Error? ReversalDateError(DateOnly date, DateOnly recordedOn, DateOnly today)
+    internal static Error? ReversalDateError(DateOnly date, DateOnly recordedOn, DateOnly today)
     {
         if (date < recordedOn)
         {
@@ -679,7 +661,7 @@ internal sealed class PaymentsService(
     private static bool RefundsStayCovered(decimal givenBack, decimal otherPayments, decimal credited, decimal gross) =>
         givenBack <= Math.Max(0m, Math.Min(otherPayments, otherPayments + credited - gross));
 
-    private static bool TryParseDate(string? text, out DateOnly date) =>
+    internal static bool TryParseDate(string? text, out DateOnly date) =>
         DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
     /// <summary>
@@ -731,7 +713,9 @@ internal sealed class PaymentsService(
         PaymentKinds.Payment,
         payment.WarehouseId,
         payment.ReversesPaymentId?.Value,
-        Reason: payment.Reason);
+        Reason: payment.Reason,
+        EmployeeId: payment.EmployeeId,
+        EmployeeName: payment.EmployeeName);
 
     private static PaymentView View(Refund refund) => new(
         refund.Id.Value,
@@ -745,11 +729,13 @@ internal sealed class PaymentsService(
         PaymentKinds.Refund,
         refund.WarehouseId,
         refund.ReversesRefundId?.Value,
-        Reason: refund.Reason);
+        Reason: refund.Reason,
+        EmployeeId: refund.EmployeeId,
+        EmployeeName: refund.EmployeeName);
 
     /// <summary>What both writes know once their request is accepted and before they take the lock.</summary>
-    private sealed record MoneyWrite(TenantId TenantId, Guid Actor, Currency Currency, string TimeZone, Guid? Till);
+    private sealed record MoneyWrite(TenantId TenantId, Guid Actor, Currency Currency, string TimeZone, Guid? Till, EmployeeSummary Employee);
 
-    /// <summary>What both undos know once their request is accepted.</summary>
-    private sealed record UndoRequest(TenantId TenantId, Guid Actor, DateOnly Date, string Reason);
+    /// <summary>What an undo knows once its request is accepted.</summary>
+    internal sealed record UndoRequest(TenantId TenantId, Guid Actor, DateOnly Date, string Reason);
 }

@@ -2,12 +2,14 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import { SalesOrders } from '../documents/SalesOrders'
 import { StockCounts } from '../inventory/StockCounts'
 import { Warehouses } from '../inventory/Warehouses'
 import { EntityPage } from './EntityPage'
 
 // A screen offers a write only with the right the server asks for (GH #943, GH #894): without it there is no button and no
-// key for Create, Copy, Save, Add price or the deletion mark, and the product card's fields cannot be edited.
+// key for Create, Copy, Save, Add price or the deletion mark, and the product card's fields cannot be edited. The warehouse,
+// stock count, partner and own-entity forms are locked the same way (GH #980).
 const session = vi.hoisted(() => ({ permissions: [] as string[] }))
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: session.permissions } }),
@@ -23,6 +25,23 @@ const definition = (name: string) => ({
 })
 const record = { id: 'p-1', version: 1, data: { code: 'A-1', name: 'Alma' } }
 const list = { id: 'l-1', name: 'Pərakəndə', isDefault: true, currency: 'AZN' }
+
+const count = {
+  id: 'c-1',
+  warehouseId: 'w-1',
+  status: 'draft',
+  version: 1,
+  number: null,
+  documentDate: null,
+  lines: [{ productId: 'p-1', countedQuantity: '3.0000' }],
+}
+const countRow = { id: 'c-1', warehouseId: 'w-1', status: 'draft', number: null, documentDate: null, createdAt: '2026-12-23T08:00:00Z', lineCount: 1 }
+const party = {
+  isCustomer: true,
+  isSupplier: false,
+  addresses: [{ id: 'a-1', kind: 'registered', line1: 'Nizami 10', line2: null, city: 'Bakı', postalCode: 'AZ1000', country: 'AZ', isPrimary: true }],
+  contacts: [{ id: 't-1', name: 'Aysel', role: null, email: null, phone: null }],
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -46,7 +65,10 @@ function stub(records: unknown[] = [record]) {
       if (path.endsWith('/price')) return json({ code: 'catalog.price_not_found' }, 404)
       if (path === '/api/inventory/warehouses') return json([{ id: 'w-1', code: 'W-1', name: 'Mərkəz', isActive: true }])
       if (path === '/api/catalog/vat-rates') return json([])
-      if (path === '/api/inventory/counts') return json([])
+      if (path === '/api/inventory/counts') return json(records.length ? [countRow] : [])
+      if (path === '/api/inventory/counts/c-1') return json(count)
+      if (path === '/api/parties/p-1') return json(party)
+      if (path === '/api/sales/orders') return json([])
       return json({ items: records, nextCursor: null })
     }),
   )
@@ -220,6 +242,188 @@ describe.each([
 
   it('offers it with it', async () => {
     session.permissions = ['inventory.write']
+    stub([])
+    await journal()
+
+    expect(named('journal.action.create')).not.toBeNull()
+  })
+})
+
+// The whole name, with the key it may show: "Təsdiqlə" must not match "Təsdiqlə və bağla".
+const button = (name: string) => screen.queryByRole('button', { name: new RegExp(`^${name}\\s*(Ins|F2|Del|Ctrl\\+Enter|Ctrl\\+S)?$`) })
+const locked = (name: string) => screen.getByRole('textbox', { name }).matches(':disabled')
+
+describe('the warehouse form and inventory.write', () => {
+  async function open() {
+    show(<Warehouses />)
+    fireEvent.doubleClick((await screen.findByText('Mərkəz')).closest('tr')!)
+    await screen.findByRole('heading', { level: 2, name: /W-1/ })
+  }
+
+  it('is locked without it: no Save, no editable field, nothing sent', async () => {
+    session.permissions = without('inventory.write')
+    const writes = stub()
+    await open()
+
+    expect(locked(say('journal.column.code'))).toBe(true)
+    expect(locked(say('journal.column.name'))).toBe(true)
+    expect(screen.getByRole('checkbox', { name: say('journal.notActive') }).matches(':disabled')).toBe(true)
+    expect(button(say('form.action.save'))).toBeNull()
+    press('s', { code: 'KeyS', ctrlKey: true })
+    await Promise.resolve()
+    expect(writes).toEqual([])
+    expect(button(say('form.back'))).not.toBeNull()
+  })
+
+  it('can be saved with it', async () => {
+    session.permissions = ['inventory.write']
+    stub()
+    await open()
+
+    expect(locked(say('journal.column.name'))).toBe(false)
+    expect(button(say('form.action.save'))).not.toBeNull()
+  })
+})
+
+describe('a draft stock count and inventory.write', () => {
+  async function open() {
+    show(<StockCounts />)
+    fireEvent.doubleClick((await screen.findByRole('cell', { name: 'Mərkəz' })).closest('tr')!)
+    await screen.findByRole('heading', { level: 2, name: say('nav.item.stocktaking') })
+  }
+
+  it('is locked without it: no Save, Post or Add, no editable line, no key for them', async () => {
+    session.permissions = without('inventory.write')
+    const writes = stub()
+    await open()
+
+    for (const key of ['form.action.postClose', 'form.action.save', 'journal.action.post', 'form.line.add', 'form.line.delete'] as const)
+      expect(button(say(key)), key).toBeNull()
+    expect(screen.queryByRole('textbox', { name: new RegExp(say('count.counted')) })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: new RegExp(say('form.line.product')) })).toBeNull()
+    // It is still the draft it was: not shown as posted, with no book quantity or difference.
+    expect(screen.getByText(say('sales.status.draft'))).toBeTruthy()
+    expect(screen.queryByText(say('count.readonly'))).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: say('count.difference') })).toBeNull()
+    expect(await screen.findByRole('cell', { name: /^3/ })).toBeTruthy()
+
+    press('s', { code: 'KeyS', ctrlKey: true })
+    press('Enter', { ctrlKey: true })
+    press('Insert')
+    await Promise.resolve()
+    expect(writes).toEqual([])
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    // A document's Escape is taken from inside the page, not from the window itself.
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(await screen.findByRole('cell', { name: 'Mərkəz' })).toBeTruthy()
+  })
+
+  it('can be edited and posted with it', async () => {
+    session.permissions = ['inventory.write']
+    stub()
+    await open()
+
+    for (const key of ['form.action.postClose', 'form.action.save', 'journal.action.post', 'form.line.add'] as const)
+      expect(button(say(key)), key).not.toBeNull()
+    expect(screen.getByRole('textbox', { name: new RegExp(say('count.counted')) }).matches(':disabled')).toBe(false)
+  })
+})
+
+describe.each(['customer', 'supplier'])('the %s card, its addresses and contacts and parties.write', (entity) => {
+  async function open() {
+    show(<EntityPage entity={entity} initialRecordId="p-1" />)
+    await screen.findByRole('cell', { name: 'Nizami 10' })
+    await screen.findByRole('cell', { name: 'Aysel' })
+  }
+  const role = () => screen.queryByRole('button', { name: say('parties.role.add.supplier') })
+
+  it('is locked without it: no Save, Add, Edit, Delete or other role, by button, key or double click', async () => {
+    session.permissions = without('parties.write')
+    const writes = stub()
+    await open()
+
+    for (const name of ['Ad', 'Kod']) expect(locked(name)).toBe(true)
+    for (const key of ['product.saveClose', 'record.save', 'parties.add', 'parties.edit', 'parties.delete'] as const)
+      expect(button(say(key)), key).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(say('parties.address.add')) })).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(say('parties.contact.add')) })).toBeNull()
+    expect(role()).toBeNull()
+
+    for (const name of ['Nizami 10', 'Aysel']) {
+      const row = screen.getByRole('cell', { name }).closest('tr')!
+      fireEvent.click(row)
+      for (const key of ['Insert', 'F2', 'Delete', 'Enter']) fireEvent.keyDown(row, { key })
+      fireEvent.doubleClick(row)
+    }
+    press('s', { code: 'KeyS', ctrlKey: true })
+    await Promise.resolve()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(writes).toEqual([])
+  })
+
+  it('can be changed with it', async () => {
+    session.permissions = ['parties.write']
+    stub()
+    await open()
+
+    expect(locked('Ad')).toBe(false)
+    expect(button(say('product.saveClose'))).not.toBeNull()
+    expect(screen.getByRole('button', { name: say('parties.address.add') })).toBeTruthy()
+    expect(screen.getByRole('button', { name: say('parties.contact.add') })).toBeTruthy()
+    if (entity === 'customer') expect(role()).not.toBeNull()
+    fireEvent.doubleClick(screen.getByRole('cell', { name: 'Nizami 10' }).closest('tr')!)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+})
+
+describe('the record form of an own entity and metadata.records.write', () => {
+  async function open() {
+    show(<EntityPage entity="vehicle" initialRecordId="p-1" />)
+    await screen.findByRole('textbox', { name: 'Ad' })
+  }
+
+  it('is locked without it: no Save and no editable field', async () => {
+    session.permissions = without('metadata.records.write')
+    stub()
+    await open()
+
+    for (const name of ['Ad', 'Kod']) expect(locked(name)).toBe(true)
+    expect(button(say('record.save'))).toBeNull()
+    expect(button(say('record.back'))).not.toBeNull()
+  })
+
+  it('can be saved with it', async () => {
+    session.permissions = ['metadata.records.write']
+    stub()
+    await open()
+
+    expect(locked('Ad')).toBe(false)
+    expect(button(say('record.save'))).not.toBeNull()
+  })
+})
+
+describe('the sales order journal and sales.write', () => {
+  async function journal() {
+    show(<SalesOrders />)
+    await screen.findByRole('toolbar')
+  }
+
+  it('offers no Create without it, by button or by key', async () => {
+    session.permissions = ['sales.read']
+    stub([])
+    await journal()
+
+    expect(named('journal.action.create')).toBeNull()
+    press('Insert')
+    await Promise.resolve()
+    expect(screen.queryByRole('textbox', { name: new RegExp(say('form.field.customer')) })).toBeNull()
+    expect(screen.getByRole('toolbar')).toBeTruthy()
+  })
+
+  it('offers it with it', async () => {
+    session.permissions = ['sales.write']
     stub([])
     await journal()
 

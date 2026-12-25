@@ -684,6 +684,42 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
+    public async Task A_count_adjustment_of_a_product_kept_by_its_characteristic_must_name_it()
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var product = await CreateProductAsync("P-1");
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            // What the settings screen and the product card will set (plan 58, PR C4).
+            await TestDatabase.ExecuteAsync(
+                owner,
+                "INSERT INTO inventory.settings (id, tenant_id, allow_negative_stock, use_characteristics) "
+                    + $"VALUES ('{Guid.CreateVersion7()}', '{_tenant.Value}', false, true) ON CONFLICT (tenant_id) DO UPDATE SET use_characteristics = true",
+                Ct);
+            await TestDatabase.ExecuteAsync(owner, $"UPDATE catalog.products SET has_characteristics = true WHERE id = '{product}'", Ct);
+        }
+
+        await using var caller = await OpenCallerAsync();
+        var refused = await caller.PostAsync(CountAdjustment(warehouse, product, -3m), Ct);
+
+        Assert.Equal("inventory.characteristic_required", refused.Error?.Code);
+
+        // And nothing is counted up under a deactivated value by this way in either.
+        var created = await BffHarness.PostJsonAsync(_client, $"/api/catalog/products/{product}/characteristics", new { value = "Old" });
+        var value = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(owner, $"UPDATE catalog.product_characteristics SET is_active = false WHERE id = '{value}'", Ct);
+        }
+
+        var inactive = await caller.PostAsync(
+            CountAdjustment(warehouse, product, 2m) with { Lines = [new StockPostingLine(product, 2m, null, null, value)] },
+            Ct);
+
+        Assert.Equal("inventory.characteristic_inactive", inactive.Error?.Code);
+    }
+
+    [Fact]
     public async Task A_posting_that_loses_the_source_key_race_leaves_the_callers_transaction_usable()
     {
         var warehouse = await CreateWarehouseAsync("MAIN");

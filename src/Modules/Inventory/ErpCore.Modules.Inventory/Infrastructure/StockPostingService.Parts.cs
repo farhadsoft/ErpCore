@@ -6,27 +6,31 @@ using Microsoft.EntityFrameworkCore;
 namespace ErpCore.Modules.Inventory.Infrastructure;
 
 /// <summary>
-/// The goods states of a posting (plan 58). A balance row stays the total and keeps the cost; its parts say how much of it is in which
-/// state. New is empty everywhere but in a part row, where it is <see cref="StockStateId.BuiltInNew"/>.
+/// The parts of a posting's balances (plan 58). A balance row stays the total and keeps the cost; its parts say how much of it is of
+/// which characteristic and in which state. New is empty everywhere but in a part row, where it is <see cref="StockStateId.BuiltInNew"/>;
+/// goods without a characteristic are empty everywhere.
 /// </summary>
 internal sealed partial class StockPostingService
 {
     /// <summary>
     /// The company's stock switches, read with one statement. Parts are kept while the switch is on, and afterwards for as long as the
-    /// company holds any: goods left in another state stay apart when the switch is off again, so New stays counted by itself.
+    /// company holds any: goods left in another state, or under a characteristic, stay apart when the switch is off again.
     /// </summary>
-    private sealed record StockRules(bool AllowNegative, bool RequireTransferReceipt, bool UseStates, bool HoldsParts)
+    private sealed record StockRules(
+        bool AllowNegative, bool RequireTransferReceipt, bool UseStates, bool UseCharacteristics, bool HoldsParts)
     {
-        public bool TracksParts => UseStates || HoldsParts;
+        public bool TracksParts => UseStates || UseCharacteristics || HoldsParts;
     }
 
     private async Task<StockRules> RulesAsync(TenantId tenantId, CancellationToken cancellationToken) =>
         await db.Settings
             .Where(settings => settings.TenantId == tenantId)
             .Select(settings => new StockRules(
-                settings.AllowNegativeStock, settings.RequireTransferReceipt, settings.UseStates, db.BalanceParts.Any()))
+                settings.AllowNegativeStock, settings.RequireTransferReceipt, settings.UseStates, settings.UseCharacteristics,
+                db.BalanceParts.Any()))
             .FirstOrDefaultAsync(cancellationToken)
-        ?? new StockRules(AllowNegative: false, RequireTransferReceipt: false, UseStates: false, HoldsParts: false);
+        ?? new StockRules(
+            AllowNegative: false, RequireTransferReceipt: false, UseStates: false, UseCharacteristics: false, HoldsParts: false);
 
     /// <summary>
     /// Why a state named on a line cannot be taken: the company has not switched states on, the posting is one that is always New, or
@@ -118,34 +122,43 @@ internal sealed partial class StockPostingService
     }
 
     /// <summary>
-    /// The rule of a take. New follows the company's setting; goods in any other state are never taken below zero, whatever it says.
+    /// The rule of a take. New follows the company's setting, with a characteristic or without; goods in any other state are never
+    /// taken below zero, whatever it says.
     /// </summary>
     private static bool IsShort(decimal available, decimal quantity, bool allowNegative, Guid? state) =>
         (state is not null || !allowNegative) && available - quantity < 0;
 
     /// <summary>
-    /// The refusal of a take that the parts decide: it names the state asked for and what the other states hold, so New is never
-    /// replaced by another state without the user choosing it. A balance that has no parts and is asked for New reads as before.
+    /// The refusal of a take that the parts decide: it names the characteristic and the state asked for and what the other states of
+    /// that characteristic hold, so New is never replaced by another state without the user choosing it. A balance that has no parts
+    /// and is asked for New reads as before.
     /// </summary>
     private async Task<Error> ShortAsync(
         LockedParts parts,
         StockBalance balance,
+        Guid? characteristic,
         Guid? state,
         decimal requested,
         CancellationToken cancellationToken)
     {
-        var available = parts.Available(balance, state);
-        if (state is null && !parts.IsSplit(balance))
+        var available = parts.Available(balance, characteristic, state);
+        var value = characteristic is { } asked
+            ? (await characteristics.GetAsync([asked], cancellationToken)).GetValueOrDefault(asked)?.Value
+            : null;
+        var holdings = parts.Holdings(balance, characteristic)
+            .Where(holding => holding.State != state && holding.Quantity != 0)
+            .ToList();
+        if (state is null && (!parts.IsSplit(balance) || (characteristic is not null && holdings.Count == 0)))
         {
-            return await InsufficientAsync(balance.ProductId, available, requested, cancellationToken);
+            return await InsufficientAsync(
+                balance.ProductId, available, requested, cancellationToken, characteristic: (characteristic, value));
         }
 
         var names = await db.States.AsNoTracking()
             .ToDictionaryAsync(entry => entry.Id.Value, entry => entry.Name, cancellationToken);
         string Name(Guid? id) => id is { } added ? names.GetValueOrDefault(added, "?") : StockState.BuiltInNewName;
 
-        var others = parts.Holdings(balance)
-            .Where(holding => holding.State != state && holding.Quantity != 0)
+        var others = holdings
             .Select(holding => (holding.State, Name: Name(holding.State), holding.Quantity))
             .OrderBy(holding => holding.State is not null)
             .ThenBy(holding => holding.Name, StringComparer.Ordinal)
@@ -155,7 +168,8 @@ internal sealed partial class StockPostingService
             available,
             requested,
             cancellationToken,
-            new StateShortage(state, Name(state), others));
+            new StateShortage(state, Name(state), others),
+            (characteristic, value));
     }
 
     private sealed record StateShortage(Guid? State, string Name, IReadOnlyList<(Guid? State, string Name, decimal Quantity)> Others);
@@ -172,42 +186,47 @@ internal sealed partial class StockPostingService
 
         public bool IsSplit(StockBalance balance) => rows.ContainsKey(Key(balance));
 
-        /// <summary>What a balance holds in <paramref name="state"/>, empty being New.</summary>
-        public decimal Available(StockBalance balance, Guid? state) =>
+        /// <summary>
+        /// What a balance holds of <paramref name="characteristic"/> in <paramref name="state"/>, empty being without one and New.
+        /// </summary>
+        public decimal Available(StockBalance balance, Guid? characteristic, Guid? state) =>
             rows.TryGetValue(Key(balance), out var parts)
-                ? Find(parts, state)?.Quantity ?? 0m
-                : state is null ? balance.Quantity : 0m;
+                ? Find(parts, characteristic, state)?.Quantity ?? 0m
+                : characteristic is null && state is null ? balance.Quantity : 0m;
 
-        public IEnumerable<(Guid? State, decimal Quantity)> Holdings(StockBalance balance) =>
+        /// <summary>What a balance holds of <paramref name="characteristic"/>, state by state.</summary>
+        public IEnumerable<(Guid? State, decimal Quantity)> Holdings(StockBalance balance, Guid? characteristic) =>
             rows.TryGetValue(Key(balance), out var parts)
-                ? parts.Select(part => (part.StateId == _new ? (Guid?) null : part.StateId.Value, part.Quantity))
-                : [(null, balance.Quantity)];
+                ? parts.Where(part => part.CharacteristicId == characteristic)
+                    .Select(part => (part.StateId == _new ? (Guid?) null : part.StateId.Value, part.Quantity))
+                : characteristic is null ? [(null, balance.Quantity)] : [];
 
         /// <summary>
-        /// Adds <paramref name="quantity"/>, negative for a take, to the part of <paramref name="state"/>. Called before the balance
-        /// itself changes: the first state other than New makes a New part with what the balance holds now. A balance without parts
-        /// that moves New gets none.
+        /// Adds <paramref name="quantity"/>, negative for a take, to the part of <paramref name="characteristic"/> and
+        /// <paramref name="state"/>. Called before the balance itself changes: the first characteristic, or state other than New,
+        /// makes a New part without a characteristic with what the balance holds now. A balance without parts that moves neither gets
+        /// none.
         /// </summary>
-        public void Move(StockBalance balance, Guid? state, decimal quantity)
+        public void Move(StockBalance balance, Guid? characteristic, Guid? state, decimal quantity)
         {
             if (!rows.TryGetValue(Key(balance), out var parts))
             {
-                if (state is null)
+                if (characteristic is null && state is null)
                 {
                     return;
                 }
 
                 parts = rows[Key(balance)] = [];
-                Add(parts, StockBalancePart.Create(balance, _new, balance.Quantity));
+                Add(parts, StockBalancePart.Create(balance, null, _new, balance.Quantity));
             }
 
-            if (Find(parts, state) is { } part)
+            if (Find(parts, characteristic, state) is { } part)
             {
                 part.Add(quantity);
             }
             else
             {
-                Add(parts, StockBalancePart.Create(balance, Id(state), quantity));
+                Add(parts, StockBalancePart.Create(balance, characteristic, Id(state), quantity));
             }
         }
 
@@ -219,7 +238,8 @@ internal sealed partial class StockPostingService
 
         private StockStateId Id(Guid? state) => state is { } added ? new StockStateId(added) : _new;
 
-        private StockBalancePart? Find(List<StockBalancePart> parts, Guid? state) => parts.Find(part => part.StateId == Id(state));
+        private StockBalancePart? Find(List<StockBalancePart> parts, Guid? characteristic, Guid? state) =>
+            parts.Find(part => part.CharacteristicId == characteristic && part.StateId == Id(state));
 
         private static (Guid Warehouse, Guid Product) Key(StockBalance balance) => (balance.WarehouseId.Value, balance.ProductId);
     }

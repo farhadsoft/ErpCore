@@ -68,6 +68,12 @@ internal sealed partial class LedgerPostingService(
     Task<Result> ILedgerPosting.PostAsync(RefundReversed message, CancellationToken cancellationToken) =>
         PostRefundReversalAsync(message, cancellationToken);
 
+    Task<Result> ILedgerPosting.PostAsync(ExpenseRecorded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.Expense, message.ExpenseId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(ExpenseReversed message, CancellationToken cancellationToken) =>
+        PostExpenseReversalAsync(message, cancellationToken);
+
     /// <summary>Money given back names its invoice as a payment does, and a retry posts the same way.</summary>
     public async Task<Result> PostRefundAsync(PaymentRefunded message, CancellationToken cancellationToken)
     {
@@ -99,6 +105,79 @@ internal sealed partial class LedgerPostingService(
             message.ReversalId,
             message.ReversalDate,
             cancellationToken);
+
+    public Task<Result> PostExpenseReversalAsync(ExpenseReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.Expense,
+            message.OriginalExpenseId,
+            PostingRules.ExpenseReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(AdvanceReceived message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.Advance, message.AdvanceId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(AdvanceRefunded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.AdvanceRefund, message.RefundId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(AdvanceReversed message, CancellationToken cancellationToken) =>
+        PostAdvanceReversalAsync(message, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(AdvanceApplied message, CancellationToken cancellationToken) =>
+        PostAdvanceApplicationAsync(message, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(AdvanceApplicationReversed message, CancellationToken cancellationToken) =>
+        PostAdvanceUnapplyAsync(message, cancellationToken);
+
+    /// <summary>An application names its invoice as a payment does, and a retry posts the same way.</summary>
+    public async Task<Result> PostAdvanceApplicationAsync(AdvanceApplied message, CancellationToken cancellationToken)
+    {
+        var invoice = await invoices.GetAsync(message.InvoiceId, cancellationToken);
+        return await PostAsync(
+            message,
+            PostingRules.AdvanceApplication,
+            message.ApplicationId,
+            (posted, chart, currency) => PostingRules.For(posted, chart, currency, invoice?.Number),
+            cancellationToken);
+    }
+
+    /// <summary>The undo of an advance or of one given back. A kind nobody publishes is a fault in the code, never guessed at.</summary>
+    public Task<Result> PostAdvanceReversalAsync(AdvanceReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            message.OriginalKind switch
+            {
+                AdvanceKinds.Received => PostingRules.Advance,
+                AdvanceKinds.Refund => PostingRules.AdvanceRefund,
+                _ => throw new InvalidOperationException($"An advance reversal names the unknown kind '{message.OriginalKind}'."),
+            },
+            message.OriginalAdvanceId,
+            PostingRules.AdvanceReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
+    /// <summary>Advance money taken back from an invoice: the application's own entry, mirrored.</summary>
+    public Task<Result> PostAdvanceUnapplyAsync(AdvanceApplicationReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.AdvanceApplication,
+            message.OriginalApplicationId,
+            PostingRules.AdvanceUnapply,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
+    /// <summary>The roles a chart imported before they existed is given, inside the transaction of the entry that needs them.</summary>
+    private static IReadOnlyList<string> RequiredRoles(object? message) => message switch
+    {
+        StockMoved moved when PostingRules.IsOpening(moved.Kind) => [ChartProvisioner.OpeningBalanceRole],
+        ExpenseRecorded expense => [PostingRules.ExpenseRole(expense.Category)],
+        AdvanceReceived or AdvanceRefunded or AdvanceApplied => [PostingRules.CustomerAdvances],
+        _ => [],
+    };
 
     public async Task<Result> PostAsync<TEvent>(
         TEvent message,
@@ -155,11 +234,7 @@ internal sealed partial class LedgerPostingService(
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            // A chart imported before opening stock existed gets its account here, inside the transaction of the entry that needs it.
-            IReadOnlyList<string> requiredRoles = message is StockMoved moved && PostingRules.IsOpening(moved.Kind)
-                ? [ChartProvisioner.OpeningBalanceRole]
-                : [];
-            var chart = await charts.LoadAsync(profile.CountryCode, requiredRoles, cancellationToken);
+            var chart = await charts.LoadAsync(profile.CountryCode, RequiredRoles(message), cancellationToken);
             if (chart.IsFailure)
             {
                 // The refusal is recorded in a transaction of its own, so this one has to be closed first.

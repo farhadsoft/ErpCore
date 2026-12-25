@@ -22,7 +22,9 @@ export function SalesDocuments({ kind, initialId, userId }: Props) {
   // Qaytarmalar's Yarat: the invoice the return is for is chosen first.
   const [picking, setPicking] = useState(false)
 
-  const mayCredit = can(useAuth().user, 'sales.credit')
+  const { user } = useAuth()
+  const mayCredit = can(user, 'sales.credit')
+  const mayWrite = can(user, 'sales.write')
 
   const list = () => setView({ mode: 'list' })
 
@@ -48,12 +50,14 @@ export function SalesDocuments({ kind, initialId, userId }: Props) {
         onOpen={(row) => setView({ mode: 'form', id: row.id, copyOf: null })}
         onCreate={
           kind === 'invoice'
-            ? () => setView({ mode: 'form', id: null, copyOf: null })
+            ? mayWrite
+              ? () => setView({ mode: 'form', id: null, copyOf: null })
+              : undefined
             : mayCredit
               ? () => setPicking(true)
               : undefined
         }
-        onCopy={kind === 'invoice' ? (row) => setView({ mode: 'form', id: null, copyOf: row.id }) : undefined}
+        onCopy={kind === 'invoice' && mayWrite ? (row) => setView({ mode: 'form', id: null, copyOf: row.id }) : undefined}
       />
       {picking && (
         <InvoicePicker

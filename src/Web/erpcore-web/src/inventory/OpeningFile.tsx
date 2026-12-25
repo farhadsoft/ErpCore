@@ -27,7 +27,7 @@ import {
   type OpeningPreview,
   type OpeningUpload,
 } from './openingFileApi'
-import { FileRows, LoadedDocuments, WarehouseTotals } from './OpeningFileTables'
+import { FileRows, LoadedDocuments, NotInFile, WarehouseTotals } from './OpeningFileTables'
 import { useOpeningFileText } from './openingFileText'
 import { withTrace } from './withTrace'
 
@@ -42,6 +42,13 @@ const TYPES: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
 
+/** The same day a month before; where that month is shorter, its last day. */
+function monthBefore(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  const last = new Date(Date.UTC(year, month - 1, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month - 2, Math.min(date, last))).toISOString().slice(0, 10)
+}
+
 /** `id` is new for every choice, so the same file chosen again is checked again and loaded under its own key. */
 type Chosen = OpeningUpload & { id: number; name: string }
 
@@ -51,29 +58,15 @@ type Chosen = OpeningUpload & { id: number; name: string }
  */
 export function OpeningFile({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
   const [round, setRound] = useState(0)
-  // Kept here, so the next file starts with the date chosen for the last one.
-  const [typedDate, setTypedDate] = useState<string | null>(null)
-  return (
-    <FileLoad
-      key={round}
-      typedDate={typedDate}
-      setTypedDate={setTypedDate}
-      onClose={onClose}
-      onOpen={onOpen}
-      onAnother={() => setRound((n) => n + 1)}
-    />
-  )
+  // A new round starts from nothing, the date too: the next file may be another shop's, with another first day.
+  return <FileLoad key={round} onClose={onClose} onOpen={onOpen} onAnother={() => setRound((n) => n + 1)} />
 }
 
 function FileLoad({
-  typedDate,
-  setTypedDate,
   onClose,
   onOpen,
   onAnother,
 }: {
-  typedDate: string | null
-  setTypedDate: (date: string) => void
   onClose: () => void
   onOpen: (id: string) => void
   onAnother: () => void
@@ -83,7 +76,8 @@ function FileLoad({
   const phone = usePhone()
   const { reason, headerProblem } = useOpeningFileText()
   const { today } = useCompanyDate()
-  const asOf = typedDate ?? (today ? `${today.slice(0, 8)}01` : '')
+  // Typed, never offered: the file means the start of this day, and a wrong one books goods twice.
+  const [asOf, setTypedDate] = useState('')
   const late = today !== '' && asOf > today
   const early = asOf !== '' && asOf < FIRST_AS_OF
   const dated = asOf !== '' && !late && !early
@@ -107,6 +101,8 @@ function FileLoad({
   const [result, setResult] = useState<OpeningLoad | null>(null)
   const [templateFailure, setTemplateFailure] = useState<Said | null>(null)
   const [leaving, setLeaving] = useState(false)
+  // The check the person ticked "I counted again" on: another file, date or check asks again.
+  const [countedOn, setCountedOn] = useState<string | null>(null)
   const form = useRef<HTMLElement>(null)
   const employee = useEmployeeChoice(result === null)
   useUnsavedChanges(busy || unknown)
@@ -130,6 +126,7 @@ function FileLoad({
   function changed() {
     setFailure(null)
     setUnknown(false)
+    setCountedOn(null)
   }
 
   async function choose(picked: File) {
@@ -186,15 +183,27 @@ function FileLoad({
     setBusy(false)
   }
 
-  const offReason = !file
-    ? text('openingFile.off.noFile')
-    : !preview
-      ? text('openingFile.off.unchecked')
-      : preview.counts.invalid > 0
-        ? text('openingFile.blocked')
-        : preview.counts.new === 0
-          ? text('openingFile.nothing')
-          : null
+  // Rows added to a product that has opening stock there already: the same paper with a later date would book sold goods again.
+  const reopened = preview ? preview.rows.filter((row) => row.priorOpening).length : 0
+  const countedAgain = key !== null && countedOn === key
+  // A first load of a product with movements on or after the date: they stay on top of what the file adds.
+  const movedRows = preview
+    ? preview.rows.filter((row) => row.outcome === 'new' && !row.priorOpening && /[1-9]/.test(row.movedSince ?? '')).length
+    : 0
+
+  const offReason = !asOf
+    ? text('openingFile.off.noDate')
+    : !file
+      ? text('openingFile.off.noFile')
+      : !preview
+        ? text('openingFile.off.unchecked')
+        : preview.counts.invalid > 0
+          ? text('openingFile.blocked')
+          : preview.counts.new === 0
+            ? text('openingFile.nothing')
+            : reopened > 0 && !countedAgain
+              ? text('openingFile.off.countAgain')
+              : null
 
   const leave = () => {
     if (busy) return
@@ -212,6 +221,9 @@ function FileLoad({
   const totalOf = (amounts: (string | undefined)[]) =>
     amounts.every((amount) => amount !== undefined) ? addDecimals(amounts as string[]) : null
   const total = preview ? totalOf(preview.warehouses.map((warehouse) => warehouse.totalCost)) : null
+
+  // The server takes any day from FIRST_AS_OF, so a year typed wrong passes: the question says the date is old.
+  const oldDate = today !== '' && asOf < monthBefore(today)
 
   const title = text('openingFile.title')
   const loaded = !!result && result.documents.length > 0
@@ -272,7 +284,13 @@ function FileLoad({
             [text('openingFile.confirm.rows'), count(preview.counts.new)],
             [text('journal.column.totalCost'), total === null ? null : formatMoney(total, preview.currency, format)],
           ]}
-          message={text('openingFile.confirm.message')}
+          message={[
+            oldDate && text('openingFile.confirm.oldDate'),
+            movedRows > 0 && text('openingFile.confirm.movedSince', { count: count(movedRows) }),
+            text('openingFile.confirm.message'),
+          ]
+            .filter(Boolean)
+            .join(' ')}
           confirmLabel={text('openingFile.load')}
           cancelLabel={text('form.close')}
           onConfirm={() => void load()}
@@ -288,11 +306,16 @@ function FileLoad({
       {result ? (
         <>
           <p role="status">{text(loaded ? 'openingFile.done' : 'openingFile.doneNone')}</p>
-          {(result.counts.existing > 0 || result.counts.empty > 0) && (
+          {(result.counts.existing > 0 || result.counts.empty > 0 || result.counts.notBooked > 0) && (
             <p className="muted">
-              {text('openingFile.skipped', { existing: count(result.counts.existing), empty: count(result.counts.empty) })}
+              {text('openingFile.skipped', {
+                existing: count(result.counts.existing),
+                empty: count(result.counts.empty),
+                notBooked: count(result.counts.notBooked),
+              })}
             </p>
           )}
+          {(result.counts.notBooked > 0 || (preview?.notInFileCount ?? 0) > 0) && <p>{text('openingFile.stillToCount')}</p>}
           {loaded && (
             <>
               <Banner>{text('openingFile.checkTotals')}</Banner>
@@ -337,7 +360,7 @@ function FileLoad({
                     setTypedDate(event.target.value)
                   }}
                 />
-                {late && <small className="field-note">{text('openingStock.note.dateLate', { today: formatDate(today, format) })}</small>}
+                {late && <small className="field-note">{text('refusal.inventory.opening_date_future')}</small>}
                 {early && <small className="field-note">{text('openingStock.fault.dateEarly')}</small>}
               </label>
               {!phone && <EmployeeSelect choice={employee} />}
@@ -366,6 +389,11 @@ function FileLoad({
           {fileFault && (
             <p role="alert" className="error">
               {text(fileFault)}
+            </p>
+          )}
+          {file && !asOf && (
+            <p role="status" className="muted">
+              {text('openingFile.off.noDate')}
             </p>
           )}
           {key && !current && (
@@ -398,6 +426,7 @@ function FileLoad({
                   new: count(preview.counts.new),
                   existing: count(preview.counts.existing),
                   empty: count(preview.counts.empty),
+                  notBooked: count(preview.counts.notBooked),
                   invalid: count(preview.counts.invalid),
                 })}
               </p>
@@ -406,7 +435,22 @@ function FileLoad({
                 <Banner role="alert">{text(preview.counts.invalid > 0 ? 'openingFile.blocked' : 'openingFile.nothing')}</Banner>
               )}
               {preview.warehouses.length > 0 && <WarehouseTotals warehouses={preview.warehouses} currency={preview.currency} />}
+              {reopened > 0 && preview.counts.invalid === 0 && (
+                <>
+                  <Banner>{text('openingFile.countAgain.note', { count: count(reopened) })}</Banner>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={countedAgain}
+                      disabled={busy}
+                      onChange={(event) => setCountedOn(event.target.checked ? key : null)}
+                    />
+                    {text('openingFile.countAgain.tick')}
+                  </label>
+                </>
+              )}
               <FileRows key={current.key} rows={preview.rows} currency={preview.currency} />
+              {preview.notInFileCount > 0 && <NotInFile products={preview.notInFile} count={preview.notInFileCount} />}
             </>
           )}
         </>

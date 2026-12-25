@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.Identity;
 
 namespace ErpCore.Modules.Payments.Domain;
 
@@ -50,6 +51,13 @@ internal sealed class Payment : ITenantOwned
     [Sensitive]
     public string? Reason { get; private set; }
 
+    /// <summary>The employee the payment is stamped with; an undo keeps the original's. Null on a row recorded before employees existed.</summary>
+    public Guid? EmployeeId { get; private set; }
+
+    /// <summary>The employee's name as it was then: a rename later never changes it.</summary>
+    [PersonalData]
+    public string? EmployeeName { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public Guid? CreatedBy { get; private set; }
@@ -62,6 +70,8 @@ internal sealed class Payment : ITenantOwned
         decimal amount,
         Currency currency,
         Guid? warehouseId,
+        Guid employeeId,
+        string employeeName,
         DateTimeOffset now,
         Guid? createdBy) => new()
     {
@@ -73,6 +83,8 @@ internal sealed class Payment : ITenantOwned
         Amount = amount,
         Currency = currency.Code,
         WarehouseId = warehouseId,
+        EmployeeId = employeeId,
+        EmployeeName = employeeName,
         CreatedAt = now,
         CreatedBy = createdBy,
     };
@@ -88,6 +100,8 @@ internal sealed class Payment : ITenantOwned
         Amount = -Amount,
         Currency = Currency,
         WarehouseId = WarehouseId,
+        EmployeeId = EmployeeId,
+        EmployeeName = EmployeeName,
         ReversesPaymentId = Id,
         Reason = reason,
         CreatedAt = now,

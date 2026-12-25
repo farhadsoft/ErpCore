@@ -172,8 +172,11 @@ const quantity = (line: number) => `${az['posting.quantity']} (sətir ${line})`
 const unitCost = (line: number) => `${az['posting.unitCost']} (sətir ${line})`
 const dateBox = () => screen.getByLabelText(az['journal.column.date']) as HTMLInputElement
 
-async function fill(rows: [id: string, quantity: string, unitCost: string][]) {
-  await waitFor(() => expect(dateBox().value).not.toBe(''))
+/** Fills the form; the date is the shop's first day as typed, and `null` leaves it as it starts. */
+async function fill(rows: [id: string, quantity: string, unitCost: string][], date: string | null = '2025-03-01') {
+  // The company's today has arrived once the box has its bound.
+  await waitFor(() => expect(dateBox().max).toBe(TODAY))
+  if (date) fireEvent.change(dateBox(), { target: { value: date } })
   type(az['form.field.warehouse'], 'w-1')
   rows.forEach(([id, amount, cost], index) => {
     if (index > 0) press(new RegExp(`^${az['form.line.add']}`))
@@ -187,10 +190,16 @@ const post = () => press(az['journal.action.post'])
 const yes = () => press(az['journal.confirm.yes'])
 
 describe('opening stock form', () => {
-  it('offers the first day of the company’s month and sends the date to the opening route', async () => {
+  it('starts with no date and posts nothing until one is typed, then sends it to the opening route', async () => {
     show(<StockPostingForm kind="opening" onClose={() => {}} />)
-    await fill([['p-detail', '100', '2']])
-    expect(dateBox().value).toBe('2025-03-01')
+    await fill([['p-detail', '100', '2']], null)
+    expect(dateBox().value).toBe('')
+    post()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(plain(screen.getByRole('alert'))).toContain(az['journal.column.date'])
+    expect(sent).toHaveLength(0)
+
+    type(az['journal.column.date'], '2025-03-01')
     post()
     yes()
 
@@ -268,6 +277,30 @@ describe('opening stock form', () => {
     expect(said).toContain('Sətir 1: «Detal», «Əsas anbar»')
     expect(said).toContain('Sətir 2: «Yağ filtri», «Əsas anbar»')
     expect(screen.getAllByText(az['openingStock.note.moved'])).toHaveLength(2)
+  })
+
+  it('names the line whose product has goods on the way, in its own words', async () => {
+    answer = () =>
+      json(409, {
+        title: 'Goods on the way',
+        code: 'inventory.opening_stock_not_received',
+        errors: { '/lines/1/productId': ['not received'] },
+      })
+    show(<StockPostingForm kind="opening" onClose={() => {}} />)
+    await fill([
+      ['p-detail', '100', '2'],
+      ['p-oil', '24', '6.5'],
+    ])
+    post()
+    yes()
+
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    const said = plain(screen.getByRole('alert'))
+    expect(said).toContain(az['openingStock.notReceived.intro'])
+    expect(said).toContain('Sətir 2: «Yağ filtri», «Əsas anbar»')
+    expect(said).not.toContain('Sətir 1:')
+    expect(said).toContain(az['openingStock.notReceived.next'])
+    expect(screen.getAllByText(az['openingStock.note.notReceived'])).toHaveLength(1)
   })
 })
 

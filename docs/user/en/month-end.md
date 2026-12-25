@@ -18,7 +18,7 @@ The **Accountant** role cannot post stock documents or counts. Ask a person who 
 2. Post every goods receipt, goods issue and transfer of the month. A goods issue and a transfer take the date of the day you post them. For a goods receipt you can choose an earlier day, so that a late entry still falls in the month ([limits](stock-documents.md#date-of-a-goods-receipt)).
 3. Open **Sales > Sales documents** and filter by status **Draft**. Post the invoices and credit notes that belong to the month. **Post each one on the day it is dated, if you can** ([why](#where-a-difference-comes-from)).
 4. Record the payments that came in. Give each its real payment date.
-5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. The screen has no retry button: ask your administrator. An empty list does not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
+5. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. Fix the cause and choose **Retry all**; if you do not see the button, ask your administrator. An empty list does not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
 
 ## 2. Is the journal balanced?
 

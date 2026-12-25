@@ -153,7 +153,7 @@ describe('the money-back window', () => {
     expect(dialog.querySelector('.field-refusal')?.textContent).toMatch(/Ən çoxu: 20,00/)
     expect(amount(dialog).getAttribute('aria-invalid')).toBe('true')
     expect(amount(dialog).getAttribute('aria-describedby')).toBe(text.closest('.field-refusal')!.id)
-    expect(document.activeElement).toBe(amount(dialog))
+    await waitFor(() => expect(document.activeElement).toBe(amount(dialog)))
     expect(dialog.querySelector('.dialog-summary-total')?.textContent).toMatch(/20,00/)
   })
 

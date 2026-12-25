@@ -1,4 +1,5 @@
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 
 namespace ErpCore.Modules.Ledger.Application;
 
@@ -27,12 +28,28 @@ internal static class PostingTexts
     public static string Refund(string language, string method, string? invoiceNumber) =>
         Settlement(language, Az(language) ? "Pul qaytarılması" : "Money returned", method, invoiceNumber);
 
+    /// <summary>Money received on an order before its invoice. The order's number is the sales module's and is not read here.</summary>
+    public static string Advance(string language, string method) =>
+        Settlement(language, Az(language) ? "Alınmış avans" : "Advance received", method, invoiceNumber: null);
+
+    public static string AdvanceRefund(string language, string method) =>
+        Settlement(language, Az(language) ? "Avansın qaytarılması" : "Advance given back", method, invoiceNumber: null);
+
+    /// <summary>An invoice paid from an advance; it names its invoice the way a payment does, and no method, because no money moves.</summary>
+    public static string AdvanceApplied(string language, string? invoiceNumber)
+    {
+        var word = Az(language) ? "Avansdan ödəniş" : "Paid from advance";
+        return string.IsNullOrWhiteSpace(invoiceNumber)
+            ? word
+            : Cut(Az(language) ? $"{word}, qaimə {invoiceNumber}" : $"{word}, invoice {invoiceNumber}");
+    }
+
     private static string Settlement(string language, string word, string method, string? invoiceNumber)
     {
         var how = method switch
         {
-            "cash" => Az(language) ? "nağd" : "cash",
-            "card" => Az(language) ? "kart" : "card",
+            PaymentMethods.Cash => Az(language) ? "nağd" : "cash",
+            PaymentMethods.Card => Az(language) ? "kart" : "card",
             _ => "bank",
         };
         if (string.IsNullOrWhiteSpace(invoiceNumber))
@@ -41,6 +58,20 @@ internal static class PostingTexts
         }
 
         return Cut(Az(language) ? $"{word}, qaimə {invoiceNumber} ({how})" : $"{word}, invoice {invoiceNumber} ({how})");
+    }
+
+    /// <summary>An expense names its document and what it was for, never the comment: that may name a person.</summary>
+    public static string Expense(string language, string number, string category)
+    {
+        var what = category switch
+        {
+            ExpenseCategories.Rent => Az(language) ? "icarə" : "rent",
+            ExpenseCategories.Salary => Az(language) ? "əməkhaqqı" : "salary",
+            ExpenseCategories.Transport => Az(language) ? "nəqliyyat" : "transport",
+            ExpenseCategories.Utilities => Az(language) ? "kommunal" : "utilities",
+            _ => Az(language) ? "digər" : "other",
+        };
+        return Cut(Az(language) ? $"Xərc {number} ({what})" : $"Expense {number} ({what})");
     }
 
     public static string Stock(string language, string kind) => Cut(kind switch

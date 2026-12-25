@@ -22,19 +22,21 @@ const oneLine = (address: Address) =>
  * The missing role, the address book and the contact persons of a customer or a supplier. They are saved one by one, apart from the
  * record form above. A role counts a new version of the party, so `onRoleAdded` reads the record again. Each table's buttons act
  * on its chosen row. A card that has a toolbar passes `roleSlot`, and the role button goes there.
- * Everyone who reads the partner sees the buttons, as with the form itself; a write without the permission is refused.
+ * With `readOnly` (a member without the write right) no button or key changes anything.
  */
 export function PartyDetails({
   partyId,
   country,
   onRoleAdded,
   roleSlot,
+  readOnly = false,
 }: {
   partyId: string
   country: string
   onRoleAdded?: () => void
   /** Where the role button goes; null while the card's toolbar is not on the page yet. */
   roleSlot?: HTMLElement | null
+  readOnly?: boolean
 }) {
   const intl = useIntl()
   const unsavedHere = useWindowUnsaved()
@@ -158,6 +160,7 @@ export function PartyDetails({
 
     return {
       onKeyDown: (event: KeyboardEvent) => {
+        if (readOnly) return
         if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
         const action = run[event.key]
         if (action) {
@@ -226,8 +229,8 @@ export function PartyDetails({
     'aria-current': selected ? ('true' as const) : undefined,
     onClick: choose,
     onFocus: choose,
-    onDoubleClick: () => !busy && edit(),
-    onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => onRowKey(event, () => !busy && edit(), choose),
+    onDoubleClick: () => !busy && !readOnly && edit(),
+    onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => onRowKey(event, () => !busy && !readOnly && edit(), choose),
   })
 
   const addresses = panel(
@@ -255,7 +258,7 @@ export function PartyDetails({
       : null,
   )
 
-  const roleButton = missing && (
+  const roleButton = missing && !readOnly && (
     <button type="button" className="journal-button" disabled={busy} onClick={() => setGranting({ role: missing, unsaved: unsavedHere() })}>
       {t(`parties.role.add.${missing}`)}
     </button>
@@ -277,7 +280,7 @@ export function PartyDetails({
           <div className="party-panel-bar" ref={watchAddressBar}>
             <h3 id={addressTitle}>{t('parties.addresses')}</h3>
             <span className="muted">({party.addresses.length})</span>
-            {addresses.buttons}
+            {!readOnly && addresses.buttons}
           </div>
           {party.addresses.length === 0 ? (
             <p className="muted">{t('parties.addresses.empty')}</p>
@@ -324,7 +327,7 @@ export function PartyDetails({
           <div className="party-panel-bar" ref={watchContactBar}>
             <h3 id={contactTitle}>{t('parties.contacts')}</h3>
             <span className="muted">({party.contacts.length})</span>
-            {contacts.buttons}
+            {!readOnly && contacts.buttons}
           </div>
           {party.contacts.length === 0 ? (
             <p className="muted">{t('parties.contacts.empty')}</p>

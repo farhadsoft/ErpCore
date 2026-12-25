@@ -132,6 +132,7 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
             new StockPosting(StockMovementKinds.Opening, warehouse, null, [new StockPostingLine(product, 1m, 10m)], null),
             new DateOnly(2026, 12, 15),
             employee,
+            null,
             Ct);
 
         Assert.True(posted.IsSuccess, posted.Error?.Message);
@@ -151,7 +152,8 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
 
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
             var body = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
-            Assert.Equal("inventory.request_invalid", body.GetProperty("code").GetString());
+            var code = asOf > _today ? "inventory.opening_date_future" : "inventory.request_invalid";
+            Assert.Equal(code, body.GetProperty("code").GetString());
             Assert.True(body.GetProperty("errors").TryGetProperty("/asOf", out _), body.GetRawText());
         }
 

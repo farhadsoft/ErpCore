@@ -174,6 +174,22 @@
       },
       "type": "expense",
       "parent": "94"
+    },
+    {
+      "code": "92",
+      "name": {
+        "en": "Administrative expenses",
+        "uk": "Адміністративні витрати"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "93",
+      "name": {
+        "en": "Selling expenses",
+        "uk": "Витрати на збут"
+      },
+      "type": "expense"
     }
   ],
   "status": "draft – needs accountant review",
@@ -189,6 +205,8 @@
     "bank": "311",
     "opening_balance": "000",
     "stock_count_gain": "719",
-    "stock_count_loss": "947"
+    "stock_count_loss": "947",
+    "expense_transport": "93",
+    "expense_other": "92"
   }
 }

@@ -1,3 +1,5 @@
+using ErpCore.Modules.Payments.Contracts;
+
 namespace ErpCore.Modules.Payments.Application;
 
 /// <summary>How many payments or refunds were undone, and what that adds to the money: an undone payment lowers it, an undone refund raises it.</summary>
@@ -28,7 +30,7 @@ internal sealed record MethodFigures(decimal In, decimal Back, UndoneFigure Undo
 internal sealed record MoneyFigures(MethodFigures Cash, MethodFigures Card, MethodFigures Bank)
 {
     public static MoneyFigures Of(IReadOnlyCollection<PaymentView> rows) =>
-        new(MethodFigures.Of(rows, "cash"), MethodFigures.Of(rows, "card"), MethodFigures.Of(rows, "bank"));
+        new(MethodFigures.Of(rows, PaymentMethods.Cash), MethodFigures.Of(rows, PaymentMethods.Card), MethodFigures.Of(rows, PaymentMethods.Bank));
 }
 
 /// <summary>What one person recorded at one till; an undo counts for who undid, not for who made the row it takes back.</summary>

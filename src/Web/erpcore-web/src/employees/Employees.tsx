@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, isLimited } from '../auth/session'
 import { useShellKey } from '../components/shellKeys'
 import { EmptyState } from '../components/states'
 import { useWindowState } from '../components/windowContext'
@@ -17,7 +17,9 @@ export function Employees() {
   const intl = useIntl()
   const { visit } = useWindowState()
   // Hides the controls; the host checks every call.
-  const manage = can(useAuth().user, 'identity.employees.manage')
+  const { user } = useAuth()
+  // A member limited to some shops reads the list but changes no record (GH #620).
+  const manage = can(user, 'identity.employees.manage') && !isLimited(user)
   const warehouses = useWarehouses()
   const [employees, setEmployees] = useState<Employee[] | null>(null)
   // Empty for someone who may not read the users: the logins are then not shown, and cannot be changed by mistake.

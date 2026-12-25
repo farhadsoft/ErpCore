@@ -6,13 +6,14 @@ Where a product's price is entered, and which price a sale takes.
 
 ## The short answer
 
-- Prices are entered on the **product card**, in the **Prices** block, once for each price list.
+- One price for one product: enter it on the **product card**, in the **Prices** block.
+- Many products or price lists at once: use a [Price setting](#price-setting) document.
 - A sales order or invoice takes the price from the chosen price list when you choose a product ([price list on an order or invoice](sales-documents.md#price-list-on-an-order-or-invoice)). You can type over it.
 
 ## Prerequisites
 
 - A saved product ([products](products.md)).
-- To save a price you need `catalog.prices.post` (starter role Admin only). The Accountant, Warehouse and Sales roles can read prices but the server refuses their changes. A price cannot start before today (UTC) unless the company allows past dates.
+- To save a price on the card, or to post a price document, you need `catalog.prices.post` (starter role Admin only). The Accountant, Warehouse and Sales roles can read prices but the server refuses their changes. A price cannot start before today (UTC) unless the company allows past dates.
 
 ## Price lists
 
@@ -63,7 +64,74 @@ A list cannot be renamed or deleted.
 - A price with a later start date is saved, but the card shows it only from that date.
 - To change a price, add a new one with a new date. The price with the latest start date that is not after today counts.
 - Saving again for the same list and the same date replaces that price.
-- There is no button to delete a price.
+- There is no button to delete a price. Unposting a [Price setting](#price-setting) document removes the prices it wrote.
+
+## Price setting
+
+A Price setting document sets new prices for many products and price lists in one go. Nothing changes until you post it. The menu item needs `catalog.write` (starter roles Admin, Accountant, Warehouse). Posting and unposting need `catalog.prices.post` (starter role Admin).
+
+### The list of documents
+
+Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lists** (how many), **Products** (how many), **Entered by** and **Comment**. It opens on **This quarter**; change the period or the **Status** to see other documents. A draft has no number yet.
+
+### Make a document
+
+1. Press **Create**. The date is today. Your price lists are already there as columns (at most 20). There is one empty line.
+2. Set the **Date**. The new prices count from this day.
+3. Choose the columns. The **×** button on a price list removes its column and the prices typed in it. **Add price list** puts one back, and with `catalog.prices.post` you can also make a **New price list…**.
+4. Choose a product on each line. For each price list you see **Current** (the price in force on the document date) and **New**.
+5. Type the new prices, without VAT, up to 4 decimals. An empty cell changes nothing. A product can be on one line only.
+6. **Do not write zero prices** is ticked at first: a typed 0 is then not written. Untick it to set a price of 0.
+7. Press **Save** to keep a draft, or **Post** / **Post and close**. Posting asks you to confirm. It saves what you typed first, then writes the prices and gives the document its number.
+
+### Fill the lines
+
+**Fill** adds products for you. It never adds a product that is already on a line.
+
+| Choice | What it does |
+|---|---|
+| **By product group** | Adds the products of the group and its subgroups |
+| **All products** | Adds every product |
+| **Products without a price** | Adds products with no price in the price list you choose, on the document date |
+| **Copy from another price list** | Writes another list's prices, as of the date you choose, into one column. **Keep the prices already typed** is ticked at first |
+
+Products marked for deletion are left out.
+
+### Change prices by %
+
+1. Press **Change by %…**.
+2. Tick the price lists.
+3. Type **Change, %** (a minus sign lowers the price).
+4. Choose the **Rounding step** (0.01, 0.05, 0.10 or 1) and the **Rounding** (**Arithmetic**, **Up** or **Down**).
+5. Check the example, then press **Apply**.
+
+It works on the typed price, or on the current price where the cell is empty. If any result would be below zero or too large, nothing is changed.
+
+### Change, delete or copy a document
+
+- A draft can be changed and saved again, or removed with **Delete draft**. This cannot be undone.
+- A posted or unposted document cannot be edited. **Copy into a new draft** makes a new draft with the same lines and today's date.
+
+### Unpost
+
+1. Open the posted document.
+2. Press **Unpost** and confirm.
+
+The prices it wrote are removed and the earlier prices return. Prices on posted sales documents do not change. The document cannot be posted again. The list shows it as **Cancelled**.
+
+Unposting is refused, and nothing changes, when:
+
+- one of its prices was written over later for the same product, list and date, by another document or on the product card. The screen names the prices;
+- a posted sales invoice took a price from this document. The screen names up to ten of the invoices that you are allowed to see.
+
+### Past dates
+
+By default a price cannot start before today (the day is counted in UTC). You can save a draft with a past date, but you cannot post it. **Change to today** sets today's date. An Admin can switch on **Allow prices with a past date** under **Settings > Company**, tab **Prices**.
+
+### Good to know
+
+- A member who may not read costs does not see the **Maya** column. Saving keeps what is in it. Such a member cannot post or unpost a document that holds it. A copy that such a member makes has no **Maya** column.
+- If someone else changed the draft while you had it open, it is not posted. Check the latest state and post again.
 
 ## Which price a sale takes
 

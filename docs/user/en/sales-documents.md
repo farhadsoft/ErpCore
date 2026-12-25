@@ -69,21 +69,28 @@ Where the company has at least one [price list](set-prices.md#price-lists), a ne
 
 An order or an invoice can carry a comment of up to 1000 characters. Type it in **Comment**, below the lines on the order or invoice form. Credit notes have none. The journals show it in the **Comment** column.
 
-**Do not enter personal data in a comment.** Once the invoice is posted, its comment cannot be changed or erased: the duty to keep the document overrides a request to erase. An order's comment is locked as soon as its invoice is created, even while the invoice is still a draft.
+**Do not enter personal data in a comment.** Once the invoice is posted, its comment cannot be changed or erased: the duty to keep the document overrides a request to erase. An order's comment cannot be changed while the order has an invoice that is not marked for deletion, even while that invoice is still a draft.
 
 ## Customer orders
 
 Open **Sales > Customer orders**.
 
 1. Press **Create**. Choose the customer and the date, add the lines, and press **Save**. **Warehouse** is optional: it is where the goods are reserved (below). **Comment** is optional too; the invoice made from the order gets it.
-2. Press **Create based on** and choose **Sales invoice**. The order's warehouse is already chosen; pick one if the order names none. Choose the date, then press **Create**.
-3. A draft invoice opens. The order shows **Invoiced** and can no longer be changed.
+2. Press **Create based on** and choose **Sales invoice**. A window lists the lines with their **Price**, **Ordered**, **Already sold**, **Still open** and **Sell now**. Every line with something open is ticked and its whole open quantity is filled in; a fully sold line is shown greyed out. The order's warehouse is already chosen; pick one if the order names none. Choose the date.
+3. To sell everything open, press **Create**. To sell part of it, type smaller quantities, or clear a line's tick to leave it out (**All lines** ticks or clears them all). A ticked line needs a quantity above 0 and not above what is open. A draft invoice opens with the chosen lines, at the order's prices and discounts. The order can no longer be changed and shows **Partly sold**. Once its invoices cover everything on it, it shows **Invoiced**; until then **Create based on** makes the next invoice.
 
 **Line limits.** Each line needs a quantity above 0, a price of 0 or more and a discount from 0 to 100. Otherwise the order is not saved, whether it is new or a change to a saved one, and what you typed stays on screen.
 
 No invoice is made from an order that is not saved or is marked for deletion.
 
-**Reserved goods.** An open order reserves its goods, and so does the draft invoice made from it, until the invoice is posted or the document is marked for deletion. Services are not reserved. The [stock report](reports.md) shows what is reserved and what is free. An order without a warehouse is counted on the report's **No warehouse** line. A reservation does not stop another document from being posted: posting checks only the stock that is there.
+**Selling an order in parts.** The lines of a partly sold order show **Sold** and **Open**; quantities on draft invoices count as sold. Under the lines, **Invoices of this order** lists each invoice with its date, warehouse and state; press one to open it. You see the invoices of your own shops only. Lower a quantity on a draft invoice and save it, or mark that invoice for deletion, and what you took off can be sold again with **Create based on**. If the order changed while the window was open, nothing is created: the window shows the quantities as they are now, cuts a quantity that is above what is open, says what you had entered, and waits for you to press **Create** again. A line that was added, or whose product, price or discount changed, is ticked with all that is open, and the window says the lines changed. A price below your lowest price is refused, and the line names the lowest price.
+
+- While an order has an invoice that is not marked for deletion, the order cannot be changed: saving it is refused. Such an invoice keeps the order's customer.
+- An order with an invoice, marked or not, cannot be deleted.
+- An order with a draft invoice cannot be marked for deletion. Once its invoices are posted, marking it closes the part not sold; the question says so before you confirm. Remove the mark to sell the rest again.
+- A marked invoice cannot be unmarked while its order is marked, after the order's customer was changed, or when the goods have since been invoiced again. If you have a [selling limit](api-appendix.md#a-members-lowest-selling-price), it is also refused when a price on the invoice is below your lowest price today and the order no longer has that quantity left at the same price and discount.
+
+**Reserved goods.** An open order reserves, in its warehouse, what is not yet on an invoice made from it. A draft invoice made from an order reserves its own goods in its own warehouse. A reservation ends when the invoice is posted or the document is marked for deletion; marking only the invoice gives the goods back to the order. Services are not reserved. The [stock report](reports.md) shows what is reserved and what is free. An order without a warehouse is counted on the report's **No warehouse** line. A reservation does not stop another document from being posted: posting checks only the stock that is there.
 
 **Low stock warning.** A saved draft invoice that asks for more goods than are free in its warehouse (stock minus what other documents reserve) lists them above the header. It is only a warning and you can still save. Posting is refused if the stock on hand is not enough and the company does not allow negative stock. The warning is hidden while you have unsaved changes, and needs the permission to read stock.
 
@@ -150,7 +157,7 @@ A credit note draft cannot be changed; create a new one if needed. A price rise 
 
 ## Document structure
 
-Press **Document structure** on a saved order, invoice or credit note. A window shows the chain: the order, the invoice made from it, its credit notes and its payments, with their amounts. The document you came from is marked "(this document)". For a posted invoice it also shows **Invoice total**, **Credit notes**, **Paid** and **Still to be paid**. A draft credit note is marked "not counted". Without access to payments, the documents still show, but the payments and the four totals are hidden and a note says why. An invoice made from an order before this feature does not store the order: the window opened from that invoice or its credit note does not show the order. Opened from the order, it still shows the invoice.
+Press **Document structure** on a saved order, invoice or credit note. A window shows the chain: the order, the invoices made from it, their credit notes and payments, with their amounts. When more than one of the order's invoices is posted and you open the window from the order, the totals are shown for each invoice separately, and the payments, oldest first, name their invoice. The document you came from is marked "(this document)". For a posted invoice it also shows **Invoice total**, **Credit notes**, **Paid** and **Still to be paid**. A draft credit note is marked "not counted". Without access to payments, the documents still show, but the payments and the four totals are hidden and a note says why. An invoice made from an order before this feature does not store the order: the window opened from that invoice or its credit note does not show the order. Opened from the order, it still shows that invoice.
 
 ## Preview a draft as PDF
 
@@ -167,6 +174,7 @@ On a phone, **Print** does not download the file at once: the PDF opens on a scr
 | "Fill in: …" | A required value is missing; the message names it (with the line number) | Fill it in |
 | "The document was not saved: …" | The server refused the save, for example because someone else changed the draft (`sales.stale_version`) | Read the reason; reopen the draft if it changed |
 | "The document was not posted: …" | For example not enough stock, or a missing VAT exemption basis | Correct the value the reason names |
+| "The document was not posted: The document changed after you opened it; reload it and try again." (`sales.stale_version`). From an order: "The invoice was not created: …" | The document was changed in another window or by another person, so nothing was posted or created | Reload, check the document, then try again |
 | "The document was not posted: The issue date is after today." | The date is after today in the company's time zone | Use today or an earlier date |
 | "The document was not posted: The issue date is earlier than the latest posted invoice (date)…" (`sales.issue_date_before_last`) | An invoice with a later date is already posted this year, in any warehouse | Use that date or a later one. If that day has not come yet (possible after an upgrade or a change of time zone), post on that day |
 | "The document was not posted: This credit note is dated earlier than the latest posted credit note (date)…" (`sales.credit_note_date_before_last`) | A credit note with a later date is already posted, and a saved credit note cannot be changed | Create a new credit note dated that day or later and mark this one for deletion |

@@ -20,4 +20,22 @@ internal static class VatStatusHistory
 
         return inForce?.IsVatPayer ?? true;
     }
+
+    /// <summary>
+    /// The latest day up to <paramref name="date"/> on which the company was not a VAT payer, or null when there is none. The status
+    /// only changes on a row's first day, so the days to look at are <paramref name="date"/> and the day before each row.
+    /// </summary>
+    public static DateOnly? LastNonPayerDay(IReadOnlyCollection<VatStatus> rows, DateOnly date)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        return rows
+            .Where(row => row.EffectiveFrom <= date && row.EffectiveFrom > DateOnly.MinValue)
+            .Select(row => row.EffectiveFrom.AddDays(-1))
+            .Append(date)
+            .OrderDescending()
+            .Where(day => !IsPayerOn(rows, day))
+            .Select(day => (DateOnly?)day)
+            .FirstOrDefault();
+    }
 }

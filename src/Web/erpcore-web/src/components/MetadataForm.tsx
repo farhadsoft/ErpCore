@@ -54,7 +54,7 @@ export function MetadataForm({
   className?: string
   /** Told of everything typed, chosen or toggled. */
   onChanged?: () => void
-  /** Every field is shown but none can be changed. */
+  /** Every field is shown but none can be changed, and there is no Save button. */
   readOnly?: boolean
 }) {
   const intl = useIntl()
@@ -353,7 +353,7 @@ export function MetadataForm({
           {section.fields.map(renderField)}
         </fieldset>
       ))}
-      {!actions && (
+      {!actions && !readOnly && (
         <button type="submit" disabled={busy}>
           {t('record.save')}
         </button>

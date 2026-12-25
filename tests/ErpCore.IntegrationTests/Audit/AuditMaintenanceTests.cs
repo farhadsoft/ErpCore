@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.SharedKernel;
 using Npgsql;
@@ -401,6 +402,7 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
             new { invoiceId = invoice, amount = "10.00", method = "bank", refundDate = "2026-11-28" },
             new Dictionary<string, string> { ["Idempotency-Key"] = "erasure-refund" }));
         Assert.Equal(HttpStatusCode.Created, refund!.StatusCode);
+        await sales.TrackedAsync(async () => await sales.CreatedExpenseAsync("2026-11-28", comment: "Printer paper"));
 
         await using var owner = await OwnerAsync();
         var before = await AccountingAsync(owner, tenant);
@@ -535,13 +537,14 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
         return counts;
     }
 
-    /// <summary>Every accounting table of a company: posted documents, payments, refunds, the journal and the series that numbered them.</summary>
+    /// <summary>Every accounting table of a company: posted documents, payments, refunds, expenses, the journal and the series that numbered them.</summary>
     private static readonly string[] AccountingTables =
     [
         "sales.invoices",
         "sales.invoice_lines",
         "payments.payments",
         "payments.refunds",
+        "payments.money_out",
         "ledger.journal_entries",
         "ledger.journal_lines",
         "numbering.number_series",

@@ -1927,6 +1927,34 @@ fieldset.form-body {
   text-align: end;
 }
 
+/* A record's name that opens it, inside a table or a sentence. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 400;
+  text-align: start;
+  text-decoration: underline;
+}
+
+/* The invoices of an order: a short list, a marked one quieter. */
+.records table.order-invoices {
+  width: min(44rem, 100%);
+}
+
+.order-invoices tr.muted :is(td, .link-button) {
+  color: var(--ink-3);
+}
+
+.structure-balances {
+  margin-block-start: var(--space-4);
+}
+
+.structure-balances tbody th {
+  font-weight: 400;
+}
+
 /* A product's code, quieter than its name (GH #967). A long code wraps rather than widening the list. */
 .product-code {
   margin-inline-start: var(--space-1);

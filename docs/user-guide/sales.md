@@ -9,6 +9,7 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 | Feature | Status | Evidence |
 |---|---|---|
 | Transactional `Idempotency-Key` on `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, and `POST /api/sales/invoices/{id}/post` | DONE | `src/Kernel/ErpCore.Infrastructure/Idempotency/IdempotencyFilter.cs`, `IdempotencyStore.cs`, `IdempotencyRecorder.cs`, `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `Infrastructure/SalesService.cs`; `IdempotencyRouteTests.cs`, `IdempotencyConstraintTests.cs`, `IdempotencyLockReleaseTests.cs` (PR #151, GH #128) |
+| A member's lowest selling price on orders, invoices and price credit notes (workflow 16) | PARTIAL (server only: the limit has no screen; refusals show on the forms) | `PriceFloorCheck.cs`, `PriceFloor.cs`, `SalesService.cs`; `PriceFloorTests.cs`, `MemberPriceFloorTests.cs` (PR #1161) |
 | Sales orders (create, read, list, update, delete draft, convert to draft invoice) | DONE (API); PARTIAL (screen) | `SalesEndpoints.cs` (`OrderInvoiceTests.cs`, `VersionTokenTests.cs`); screen: **Sales > Customer orders** creates and edits a draft order and makes an invoice from it (`src/Web/erpcore-web/src/documents/SalesOrders.tsx`, `OrderForm.tsx`, `InvoiceFromOrderDialog.tsx`; PR #260). Deleting an order has no button |
 | Sales invoices: create, read, update draft, post with gapless number and stock issue | DONE | API in `SalesEndpoints.cs` (`InvoicePostingTests.cs`, `InvoiceImmutabilityTests.cs`, `PostingRulesTests.cs`, `ExemptInvoiceTests.cs`); screen: `src/Web/erpcore-web/src/documents/InvoiceForm.tsx` with the Goods and Additional tabs, Save, Post, Post and close (`InvoiceForm.test.tsx`, 18 tests) (PR #231). A draft cannot be deleted on screen; it can be marked for deletion |
 | Sales documents journal (**Sales > Sales documents**) | DONE | `src/Web/erpcore-web/src/journal/DocumentJournal.tsx`, `documents/SalesDocuments.tsx`: status, number, date, customer, warehouse, amount, currency, order link; select, open, Copy, Post, Print; period, filter and column popovers (the hidden columns are kept in the browser per user and view, `journal/columns.ts`); 50 rows per page, newest first (`DocumentJournal.test.tsx`) (PR #230). Replaces the read-only `InvoicesPage.tsx` of PR #170 |
@@ -21,6 +22,8 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 
 ## User workflows
 
+`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named.
+
 ### 1. Create and invoice a sales order (API)
 
 Role needed: `sales.write` (`Admin`, `Accountant`, or `Sales` in `StarterRoles.cs`); `sales.read` to list or read.
@@ -31,7 +34,7 @@ A new order gets its number at this first save, for example `SF/2026/0007`: one 
 3. Optionally update (`PUT /api/sales/orders/{id}`) or delete (`DELETE /api/sales/orders/{id}`) while still a draft, or list/read via `GET /api/sales/orders` and `GET /api/sales/orders/{id}`.
 Creating and changing an order check the lines the same way: each quantity above 0, price not below 0, discount 0 to 100. Otherwise `400 sales.lines_invalid`, and a refused change leaves the order as it was (`OrderLinesError` in `SalesService.cs`, `OrderLineRangeTests.cs`, PR #1134).
 A new order, or a change to one, that names an inactive or a marked-for-deletion product is refused with `sales.product_invalid` (PR #267).
-4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`.
+4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`. Without `lines` it takes everything still open; with `lines` (`orderLineId`, `quantity`, optionally `unitPrice` and `discountPercent`) it takes part of the order, and the order stays a draft until its invoices cover it (`OrderPartSaleTests.cs`).
 
 ### 2. Create, post, download PDF, and send an invoice (API)
 
@@ -122,11 +125,14 @@ Merged in PR #249 (GH #238). Role needed: `sales.write`. For the screen, see wor
 2. Result: the document view with `markedForDeletion: true`. Repeating the call changes nothing, version included.
 3. A marked draft can still be edited. It cannot be posted (invoice) or invoiced (order): `409 sales.document_marked`, and no number, stock movement or event is created. Unmark it first.
 4. A posted invoice or credit note answers `409 sales.invoice_posted`; an invoiced order answers `409 sales.order_invoiced`.
+   Unmarking an invoice made from an order can also answer `409`: the order is marked, its customer was changed, the goods were
+   invoiced again (`sales.order_quantity_exceeded`), or, for a member with a price limit, a price no longer passes
+   (`sales.price_below_minimum`, workflow 16).
 5. Lists: `GET /api/sales/invoices?status=draft` and `GET /api/sales/orders?status=draft` leave marked drafts out; `status=marked` lists them (`SalesService.cs`).
 6. The database refuses a marked non-draft row (CHECK constraint, `SalesDbContext.cs`).
 7. A document in another company answers `404`; no `sales.write` answers `403` (`DeletionMarkTests.cs`).
 8. The mark deletes nothing. No job removes marked drafts.
-9. `DELETE /api/sales/orders/{id}` still hard-deletes a draft order.
+9. `DELETE /api/sales/orders/{id}` still hard-deletes a draft order, unless an invoice was made from it: `409 sales.order_has_documents`.
 
 ### 10. Preview a draft as a PDF (UI and API)
 
@@ -138,7 +144,7 @@ Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft
 
 ### `Idempotency-Key` rules across keyed Sales routes (PR #151, GH #128)
 
-- **Key limit:** trimmed key up to 200 characters; > 200 characters returns `400 Bad Request` (`idempotency.invalid_key`).
+- **Key limit:** trimmed key up to 200 characters; > 200 characters returns `400 Bad Request` (`idempotency.key_invalid`).
 - **Concurrency:** `IdempotencyLock` takes a session advisory lock (`pg_try_advisory_lock`) on the request's database connection so an overlapping repeat immediately gets `409 Conflict` (`idempotency.in_progress`), while the unique index on `(tenant_id, key, endpoint)` in `sales.idempotency_keys` guarantees at most one execution (`IdempotencyConstraintTests.cs`).
 - **Legacy bodyless rows:** rows with `body IS NULL` written before GH #128 continue answering `409 idempotency.in_progress` and are never re-executed or deleted by the hourly sweep (`IdempotencyStore.cs`).
 
@@ -204,6 +210,66 @@ On screen: type **Comment** below the lines on the order or invoice form (`Comme
 2. Keeping the document overrides a request to erase (owner decision).
 3. An invoiced order cannot be changed either (`409 sales.order_invoiced`, `SalesOrder.cs`). Its comment stays even if you change the copy on the draft invoice.
 4. While the document is a draft, change the comment, or clear it with a `PUT` without `comment`.
+
+### 16. Lowest selling price of a member (PR #1161)
+
+A member with a [selling limit](identity.md#6-set-a-members-selling-limit-api-only) sells no lower than the price from their price list, less their largest discount. The price compared is the unit price after the line discount. A member without a limit is not affected (`PriceFloorCheck.cs`, `PriceFloor.cs`).
+
+Which list: the member's own. For a product it has no price for, the company's default list. The default list serves for every product when the member has no list, or it is gone or in another currency. The list named on the document does not matter.
+
+When the check runs:
+
+| Action | Lines checked | Date a limited member must use |
+|---|---|---|
+| Create an order or invoice | All | `orderDate` / `issueDate` is today |
+| Change a draft order or invoice | New and changed lines | Today, when a line is new or changed |
+| Make an invoice from an order | All lines sold, at today's prices; if the order is dated today and was last saved today, only those sent with another price or discount | `issueDate` is today |
+| Price credit note | The new prices, at the invoice's issue date | No date rule |
+| Unmark a marked invoice of an order | Those the order no longer has that quantity left for at the same price and discount, at today's prices | No date rule |
+| Post an invoice | Only a draft saved on an earlier day and dated today | `issueDate` is today |
+
+A return credit note and the totals preview are not checked.
+
+A line counts as unchanged when the product, price and discount are the same and the quantity is not larger. The customer, date and price list of the document must be the same too. A draft saved on an earlier day and dated today counts all its lines as new.
+
+Refusals, all `409` (`SalesProblems.cs`):
+
+| Code | Meaning | Extra fields |
+|---|---|---|
+| `sales.price_below_minimum` | The price after discount is too low | `productCode`, `productName`, `lowestPrice` |
+| `sales.price_date_not_allowed` | The document is not dated today | — |
+| `sales.price_not_in_list` | Neither list has a price for the product | `productCode`, `productName` |
+
+What the order and invoice forms show (`useProblemTitle.ts`):
+
+- Price too low: the app has no sentence of its own, so it shows the server's English text and the code, also in Azerbaijani. From the code, the text appears twice.
+- No price: "There is no price for this product. Ask the Admin to add one or to give you the "Price editor" role." No starter role has that name (`StarterRoles.cs`).
+- Wrong date: "To add or change a line, the document needs a current date."
+
+Also:
+
+- `sales.price.override` (starter role: `Admin` only) is never refused. When a holder saves a line below the lowest price of the document's creator, an audit entry is written without amounts. For a creator with no limit that binds them, the measure is the default list price.
+- A new order or invoice sent without `priceListId` by a limited member starts with their own list.
+- Unit prices are rounded to 4 decimals and discounts to 2 before totals are counted, for everyone.
+- `GET /api/sales/price-lists/{id}/prices` also answers `limited` and `lowestPrices` for the caller, at today's prices. A product they cannot sell is left out.
+
+## How to test it in the UI (lowest selling price, PR #1161)
+
+These steps follow the code; they were not run in a browser.
+
+1. Run `scripts/local-up.sh --seed` and sign in at `http://localhost:8080/Account/Login` as `admin@demo.example.com` / `Demo!Passw0rd#1`.
+2. Open DevTools → **Console** and limit the demo seller to a 5 % discount:
+   ```js
+   const xsrf = document.cookie.split('; ').find(c => c.startsWith('XSRF-TOKEN='))?.split('=')[1];
+   const seller = (await (await fetch('/api/identity/members')).json()).find(m => m.email === 'sales@demo.example.com');
+   const url = `/api/identity/members/${seller.membershipId}/selling-limit`;
+   (await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf }, body: JSON.stringify({ maxDiscountPercent: '5.00' }) })).status;
+   ```
+   Expected: `204`.
+3. In a private window, sign in as `sales@demo.example.com` with the same password. Create an order in **Sales > Customer orders**, dated today, with one product at its default list price. Set **Discount (%)** to `10` and press **Save**. Expected: "The document was not saved (line 1): The price of … after the discount is below your lowest price …", with `(sales.price_below_minimum)`.
+4. Set the discount to `5` and press **Save**. Expected: "Saved."
+5. Change the date to yesterday and press **Save**. Expected: "To add or change a line, the document needs a current date."
+6. To lift the limit, run `fetch(url, { method: 'DELETE', headers: { 'X-XSRF-TOKEN': xsrf } })` in the admin's console.
 
 ## How to test it in the UI (order, payment, movements, mark, PR #260)
 
@@ -336,6 +402,8 @@ On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and s
 
 ## Limits and known gaps
 
+- **Selling limit (PR #1161):** no screen sets the limit or shows the lowest prices. The "price too low" refusal is in English on screen.
+- **Posting does not repeat the price check for a draft saved today:** a limited member can post a draft saved today below their limit by anyone no limit binds, such as a member without a limit or a holder of `sales.price.override` (`SalesService.PostAsync`; read from the code, not run).
 - An order saved before PR #1134 may still hold a line out of range: the change does not touch saved orders. Making an invoice from it is refused with `sales.lines_invalid`, because the invoice runs the line check too (`InvoiceOrderAsync` in `SalesService.cs`, `VatCalculator.cs`). Saving a change to it is refused until the line is corrected. TODO(verify): no test covers such an old order.
 - Invoices made from orders before PR #373 have no stored order link. Their structure does not show the order. Opened from the order, it still shows the invoice.
 - The structure window shows no stock movements or journal entries. Use **Actions** for those.

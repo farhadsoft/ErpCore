@@ -57,7 +57,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 - The company is created and you are its first **Admin** user (all permissions).
 - The email is confirmed, sign-in works, and after logging out you can sign in again.
-- The company has four ready-made roles: Admin, Accountant, Sales, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
+- The company has five ready-made roles: Admin, Accountant, Sales, Shop manager, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
 
 ## Common errors
 

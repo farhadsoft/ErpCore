@@ -27,7 +27,17 @@ internal static class OpeningStockRules
         }
 
         var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
-        if (asOf is not { } date || date < Earliest || date > today)
+        if (asOf > today)
+        {
+            // The file means the start of its date, so the evening before is too early to load it.
+            const string early = "This is the shop's first day: load the file on that day.";
+            return Result.Failure<DateOnly>(new Error(
+                "inventory.opening_date_future",
+                early,
+                new Dictionary<string, IReadOnlyList<string>> { ["/asOf"] = [early] }));
+        }
+
+        if (asOf is not { } date || date < Earliest)
         {
             const string message = "asOf is a date from 2000-01-01 to today.";
             return Result.Failure<DateOnly>(new Error(

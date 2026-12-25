@@ -6,6 +6,7 @@ using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -23,6 +24,7 @@ internal sealed class ProductRecordProvider(
     IClock clock,
     ITenantProfileQuery profiles,
     IProductCodes codes,
+    IVatStatusQuery vatStatus,
     IEnumerable<IProductUsageQuery> usage) : IRecordProvider
 {
     /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
@@ -265,10 +267,8 @@ internal sealed class ProductRecordProvider(
             return null;
         }
 
-        var switchedOff = await db.VatRateSettings.AnyAsync(
-            setting => setting.TenantId == profile.TenantId && setting.RateCode == vatRate && !setting.IsEnabled,
-            ct);
-        return switchedOff ? VatRateDisabled(vatRate) : null;
+        var offered = (await RatesAsync(profile, on, ct)).Any(rate => rate.Code == vatRate && rate.IsEnabled);
+        return offered ? null : VatRateDisabled(vatRate);
     }
 
     private static Error? UnitProblem(JsonObject data)
@@ -534,8 +534,10 @@ internal sealed class ProductRecordProvider(
 
         if (_checkedRates is not { } reading)
         {
-            var today = await profiles.TodayAsync(clock, ct);
-            _checkedRates = reading = (today, await RatesAsync(country, today, ct));
+            var profile = await profiles.GetCurrentAsync(ct)
+                ?? throw new InvalidOperationException("A product row is checked inside a company.");
+            var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+            _checkedRates = reading = (today, await RatesAsync(profile, today, ct));
         }
 
         var (on, rates) = reading;
@@ -612,10 +614,15 @@ internal sealed class ProductRecordProvider(
             return [];
         }
 
-        var rates = await RatesAsync(profile.CountryCode, CompanyTime.Today(clock.UtcNow, profile.TimeZone), ct);
+        var rates = await RatesAsync(profile, CompanyTime.Today(clock.UtcNow, profile.TimeZone), ct);
         return [.. rates.Where(rate => rate.IsEnabled).Select(rate => new RecordFieldChoice(rate.Code, rate.Label, rate.IsDefault))];
     }
 
-    private async Task<IReadOnlyList<VatRateDto>> RatesAsync(string country, DateOnly on, CancellationToken ct) =>
-        VatRateSettings.Merge(VatRates.For(country, on), await db.VatRateSettings.AsNoTracking().ToListAsync(ct));
+    private async Task<IReadOnlyList<VatRateDto>> RatesAsync(TenantProfile profile, DateOnly on, CancellationToken ct) =>
+        VatRateSettings.Merge(
+            VatRates.For(profile.CountryCode, on),
+            await db.VatRateSettings.AsNoTracking().Where(setting => setting.TenantId == profile.TenantId).ToListAsync(ct),
+            on,
+            await vatStatus.LastNonPayerDayAsync(on, ct),
+            profile.TimeZone);
 }

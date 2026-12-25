@@ -57,6 +57,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id")
                         .HasName("pk_idempotency_keys");
 
@@ -91,6 +95,12 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<bool>("UseCharacteristics")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("use_characteristics");
 
                     b.Property<bool>("UseStates")
                         .ValueGeneratedOnAdd()
@@ -157,6 +167,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CharacteristicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("characteristic_id");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
@@ -181,9 +195,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_stock_balance_parts");
 
-                    b.HasIndex("TenantId", "WarehouseId", "ProductId", "StateId")
+                    b.HasIndex("TenantId", "WarehouseId", "ProductId", "CharacteristicId", "StateId")
                         .IsUnique()
                         .HasDatabaseName("ux_stock_balance_parts_tenant_warehouse_product_state");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "WarehouseId", "ProductId", "CharacteristicId", "StateId"), false);
 
                     b.ToTable("stock_balance_parts", "inventory");
                 });
@@ -264,6 +280,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("CharacteristicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("characteristic_id");
 
                     b.Property<decimal>("CountedQuantity")
                         .HasPrecision(18, 4)
@@ -449,6 +469,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("CharacteristicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("characteristic_id");
 
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
@@ -734,6 +758,14 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("warehouse")
+                        .HasColumnName("kind");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -760,7 +792,10 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_warehouses_tenant_code");
 
-                    b.ToTable("warehouses", "inventory");
+                    b.ToTable("warehouses", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_warehouses_kind", "kind IN ('warehouse', 'shop')");
+                        });
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockCount", b =>

@@ -181,7 +181,7 @@ public sealed class PostingWithoutCurrencyTests(PostgresFixture postgres, Refund
         await using var scope = Scope(sales);
         var outbox = scope.ServiceProvider.GetRequiredService<IDbContextOutbox<PaymentsDbContext>>();
         await using var transaction = await outbox.DbContext.Database.BeginTransactionAsync(Ct);
-        outbox.DbContext.Add(IdempotencyEntry.Answered(sales.Tenant, key, Endpoint, 201, "{}", host.Harness.Clock.UtcNow));
+        outbox.DbContext.Add(IdempotencyEntry.Answered(sales.Tenant, userId: null, key, Endpoint, 201, "{}", host.Harness.Clock.UtcNow));
         // The row is written before the event is published, so only the rollback can take it back.
         await outbox.DbContext.SaveChangesAsync(Ct);
         await outbox.PublishAsync(moved);

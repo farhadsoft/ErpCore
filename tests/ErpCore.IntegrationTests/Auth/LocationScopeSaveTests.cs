@@ -3,16 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Modules.Identity.Contracts;
-using ErpCore.Modules.Identity.Infrastructure;
-using Microsoft.Extensions.DependencyInjection;
 using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
 
 namespace ErpCore.IntegrationTests.Auth;
 
-/// <summary>
-/// Saving a member's locations (GH #620), on a host where the release switch is on: the product turns it on with the screens, and
-/// until then only <see cref="LocationScopeTests"/>' refusal is reachable.
-/// </summary>
+/// <summary>Saving a member's locations (GH #620).</summary>
 public sealed class LocationScopeSaveTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private BffHarness _harness = null!;
@@ -21,7 +16,7 @@ public sealed class LocationScopeSaveTests(PostgresFixture postgres) : IAsyncLif
 
     public ValueTask InitializeAsync()
     {
-        _harness = new BffHarness(postgres, configureServices: services => services.Configure<LocationScopeRelease>(release => release.Released = true));
+        _harness = new BffHarness(postgres);
         return _harness.InitializeAsync();
     }
 
@@ -149,6 +144,23 @@ public sealed class LocationScopeSaveTests(PostgresFixture postgres) : IAsyncLif
         Assert.Equal(
             HttpStatusCode.NoContent,
             (await PutScopeAsync(manager.Browser, await MembershipAsync(admin, seller.Email), true, own)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_scope_body_that_does_not_say_is_not_read_as_lifting_the_limit()
+    {
+        var admin = await CompanyAsync(_harness);
+        var own = await WarehouseAsync(admin);
+        var seller = await MemberAsync(_harness, admin, "Sales");
+        var membership = await MembershipAsync(admin, seller.Email);
+        Assert.Equal(HttpStatusCode.NoContent, (await PutScopeAsync(admin, membership, true, own)).StatusCode);
+
+        await AssertProblemAsync(
+            HttpStatusCode.BadRequest,
+            "identity.scope_invalid",
+            await BffHarness.PutJsonAsync(admin, $"/api/identity/members/{membership}/scope", new { }));
+
+        await AssertSavedAsync(admin, seller.Email, membership, own);
     }
 
     private static Task<HttpResponseMessage> InviteAsync(HttpClient admin, string email, string role, params Guid[] warehouseIds) =>

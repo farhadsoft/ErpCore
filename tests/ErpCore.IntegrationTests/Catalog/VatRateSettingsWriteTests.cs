@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Metadata;
 using ErpCore.SharedKernel;
 using Npgsql;
 
@@ -214,6 +215,65 @@ public sealed class VatRateSettingsWriteTests(PostgresFixture postgres) : IAsync
     }
 
     [Fact]
+    public async Task A_new_non_payers_product_file_without_a_rate_loads_as_not_subject()
+    {
+        await RecordVatStatusAsync(daysAgo: 0, isVatPayer: false);
+
+        var loaded = await LoadProductFileAsync("A-1", apply: true);
+
+        Assert.Equal(["created"], loaded.Outcomes);
+        Assert.Equal(["A-1|np"], await StringsAsync("SELECT code || '|' || vat_rate_code FROM catalog.products WHERE tenant_id = '{0}'"));
+        Assert.Equal(["np"], await DefaultsAsync());
+    }
+
+    [Fact]
+    public async Task An_existing_company_gets_not_subject_as_a_non_payer_and_an_empty_default_as_a_payer_again()
+    {
+        // The company chose 18 as a payer and switched "not subject" off, ten days ago.
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync("18", isEnabled: true, isDefault: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync("np", isEnabled: false, isDefault: false)).StatusCode);
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"UPDATE catalog.vat_rate_settings SET updated_at = updated_at - interval '10 days' WHERE tenant_id = '{_tenant.Value}'",
+                Ct);
+        }
+
+        Assert.Equal(["18"], await DefaultsAsync());
+
+        await RecordVatStatusAsync(daysAgo: 5, isVatPayer: false);
+
+        Assert.Equal(["np"], await DefaultsAsync());
+        Assert.True((await RatesAsync())["np"].GetProperty("isEnabled").GetBoolean());
+        Assert.Equal(["created"], (await LoadProductFileAsync("B-1", apply: true)).Outcomes);
+        await CreateProductAsync("B-2", "np");
+        Assert.Equal(
+            ["B-1|np", "B-2|np"],
+            await StringsAsync("SELECT code || '|' || vat_rate_code FROM catalog.products WHERE tenant_id = '{0}' ORDER BY code"));
+
+        await RecordVatStatusAsync(daysAgo: 0, isVatPayer: true);
+
+        Assert.Empty(await DefaultsAsync());
+        var refused = await LoadProductFileAsync("B-3", apply: false);
+        Assert.Equal(["vatRate:catalog.vat_rate_no_default"], refused.Errors(0));
+
+        // Choosing the same rate again makes it the default again.
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync("18", isEnabled: true, isDefault: true)).StatusCode);
+        Assert.Equal(["18"], await DefaultsAsync());
+    }
+
+    [Fact]
+    public async Task A_non_payer_cannot_move_its_default_409_catalog_vat_not_payer_or_switch_not_subject_off()
+    {
+        await RecordVatStatusAsync(daysAgo: 0, isVatPayer: false);
+
+        await AssertProblemAsync(await PutAsync("18", isEnabled: true, isDefault: true), HttpStatusCode.Conflict, "catalog.vat_not_payer");
+        await AssertProblemAsync(await PutAsync("np", isEnabled: false, isDefault: false), HttpStatusCode.Conflict, "catalog.vat_default_in_use");
+        Assert.Equal(["np"], await DefaultsAsync());
+    }
+
+    [Fact]
     public async Task A_write_waits_for_the_companys_vat_settings_lock()
     {
         // A second session holds the company's lock in an open transaction. The PUT must wait on it (seen in pg_locks), and finish
@@ -272,6 +332,23 @@ public sealed class VatRateSettingsWriteTests(PostgresFixture postgres) : IAsync
 
         await AssertProblemAsync(await put.WaitAsync(Bound, Ct), HttpStatusCode.Conflict, "catalog.vat_rate_conflict");
         Assert.Equal(["zw|true"], await StringsAsync("SELECT rate_code || '|' || is_enabled::text FROM catalog.vat_rate_settings WHERE tenant_id = '{0}'"));
+    }
+
+    private Task<Answer> LoadProductFileAsync(string code, bool apply) =>
+        ImportTestHost.ImportAsync(_harness.Client, "product", $"Kod,Ad\n{code},Kabel\n", apply);
+
+    private async Task<string[]> DefaultsAsync() =>
+        [.. (await RatesAsync()).Where(pair => pair.Value.GetProperty("isDefault").GetBoolean()).Select(pair => pair.Key)];
+
+    /// <summary>Nothing records a status through the product yet, so the test writes the history row itself.</summary>
+    private async Task RecordVatStatusAsync(int daysAgo, bool isVatPayer)
+    {
+        var from = CompanyTime.Today(_harness.Clock.UtcNow, "Asia/Baku").AddDays(-daysAgo);
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _tenant, Ct);
+        await TestDatabase.ExecuteAsync(
+            app,
+            $"INSERT INTO sales.vat_statuses (id, tenant_id, effective_from, is_vat_payer, recorded_at, recorded_by) VALUES ('{Guid.CreateVersion7()}', '{_tenant.Value}', '{from:yyyy-MM-dd}', {(isVatPayer ? "true" : "false")}, now(), NULL)",
+            Ct);
     }
 
     private Task<HttpResponseMessage> PutAsync(string code, bool isEnabled, bool isDefault) =>

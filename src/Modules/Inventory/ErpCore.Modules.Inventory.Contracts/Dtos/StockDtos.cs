@@ -4,7 +4,8 @@ namespace ErpCore.Modules.Inventory.Contracts;
 
 /// <summary>
 /// One row of <c>inventory.stock_movements</c>: signed quantity and signed total cost, the unit cost positive. <see cref="StateId"/> is
-/// the goods state of the quantity (plan 58); empty means New.
+/// the goods state of the quantity (plan 58); empty means New. <see cref="CharacteristicId"/> is the value of the product's
+/// characteristic in Catalog; empty means none.
 /// </summary>
 public sealed record StockMovementDto(
     Guid Id,
@@ -18,4 +19,5 @@ public sealed record StockMovementDto(
     Money TotalCost,
     DateTimeOffset OccurredAt,
     DateOnly? DocumentDate = null,
-    Guid? StateId = null);
+    Guid? StateId = null,
+    Guid? CharacteristicId = null);

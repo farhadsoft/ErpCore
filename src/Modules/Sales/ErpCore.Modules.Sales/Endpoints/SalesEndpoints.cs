@@ -108,7 +108,9 @@ internal static class SalesEndpoints
             .RequirePermission(SalesPermissions.Write)
             .ScopeFiltered()
             .WithSummary("Marks a draft sales order for deletion")
-            .WithDescription("The order stays in the journal and stays editable, but is not invoiced until it is unmarked. Repeating the call changes nothing; an invoiced order is refused with 409.");
+            .WithDescription(
+                "The order stays in the journal, but is not invoiced until it is unmarked. Repeating the call changes nothing; "
+                + "an invoiced order, and an order with a draft invoice, are refused with 409.");
 
         group.MapPost("/orders/{id:guid}/unmark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkOrderAsync(sales, id, marked: false, cancellationToken))
@@ -139,9 +141,15 @@ internal static class SalesEndpoints
                     saleDate = parsed;
                 }
 
+                var lines = SellLines(body.Lines);
+                if (lines.IsFailure)
+                {
+                    return SalesProblems.Failure(lines.Error!);
+                }
+
                 var result = await sales.InvoiceOrderAsync(
                     id,
-                    new InvoiceOrderInput(issueDate, saleDate, body.WarehouseId ?? Guid.Empty, body.Version),
+                    new InvoiceOrderInput(issueDate, saleDate, body.WarehouseId ?? Guid.Empty, lines.Value, body.Version),
                     cancellationToken);
                 return result.IsSuccess
                     ? InvoiceCreated(result.Value)
@@ -149,8 +157,13 @@ internal static class SalesEndpoints
             })
             .RequirePermission(SalesPermissions.Write)
             .ScopeFiltered()
-            .WithSummary("Turns a draft order into a draft invoice")
-            .WithDescription("With the order's version in the body, an order changed since that version answers 409 sales.stale_version.");
+            .Idempotent<InvoiceView>("sales", InvoiceCreated)
+            .WithSummary("Sells from an order: makes a draft invoice")
+            .WithDescription(
+                "`lines` names order lines and quantities, each at most what is open; without it everything still open is sold. "
+                + "A line may carry `unitPrice` and `discountPercent`, else it takes the order's. "
+                + "With the order's `version` in the body, an order changed since that version answers 409 sales.stale_version. "
+                + "An `Idempotency-Key` header makes the sale repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
 
         group.MapGet("/invoices", async (
                 string? kind,
@@ -429,7 +442,7 @@ internal static class SalesEndpoints
             .RequirePermission(SalesPermissions.Write)
             .ScopeNotLocationData("Price lists belong to the company, not to a shop.")
             .WithSummary("Reads the prices of up to 100 products in one price list on a date")
-            .WithDescription("`on` (yyyy-MM-dd) is required and `productId` is repeated, 1 to 100 times. Each price is the one with the latest `validFrom` not after `on`; a product without a price on that date is left out, never answered as zero.");
+            .WithDescription("`on` (yyyy-MM-dd) is required and `productId` is repeated, 1 to 100 times. Each price is the one with the latest `validFrom` not after `on`; a product without a price on that date is left out, never answered as zero. `limited` says whether the caller has a lowest selling price; `lowestPrices` then holds the lowest price after discount they may sell each product at today, in any price list, and leaves out a product they cannot sell.");
 
         return group;
     }
@@ -644,6 +657,54 @@ internal static class SalesEndpoints
         }
 
         return Result.Success(new CreditNoteInput(issueDate, lines, kind));
+    }
+
+    private static Result<IReadOnlyList<SellLineInput>?> SellLines(IReadOnlyList<SellLineBody>? body)
+    {
+        if (body is null)
+        {
+            return Result.Success<IReadOnlyList<SellLineInput>?>(null);
+        }
+
+        var lines = new List<SellLineInput>(body.Count);
+        foreach (var (index, line) in body.Index())
+        {
+            if (line is null)
+            {
+                return Result.Failure<IReadOnlyList<SellLineInput>?>(Field("A line names an order line and a quantity.", $"/lines/{index}"));
+            }
+
+            if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } error)
+            {
+                return Result.Failure<IReadOnlyList<SellLineInput>?>(error);
+            }
+
+            decimal? unitPrice = null;
+            if (SalesWire.Present(line.UnitPrice))
+            {
+                if (SalesWire.Amount(line.UnitPrice, "unit price", $"/lines/{index}/unitPrice", out var parsed) is { } priceError)
+                {
+                    return Result.Failure<IReadOnlyList<SellLineInput>?>(priceError);
+                }
+
+                unitPrice = parsed;
+            }
+
+            decimal? discount = null;
+            if (SalesWire.Present(line.DiscountPercent))
+            {
+                if (SalesWire.Amount(line.DiscountPercent, "discount", $"/lines/{index}/discountPercent", out var parsed) is { } discountError)
+                {
+                    return Result.Failure<IReadOnlyList<SellLineInput>?>(discountError);
+                }
+
+                discount = parsed;
+            }
+
+            lines.Add(new SellLineInput(line.OrderLineId, quantity, unitPrice, discount));
+        }
+
+        return Result.Success<IReadOnlyList<SellLineInput>?>(lines);
     }
 
     private static Error Field(string message, string field) =>

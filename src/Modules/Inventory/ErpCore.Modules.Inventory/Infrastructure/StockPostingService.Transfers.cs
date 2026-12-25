@@ -34,14 +34,6 @@ internal sealed partial class StockPostingService
 
         var (tenantId, currency, timeZone) = company.Value;
 
-        // Dated the day it is recorded, never back: a closed period never changes, and a day already closed takes nothing.
-        var now = clock.UtcNow;
-        var today = CompanyTime.Today(now, timeZone);
-        if (ClosedPeriod.Refusal(today, closing) is { } closed)
-        {
-            return Result.Failure<IReadOnlyList<StockMoved>>(closed);
-        }
-
         var id = document.Id.Value;
         var movements = await db.Movements.AsNoTracking()
             .Where(movement => movement.DocumentId == id)
@@ -72,6 +64,7 @@ internal sealed partial class StockPostingService
             {
                 group.First().ProductId,
                 group.First().Line!.StateId,
+                group.First().Line!.CharacteristicId,
                 Quantity = group.Sum(row => row.Quantity),
                 Cost = group.Sum(row => row.Cost),
             })
@@ -81,13 +74,23 @@ internal sealed partial class StockPostingService
             [.. taken.Select(line => line.ProductId).Distinct().Order().Select(product => (target, product))];
         var rules = await RulesAsync(tenantId, cancellationToken);
         var balances = pairs.Count == 0 ? [] : await LockAsync(pairs, tenantId, cancellationToken);
+
+        // Dated the day it is recorded, never back: a closed period never changes, and a day already closed takes nothing. Read after
+        // the locks, so a receipt that waited behind an opening load is recorded after that opening, which a cancel of it goes by.
+        var now = clock.UtcNow;
+        var today = CompanyTime.Today(now, timeZone);
+        if (ClosedPeriod.Refusal(today, closing) is { } closed)
+        {
+            return Result.Failure<IReadOnlyList<StockMoved>>(closed);
+        }
+
         var parts = await PartsAsync(pairs, tenantId, rules, cancellationToken);
 
         var batch = new MovementBatch(
             db, tenantId, id, movements[^1].LineNo + 1, currency, now, today, sourceKey: null, tenant.UserId);
         foreach (var line in taken)
         {
-            batch.TransferIn(parts, balances[(target, line.ProductId)], line.StateId, line.Quantity, line.Cost);
+            batch.TransferIn(parts, balances[(target, line.ProductId)], line.CharacteristicId, line.StateId, line.Quantity, line.Cost);
         }
 
         if (!FitsColumns(batch.Movements, balances.Values, parts))
@@ -154,7 +157,8 @@ internal sealed partial class StockPostingService
                     -movement.Quantity,
                     -movement.TotalCost,
                     SentLineProgress.Of(byLine[movement.Id]),
-                    movement.StateId?.Value)),
+                    movement.StateId?.Value,
+                    movement.CharacteristicId)),
         ];
     }
 }

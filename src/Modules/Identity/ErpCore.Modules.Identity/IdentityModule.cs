@@ -131,8 +131,6 @@ public sealed class IdentityModule : IModule
             policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme).RequireAuthenticatedUser()));
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IMemberAdmin, MemberAdmin>();
-        // Not bound to configuration on purpose (GH #620): see LocationScopeRelease.
-        services.AddOptions<LocationScopeRelease>();
         services.AddScoped<HostSessionRevoker>();
         services.AddOptions<InvitationOptions>()
             .Bind(config.GetSection(InvitationOptions.Section))

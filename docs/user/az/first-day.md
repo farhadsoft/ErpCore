@@ -66,7 +66,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 ## 6. İlkin qalıq: mədaxil
 
-> **ErpCore-dan əvvəl olan mallar:** onları **ilkin qalıq** sənədi ilə, həmin anbarın ilk mədaxilindən, məxaricindən və ya inventarizasiyasından **əvvəl** daxil edin. [İlkin qalıqlar](opening-stock.md) səhifəsinə baxın. Bu addım mədaxili yalnız ekranları göstərmək üçün işlədir.
+> **ErpCore-dan əvvəl olan mallar:** onları anbarın ilk günü, satışdan əvvəl **ilkin qalıq** sənədi ilə daxil edin və ya fayldan yükləyin. Ekranda yazılan sənəd məhsullarının orada ilk mədaxilindən, məxaricindən və ya inventarizasiyasından **əvvəl** olmalıdır. [İlkin qalıqlar](opening-stock.md) səhifəsinə baxın. Bu addım mədaxili yalnız ekranları göstərmək üçün işlədir.
 
 1. Mədaxil malın kimdən gəldiyini soruşur, ona görə əvvəlcə təchizatçı yaradın. **Alış > Təchizatçılar** açın, **Yarat** basın, **Ad** (`Çay Ticarət MMC`) daxil edin, **Ölkə** seçin və **Yadda saxla** basın.
 2. **Anbar > Mədaxil** açın və **Yarat** basın. Boş mədaxil açılır.
@@ -127,7 +127,7 @@ Mədaxilin qaralaması yoxdur. Təsdiqləndikdən sonra dəyişdirmək olmur.
 
 ## 11. Hesabları yoxlamaq
 
-1. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada görünən yazı üçün təkrar cəhd ekranı yoxdur.
+1. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada yazı varsa, səbəbini aradan qaldırın və **Hamısını təkrar et** düyməsini basın.
 2. **Hesabatlar > Dövriyyə-qalıq cədvəli** açın və **Yarat** basın. **Debet** və **Kredit** cəmləri bərabər olmalıdır. Bu nümunədə hər ikisi 364,50-dir.
 
 Hesab adları [hesablar planı](chart-of-accounts.md)ndakı adlardır: Azərbaycandakı şirkətdə azərbaycancadır, ingilis interfeysində də.

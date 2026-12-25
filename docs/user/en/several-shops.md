@@ -47,7 +47,7 @@ The goods move at once. The shop does not have to confirm that they arrived. A p
 ## 5. Sell from a shop
 
 1. Open **Sales > Sales documents** and press **Create**.
-2. Choose the **Customer** and the shop in **Warehouse**. A new invoice has no warehouse filled in: choose it every time. If you type instead, write the whole name or code: a part of it leaves the box "Not chosen".
+2. Choose the **Customer** and the shop in **Warehouse**. A new invoice has no warehouse filled in: choose it every time, unless you are limited to one warehouse, which is then filled in. If you type instead, write the whole name or code: a part of it leaves the box "Not chosen".
 3. Add the products and press **Post** ([sales documents](sales-documents.md)).
 
 The goods leave the warehouse on the invoice. If that warehouse does not have enough, posting is refused, even when another shop has the goods. A company that allows negative stock is the exception ([settings](settings.md)).
@@ -81,13 +81,31 @@ An **Admin** opens **Settings > Users and roles**, types the email, ticks the ro
 | Record a payment | yes | yes | yes | no |
 | Credit note (return) | yes | yes | yes | no |
 
-The table shows the four ready-made roles.
+The fifth ready-made role, **Shop manager**, may do everything **Sales** may, and may also record what the own shop spent today (no screen yet).
 
-## What is not limited yet
+## 8. Limit a member to their own warehouses
 
-A role applies to the whole company, not to one shop. **Every seller sees every shop** and can choose any warehouse on an invoice. A Warehouse member can move and count goods in any place.
+Without a limit, a role applies to the whole company: a seller sees every shop. To limit one member, an **Admin** opens **Settings > Users and roles** and either
 
-Planned for later, not in the app yet: limiting a member to their own shop, and a sales report by shop.
+- presses **Warehouses** on the member's row, or
+- chooses in the invitation form, under the roles.
+
+Choose **Only chosen warehouses**, tick them and save. **All warehouses** lifts the limit. A warehouse created later is not added by itself. An invited person can be limited before accepting. An Admin cannot be limited, and nobody can change their own warehouses.
+
+The server applies the limit from the member's next action. Their menu changes after they reload the page.
+
+| A limited member | |
+|---|---|
+| Invoices, orders, returns, payments, stock documents, movements, counts | only of their own warehouses; a new one must name an own warehouse |
+| With exactly one warehouse | it is filled in on a new document |
+| Warehouse transfer | seen from both ends; sent only from an own warehouse, to any warehouse |
+| Cash and card | only into the till of an own warehouse |
+| Products, customers, prices | all, as before |
+| Quantity of a product in other warehouses (the product search) | shown, without cost |
+| Reports, key figures, accounting, day total, audit log, users, AI assistant, opening stock | closed |
+| Adding or changing warehouses and employees | closed |
+
+A member limited to **no** warehouse sees no sales, payment or stock documents and cannot create them. Document numbers stay one series for the company, so a limited member sees gaps in them.
 
 ## Related pages
 

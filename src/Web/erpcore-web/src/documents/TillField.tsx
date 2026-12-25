@@ -7,6 +7,8 @@ import { ProblemError } from '../metadata/api'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import type { PaymentMethod } from '../sales/payments'
 import { useFailureText } from './useFailureText'
+import { useAuth } from '../auth/AuthProvider'
+import { ownWarehouses } from '../auth/session'
 
 /** A till is a warehouse that is in use; the list also answers the ones that are not. */
 const active = (list: readonly WarehouseName[]) => list.filter((warehouse) => warehouse.isActive !== false)
@@ -14,8 +16,8 @@ const active = (list: readonly WarehouseName[]) => list.filter((warehouse) => wa
 const TILL_REFUSALS = ['payments.till_required', 'payments.till_invalid']
 
 /**
- * The till that takes or gives cash and card money. It is asked only when there is a choice, starts at the invoice's shop, and
- * for a bank payment it is neither shown nor sent. Without a till in the request the server applies its own default.
+ * The till that takes or gives cash and card money. It is asked only when the server cannot tell the till by itself or the user has a choice,
+ * starts at the invoice's shop, and for a bank payment it is neither shown nor sent. Without a till in the request the server applies its own default.
  */
 export function useTill(invoiceWarehouseId: string | null | undefined, method: PaymentMethod) {
   const [tills, setTills] = useState<readonly WarehouseName[]>([])
@@ -23,6 +25,7 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
   const [chosen, setChosen] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<Said | null>(null)
   const reason = useFailureText()
+  const { user } = useAuth()
 
   useEffect(() => {
     const abort = new AbortController()
@@ -34,9 +37,20 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
     return () => abort.abort()
   }, [])
 
-  const shown = method !== 'bank' && tills.length > 1
+  /*
+   * There is something to ask when the user has a choice of tills, or has one that the server would not take by itself:
+   * it takes the invoice's shop, or the company's only till in use.
+   */
+  function asks(list: readonly WarehouseName[]) {
+    const mine = ownWarehouses(user, list)
+    if (method === 'bank') return false
+    return mine.length > 1 || (mine.length === 1 && list.length > 1 && mine[0].id !== invoiceWarehouseId)
+  }
+
+  const own = ownWarehouses(user, tills)
+  const shown = asks(tills)
   const wanted = chosen ?? invoiceWarehouseId ?? ''
-  const value = tills.some((till) => till.id === wanted) ? wanted : ''
+  const value = own.some((till) => till.id === wanted) ? wanted : ''
 
   /** Whether the field now says why the request was refused; if not, the window has to. */
   async function refused(cause: unknown): Promise<boolean> {
@@ -45,14 +59,14 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
     const next = await listWarehouses().then(active, () => tills)
     setTills(next)
     if (cause.code === 'payments.till_invalid') setChosen('')
-    if (method === 'bank' || next.length < 2) return false
+    if (!asks(next)) return false
     setRefusal(reason(cause))
     return true
   }
 
   return {
     shown,
-    tills,
+    tills: own,
     value,
     /** What the request names, or nothing. */
     warehouseId: shown && value ? value : undefined,

@@ -12,6 +12,7 @@ namespace ErpCore.IntegrationTests.Messaging;
 /// leaves the older ones: a company can upgrade with messages of any of them still waiting.
 /// The 0.1.6 samples were not captured from a running 0.1.6: they are its events (unchanged since that release) as Wolverine's
 /// serializer writes them without settings of ours, which is how 0.1.6 stored them.
+/// The expenses and the customer advances first ship in 0.1.8; until then nothing publishes the advances.
 /// </summary>
 internal static class StoredEvents
 {
@@ -75,6 +76,48 @@ internal static class StoredEvents
             new SalesCreditNotePosted(new Guid("0199f000-0000-7000-8000-000000000002"), new Guid("0199f000-0000-7000-8000-000000000004"), Company, "KOR 1/12/2026", Day, new Guid("0199f000-0000-7000-8000-000000000003"), new Money(100.00m, Azn), new Money(18.00m, Azn), new Money(118.00m, Azn), [new SalesPostingLine("goods", "18", new Money(100.00m, Azn), new Money(18.00m, Azn))], new Money(60.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
             """
             {"creditNoteId":"0199f000-0000-7000-8000-000000000002","invoiceId":"0199f000-0000-7000-8000-000000000004","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"number":"KOR 1/12/2026","issueDate":"2026-12-24","customerId":"0199f000-0000-7000-8000-000000000003","net":{"amount":100.00,"currency":{"code":"AZN"}},"vat":{"amount":18.00,"currency":{"code":"AZN"}},"gross":{"amount":118.00,"currency":{"code":"AZN"}},"lines":[{"productKind":"goods","vatRateCode":"18","net":{"amount":100.00,"currency":{"code":"AZN"}},"vat":{"amount":18.00,"currency":{"code":"AZN"}}}],"costOfGoods":{"amount":60.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new ExpenseRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, "XR/2026/0001", "rent", Day, "cash", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"expenseId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"number":"XR/2026/0001","category":"rent","expenseDate":"2026-12-24","method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new ExpenseReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "cash", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalExpenseId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new AdvanceReceived(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "cash", new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"advanceId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"orderId":"0199f000-0000-7000-8000-000000000003","advanceDate":"2026-12-24","method":"cash","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new AdvanceRefunded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "cash", new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"refundId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"orderId":"0199f000-0000-7000-8000-000000000003","refundDate":"2026-12-24","method":"cash","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new AdvanceReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), "received", new Guid("0199f000-0000-7000-8000-000000000004"), Day, "cash", new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalAdvanceId":"0199f000-0000-7000-8000-000000000003","originalKind":"received","orderId":"0199f000-0000-7000-8000-000000000004","reversalDate":"2026-12-24","method":"cash","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new AdvanceApplied(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), new Guid("0199f000-0000-7000-8000-000000000004"), Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"applicationId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"orderId":"0199f000-0000-7000-8000-000000000003","invoiceId":"0199f000-0000-7000-8000-000000000004","applicationDate":"2026-12-24","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.8",
+            new AdvanceApplicationReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), new Guid("0199f000-0000-7000-8000-000000000004"), new Guid("0199f000-0000-7000-8000-000000000005"), Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalApplicationId":"0199f000-0000-7000-8000-000000000003","orderId":"0199f000-0000-7000-8000-000000000004","invoiceId":"0199f000-0000-7000-8000-000000000005","reversalDate":"2026-12-24","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
             """),
     ];
 }

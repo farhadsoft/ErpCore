@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { AuditLog } from './audit/AuditLog'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
-import { can } from './auth/session'
+import { can, isLimited } from './auth/session'
 import { SessionNotice } from './auth/SessionNotice'
 import { TenantSwitcher } from './auth/TenantSwitcher'
 import { SectionBar } from './components/SectionBar'
@@ -98,7 +98,7 @@ function Shell() {
   const intl = useIntl()
   const [studioEntity, setStudioEntity] = useState(STUDIO_ENTITIES[0])
   // The assistant's routes ask for the permission to manage definitions; whether one is configured is the panel's to say.
-  const assistantAllowed = can(user, 'metadata.definitions.manage')
+  const assistantAllowed = can(user, 'metadata.definitions.manage') && !isLimited(user)
   // The assistant was asked for and its panel has not taken the focus yet.
   const [assistantAsked, setAssistantAsked] = useState(false)
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => initialChoice(localStorage))

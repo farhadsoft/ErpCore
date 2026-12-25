@@ -109,6 +109,29 @@ On the **Stock** tab an unfiltered report compares the stock value with the jour
 With a warehouse or product filter this comparison is not shown.
 - Note: "Reconciliation is shown for the unfiltered report only."
 
+## Sales by product and Income by product
+
+Two screens of their own. They are not the **Sales** tab grouped by product.
+
+- **Sales by product** needs `reporting.sales` (starter roles Admin, Accountant, Sales).
+- **Income by product** needs `reporting.sales` and `inventory.cost.read` (Admin, Accountant).
+- **CSV** and **XLSX** also need `reporting.export` (Admin, Accountant).
+- A member limited to locations is refused: **You do not have permission to read this report.**
+
+1. Open **Sales > Sales by product** or **Sales > Income by product**, under **Reports**. The **Reports** section has both too. The period starts as this month up to today.
+2. Choose the **Warehouse** (or **All warehouses**), **From** and **To**. The report reloads at once. An invoice without a warehouse is counted only with **All warehouses**.
+3. In **Find a product**, type a part of the name or code, or a whole barcode. **Clear the search** removes it.
+4. **Sales by product** shows **Product**, **Code**, **Unit**, **Quantity** and **Amount**. With VAT the columns are **Amount without VAT**, **VAT** and **Gross**.
+5. **Income by product** shows **Sales amount** (without VAT), **Cost amount** and **Income**. **Income** is sales less cost.
+6. In **Compare with**, keep **Cost** for the cost booked when the goods left stock, or choose a price list: then cost is list price × quantity, at the price of each sale's date. Only price lists in the company currency are offered, and only with `catalog.read`.
+7. A product with a sale date that has no price in the list shows **no price**. It is left out of the cost and income totals, and a line under **Total** says how many products and how much in sales. A service has no cost.
+8. The report shows 100 lines. **Show … more lines** adds the next ones. The totals cover the whole report, not only the lines on screen. After a search they cover only the products found (**Total: found**). **Print** prints only the lines on screen.
+9. Press **CSV** or **XLSX** to download every line of the filtered report.
+
+**What is counted:** posted invoices and credit notes by **issue date**. Returns and credit notes are taken off in their own period. A quantity or total that would add different units shows "—".
+
+Source: `SalesByProductPage.tsx`, `IncomeByProductPage.tsx`, `ProductReportFrame.tsx`, `useProductReport.ts`, `navigation.ts`, `ProductReportEndpoints.cs`, `ProductReports.cs`.
+
 ## Trial balance
 
 Added by PR #276. Needs `ledger.read` (starter roles Admin and Accountant).
@@ -135,8 +158,9 @@ Needs `ledger.read`.
 
 1. Open **Reports > Posting failures**. Each row is a document that did not reach the journal, with the reason.
 2. Tick **Show resolved too** to see the resolved ones.
+3. After the cause is fixed, choose **Retry all** (needs `ledger.manage`). Every open failure of the company is posted again, the oldest first. The screen then says how many were posted and how many are still open, each with its reason.
 
-Retrying has no screen yet. The list shows the source's internal ID, not the document number.
+With thousands of rows this takes a while. If it is cut off, what was posted stays posted: choose **Retry all** again for the rest. The list shows the source's internal ID, not the document number.
 
 ## Common errors
 

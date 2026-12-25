@@ -6,6 +6,7 @@ using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace ErpCore.IntegrationTests.Identity;
 
@@ -34,6 +35,29 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
     public async ValueTask DisposeAsync() => await _factory.DisposeAsync();
 
     [Fact]
+    public async Task The_shop_manager_has_every_right_of_sales_and_the_shops_expense()
+    {
+        var result = await SignUpAsync(new SignUpRequest("Acme", "PL", "PLN", null, NewEmail(), Password));
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, result.Value, cancellationToken);
+        Task<List<string>> RightsAsync(string role) => ListAsync(app, role, cancellationToken);
+
+        var sales = await RightsAsync("Sales");
+        var manager = await RightsAsync("Shop manager");
+
+        Assert.NotEmpty(sales);
+        Assert.Empty(sales.Except(manager));
+        Assert.Equal(["payments.shop_expense"], manager.Except(sales));
+
+        static async Task<List<string>> ListAsync(NpgsqlConnection connection, string role, CancellationToken token) =>
+            [.. await TestDatabase.StringsAsync(
+                connection,
+                $"SELECT p.permission FROM identity.tenant_role_permissions p JOIN identity.tenant_roles r ON r.id = p.role_id WHERE r.name = '{role}'",
+                token)];
+    }
+
+    [Fact]
     public async Task Sign_up_creates_the_company_its_first_admin_and_the_starter_roles()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -46,7 +70,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
 
         // Read back the way the application reads it: as the runtime role, with the new tenant set.
         await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, tenant, cancellationToken);
-        Assert.Equal(["Accountant", "Admin", "Sales", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
+        Assert.Equal(["Accountant", "Admin", "Sales", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
         Assert.Equal(["Active"], await TestDatabase.StringsAsync(app, "SELECT status FROM identity.tenant_memberships", cancellationToken));
         Assert.Equal(
             ["Admin"],
@@ -70,6 +94,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Accountant:metadata.records.write",
                 "Accountant:parties.read",
                 "Accountant:parties.write",
+                "Accountant:payments.out",
                 "Accountant:payments.read",
                 "Accountant:payments.refund",
                 "Accountant:payments.reverse",
@@ -105,6 +130,26 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Sales:sales.read",
                 "Sales:sales.send",
                 "Sales:sales.write",
+                "Shop manager:catalog.read",
+                "Shop manager:identity.employees.read",
+                "Shop manager:inventory.read",
+                "Shop manager:inventory.transfer.receive",
+                "Shop manager:metadata.definitions.read",
+                "Shop manager:metadata.records.read",
+                "Shop manager:metadata.records.write",
+                "Shop manager:parties.read",
+                "Shop manager:parties.write",
+                "Shop manager:payments.read",
+                "Shop manager:payments.refund",
+                "Shop manager:payments.shop_expense",
+                "Shop manager:payments.write",
+                "Shop manager:reporting.dashboard",
+                "Shop manager:reporting.sales",
+                "Shop manager:sales.credit",
+                "Shop manager:sales.post",
+                "Shop manager:sales.read",
+                "Shop manager:sales.send",
+                "Shop manager:sales.write",
                 "Warehouse:catalog.read",
                 "Warehouse:catalog.write",
                 "Warehouse:identity.employees.read",

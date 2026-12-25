@@ -1,5 +1,5 @@
 /** The app's views: there is no router; the shell swaps one view at a time (the design's own model). */
-import { can, type SessionUser } from './auth/session'
+import { can, type SessionUser, isLimited } from './auth/session'
 import type { MessageKey } from './i18n/locale'
 
 export type View =
@@ -343,9 +343,25 @@ function menuFollowsPermissions(): boolean {
   return true
 }
 
+/** The screens whose figures or settings are the whole company's: the host refuses them to a member limited to some shops (GH #620). */
+const COMPANY_WIDE: ReadonlySet<Destination['view']> = new Set([
+  'accountCard',
+  'accounts',
+  'audit',
+  'dashboard',
+  'incomeByProduct',
+  'members',
+  'openingStock',
+  'postingFailures',
+  'reports',
+  'salesByProduct',
+  'trialBalance',
+])
+
 /** Whether a member sees an item: a holder of `*` sees all, otherwise an open item, or one whose permission (any of `requires`, or all of `requiresAll`) the member holds. */
 export function visibleTo(user: SessionUser | null, candidate: NavItem): boolean {
   if (can(user, '*')) return true
+  if (candidate.dest !== undefined && isLimited(user) && COMPANY_WIDE.has(candidate.dest.view)) return false
   if (candidate.open) return true
   if (candidate.requiresAll !== undefined) {
     return candidate.requiresAll.length > 0 && candidate.requiresAll.every((permission) => can(user, permission)) // [] must not pass `every`

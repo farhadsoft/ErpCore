@@ -79,7 +79,7 @@ public sealed class PermissionTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal(admin, Assert.Single(members.EnumerateArray().ToList()).GetProperty("email").GetString());
 
         var roles = await _harness.Client.GetFromJsonAsync<JsonElement>("/api/identity/roles", Ct);
-        Assert.Equal(["Accountant", "Admin", "Sales", "Warehouse"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(["Accountant", "Admin", "Sales", "Shop manager", "Warehouse"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
         var adminRole = roles.EnumerateArray().Single(r => r.GetProperty("name").GetString() == "Admin");
         Assert.Equal(["*"], adminRole.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
     }

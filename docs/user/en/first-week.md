@@ -134,7 +134,7 @@ These days have no screens yet, so skip them in the trial:
 
 - **11 February, paying the supplier:** the screens for what we owe and for paying a supplier.
 - **12 February, expense:** the **Cash and bank** screens (expense, cash desk).
-- **14 February, reports:** sales by product, profit by product, stock at a chosen price.
+- **14 February, reports:** stock at a chosen price.
 
 The list of functions without a screen: [Not yet on screen](not-yet-on-screen.md).
 

@@ -33,11 +33,15 @@ import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { LineCode, QuantityEntry } from './LineProduct'
 import { useWarehouses } from './useWarehouses'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
+import { useAuth } from '../auth/AuthProvider'
+import { onlyWarehouse } from '../auth/session'
 
 type Props = {
   /** The stored count to open; null starts a new one. */
   id: string | null
   onClose: () => void
+  /** The member may not write stock: a draft is shown, not edited. */
+  viewOnly?: boolean
 }
 
 type LineDraft = {
@@ -55,8 +59,9 @@ type Confirm = 'leave' | 'post' | 'postClose' | null
 // A new line has no quantity: a count of 1 nobody typed would adjust stock.
 const blankLine = (): LineDraft => ({ key: newLineKey(), productId: '', productLabel: '', countedQuantity: '' })
 
-function draftOf(count: Count | null): Draft {
-  if (!count) return { warehouseId: '', lines: [blankLine()] }
+/** `ownShop` is the warehouse a new count starts with, for a member limited to one. */
+function draftOf(count: Count | null, ownShop = ''): Draft {
+  if (!count) return { warehouseId: ownShop, lines: [blankLine()] }
   return {
     warehouseId: count.warehouseId,
     lines: count.lines.map((line) => ({
@@ -77,7 +82,7 @@ const inputOf = (lines: LineDraft[]): CountLineInput[] =>
 const snapshot = (draft: Draft) => JSON.stringify([draft.warehouseId, inputOf(draft.lines)])
 
 /** Loads the count, then hands it to the editor; a new count needs no load. */
-export function CountForm({ id, onClose }: Props) {
+export function CountForm({ id, onClose, viewOnly = false }: Props) {
   const intl = useIntl()
   const reason = useInventoryFailure()
   const [loaded, setLoaded] = useState<Count | null>(null)
@@ -118,12 +123,12 @@ export function CountForm({ id, onClose }: Props) {
       <Skeleton />
     )
   }
-  return <CountEditor initial={loaded} onClose={onClose} />
+  return <CountEditor initial={loaded} onClose={onClose} viewOnly={viewOnly} />
 }
 
 type Fault = { id: string; name: string } | { id: string; line: number }
 
-function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () => void }) {
+function CountEditor({ initial, onClose, viewOnly }: { initial: Count | null; onClose: () => void; viewOnly: boolean }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
@@ -133,8 +138,9 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const form = useRef<HTMLElement>(null)
 
   const [count, setCount] = useState<Count | null>(initial)
-  const [draft, setDraft] = useState<Draft>(() => draftOf(initial))
-  const [saved, setSaved] = useState(() => snapshot(draftOf(initial)))
+  const ownShop = onlyWarehouse(useAuth().user)
+  const [draft, setDraft] = useState<Draft>(() => draftOf(initial, ownShop))
+  const [saved, setSaved] = useState(() => snapshot(draftOf(initial, ownShop)))
   // One key per create attempt of the same body: a retry after a lost answer replays that draft, an edited body is new.
   const [keys] = useState(() => new ActionKeys())
   const [confirm, setConfirm] = useState<Confirm>(null)
@@ -144,7 +150,9 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   // The products the last refused post named: their stock moved after they were counted.
   const [moved, setMoved] = useState<string[]>([])
 
-  const readOnly = count?.status === 'posted'
+  const posted = count?.status === 'posted'
+  // Nothing on screen can be changed: the count is posted, or the member may not write stock (GH #980).
+  const readOnly = posted || viewOnly
   const warehouseName =
     picked?.id === draft.warehouseId
       ? picked.name
@@ -155,7 +163,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   const employee = useEmployeeChoice(!readOnly)
   const phone = usePhone()
 
-  // A count carries no product names, so they are looked up; a posted one shows each code and unit too.
+  // A count carries no product names, so they are looked up; a read-only one shows each code and unit too.
   const [attempt, setAttempt] = useState(0)
   const [failedAttempt, setFailedAttempt] = useState<number | null>(null)
   const products = useRecordSummaries(
@@ -297,9 +305,9 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       return
     }
     try {
-      const posted = await postCount(target.id, target.version, employee.employeeId)
+      const answer = await postCount(target.id, target.version, employee.employeeId)
       // The parent may keep this form on screen after closing it; nothing may stay busy either way.
-      if (!close) setCount(posted)
+      if (!close) setCount(answer)
       setBusy(false)
       if (close) onClose()
       return
@@ -343,7 +351,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
   // A new count can only be started in an active warehouse; a stored one shows its own, whatever its state.
 
   const leave = () => (changed && !readOnly ? setConfirm('leave') : onClose())
-  const status = readOnly ? ('posted' as const) : ('draft' as const)
+  const status = posted ? ('posted' as const) : ('draft' as const)
 
   useDocumentKeys(form, {
     postClose: readOnly || busy ? undefined : () => ask('postClose'),
@@ -366,12 +374,12 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
       <DocumentHeading
         title={title}
         date={documentDate}
-        status={{ state: status, text: intl.formatMessage(message(readOnly ? 'sales.status.posted' : 'sales.status.draft')) }}
+        status={{ state: status, text: intl.formatMessage(message(posted ? 'sales.status.posted' : 'sales.status.draft')) }}
         unsaved={changed && !readOnly}
       />
 
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
-        {/* A posted count cannot be changed or posted again: its posting buttons are gone. */}
+        {/* A posted count cannot be changed or posted again, and a member without the right can do neither: no buttons. */}
         {!readOnly && (
           <>
             <span className="document-primary">
@@ -426,7 +434,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
           {notice}
         </p>
       )}
-      {readOnly ? (
+      {posted ? (
         <LockedNotice>{intl.formatMessage(message('count.readonly'))}</LockedNotice>
       ) : (
         <p className="muted">{intl.formatMessage(message('count.expectedPending'))}</p>
@@ -441,7 +449,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
               <input type="text" readOnly value={count.number} />
             </label>
           ) : (
-            !readOnly && <PendingField label={intl.formatMessage(message('journal.column.number'))} />
+            !posted && <PendingField label={intl.formatMessage(message('journal.column.number'))} />
           )}
           {documentDate ? (
             <label>
@@ -449,7 +457,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
               <input type="text" readOnly value={documentDate} />
             </label>
           ) : (
-            !readOnly && <PendingField label={intl.formatMessage(message('journal.column.date'))} />
+            !posted && <PendingField label={intl.formatMessage(message('journal.column.date'))} />
           )}
           <label>
             {intl.formatMessage(message('form.field.warehouse'))}
@@ -470,7 +478,7 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
             />
           </label>
           {!phone && !readOnly && <EmployeeSelect choice={employee} warehouseId={draft.warehouseId} />}
-          {readOnly && count?.employeeName && (
+          {posted && count?.employeeName && (
             <label>
               {intl.formatMessage(message('employee.label'))}
               <input type="text" readOnly value={count.employeeName} />
@@ -490,14 +498,14 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
             <tr>
               <th>{intl.formatMessage(message('form.line.no'))}</th>
               <th>{intl.formatMessage(message('form.line.product'))}</th>
-              {readOnly && <th className="amount">{intl.formatMessage(message('count.expected'))}</th>}
+              {posted && <th className="amount">{intl.formatMessage(message('count.expected'))}</th>}
               <th className="amount">{intl.formatMessage(message('count.counted'))}</th>
-              {readOnly && <th className="amount">{intl.formatMessage(message('count.difference'))}</th>}
+              {posted && <th className="amount">{intl.formatMessage(message('count.difference'))}</th>}
             </tr>
           </thead>
           <tbody>
             {draft.lines.map((line, index) => {
-              const posted = stored(line.productId)
+              const booked = stored(line.productId)
               const n = index + 1
               const stale = !readOnly && moved.includes(line.productId)
               return (
@@ -522,8 +530,8 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
                       </>
                     )}
                   </td>
-                  {readOnly && (
-                    <td className="amount" data-label={intl.formatMessage(message('count.expected'))}>{posted?.expectedQuantity != null ? counted(posted.expectedQuantity, line.productId) : missing}</td>
+                  {posted && (
+                    <td className="amount" data-label={intl.formatMessage(message('count.expected'))}>{booked?.expectedQuantity != null ? counted(booked.expectedQuantity, line.productId) : missing}</td>
                   )}
                   <td className="amount" data-label={intl.formatMessage(message('count.counted'))}>
                     {readOnly ? (
@@ -555,9 +563,9 @@ function CountEditor({ initial, onClose }: { initial: Count | null; onClose: () 
                       </>
                     )}
                   </td>
-                  {readOnly && (
+                  {posted && (
                     <td className="amount" data-label={intl.formatMessage(message('count.difference'))}>
-                      {posted?.difference != null ? counted(posted.difference, line.productId) : missing}
+                      {booked?.difference != null ? counted(booked.difference, line.productId) : missing}
                     </td>
                   )}
                 </tr>

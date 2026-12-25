@@ -4,7 +4,7 @@
     "en": "Azerbaijan: simplified chart of accounts",
     "az": "Azərbaycan: sadələşdirilmiş hesablar planı"
   },
-  "source": "Placeholder: simplified; codes and Azerbaijani names follow the Chart of Accounts in Ministry of Finance rules Q-15 of 09.12.2019. Replace with a complete chart before production use.",
+  "source": "Placeholder: simplified; codes and Azerbaijani names follow Ministry of Finance rules Q-15 of 09.12.2019 (543: accountant to confirm). Replace with a complete chart before production use.",
   "accounts": [
     {
       "code": "000",
@@ -63,6 +63,14 @@
       "type": "liability"
     },
     {
+      "code": "543",
+      "name": {
+        "en": "Short-term advances received",
+        "az": "Alınmış qısamüddətli avanslar"
+      },
+      "type": "liability"
+    },
+    {
       "code": "601",
       "name": {
         "en": "Sales revenue",
@@ -93,6 +101,22 @@
         "az": "Sair əməliyyat xərcləri"
       },
       "type": "expense"
+    },
+    {
+      "code": "711",
+      "name": {
+        "en": "Commercial expenses",
+        "az": "Kommersiya xərcləri"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "721",
+      "name": {
+        "en": "Administrative expenses",
+        "az": "İnzibati xərclər"
+      },
+      "type": "expense"
     }
   ],
   "status": "draft – needs accountant review",
@@ -108,6 +132,9 @@
     "bank": "223",
     "opening_balance": "000",
     "stock_count_gain": "611",
-    "stock_count_loss": "731"
+    "stock_count_loss": "731",
+    "expense_transport": "711",
+    "expense_other": "721",
+    "customer_advances": "543"
   }
 }

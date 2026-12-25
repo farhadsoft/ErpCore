@@ -29,7 +29,7 @@ Tətbiqin əsas ekranını başa düşmək: yuxarı panel, bölmələr zolağı,
 
    | Bölmə | Bəndlər |
    |---|---|
-   | Satış | Satış sənədləri, Müştəri sifarişləri, Ödəniş qəbzləri, Qaytarmalar ([satış sənədləri](sales-documents.md)); Müştərilər ([tərəfdaşlar](partners.md)); Məhsullar ([məhsullar](products.md)); Qiymət siyahıları; Satış təhlili, Debitor borcları, Anbar qalıqları ([hesabatlar](reports.md)) |
+   | Satış | Satış sənədləri, Müştəri sifarişləri, Ödəniş qəbzləri, Qaytarmalar ([satış sənədləri](sales-documents.md)); Müştərilər ([tərəfdaşlar](partners.md)); Məhsullar ([məhsullar](products.md)); Qiymət növləri, [Qiymətlərin təyin edilməsi](set-prices.md#qiymət-təyini-sənədi) (`catalog.write` ilə görünür); Satış təhlili, Debitor borcları, Anbar qalıqları ([hesabatlar](reports.md)) |
    | Alış | Təchizatçılar; Məhsullar |
    | Anbar | Mədaxil, Məxaric, Anbarlar arası yerdəyişmə, İnventarizasiya, Anbarlar ([anbarlar və inventarizasiya](stocktaking.md)); Məhsullar; Ölçü vahidləri (yalnız baxış); Anbar qalıqları; Anbar hərəkətləri |
    | Hesabatlar | Əsas göstəricilər ([idarə paneli](dashboard.md)), Satış təhlili, Debitor borcları, Anbar qalıqları, Dövriyyə-qalıq cədvəli, Hesab kartı, Jurnala yazılmayan əməliyyatlar ([hesabatlar](reports.md)) |

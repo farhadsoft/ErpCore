@@ -55,7 +55,7 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
     }
 
     [Fact]
-    public async Task Marking_the_order_or_its_draft_invoice_for_deletion_releases_the_reservation()
+    public async Task A_marked_order_releases_the_reservation_and_a_marked_draft_invoice_gives_it_back_to_the_order()
     {
         var marked = await OrderAsync(_product, 4m, _warehouse);
         Assert.Equal(4m, await ReservedAsync(_product));
@@ -65,7 +65,11 @@ public sealed class ReservationTests(PostgresFixture postgres) : IAsyncLifetime,
         var invoiced = await OrderAsync(_product, 3m, _warehouse);
         var invoice = await InvoiceAsync(invoiced);
         Assert.Equal(3m, await ReservedAsync(_product));
+
+        // The marked invoice gives its goods back to the order, which is open again and reserves them until it is marked too.
         await OkAsync($"/api/sales/invoices/{invoice}/mark-for-deletion");
+        Assert.Equal(3m, await ReservedAsync(_product));
+        await OkAsync($"/api/sales/orders/{invoiced}/mark-for-deletion");
         Assert.Equal(0m, await ReservedAsync(_product));
     }
 

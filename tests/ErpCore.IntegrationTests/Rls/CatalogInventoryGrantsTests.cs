@@ -19,6 +19,7 @@ public sealed class CatalogInventoryGrantsTests(PostgresFixture postgres) : ICla
     private static readonly (string Table, string Privileges)[] Expected =
     [
         ("catalog.products", NoDelete),
+        ("catalog.product_characteristics", NoDelete),
         ("catalog.price_lists", NoDelete),
         ("catalog.product_barcodes", ReadWrite),
         ("catalog.price_list_items", ReadWrite),

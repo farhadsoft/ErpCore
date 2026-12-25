@@ -11,6 +11,7 @@ using ErpCore.Modules.Catalog.Endpoints;
 using ErpCore.Modules.Catalog.Infrastructure;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -46,6 +47,9 @@ public sealed class CatalogModule : IModule
             [nameof(PriceSettingCell.NewUnitPrice), nameof(PriceSettingCell.PreviousUnitPrice)],
             InventoryPermissions.CostRead));
         services.AddScoped<IProductGroupService, ProductGroupService>();
+        services.AddScoped<ProductCharacteristicService>();
+        services.AddScoped<IProductCharacteristicService>(provider => provider.GetRequiredService<ProductCharacteristicService>());
+        services.AddScoped<IProductCharacteristics>(provider => provider.GetRequiredService<ProductCharacteristicService>());
         services.AddScoped<IProductCodes, ProductCodes>();
         services.AddScoped<IRecordProvider>(provider => new ProductRecordProvider(
             provider.GetRequiredService<CatalogDbContext>(),
@@ -53,8 +57,9 @@ public sealed class CatalogModule : IModule
             provider.GetRequiredService<IClock>(),
             provider.GetRequiredService<ITenantProfileQuery>(),
             provider.GetRequiredService<IProductCodes>(),
+            provider.GetRequiredService<IVatStatusQuery>(),
             provider.GetServices<IProductUsageQuery>()));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapProductGroups().MapProductCodes().MapCatalogExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapCatalogExports();
 }

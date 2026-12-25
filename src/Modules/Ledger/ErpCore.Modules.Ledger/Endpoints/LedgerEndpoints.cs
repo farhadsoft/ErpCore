@@ -264,6 +264,17 @@ internal static class LedgerEndpoints
             .RequirePermission(LedgerPermissions.Manage)
             .WithSummary("Re-posts a refused posting after the chart was fixed");
 
+        // No Idempotency-Key: a posting is booked once per source, so a second call finds nothing left to book.
+        group.MapPost("/posting-failures/retry", async (ILedgerService ledger, CancellationToken cancellationToken) =>
+            {
+                var result = await ledger.RetryAllAsync(cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : LedgerProblems.Failure(result.Error!);
+            })
+            .RequirePermission(LedgerPermissions.Manage)
+            .WithSummary("Re-posts every open posting failure of the company")
+            .WithDescription("One after another, the oldest first; an undo waits for what it takes back. One that fails again stays open "
+                + "and does not stop the others. A run that was cut off keeps what it booked: call it again for the rest.");
+
         return group;
     }
 

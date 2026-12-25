@@ -6,10 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace ErpCore.Modules.Sales.Infrastructure;
 
 /// <summary>
-/// The <c>IReservationQuery</c>: what the open orders, and the draft invoices made from them, hold back. An order line
-/// reserves while the order is a draft; invoicing moves the reservation to the draft invoice (the order is then "invoiced"), and
-/// posting the invoice ends it, because the goods have left. A deletion mark on either document releases it. Row-level security keeps
-/// every read inside the current company.
+/// The <c>IReservationQuery</c>: what the open orders, and the draft invoices made from them, hold back. An open order reserves, in
+/// its own warehouse, what is not yet on an invoice made from it, whatever warehouse that invoice sells from; the draft invoice
+/// reserves in its warehouse until posting, when the goods have left. A deletion mark releases what the marked document holds (a
+/// marked invoice gives its quantity back to the order). Row-level security keeps every read inside the current company.
 /// </summary>
 internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products) : IReservationQuery
 {
@@ -25,19 +25,43 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
         Guid? warehouseId,
         CancellationToken cancellationToken)
     {
-        var ordered = from line in db.OrderLines.AsNoTracking()
-                      join order in db.Orders.AsNoTracking() on line.OrderId equals order.Id
-                      where order.Status == SalesOrderStatus.Draft && !order.DeletionMarked
-                      select new { order.WarehouseId, line.ProductId, line.Quantity };
+        var openOrders = db.Orders.AsNoTracking()
+            .Where(order => order.Status == SalesOrderStatus.Draft && !order.DeletionMarked);
         if (warehouseId is { } orderWarehouse)
         {
-            ordered = ordered.Where(row => row.WarehouseId == orderWarehouse);
+            openOrders = openOrders.Where(order => order.WarehouseId == orderWarehouse);
         }
 
-        var orderRows = await ordered
-            .GroupBy(row => new { row.WarehouseId, row.ProductId })
-            .Select(group => new { group.Key.WarehouseId, group.Key.ProductId, Quantity = group.Sum(row => row.Quantity) })
+        var ordered = await (from line in db.OrderLines.AsNoTracking()
+                             join order in openOrders on line.OrderId equals order.Id
+                             group line.Quantity by new { OrderId = order.Id, order.WarehouseId, line.ProductId }
+                             into rows
+                             select new { rows.Key.OrderId, rows.Key.WarehouseId, rows.Key.ProductId, Quantity = rows.Sum() })
             .ToListAsync(cancellationToken);
+
+        // What is already on an invoice of an open order, draft or posted: the order no longer holds it. The excepted draft counts
+        // here too, its quantity has left the order.
+        var sold = await (from line in db.InvoiceLines.AsNoTracking()
+                          join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
+                          where invoice.Kind == InvoiceKind.Invoice
+                              && !invoice.DeletionMarked
+                              && openOrders.Any(order => order.Id == invoice.OrderId)
+                          group line.Quantity by new { invoice.OrderId, line.ProductId }
+                          into rows
+                          select new { rows.Key.OrderId, rows.Key.ProductId, Quantity = rows.Sum() })
+            .ToListAsync(cancellationToken);
+        var soldByOrder = sold.ToDictionary(row => (row.OrderId!.Value, row.ProductId), row => row.Quantity);
+
+        // Never below zero: an invoice may hold more than its order asked for, and that frees nothing of another order.
+        var orderRows = ordered
+            .Select(row => new
+            {
+                row.WarehouseId,
+                row.ProductId,
+                Quantity = Math.Max(0m, row.Quantity - soldByOrder.GetValueOrDefault((row.OrderId, row.ProductId))),
+            })
+            .Where(row => row.Quantity != 0m)
+            .ToList();
 
         // An invoice line knows its product kind (snapshotted when it was priced); an order line does not, so Catalog says which are goods.
         var invoiced = from line in db.InvoiceLines.AsNoTracking()

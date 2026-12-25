@@ -168,6 +168,7 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>When the draft's lines were last saved; neither a deletion mark nor the posting moves it.</summary>
     public DateTimeOffset UpdatedAt { get; private set; }
 
     /// <summary>
@@ -313,6 +314,9 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
         Comment = DocumentComment.Normalize(comment);
         return Result.Success();
     }
+
+    /// <summary>The draft's lines are saved now, at the prices they carry.</summary>
+    public void LinesSaved(DateTimeOffset now) => UpdatedAt = now;
 
     /// <summary>The price list of a draft. Like the comment, it is set within a draft edit whose other setters move the version.</summary>
     public Result SetPriceList(Guid? priceListId)

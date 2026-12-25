@@ -66,7 +66,7 @@ The invoice in step 8 takes this price from the list **Satış** when you choose
 
 ## 6. Opening stock: goods receipt
 
-> **Goods you already had before ErpCore:** enter them with the **opening stock** document, **before** the first receipt, issue or count of that warehouse. See [opening stock](opening-stock.md). This step uses a goods receipt only to show the screens.
+> **Goods you already had before ErpCore:** enter them with the **opening stock** document, or load them from a file, on the warehouse's first day and before selling. A typed document must come **before** the first receipt, issue or count of its products there. See [opening stock](opening-stock.md). This step uses a goods receipt only to show the screens.
 
 1. A receipt asks who the goods came from, so create a supplier first. Open **Purchases > Suppliers**, press **Create**, enter **Name** (`Tea Trade LLC`), choose **Country** and press **Save**.
 2. Open **Warehouse > Goods receipt** and press **Create**. An empty receipt opens.
@@ -130,7 +130,7 @@ A receipt cannot be saved as a draft. After posting it cannot be changed.
 
 ## 11. Check the accounts
 
-1. Open **Reports > Posting failures**. It should be empty. There is no retry screen for an entry listed there.
+1. Open **Reports > Posting failures**. It should be empty. For an entry listed there, fix the cause and choose **Retry all**.
 2. Open **Reports > Trial balance** and press **Generate**. **Debit** and **Credit** totals must be equal. In this example both are 364.50.
 
 The account names are those of the [chart of accounts](chart-of-accounts.md): for a company in Azerbaijan they are in Azerbaijani, also in the English interface.

@@ -9,6 +9,8 @@ using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace ErpCore.Modules.Ledger.Infrastructure;
@@ -18,13 +20,15 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 /// refused. The trial balance and the cards are read straight from the append-only journal, so they are always the sum of what was
 /// posted.
 /// </summary>
-internal sealed class LedgerService(
+internal sealed partial class LedgerService(
     LedgerDbContext db,
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
-    LedgerPostingService posting) : ILedgerService
+    LedgerPostingService posting,
+    IServiceScopeFactory scopes,
+    ILogger<LedgerService> logger) : ILedgerService
 {
     // The source type column holds 40 characters, so a sales source type carries at most three ".reversal" suffixes; the chain
     // can never be longer, and this bound only guards the loop.
@@ -350,7 +354,7 @@ internal sealed class LedgerService(
             // Reversing the entry alone would leave the money counted on the invoice and gone from the cash account.
             return Result.Failure<EntryView>(new Error(
                 "ledger.reverse_payment_instead",
-                "This entry belongs to a payment or a refund. Undo it in the payments list."));
+                "This entry belongs to a payment, a refund or an expense. Undo it in the list it was recorded in."));
         }
 
         // Its document is cancelled instead: that takes the quantity back together with the value.
@@ -464,6 +468,13 @@ internal sealed class LedgerService(
             PostingRules.Refund => await RetryRefundAsync(failure.Payload, currency, cancellationToken),
             PostingRules.PaymentReversal => await RetryPaymentReversalAsync(failure.Payload, currency, cancellationToken),
             PostingRules.RefundReversal => await RetryRefundReversalAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.Expense => await RetryExpenseAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.ExpenseReversal => await RetryExpenseReversalAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.Advance => await RetryAdvanceAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.AdvanceRefund => await RetryAdvanceRefundAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.AdvanceReversal => await RetryAdvanceReversalAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.AdvanceApplication => await RetryAdvanceApplicationAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.AdvanceUnapply => await RetryAdvanceUnapplyAsync(failure.Payload, currency, cancellationToken),
             _ => Result.Failure(new Error("ledger.source_unknown", $"No retry exists for '{failure.SourceType}'.")),
         };
 
@@ -478,6 +489,100 @@ internal sealed class LedgerService(
         await db.SaveChangesAsync(cancellationToken);
         return Result.Success(View(failure));
     }
+
+    public async Task<Result<RetryAllView>> RetryAllAsync(CancellationToken cancellationToken)
+    {
+        if (tenant.Current is null)
+        {
+            return Result.Failure<RetryAllView>(NoTenant());
+        }
+
+        var open = await db.PostingFailures.AsNoTracking()
+            .Where(failure => failure.ResolvedAt == null)
+            .OrderBy(failure => failure.OccurredAt)
+            .ThenBy(failure => failure.Id)
+            .Select(failure => failure.Id)
+            .ToListAsync(cancellationToken);
+
+        // An undo can be recorded before what it takes back. It is tried again as long as a pass has booked something it may wait for.
+        var posted = 0;
+        var next = open;
+        while (next.Count > 0)
+        {
+            var waiting = new List<PostingFailureId>();
+            var before = posted;
+            foreach (var id in next)
+            {
+                switch (await RetryApartAsync(id, cancellationToken))
+                {
+                    case RetryOutcome.Posted:
+                        posted++;
+                        break;
+                    case RetryOutcome.WaitsForOriginal:
+                        waiting.Add(id);
+                        break;
+                }
+            }
+
+            next = posted > before ? waiting : [];
+        }
+
+        return Result.Success(new RetryAllView(open.Count, posted, open.Count - posted));
+    }
+
+    /// <summary>
+    /// One retry in a scope of its own, as if it were a request of its own: what a failed one leaves tracked cannot reach the next. An
+    /// error in one row (a payload that cannot be read) is logged and counts as failed. A lost database ends the run: every other row
+    /// would fail the same way, and what is booked stays booked.
+    /// </summary>
+    private async Task<RetryOutcome> RetryApartAsync(PostingFailureId id, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<TenantContext>();
+        context.Current = tenant.Current;
+        context.UserId = tenant.UserId;
+        try
+        {
+            var retried = await scope.ServiceProvider.GetRequiredService<ILedgerService>().RetryAsync(id.Value, cancellationToken);
+            return retried.IsSuccess
+                ? RetryOutcome.Posted
+                : retried.Error!.Code is "ledger.original_not_booked" or "ledger.original_entry_missing"
+                    ? RetryOutcome.WaitsForOriginal
+                    : RetryOutcome.Failed;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && !IsDatabaseLost(exception))
+        {
+            LogRetryFailed(logger, id.Value, exception);
+            return RetryOutcome.Failed;
+        }
+    }
+
+    /// <summary>
+    /// The connection failed, not a statement: a <see cref="PostgresException"/> is the server's answer to one row. A command that got
+    /// no answer in time counts as lost too, so one row that times out ends the run.
+    /// </summary>
+    internal static bool IsDatabaseLost(Exception exception)
+    {
+        for (var cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is NpgsqlException)
+            {
+                return cause is not PostgresException;
+            }
+        }
+
+        return false;
+    }
+
+    private enum RetryOutcome
+    {
+        Posted,
+        Failed,
+        WaitsForOriginal,
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Retrying the posting failure {FailureId} ended in an error; it stays open")]
+    private static partial void LogRetryFailed(ILogger logger, Guid failureId, Exception exception);
 
     private async Task<Result> RetrySalesInvoiceAsync(string payload, Currency currency, CancellationToken cancellationToken)
     {
@@ -519,6 +624,55 @@ internal sealed class LedgerService(
         var message = LedgerPayload.Deserialize<RefundReversed>(payload, currency)
             ?? throw new InvalidOperationException("A stored refund reversal payload is not readable.");
         return await posting.PostRefundReversalAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryExpenseAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<ExpenseRecorded>(payload, currency)
+            ?? throw new InvalidOperationException("A stored expense payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.Expense, message.ExpenseId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryExpenseReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<ExpenseReversed>(payload, currency)
+            ?? throw new InvalidOperationException("A stored expense reversal payload is not readable.");
+        return await posting.PostExpenseReversalAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryAdvanceAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<AdvanceReceived>(payload, currency)
+            ?? throw new InvalidOperationException("A stored advance payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.Advance, message.AdvanceId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryAdvanceRefundAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<AdvanceRefunded>(payload, currency)
+            ?? throw new InvalidOperationException("A stored advance refund payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.AdvanceRefund, message.RefundId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryAdvanceReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<AdvanceReversed>(payload, currency)
+            ?? throw new InvalidOperationException("A stored advance reversal payload is not readable.");
+        return await posting.PostAdvanceReversalAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryAdvanceApplicationAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<AdvanceApplied>(payload, currency)
+            ?? throw new InvalidOperationException("A stored advance application payload is not readable.");
+        return await posting.PostAdvanceApplicationAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryAdvanceUnapplyAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<AdvanceApplicationReversed>(payload, currency)
+            ?? throw new InvalidOperationException("A stored advance take-back payload is not readable.");
+        return await posting.PostAdvanceUnapplyAsync(message, cancellationToken);
     }
 
     private async Task<Result> RetryStockAsync(string payload, Currency currency, CancellationToken cancellationToken)

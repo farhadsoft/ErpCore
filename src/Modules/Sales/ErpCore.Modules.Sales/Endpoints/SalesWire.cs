@@ -174,7 +174,8 @@ internal static class SalesWire
                 DecimalText.Format(line.UnitPrice),
                 DecimalText.Format(line.DiscountPercent),
                 line.ProductName,
-                line.UnitCode))],
+                line.UnitCode,
+                line.OpenQuantity is { } open ? DecimalText.Format(open) : null))],
             order.Version,
             order.CustomerName,
             order.MarkedForDeletion,
@@ -184,7 +185,14 @@ internal static class SalesWire
             order.PriceListId,
             order.PriceListName,
             order.Number,
-            order.InvoiceNumber);
+            order.InvoiceNumber,
+            [.. (order.Invoices ?? []).Select(invoice => new OrderInvoiceResponse(
+                invoice.Id,
+                invoice.Number,
+                invoice.Status,
+                invoice.IssueDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                invoice.WarehouseId,
+                invoice.MarkedForDeletion))]);
 
     public static object Response(PriceListInfo list) => new
     {
@@ -203,6 +211,12 @@ internal static class SalesWire
             // Written as the catalog writes the same price: "10", not "10.0000".
             unitPrice = price.Value.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture),
             validFrom = price.Value.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        }),
+        limited = lookup.Lowest is not null,
+        lowestPrices = (lookup.Lowest ?? new Dictionary<Guid, decimal>()).Select(price => new
+        {
+            productId = price.Key,
+            lowestPrice = price.Value.ToString("0.####", CultureInfo.InvariantCulture),
         }),
     };
 }
@@ -229,10 +243,18 @@ internal sealed record OrderLineBody(Guid ProductId, JsonElement? Quantity, Json
 internal sealed record PostBody(Guid? EmployeeId, int? Version = null);
 
 /// <summary>
-/// Invoicing an order: without <c>WarehouseId</c> the invoice takes the order's warehouse. <c>Version</c> is the order's, as the
-/// caller saw it: an order changed since is not invoiced; without a version nothing is compared.
+/// A sale from an order: without <c>WarehouseId</c> the invoice takes the order's warehouse, and without <c>Lines</c> everything
+/// still open on the order. <c>Version</c> is the order's, as the caller saw it: an order changed since is not sold from; without a
+/// version nothing is compared.
 /// </summary>
-internal sealed record InvoiceOrderBody(string? IssueDate, string? SaleDate, Guid? WarehouseId = null, int? Version = null);
+internal sealed record InvoiceOrderBody(
+    string? IssueDate,
+    string? SaleDate,
+    Guid? WarehouseId = null,
+    int? Version = null,
+    IReadOnlyList<SellLineBody>? Lines = null);
+
+internal sealed record SellLineBody(Guid OrderLineId, JsonElement? Quantity, JsonElement? UnitPrice = null, JsonElement? DiscountPercent = null);
 
 /// <summary>The money of an invoice body that was priced but not saved; every amount is a decimal string.</summary>
 internal sealed record InvoicePreviewResponse(
@@ -291,7 +313,16 @@ internal sealed record OrderResponse(
     Guid? PriceListId = null,
     string? PriceListName = null,
     string? Number = null,
-    string? InvoiceNumber = null);
+    string? InvoiceNumber = null,
+    IReadOnlyList<OrderInvoiceResponse>? Invoices = null);
+
+internal sealed record OrderInvoiceResponse(
+    Guid Id,
+    string? Number,
+    string Status,
+    string IssueDate,
+    Guid WarehouseId,
+    bool MarkedForDeletion);
 
 internal sealed record OrderLineResponse(
     Guid Id,
@@ -301,7 +332,8 @@ internal sealed record OrderLineResponse(
     string UnitPrice,
     string DiscountPercent,
     string? ProductName = null,
-    string? UnitCode = null);
+    string? UnitCode = null,
+    string? OpenQuantity = null);
 
 internal sealed record InvoiceResponse(
     Guid Id,

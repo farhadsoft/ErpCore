@@ -42,7 +42,7 @@ internal static class CatalogEndpoints
             })
             .RequirePermission(CatalogPermissions.VatManage)
             .WithSummary("Sets whether the company offers a legal VAT rate of its country and whether it is the default")
-            .WithDescription("The body is { isEnabled, isDefault }; both are required. A rate the country does not have today is 404 catalog.vat_rate_unknown; a default that is not offered is 422 catalog.vat_default_must_be_enabled; switching off the default is 409 catalog.vat_default_in_use (set another default first); switching off the last offered rate is 409 catalog.vat_last_rate. A new default clears the old one. Products, drafts and posted documents keep their rate.");
+            .WithDescription("The body is { isEnabled, isDefault }; both are required. A rate the country does not have today is 404 catalog.vat_rate_unknown; a default that is not offered is 422 catalog.vat_default_must_be_enabled; switching off the default is 409 catalog.vat_default_in_use (set another default first); switching off the last offered rate is 409 catalog.vat_last_rate; another default for a company that is not a VAT payer is 409 catalog.vat_not_payer. A new default clears the old one. Products, drafts and posted documents keep their rate.");
 
         group.MapGet("/units", () => Results.Ok(UnitsOfMeasure.Codes.Select(code => new { code })))
             .RequirePermission(CatalogPermissions.Read)

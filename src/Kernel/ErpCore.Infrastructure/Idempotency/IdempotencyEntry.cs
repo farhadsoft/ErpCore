@@ -28,6 +28,12 @@ public sealed class IdempotencyEntry : ITenantOwned
 
     public string Endpoint { get; private set; }
 
+    /// <summary>
+    /// The user whose request the answer is: only that user gets it replayed. Null on a row written before rows named a user, which
+    /// replays to any caller until it expires.
+    /// </summary>
+    public Guid? UserId { get; private set; }
+
     /// <summary>The HTTP status the first request answered; null only on a legacy claim.</summary>
     public int? Status { get; private set; }
 
@@ -36,11 +42,13 @@ public sealed class IdempotencyEntry : ITenantOwned
 
     public DateTimeOffset CreatedAt { get; private set; }
 
-    public static IdempotencyEntry Answered(TenantId tenantId, string key, string endpoint, int status, string body, DateTimeOffset now) =>
+    public static IdempotencyEntry Answered(
+        TenantId tenantId, Guid? userId, string key, string endpoint, int status, string body, DateTimeOffset now) =>
         new()
         {
             Id = IdempotencyEntryId.New(),
             TenantId = tenantId,
+            UserId = userId,
             Key = key,
             Endpoint = endpoint,
             Status = status,

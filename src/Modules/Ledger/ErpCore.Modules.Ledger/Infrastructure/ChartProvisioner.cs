@@ -87,20 +87,36 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
             Language(countryCode)));
     }
 
-    /// <summary>
-    /// What a later template version added to a chart already imported. It only adds: a role the company mapped keeps its account, and
-    /// an account that already has the template's code is the company's own, so nothing is mapped to it and the posting reports the
-    /// role as unmapped. The caller holds the company's advisory lock.
-    /// </summary>
+    /// <summary>Adds what <see cref="PlanTopUpAsync"/> finds missing. The caller holds the company's advisory lock.</summary>
     private async Task TopUpAsync(
         TenantId tenantId,
         string countryCode,
         IReadOnlyList<string> requiredRoles,
         CancellationToken cancellationToken)
     {
-        if (requiredRoles.Count == 0 || !Templates.TryGetValue(countryCode, out var file))
+        var plan = await PlanTopUpAsync(countryCode, requiredRoles, cancellationToken);
+        if (plan.Roles.Count == 0)
         {
             return;
+        }
+
+        Add(tenantId, plan);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// What a later template version added to a chart already imported. Writes nothing. It only adds: a role the company mapped keeps
+    /// its account, and an account that already has the template's code is the company's own, so nothing is mapped to it and the posting
+    /// reports the role as unmapped.
+    /// </summary>
+    public async Task<ChartAdditions> PlanTopUpAsync(
+        string countryCode,
+        IReadOnlyList<string> requiredRoles,
+        CancellationToken cancellationToken)
+    {
+        if (requiredRoles.Count == 0 || !Templates.TryGetValue(countryCode, out var file))
+        {
+            return new ChartAdditions([], []);
         }
 
         var mapped = await db.AccountRoles.AsNoTracking()
@@ -110,10 +126,12 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
         var missing = requiredRoles.Except(mapped, StringComparer.Ordinal).ToList();
         if (missing.Count == 0)
         {
-            return;
+            return new ChartAdditions([], []);
         }
 
         var template = Template.Read(file, Language(countryCode));
+        var accounts = new List<TemplateAccount>();
+        var roles = new List<(string Role, string Code)>();
         foreach (var role in missing)
         {
             if (!template.Roles.TryGetValue(role, out var code)
@@ -122,12 +140,24 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
                 continue;
             }
 
-            var added = template.Accounts.Single(account => account.Code == code);
-            db.Accounts.Add(Account.Create(tenantId, added.Code, added.Name, added.Type, added.Parent, isActive: true));
-            db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
+            accounts.Add(template.Accounts.Single(account => account.Code == code));
+            roles.Add((role, code));
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        return new ChartAdditions(accounts, roles);
+    }
+
+    private void Add(TenantId tenantId, ChartAdditions additions)
+    {
+        foreach (var account in additions.Accounts)
+        {
+            db.Accounts.Add(Account.Create(tenantId, account.Code, account.Name, account.Type, account.Parent, isActive: true));
+        }
+
+        foreach (var (role, code) in additions.Roles)
+        {
+            db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
+        }
     }
 
     /// <summary>
@@ -141,16 +171,7 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
             return Result.Failure(plan.Error!);
         }
 
-        foreach (var account in plan.Value.Accounts)
-        {
-            db.Accounts.Add(Account.Create(tenantId, account.Code, account.Name, account.Type, account.Parent, isActive: true));
-        }
-
-        foreach (var (role, code) in plan.Value.Roles)
-        {
-            db.AccountRoles.Add(AccountRole.Create(tenantId, role, code));
-        }
-
+        Add(tenantId, plan.Value);
         await db.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }

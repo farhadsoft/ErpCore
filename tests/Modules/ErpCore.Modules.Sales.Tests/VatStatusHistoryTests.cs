@@ -54,6 +54,22 @@ public sealed class VatStatusHistoryTests
         Assert.True(VatStatusHistory.IsPayerOn([first, corrected], date));
     }
 
+    [Fact]
+    public void The_last_non_payer_day_is_the_date_itself_the_day_before_the_change_or_none()
+    {
+        var rows = new[]
+        {
+            Row(new DateOnly(2026, 1, 1), isVatPayer: false),
+            Row(new DateOnly(2026, 6, 1), isVatPayer: true),
+            Row(new DateOnly(2026, 8, 1), isVatPayer: true),
+        };
+
+        Assert.Null(VatStatusHistory.LastNonPayerDay([], new DateOnly(2026, 3, 15)));
+        Assert.Null(VatStatusHistory.LastNonPayerDay(rows, new DateOnly(2025, 12, 31)));
+        Assert.Equal(new DateOnly(2026, 3, 15), VatStatusHistory.LastNonPayerDay(rows, new DateOnly(2026, 3, 15)));
+        Assert.Equal(new DateOnly(2026, 5, 31), VatStatusHistory.LastNonPayerDay(rows, new DateOnly(2026, 9, 1)));
+    }
+
     private static VatStatus Row(DateOnly effectiveFrom, bool isVatPayer, DateTimeOffset? recordedAt = null) =>
         VatStatus.Create(Tenant, effectiveFrom, isVatPayer, recordedAt ?? Morning, recordedBy: null);
 }

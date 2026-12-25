@@ -10,14 +10,20 @@ namespace ErpCore.Modules.Inventory.Application;
 /// </summary>
 internal interface IStockDocumentService
 {
-    /// <summary>Creates the document and posts it, in one transaction this service owns.</summary>
-    Task<Result<StockDocumentView>> PostAsync(StockPosting posting, Guid? employeeId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Creates the document and posts it, in one transaction this service owns. <paramref name="typed"/> holds, line by line, a value
+    /// of the product's characteristic typed as text on a receipt or opening stock: it is found, or added to the product's list,
+    /// before the posting, and stays in the list if the posting is then refused.
+    /// </summary>
+    Task<Result<StockDocumentView>> PostAsync(
+        StockPosting posting, Guid? employeeId, IReadOnlyList<string?>? typed, CancellationToken cancellationToken);
 
     /// <summary>
     /// Creates an opening stock document dated <paramref name="asOf"/> and posts it, or refuses it before anything is written: the
     /// date, the company's country and its chart of accounts here, the products with the posting.
     /// </summary>
-    Task<Result<StockDocumentView>> PostOpeningAsync(StockPosting posting, DateOnly? asOf, Guid? employeeId, CancellationToken cancellationToken);
+    Task<Result<StockDocumentView>> PostOpeningAsync(
+        StockPosting posting, DateOnly? asOf, Guid? employeeId, IReadOnlyList<string?>? typed, CancellationToken cancellationToken);
 
     /// <summary>
     /// Cancels an opening stock document: reversal movements take its stock and journal entry back, and the document stays, marked
@@ -120,7 +126,8 @@ internal sealed record StockDocumentLineView(
     Money TotalCost,
     Guid? StateId = null,
     decimal? Open = null,
-    decimal? GoingBack = null);
+    decimal? GoingBack = null,
+    Guid? CharacteristicId = null);
 
 /// <summary>A posted stock document. The posting's id is the document's id.</summary>
 internal sealed record StockDocumentView(

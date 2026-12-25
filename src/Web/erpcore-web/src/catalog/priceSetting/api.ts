@@ -90,8 +90,15 @@ export const deletePriceDocument = async (id: string): Promise<void> => {
   await send(`${DOCUMENTS}/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export async function changePosting(id: string, action: 'post' | 'unpost'): Promise<PriceDocument> {
-  return readJson<PriceDocument>(await send(`${DOCUMENTS}/${encodeURIComponent(id)}/${action}`, { method: 'POST' }))
+/** Posts the draft that was read at `version`; one changed elsewhere since is refused with `catalog.write_contended`. */
+export async function postPriceDocument(id: string, version: number): Promise<PriceDocument> {
+  return readJson<PriceDocument>(
+    await send(`${DOCUMENTS}/${encodeURIComponent(id)}/post`, jsonRequest({ version }, 'POST')),
+  )
+}
+
+export async function unpostPriceDocument(id: string): Promise<PriceDocument> {
+  return readJson<PriceDocument>(await send(`${DOCUMENTS}/${encodeURIComponent(id)}/unpost`, { method: 'POST' }))
 }
 
 function query(path: string, lists: string[], params: [string, string][]): string {

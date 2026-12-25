@@ -342,7 +342,7 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
             using (StockPostingTests.SaveChangesCanceller.Arm(caller.ServiceProvider.GetRequiredService<InventoryDbContext>(), cancelled))
             {
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                    async () => await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), employee, cancelled.Token));
+                    async () => await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), employee, null, cancelled.Token));
             }
         }
 
@@ -515,7 +515,7 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
             await using var scope = await OpenScopeAsync();
             var stock = Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<StockPostingService>(scope.ServiceProvider, clock);
             var documents = Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<StockDocumentService>(scope.ServiceProvider, stock);
-            var posted = await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), employee, Ct);
+            var posted = await documents.PostAsync(Receipt(warehouse, product, 1m, 10.00m), employee, null, Ct);
             Assert.True(posted.IsSuccess, posted.Error?.Message);
             answers.Add(posted.Value);
         }

@@ -277,7 +277,8 @@ public sealed partial class OpeningStockTests
             INSERT INTO inventory.stock_movements
             SELECT * FROM jsonb_populate_record(
                 NULL::inventory.stock_movements,
-                (SELECT to_jsonb(m) || jsonb_build_object('id', gen_random_uuid(), 'document_id', gen_random_uuid(), 'kind', 'receipt')
+                (SELECT to_jsonb(m) || jsonb_build_object('id', gen_random_uuid(), 'document_id', gen_random_uuid(), 'kind', 'receipt',
+                        'occurred_at', '{_harness.Clock.UtcNow:O}')
                    FROM inventory.stock_movements m WHERE m.document_id = '{document}'))
             """,
             Ct);

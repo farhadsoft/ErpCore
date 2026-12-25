@@ -6,8 +6,14 @@ import { SalesOrders } from './SalesOrders'
 import { watchScrolling } from '../testingScroll'
 import { json, preview, stored, stubApi, wrap } from './testing'
 
+// The orders list offers Create only with the right (GH #980).
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', permissions: ['sales.write'] } }) }))
+
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
-vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
+vi.mock('../metadata/useRecordNames', () => ({
+  useRecordNames: () => ({ 'p-1': 'Süd 1 L' }),
+  useRecordSummaries: () => ({ 'p-1': { name: 'Süd 1 L', code: 'K-001' } }),
+}))
 
 beforeEach(() => resetUnsavedChanges())
 afterEach(() => {
@@ -138,15 +144,18 @@ describe('the order form', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yarat' }))
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     const [sent] = server.sent('POST', `${ORDERS}/o-1/invoice`)
-    expect(sent.body).toMatchObject({ warehouseId: 'w-1' })
+    expect(sent.body).toMatchObject({ warehouseId: 'w-1', version: order().version })
     expect((sent.body as { issueDate: string }).issueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(sent.key).toBeTruthy()
   })
 
-  it('opens the invoice that already exists when the answer to its creation was lost', async () => {
+  it('says nothing is left when the answer to the creation was lost, and opens the invoice only when asked', async () => {
     let invoiced = false
+    const invoices = [
+      { id: 'i-1', number: null, status: 'draft', issueDate: '2026-12-05', warehouseId: 'w-1', markedForDeletion: false },
+    ]
     api({
-      [`GET ${ORDERS}/o-1`]: () => json(200, invoiced ? order({ status: 'invoiced', invoiceId: 'i-1' }) : order()),
+      [`GET ${ORDERS}/o-1`]: () => json(200, invoiced ? order({ status: 'invoiced', invoiceId: 'i-1', invoices }) : order()),
       [`POST ${ORDERS}/o-1/invoice`]: () => {
         invoiced = true
         return json(409, { title: 'Already invoiced.', code: 'sales.order_already_invoiced' })
@@ -156,6 +165,10 @@ describe('the order form', () => {
     await openOrder()
     const dialog = await createFrom()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yarat' }))
+    await within(dialog).findByText(az['order.sell.done'])
+    expect(screen.queryByRole('heading', { name: 'Qaimə (qaralama)' })).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: `${az['sales.kind.invoice']} ${az['sales.status.draft']}` }))
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
   })
 
@@ -318,6 +331,19 @@ describe('the orders journal', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'İşarəni götür' }))
     await screen.findByText('Qaralama')
     expect(server.sent('POST', `${ORDERS}/o-1/unmark-for-deletion`)).toHaveLength(1)
+  })
+})
+
+describe('a mark the server refuses in the orders journal', () => {
+  it('names the draft invoice, not the sale that keeps an order from being changed', async () => {
+    api({ [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => json(409, { title: 'Refused.', code: 'sales.order_has_documents' }) })
+    wrap(<SalesOrders />)
+    fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
+    fireEvent.click(button('Silinməyə işarələ'))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(az['order.mark.draft']))
+    expect(screen.getByRole('alert').textContent).not.toContain(az['refusal.sales.order_has_documents'])
   })
 })
 

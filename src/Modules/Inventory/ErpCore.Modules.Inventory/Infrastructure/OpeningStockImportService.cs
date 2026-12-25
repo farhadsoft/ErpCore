@@ -26,6 +26,7 @@ internal sealed partial class OpeningStockImportService(
     InventoryDbContext db,
     StockPostingService stock,
     IProductQuery products,
+    IProductCharacteristics characteristics,
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
     IOpeningStockReadiness ledger,
@@ -42,6 +43,9 @@ internal sealed partial class OpeningStockImportService(
 
     /// <summary>How many bad rows the refusal of a load lists; the preview lists them all.</summary>
     private const int RefusedRows = 100;
+
+    public Task<bool> UsesCharacteristicsAsync(CancellationToken cancellationToken) =>
+        db.Settings.AnyAsync(settings => settings.UseCharacteristics, cancellationToken);
 
     public Task<Result<OpeningFilePreview>> PreviewAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken) =>
         GuardedAsync(
@@ -63,7 +67,9 @@ internal sealed partial class OpeningStockImportService(
                     }
                 }
 
-                return Result.Success(new OpeningFilePreview(file.AsOf, file.Currency, await CheckAsync(file.Rows, cancellationToken)));
+                var unnamed = await stock.UnnamedAsync(file.Rows, file.AsOf, cancellationToken);
+                return Result.Success(new OpeningFilePreview(
+                    file.AsOf, file.Currency, await CheckAsync(file, cancellationToken), unnamed.First, unnamed.Count));
             },
             cancellationToken);
 
@@ -99,7 +105,20 @@ internal sealed partial class OpeningStockImportService(
                 // A row that is wrong by itself refuses the file already, so nothing has to be locked to say so.
                 if (read.Value.Rows.Any(row => row.Errors.Count > 0))
                 {
-                    return Refused(await CheckAsync(read.Value.Rows, cancellationToken));
+                    return Refused(await CheckAsync(read.Value, cancellationToken));
+                }
+
+                // A value is saved on Catalog's connection, so the new ones are made before the transaction, and only once the whole
+                // file is right.
+                var checkedRows = await CheckAsync(read.Value, cancellationToken);
+                if (checkedRows.Any(row => row.Outcome == OpeningOutcomes.Invalid))
+                {
+                    return Refused(checkedRows);
+                }
+
+                if (await CreateValuesAsync(checkedRows, cancellationToken) is { } problem)
+                {
+                    return Result.Failure<OpeningFileLoad>(problem);
                 }
 
                 // The employee is settled before the transaction: the own record is saved on Identity's connection.
@@ -130,15 +149,23 @@ internal sealed partial class OpeningStockImportService(
             var balances = await stock.LockOpeningAsync(file.Rows, company.Tenant, cancellationToken);
 
             // After the locks, so a posting or a cancel that was in flight has committed and is seen.
-            var rows = await CheckAsync(file.Rows, cancellationToken);
+            var rows = await CheckAsync(file, cancellationToken);
             if (rows.Any(row => row.Outcome == OpeningOutcomes.Invalid))
             {
                 db.ChangeTracker.Clear();
                 return Refused(rows);
             }
 
+            // A row that became one to add only now has no value made for it: stock changed while the file was being loaded.
+            if (rows.Any(row => row.Outcome == OpeningOutcomes.New && row.Row.IsNewValue))
+            {
+                db.ChangeTracker.Clear();
+                return Result.Failure<OpeningFileLoad>(new Error(
+                    "metadata.import_stopped", "Stock changed while the file was being loaded. Load the same file again."));
+            }
+
             var posted = await stock.PostOpeningFileAsync(
-                [.. rows.Where(row => row.Outcome == OpeningOutcomes.New).Select(row => row.Row)],
+                [.. rows.Where(row => row.Outcome == OpeningOutcomes.New)],
                 balances,
                 new OpeningFilePosting(
                     company.Tenant, company.Currency, company.TimeZone, file.AsOf, clock.UtcNow, employee.Id, employee.Name),
@@ -169,7 +196,25 @@ internal sealed partial class OpeningStockImportService(
         }
     }
 
-    /// <summary>The file's rows with their warehouses and products, once the company can enter opening stock on that date.</summary>
+    /// <summary>The values of the rows that will be added and that their products do not have yet.</summary>
+    private async Task<Error?> CreateValuesAsync(IReadOnlyList<OpeningCheckedRow> rows, CancellationToken cancellationToken)
+    {
+        foreach (var row in rows.Where(row => row.Outcome == OpeningOutcomes.New && row.Row.IsNewValue).Select(row => row.Row))
+        {
+            var created = await characteristics.FindOrCreateAsync(row.Product!.Id, row.CharacteristicText, cancellationToken);
+            if (created.IsFailure)
+            {
+                return created.Error;
+            }
+
+            row.CharacteristicId = created.Value;
+            row.IsNewValue = false;
+        }
+
+        return null;
+    }
+
+    /// <summary>The file's rows with their warehouses, products and values, once the company can enter opening stock on that date.</summary>
     private async Task<Result<OpeningFile>> ReadAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken)
     {
         var date = await OpeningStockRules.CheckAsync(asOf, profiles, ledger, clock, cancellationToken);
@@ -191,15 +236,41 @@ internal sealed partial class OpeningStockImportService(
             .Where(warehouse => warehouseCodes.Contains(warehouse.Code))
             .Select(warehouse => new OpeningWarehouse(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive))
             .ToListAsync(cancellationToken);
+        var known = await products.GetByCodesAsync(productCodes, cancellationToken);
         OpeningFileReader.Resolve(
             rows,
             warehouses.ToDictionary(warehouse => warehouse.Code, StringComparer.Ordinal),
-            await products.GetByCodesAsync(productCodes, cancellationToken));
+            known,
+            await ValuesAsync(rows, known, cancellationToken));
 
         // The rules above found the company, so it has a profile.
         var profile = await profiles.GetCurrentAsync(cancellationToken)
             ?? throw new InvalidOperationException("The company of the request has no profile.");
         return Result.Success(new OpeningFile(date.Value, profile.BaseCurrency, rows));
+    }
+
+    /// <summary>What the file's values mean, read without creating anything.</summary>
+    private async Task<OpeningValues> ValuesAsync(
+        IReadOnlyList<OpeningFileRow> rows,
+        IReadOnlyDictionary<string, ProductInfo> known,
+        CancellationToken cancellationToken)
+    {
+        if (!await UsesCharacteristicsAsync(cancellationToken))
+        {
+            return OpeningValues.None;
+        }
+
+        var tracked = await characteristics.TrackedAsync(known.Values.Select(product => product.Id).ToList(), cancellationToken);
+        var asked = rows
+            .Where(row => row.CharacteristicText is not null && row.ProductCode is not null && known.ContainsKey(row.ProductCode))
+            .Select(row => (Product: known[row.ProductCode!].Id, Text: row.CharacteristicText!))
+            .Where(question => tracked.Contains(question.Product))
+            .Distinct()
+            .ToList();
+        var matches = await characteristics.MatchAsync(
+            [.. asked.Select(question => (question.Product, (string?)question.Text))], cancellationToken);
+        return new OpeningValues(
+            InUse: true, tracked, asked.Zip(matches).ToDictionary(pair => pair.First, pair => pair.Second));
     }
 
     /// <summary>Reads the file in the one slot every import shares, and gives the slot back before anything is posted.</summary>
@@ -226,8 +297,10 @@ internal sealed partial class OpeningStockImportService(
         }
     }
 
-    private async Task<IReadOnlyList<OpeningCheckedRow>> CheckAsync(IReadOnlyList<OpeningFileRow> rows, CancellationToken cancellationToken) =>
-        OpeningFileCheck.Run(rows, await stock.OpeningStateAsync([.. rows.Where(row => row.Errors.Count == 0)], cancellationToken));
+    private async Task<IReadOnlyList<OpeningCheckedRow>> CheckAsync(OpeningFile file, CancellationToken cancellationToken) =>
+        OpeningFileCheck.Run(
+            file.Rows,
+            await stock.OpeningStateAsync([.. file.Rows.Where(row => row.Errors.Count == 0)], file.AsOf, cancellationToken));
 
     private static Result<OpeningFileLoad> Refused(IReadOnlyList<OpeningCheckedRow> rows) =>
         Result.Failure<OpeningFileLoad>(new Error(

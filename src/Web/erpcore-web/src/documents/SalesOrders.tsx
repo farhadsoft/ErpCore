@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { OrdersJournal } from '../journal/RegisterJournals'
 import { InvoiceForm } from './InvoiceForm'
 import { OrderForm } from './OrderForm'
@@ -9,6 +11,7 @@ type View = { mode: 'list' } | { mode: 'order'; id: string | null } | { mode: 'i
 export function SalesOrders({ userId }: { userId?: string }) {
   const [view, setView] = useState<View>({ mode: 'list' })
   const list = () => setView({ mode: 'list' })
+  const canWrite = can(useAuth().user, 'sales.write')
 
   if (view.mode === 'invoice') return <InvoiceForm id={view.id} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} />
   if (view.mode === 'order') {
@@ -25,7 +28,7 @@ export function SalesOrders({ userId }: { userId?: string }) {
     <OrdersJournal
       userId={userId}
       onOpen={(order) => setView({ mode: 'order', id: order.id })}
-      onCreate={() => setView({ mode: 'order', id: null })}
+      onCreate={canWrite ? () => setView({ mode: 'order', id: null }) : undefined}
     />
   )
 }

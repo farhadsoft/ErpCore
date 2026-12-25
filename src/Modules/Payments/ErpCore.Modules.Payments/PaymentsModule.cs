@@ -22,9 +22,13 @@ public sealed class PaymentsModule : IModule
         services.AddModuleDbContext<PaymentsDbContext>(config);
         services.AddIdempotency<PaymentsDbContext>(config, "payments", "payments");
         services.AddPermissions(PaymentsPermissions.All);
+        services.AddScoped<TillReader>();
         services.AddScoped<IPaymentsService, PaymentsService>();
+        services.AddScoped<IExpenseService, ExpenseService>();
+        services.AddScoped<ExpenseArticleService>();
+        services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
         services.AddScoped<IReceivableQuery, ReceivableQuery>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles();
 }

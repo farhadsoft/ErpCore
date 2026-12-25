@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, onlyWarehouse } from '../auth/session'
 import { withTrace } from './withTrace'
 import { productText } from '../catalog/productText'
 import { LeaveDialog } from '../components/LeaveDialog'
@@ -36,6 +36,7 @@ import { Banner } from '../components/states'
 import { usePhone } from '../components/usePhone'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
+import { listWarehouses } from '../sales/api'
 
 type LineDraft = {
   key: string
@@ -129,15 +130,19 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   const reason = useInventoryFailure()
   const { user } = useAuth()
   const opening = kind === 'opening'
-  // The company's date, never the device's; the date offered is the first of its month.
+  // The company's date, never the device's.
   const { today, retry: readToday } = useCompanyDate(undefined, opening || kind === 'receipt')
   // `null` until the user touches the date: a receipt then shows the company's today.
   const [typedDate, setTypedDate] = useState<string | null>(null)
-  const asOf = typedDate ?? (today ? `${today.slice(0, 8)}01` : '')
-  // Lines the server refused because their product has already moved in the warehouse.
+  // Opening stock's date is typed, never offered: it means the start of that day.
+  const asOf = typedDate ?? ''
+  // Lines the server refused because their product has already moved in the warehouse, or has goods on the way to it.
   const [moved, setMoved] = useState<string[]>([])
+  const [onTheWay, setOnTheWay] = useState(false)
 
-  const [warehouse, setWarehouse] = useState(NONE)
+  // A member limited to one shop starts with it (GH #620): a form they have not touched holds nothing to lose.
+  const ownShop = onlyWarehouse(user)
+  const [warehouse, setWarehouse] = useState<Choice>(() => (ownShop ? { id: ownShop, label: '' } : NONE))
   const [target, setTarget] = useState(NONE)
   const [supplier, setSupplier] = useState(NONE)
   const [supplierNumber, setSupplierNumber] = useState('')
@@ -181,13 +186,28 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   const costed = receipt || opening
   const filled =
     typedDate !== null ||
-    warehouse.id !== '' ||
+    warehouse.id !== ownShop ||
     target.id !== '' ||
     supplier.id !== '' ||
     supplierNumber.trim() !== '' ||
     comment.trim() !== '' ||
     lines.some((line) => line.productId || line.quantity.trim() || line.unitCost.trim())
   useUnsavedChanges(filled && end === null)
+  // The prefilled shop is known by its id only: its name is read once.
+  useEffect(() => {
+    if (!ownShop) return
+    const abort = new AbortController()
+    listWarehouses(abort.signal).then(
+      (list) => {
+        const name = list.find((candidate) => candidate.id === ownShop)?.name
+        if (name && !abort.signal.aborted) {
+          setWarehouse((current) => (current.id === ownShop && !current.label ? { id: ownShop, label: name } : current))
+        }
+      },
+      () => undefined,
+    )
+    return () => abort.abort()
+  }, [ownShop])
 
   useEffect(() => {
     if (!costed) return
@@ -380,7 +400,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       if (cause instanceof ProblemError && cause.code === 'inventory.already_posted') {
         setEnd('recorded')
       } else if (!employee.refused(cause)) {
-        if (cause instanceof ProblemError && cause.code === 'inventory.opening_stock_moved') {
+        const notReceived = cause instanceof ProblemError && cause.code === 'inventory.opening_stock_not_received'
+        if (cause instanceof ProblemError && (cause.code === 'inventory.opening_stock_moved' || notReceived)) {
+          setOnTheWay(notReceived)
           // The server names every such line by its place in what was sent.
           setMoved(
             Object.keys(cause.errors).flatMap((pointer) => {
@@ -542,7 +564,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       {moved.length > 0 && (
         <Banner role="alert">
           <div className="refusal-list">
-            <p>{text('openingStock.moved.intro')}</p>
+            <p>{text(onTheWay ? 'openingStock.notReceived.intro' : 'openingStock.moved.intro')}</p>
             <ul>
               {lines.map((line, index) =>
                 moved.includes(line.key) ? (
@@ -557,7 +579,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
               )}
             </ul>
             <p>
-              {text('openingStock.moved.next')}{' '}
+              {text(onTheWay ? 'openingStock.notReceived.next' : 'openingStock.moved.next')}{' '}
               {openItem && (
                 <button type="button" onClick={() => openItem('warehouse', 'warehouse.movements')}>
                   {text('openingStock.moved.link')}
@@ -691,6 +713,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                 label={target.label}
                 disabled={locked}
                 activeOnly
+                anyWarehouse
                 onChange={(id, label) => setTarget({ id, label })}
               />
             </label>
@@ -789,7 +812,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                         {intl.formatMessage(message('openingStock.note.duplicate'), { first: duplicate.first })}
                       </small>
                     )}
-                    {moved.includes(line.key) && <small className="field-note">{text('openingStock.note.moved')}</small>}
+                    {moved.includes(line.key) && <small className="field-note">{text(onTheWay ? 'openingStock.note.notReceived' : 'openingStock.note.moved')}</small>}
                   </td>
                   <td className="amount" data-label={text('posting.quantity')}>
                     <QuantityEntry unit={line.unit}>

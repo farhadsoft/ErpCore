@@ -119,3 +119,11 @@ export type PostingFailure = {
 export function listPostingFailures(unresolved: boolean, signal: AbortSignal): Promise<PostingFailure[]> {
   return getJson<PostingFailure[]>(`/api/ledger/posting-failures?unresolved=${unresolved}`, signal)
 }
+
+/** `failed` ones stay open; `total` is both. */
+export type RetryAllResult = { total: number; posted: number; failed: number }
+
+/** Posts every open failure of the company again, not only the ones on screen. Needs `ledger.manage`; calling it twice books nothing twice. */
+export async function retryPostingFailures(): Promise<RetryAllResult> {
+  return readJson<RetryAllResult>(await apiFetch('/api/ledger/posting-failures/retry', { method: 'POST' }))
+}

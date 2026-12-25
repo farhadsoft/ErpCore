@@ -4,9 +4,9 @@ using ErpCore.SharedKernel;
 namespace ErpCore.Modules.Inventory.Domain;
 
 /// <summary>
-/// How much of one balance is in one goods state (plan 58). It holds a quantity only: the cost stays on the <see cref="StockBalance"/>,
-/// one average per product. A balance with no part rows is all New; the first posting that names another state makes a New part with
-/// the whole balance, and from then on the parts add up to the balance. Written only under the balance row's lock.
+/// How much of one balance is of one characteristic (a series, say) and in one goods state (plan 58). It holds a quantity only: the cost stays on the <see cref="StockBalance"/>,
+/// one average per product. A balance with no part rows is all New and without a characteristic; the first posting that names another
+/// state or a characteristic makes a New part with the whole balance, and from then on the parts add up to the balance. Written only under the balance row's lock.
 /// </summary>
 internal sealed class StockBalancePart : ITenantOwned
 {
@@ -25,9 +25,12 @@ internal sealed class StockBalancePart : ITenantOwned
     /// <summary>New is <see cref="StockStateId.BuiltInNew"/> here, never empty, so the unique index holds it once.</summary>
     public StockStateId StateId { get; private set; }
 
+    /// <summary>The value of the product's characteristic, kept in Catalog; empty is goods without one, held once too.</summary>
+    public Guid? CharacteristicId { get; private set; }
+
     public decimal Quantity { get; private set; }
 
-    public static StockBalancePart Create(StockBalance balance, StockStateId stateId, decimal quantity) =>
+    public static StockBalancePart Create(StockBalance balance, Guid? characteristicId, StockStateId stateId, decimal quantity) =>
         new()
         {
             Id = StockBalancePartId.New(),
@@ -35,6 +38,7 @@ internal sealed class StockBalancePart : ITenantOwned
             WarehouseId = balance.WarehouseId,
             ProductId = balance.ProductId,
             StateId = stateId,
+            CharacteristicId = characteristicId,
             Quantity = quantity,
         };
 

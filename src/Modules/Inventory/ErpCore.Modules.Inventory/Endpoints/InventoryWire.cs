@@ -55,7 +55,7 @@ internal static class InventoryWire
                 unitCost = cost;
             }
 
-            lines.Add(new StockPostingLine(line.ProductId, quantity, unitCost, line.StateId));
+            lines.Add(new StockPostingLine(line.ProductId, quantity, unitCost, line.StateId, line.CharacteristicId));
         }
 
         return Result.Success(new StockPosting(
@@ -69,6 +69,10 @@ internal static class InventoryWire
             Text(body.SupplierDocumentNumber),
             Text(body.Comment)));
     }
+
+    /// <summary>The values typed as text, line by line, an empty one being none. They are not part of the in-process posting.</summary>
+    public static IReadOnlyList<string?> Typed(IReadOnlyList<PostingLineBody>? lines) =>
+        [.. (lines ?? []).Select(line => Text(line?.Characteristic))];
 
     /// <summary>A typed text without the spaces around it; an empty one is none.</summary>
     private static string? Text(string? typed) => string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
@@ -96,7 +100,7 @@ internal static class InventoryWire
                 return Result.Failure<IReadOnlyList<CountLineInput>>(invalid);
             }
 
-            lines.Add(new CountLineInput(line.ProductId, counted, line.Recounted));
+            lines.Add(new CountLineInput(line.ProductId, counted, line.Recounted, line.CharacteristicId, Text(line.Characteristic)));
         }
 
         return Result.Success<IReadOnlyList<CountLineInput>>(lines);
@@ -177,7 +181,8 @@ internal static class InventoryWire
             totalCost,
             line.StateId,
             line.Open is { } open ? DecimalText.Format(open) : null,
-            line.GoingBack is { } goingBack ? DecimalText.Format(goingBack) : null);
+            line.GoingBack is { } goingBack ? DecimalText.Format(goingBack) : null,
+            line.CharacteristicId);
     }
 
     private static TransferReceiptResponse Receipt(StockTransferReceiptView receipt, bool seesCost) =>
@@ -280,7 +285,8 @@ internal static class InventoryWire
             movement.OccurredAt,
             movement.DocumentDate,
             warehouseName,
-            movement.StateId);
+            movement.StateId,
+            movement.CharacteristicId);
     }
 
     public static BalanceResponse Balance(StockBalanceDto balance, bool seesCost) =>
@@ -306,7 +312,8 @@ internal static class InventoryWire
                 line.ProductId,
                 DecimalText.Format(line.CountedQuantity),
                 line.ExpectedQuantity is { } expected ? DecimalText.Format(expected) : null,
-                line.ExpectedQuantity is { } known ? DecimalText.Format(line.CountedQuantity - known) : null))],
+                line.ExpectedQuantity is { } known ? DecimalText.Format(line.CountedQuantity - known) : null,
+                line.CharacteristicId))],
             count.EmployeeId,
             count.EmployeeName,
             count.Version);
@@ -344,7 +351,17 @@ internal sealed record StockPostingBody(
 /// </summary>
 internal sealed record CountPostBody(Guid? EmployeeId, int? Version = null);
 
-internal sealed record PostingLineBody(Guid ProductId, string? Quantity, string? UnitCost, Guid? StateId = null);
+/// <summary>
+/// One line: <c>characteristicId</c> names a value the product has; a receipt or opening stock may type it as <c>characteristic</c>
+/// instead, which adds it when the product does not have it yet.
+/// </summary>
+internal sealed record PostingLineBody(
+    Guid ProductId,
+    string? Quantity,
+    string? UnitCost,
+    Guid? StateId = null,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null);
 
 /// <summary>The body of opening stock. Only this body has a date: a receipt, issue or transfer is dated when it is posted.</summary>
 internal sealed record OpeningStockBody(Guid WarehouseId, DateOnly? AsOf, IReadOnlyList<PostingLineBody>? Lines, string? SourceKey, Guid? EmployeeId = null);
@@ -375,7 +392,8 @@ internal sealed record TransferWrongItemBody(Guid ProductId, string? Quantity, s
 /// <summary>The body of a count creation: <c>{"warehouseId":"…","lines":[{"productId":"…","countedQuantity":"7"}]}</c>.</summary>
 internal sealed record CountBody(Guid WarehouseId, IReadOnlyList<CountLineBody>? Lines);
 
-internal sealed record CountLineBody(Guid ProductId, string? CountedQuantity, bool Recounted = false);
+internal sealed record CountLineBody(
+    Guid ProductId, string? CountedQuantity, bool Recounted = false, Guid? CharacteristicId = null, string? Characteristic = null);
 
 /// <summary>A posted document: its movements, number, date (UTC) and warnings, which are empty when there is nothing to say.</summary>
 internal sealed record PostingResponse(
@@ -401,7 +419,8 @@ internal sealed record MovementResponse(
     DateTimeOffset OccurredAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DocumentDate,
     string? WarehouseName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StateId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StateId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CharacteristicId = null);
 
 /// <summary>A stock document in the journal; <c>number</c> is null on a document older than the numbering.</summary>
 internal sealed record DocumentRowResponse(
@@ -476,7 +495,8 @@ internal sealed record DocumentLineResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StateId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Open = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GoingBack = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GoingBack = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CharacteristicId = null);
 
 /// <summary>A money value on the wire: the amount as a decimal string, then its currency code.</summary>
 internal sealed record MoneyResponse(string Amount, string Currency);
@@ -503,7 +523,13 @@ internal sealed record CountResponse(
     int Version = 1);
 
 /// <summary>One counted line. The expected quantity and the difference (counted minus expected) are shown once the count is posted.</summary>
-internal sealed record CountLineResponse(Guid Id, Guid ProductId, string CountedQuantity, string? ExpectedQuantity, string? Difference);
+internal sealed record CountLineResponse(
+    Guid Id,
+    Guid ProductId,
+    string CountedQuantity,
+    string? ExpectedQuantity,
+    string? Difference,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CharacteristicId = null);
 
 internal sealed record CountSummaryResponse(
     Guid Id,

@@ -28,7 +28,7 @@ public sealed partial class OpeningStockTests
 
         var preview = await LoadedAsync(await CheckFileAsync(File));
 
-        Assert.Equal("total 4, new 3, existing 0, empty 1, invalid 0, rounded 0", Counts(preview));
+        Assert.Equal("total 4, new 3, existing 0, empty 1, invalid 0, rounded 0, notBooked 0", Counts(preview));
         Assert.Equal(["new", "new", "new", "empty"], Texts(preview, "rows", "outcome"));
         Assert.Equal(["MAIN|2|60.25", "SHOP|1|29.97"], preview.GetProperty("warehouses").EnumerateArray().Select(Summary));
         await AssertNothingPostedAsync(_company);
@@ -82,7 +82,7 @@ public sealed partial class OpeningStockTests
     }
 
     [Fact]
-    public async Task The_same_file_again_adds_nothing_and_a_changed_one_is_refused_until_its_document_is_cancelled()
+    public async Task The_same_file_again_adds_nothing_and_a_changed_one_adds_only_the_difference()
     {
         await _company.CreateWarehouseAsync();
         await ProductAsync(_company, "P-1");
@@ -90,33 +90,40 @@ public sealed partial class OpeningStockTests
         // More decimals than are stored: compared as they were stored, or the second load would call them different.
         const string File = Header + "MAIN,P-1,1.234567,2.000051\n";
         var first = await LoadedAsync(await ApplyFileAsync(File));
-        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1", Counts(first));
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1, notBooked 0", Counts(first));
         var document = first.GetProperty("documents")[0].GetProperty("id").GetGuid();
         var before = await StockSnapshotAsync();
 
         var again = await LoadedAsync(await ApplyFileAsync(File));
 
-        Assert.Equal("total 1, new 0, existing 1, empty 0, invalid 0, rounded 1", Counts(again));
+        Assert.Equal("total 1, new 0, existing 1, empty 0, invalid 0, rounded 1, notBooked 0", Counts(again));
         Assert.Empty(again.GetProperty("documents").EnumerateArray());
-        Assert.Equal(document, (await LoadedAsync(await CheckFileAsync(File))).GetProperty("rows")[0].GetProperty("documentId").GetGuid());
+        var row = (await LoadedAsync(await CheckFileAsync(File))).GetProperty("rows")[0];
+        Assert.Equal(document, row.GetProperty("documentId").GetGuid());
+        Assert.False(row.TryGetProperty("costDiffers", out _));
 
-        var number = $"IQ/{_today.Year}/0001";
-        foreach (var changed in (string[])["2,2.0001", "1.2346,3", "0,0"])
-        {
-            var refused = await RowsRefusedAsync(await ApplyFileAsync($"{Header}MAIN,P-1,{changed}\n"), "2|inventory.opening_row_differs");
-            Assert.Equal(number, refused.GetProperty("rows")[0].GetProperty("errors")[0].GetProperty("documentNumber").GetString());
-        }
-
+        // Another cost changes nothing and is said; fewer pieces than the book holds are for a count.
+        var otherCost = (await LoadedAsync(await CheckFileAsync($"{Header}MAIN,P-1,1.2346,3\n"))).GetProperty("rows")[0];
+        Assert.Equal(("existing", true), (otherCost.GetProperty("outcome").GetString(), otherCost.GetProperty("costDiffers").GetBoolean()));
+        var fewer = await LoadedAsync(await ApplyFileAsync($"{Header}MAIN,P-1,0,0\n"));
+        Assert.Equal("total 1, new 0, existing 0, empty 0, invalid 0, rounded 0, notBooked 1", Counts(fewer));
         Assert.Equal(before, await StockSnapshotAsync());
 
+        Tick();
+        var more = await LoadedAsync(await ApplyFileAsync($"{Header}MAIN,P-1,2,2.0001\n"));
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 0, notBooked 0", Counts(more));
+        Assert.Equal(2m, await _company.StockAsync(await WarehouseIdAsync("MAIN"), await ProductIdAsync("P-1")));
+
+        // The later document goes first; then both are gone and the file loads whole again.
+        await CancelledAsync(await CancelAsync(more.GetProperty("documents")[0].GetProperty("id").GetGuid()));
         await CancelledAsync(await CancelAsync(document));
         var reloaded = await LoadedAsync(await ApplyFileAsync(File));
-        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1", Counts(reloaded));
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1, notBooked 0", Counts(reloaded));
     }
 
-    /// <summary>One product of a document that moved keeps the whole document from being cancelled, so no row may advise a cancel.</summary>
+    /// <summary>What happened on the file's date or later is not in the book it is compared with.</summary>
     [Fact]
-    public async Task A_changed_row_is_not_told_to_cancel_a_document_that_cannot_be()
+    public async Task A_file_loaded_again_after_sales_is_compared_with_the_start_of_its_day()
     {
         var warehouse = await _company.CreateWarehouseAsync();
         var sold = await ProductAsync(_company, "P-1");
@@ -126,21 +133,13 @@ public sealed partial class OpeningStockTests
         await PostedAsync(await _company.PostJsonAsync(
             "/api/inventory/issues", new { warehouseId = warehouse, lines = new[] { new { productId = sold, quantity = "1" } } }));
 
-        await RowsRefusedAsync(
-            await ApplyFileAsync(Header + "MAIN,P-1,4,10\nMAIN,P-2,6,10\n"),
-            "2|inventory.opening_row_locked",
-            "3|inventory.opening_row_locked");
-        Assert.Equal(
-            "total 2, new 0, existing 2, empty 0, invalid 0, rounded 0", Counts(await LoadedAsync(await ApplyFileAsync(File))));
-    }
+        var again = await LoadedAsync(await CheckFileAsync(File));
 
-    [Fact]
-    public async Task A_product_that_moved_without_an_opening_is_refused()
-    {
-        var warehouse = await _company.CreateWarehouseAsync();
-        await _company.ReceiveAsync(warehouse, await ProductAsync(_company, "P-1"), 1m, 1m);
-
-        await RowsRefusedAsync(await ApplyFileAsync(Header + "MAIN,P-1,5,10\n"), "2|inventory.opening_row_moved");
+        Assert.Equal(["existing", "existing"], Texts(again, "rows", "outcome"));
+        Assert.Equal([-1m, 0m], Figures(again, "movedSince"));
+        var changed = await LoadedAsync(await ApplyFileAsync(Header + "MAIN,P-1,4,10\nMAIN,P-2,6,10\n"));
+        Assert.Equal("total 2, new 1, existing 0, empty 0, invalid 0, rounded 0, notBooked 1", Counts(changed));
+        Assert.Equal(4m, await _company.StockAsync(warehouse, sold));
     }
 
     [Fact]
@@ -162,7 +161,7 @@ public sealed partial class OpeningStockTests
         Assert.Equal("metadata.import_running", await SalesHarness.CodeOf(second));
 
         await holder.CommitAsync(Ct);
-        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 0", Counts(await LoadedAsync(await first)));
+        Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 0, notBooked 0", Counts(await LoadedAsync(await first)));
 
         // The lock went with the load.
         await LoadedAsync(await ApplyFileAsync(File));
@@ -175,6 +174,8 @@ public sealed partial class OpeningStockTests
     [Theory]
     [InlineData("opening")]
     [InlineData("transfer")]
+    [InlineData("receipt")]
+    [InlineData("transfer receipt")]
     [InlineData("cancel")]
     public async Task A_load_waits_for_a_posting_in_flight_and_then_sees_it(string other)
     {
@@ -190,6 +191,13 @@ public sealed partial class OpeningStockTests
             await CancelledAsync(await CancelAsync(opening));
         }
 
+        var sent = Guid.Empty;
+        if (other == "transfer receipt")
+        {
+            await RequireReceiptAsync();
+            sent = await SendAsync(store, shop, product, "1");
+        }
+
         await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct);
         await using var holder = await app.BeginTransactionAsync(Ct);
         await LockBalanceAsync(app, shop, product);
@@ -199,6 +207,8 @@ public sealed partial class OpeningStockTests
             "transfer" => _company.PostJsonAsync(
                 "/api/inventory/transfers",
                 new { warehouseId = store, targetWarehouseId = shop, lines = new[] { new { productId = product, quantity = "1" } } }),
+            "receipt" => ReceiveDatedAsync(shop, product, "5", "10", _today.AddDays(-1)),
+            "transfer receipt" => ReceiveTransferAsync(sent, "1"),
             _ => CancelAsync(opening),
         };
         await WaitForBlockedAsync(app.ProcessID, 1);
@@ -207,18 +217,12 @@ public sealed partial class OpeningStockTests
         await holder.CommitAsync(Ct);
 
         Assert.True((await posting).IsSuccessStatusCode, await (await posting).Content.ReadAsStringAsync(Ct));
-        if (other == "transfer")
-        {
-            await RowsRefusedAsync(await load, "3|inventory.opening_row_moved");
-        }
-        else
-        {
-            Assert.Equal(
-                other == "opening"
-                    ? "total 2, new 1, existing 1, empty 0, invalid 0, rounded 0"
-                    : "total 2, new 2, existing 0, empty 0, invalid 0, rounded 0",
-                Counts(await LoadedAsync(await load)));
-        }
+        // What was recorded today is not in the book of a file of today; an opening and a receipt of yesterday are.
+        Assert.Equal(
+            other is "opening" or "receipt"
+                ? "total 2, new 1, existing 1, empty 0, invalid 0, rounded 0, notBooked 0"
+                : "total 2, new 2, existing 0, empty 0, invalid 0, rounded 0, notBooked 0",
+            Counts(await LoadedAsync(await load)));
     }
 
     [Fact]
@@ -320,6 +324,13 @@ public sealed partial class OpeningStockTests
             Assert.DoesNotContain("cost", body, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("\"new\":1", body, StringComparison.Ordinal);
         }
+
+        // Nor is it told that a cost differs.
+        await LoadedAsync(await ApplyFileAsync(File));
+        var other = await SendFileAsync("import", Encoding.UTF8.GetBytes(Header + "MAIN,P-1,5,11\n"), "text/csv", opener);
+        var answer = (await LoadedAsync(other)).GetRawText();
+        Assert.DoesNotContain("cost", answer, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"existing\":1", answer, StringComparison.Ordinal);
     }
 
     [Fact]

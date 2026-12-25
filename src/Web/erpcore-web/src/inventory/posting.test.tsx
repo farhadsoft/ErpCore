@@ -581,6 +581,27 @@ describe('the date of a goods receipt (GH #786)', () => {
     expect(said).toContain('inventarizasiya edilib, ona görə bu mədaxil artıq nəzərə alınıb.')
   })
 
+  it('says which product has opening stock of a later date, and from when', async () => {
+    stubApi(() =>
+      json(409, {
+        code: 'inventory.opened_since',
+        detail: 'x',
+        productCode: 'P-7',
+        productName: 'Çay',
+        openedOn: '2026-12-20',
+      }),
+    )
+    show('receipt')
+    await shownToday()
+    fill('receipt')
+    type(az['journal.column.date'], '2026-12-19')
+    fireEvent.click(post())
+    await act(async () => confirm())
+
+    const said = (await screen.findByRole('alert')).textContent
+    expect(said).toContain('P-7 Çay məhsulunun bu anbarda 20.12.2026 tarixli ilkin qalığı var')
+  })
+
   it('is the company\'s today until another is chosen, and is what gets posted', async () => {
     const calls = stubApi(posted)
     show('receipt')

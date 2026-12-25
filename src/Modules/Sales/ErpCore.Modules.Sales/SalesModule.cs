@@ -24,6 +24,7 @@ public sealed class SalesModule : IModule
         services.AddIdempotency<SalesDbContext>(config, "sales", "sales");
         services.AddPermissions(SalesPermissions.All);
         services.AddScoped<ISalesService, SalesService>();
+        services.AddScoped<PriceFloorCheck>();
         services.AddScoped<ISalesInvoiceQuery, SalesInvoiceQuery>();
         services.AddScoped<IProductUsageQuery, SalesProductUsage>();
         services.AddScoped<ReservationQuery>();

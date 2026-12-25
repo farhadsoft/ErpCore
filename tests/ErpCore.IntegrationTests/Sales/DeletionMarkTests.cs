@@ -138,10 +138,10 @@ public sealed class DeletionMarkTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, refusedMark.StatusCode);
         Assert.Equal("sales.order_invoiced", await SalesHarness.CodeOf(refusedMark));
 
-        // Marking the draft invoice the order became leaves the order invoiced (owner decision, 12 Dec).
+        // Marking the draft invoice gives its goods back, so the order opens again (plan H rev 3, rule 8; before it, it stayed invoiced).
         var invoice = (await invoiced.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         await OkAsync($"/api/sales/invoices/{invoice}/mark-for-deletion");
-        Assert.Equal("invoiced", (await ReadAsync($"/api/sales/orders/{order}")).GetProperty("status").GetString());
+        Assert.Equal("draft", (await ReadAsync($"/api/sales/orders/{order}")).GetProperty("status").GetString());
     }
 
     [Fact]

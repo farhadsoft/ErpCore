@@ -38,6 +38,7 @@ internal sealed class IdempotencyRecorder(IClock clock) : IIdempotencyRecorder
         var answer = await RenderedResult.RenderAsync(armed.Http, armed.Answer(view));
         db.IdempotencyKeys.Add(IdempotencyEntry.Answered(
             armed.Hold.TenantId,
+            armed.Hold.UserId,
             armed.Hold.Key,
             armed.Hold.Endpoint,
             answer.StatusCode,

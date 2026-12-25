@@ -195,3 +195,49 @@ describe('sales by product (ERPCO-601)', () => {
     expect(byProduct(member('inventory.cost.read', 'inventory.read'))).toEqual([])
   })
 })
+
+/* A member limited to some shops (GH #620): what the server refuses them is not in the menu. */
+describe('the menu of a member limited to some shops', () => {
+  const limited = (...permissions: string[]): SessionUser => ({ ...member(...permissions), restrictLocations: true, warehouseIds: ['w-1'] })
+  const viewsOf = (user: SessionUser) =>
+    new Set(visibleNavigation(user).flatMap((section) => section.groups.flatMap((group) => group.items.map((item) => key(item.dest!)))))
+
+  it('has no reports, dashboard, accounting, user list, audit log or opening stock', () => {
+    const everyRight = ALL_ITEMS.flatMap((item) => [...[item.requires ?? []].flat(), ...(item.requiresAll ?? [])])
+    const views = viewsOf(limited(...new Set(everyRight)))
+
+    for (const refused of [
+      'accountCard',
+      'accounts',
+      'audit',
+      'dashboard',
+      'incomeByProduct',
+      'members',
+      'openingStock',
+      'postingFailures',
+      'reports:receivables',
+      'reports:sales',
+      'reports:stock',
+      'salesByProduct',
+      'trialBalance',
+    ]) {
+      expect(views.has(refused), refused).toBe(false)
+    }
+    // The screens the server filters to the own shops stay.
+    for (const kept of ['sales', 'orders', 'payments', 'movements', 'stocktaking', 'goodsTransfer', 'warehouses', 'employees']) {
+      expect(views.has(kept), kept).toBe(true)
+    }
+  })
+
+  it('keeps the stock look-up by product, which the server leaves open (plan decision 4)', () => {
+    const views = viewsOf(limited('inventory.read', 'catalog.read'))
+
+    expect(views.has('stockLookup')).toBe(true)
+  })
+
+  it('does not change the menu of a member who is not limited', () => {
+    const rights = ['inventory.read', 'reporting.stock', 'identity.users.read']
+
+    expect(viewsOf({ ...member(...rights), restrictLocations: false, warehouseIds: [] })).toEqual(viewsOf(member(...rights)))
+  })
+})

@@ -11,7 +11,9 @@ import type { InvoiceSummary } from '../sales/api'
 import { DocumentJournal } from './DocumentJournal'
 
 // Nobody holds a permission unless a test gives one; only the short-stock advice asks here.
-const signedIn = vi.hoisted(() => ({ permissions: [] as string[] }))
+// Without sales.write the list offers no Create, Copy or deletion mark (GH #1178).
+const WRITER = ['sales.write', 'sales.post']
+const signedIn = vi.hoisted(() => ({ permissions: ['sales.write', 'sales.post'] }))
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: signedIn }) }))
 
 const postedInvoice: InvoiceSummary = {
@@ -138,6 +140,35 @@ function stubApi(
   return { fetch, calls, lists: () => calls.filter(({ url }) => url.pathname === '/api/sales/invoices') }
 }
 
+/** The customer catalog behind `api`: the only place a changed customer's name comes from. */
+function nameCustomers(api: ReturnType<typeof stubApi>, names: Record<string, string>) {
+  const others = api.fetch.getMockImplementation()!
+  let asked = 0
+  let broken = false
+  let gate = Promise.resolve()
+  let open = () => {}
+  api.fetch.mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost')
+    if (url.pathname === '/api/metadata/entities/customer') {
+      return json(200, { name: 'customer', label: { en: 'Customer' }, fields: [{ name: 'name', type: 'string', label: { en: 'Name' } }] })
+    }
+    if (url.pathname === '/api/metadata/records/customer') {
+      asked += 1
+      await gate
+      if (broken) return json(500, { title: 'Broken.' })
+      return json(200, { items: Object.entries(names).map(([id, name]) => ({ id, version: 1, data: { name } })), nextCursor: null })
+    }
+    return others(input, init)
+  })
+  return {
+    asked: () => asked,
+    hold: () => void (gate = new Promise<void>((resolve) => (open = resolve))),
+    release: () => open(),
+    fail: () => void (broken = true),
+    mend: () => void (broken = false),
+  }
+}
+
 function renderPage(
   locale: 'en' | 'az' = 'az',
   kind: 'invoice' | 'credit_note' = 'invoice',
@@ -187,7 +218,7 @@ describe('DocumentJournal', () => {
 
   afterEach(async () => {
     cleanup()
-    signedIn.permissions = []
+    signedIn.permissions = WRITER
     // saveBlob revokes on a 0 ms timer; let it run before the stubs go.
     await new Promise((resolve) => setTimeout(resolve, 0))
     vi.restoreAllMocks()
@@ -524,6 +555,154 @@ describe('DocumentJournal', () => {
     expect(new Headers(posts[0].init?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
   })
 
+  it('posts the version its question showed (decision 122)', async () => {
+    const api = stubApi([[draft]], { detailAnswer: async () => json(200, detail({ version: 7 })) })
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+    await confirmPost()
+
+    const posts = () => api.calls.filter(({ url }) => url.pathname.endsWith('/post'))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(JSON.parse(String(posts()[0].init?.body))).toMatchObject({ version: 7 })
+  })
+
+  it('asks about the date, customer and warehouse of the document as read, not of the row (decision 122)', async () => {
+    const changed = { issueDate: '2026-03-09', customerId: 'cu-2', buyerName: null, warehouseId: 'w-0002' }
+    const api = stubApi([[{ ...draft, customerId: 'cu-1' }]], {
+      warehouses: json(200, [
+        { id: 'w-0001', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 },
+        { id: 'w-0002', code: 'SHOP', name: 'Mağaza anbarı', isActive: true, version: 1 },
+      ]),
+      detailAnswer: async () => json(200, detail(changed)),
+    })
+    nameCustomers(api, { 'cu-2': 'Yeni Müştəri' })
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+
+    const dialog = screen.getByRole('alertdialog')
+    await waitFor(() => expect(dialog.textContent).toContain('Yeni Müştəri'))
+    expect(dialog.textContent).toContain('09.03.2026')
+    expect(dialog.textContent).toContain('Mağaza anbarı')
+    expect(dialog.textContent).not.toContain('Əsas anbar')
+  })
+
+  it('waits for the name of another customer before Yes, and never shows the row one', async () => {
+    const api = stubApi([[{ ...draft, customerId: 'cu-1', customerName: 'Köhnə Müştəri' }]], {
+      detailAnswer: async () => json(200, detail({ customerId: 'cu-3', issueDate: '2026-03-09' })),
+    })
+    const named = nameCustomers(api, { 'cu-3': 'Başqa Müştəri' })
+    named.hold()
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+
+    const dialog = screen.getByRole('alertdialog')
+    const yes = () => within(dialog).getByRole('button', { name: az['journal.confirm.yes'] }) as HTMLButtonElement
+    await waitFor(() => expect(named.asked()).toBe(1))
+    expect(yes().disabled).toBe(true)
+
+    named.release()
+    await waitFor(() => expect(yes().disabled).toBe(false))
+    expect(dialog.textContent).toContain('Başqa Müştəri')
+    expect(dialog.textContent).not.toContain('Köhnə Müştəri')
+  })
+
+  it('keeps Yes waiting when the other customer cannot be read, and reads again on the retry', async () => {
+    const api = stubApi([[{ ...draft, customerId: 'cu-1' }]], { detailAnswer: async () => json(200, detail({ customerId: 'cu-4' })) })
+    const named = nameCustomers(api, { 'cu-4': 'Üçüncü Müştəri' })
+    named.fail()
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+
+    const dialog = screen.getByRole('alertdialog')
+    const retry = await within(dialog).findByRole('button', { name: az['journal.retry'] })
+    expect((within(dialog).getByRole('button', { name: az['journal.confirm.yes'] }) as HTMLButtonElement).disabled).toBe(true)
+
+    named.mend()
+    fireEvent.click(retry)
+    await waitFor(() => expect(dialog.textContent).toContain('Üçüncü Müştəri'))
+  })
+
+  it("names the same customer from the row, without asking the catalog", async () => {
+    const api = stubApi([[{ ...draft, customerId: 'cu-1', customerName: 'Köhnə Müştəri' }]])
+    const named = nameCustomers(api, {})
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+
+    const dialog = screen.getByRole('alertdialog')
+    await within(dialog).findByText('Antifriz G12', { exact: false })
+    expect(dialog.textContent).toContain('Köhnə Müştəri')
+    expect(named.asked()).toBe(0)
+  })
+
+  it('reads the list again when the post finds the document changed elsewhere', async () => {
+    const api = stubApi([[draft], [{ ...draft, gross: '999.00' }]], {
+      postAnswer: async () => json(409, { title: 'Changed.', code: 'sales.stale_version' }),
+    })
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+    await confirmPost()
+
+    await screen.findByText(az['refusal.sales.stale_version'], { exact: false })
+    fireEvent.click(screen.getByRole('button', { name: az['dialog.ok'] }))
+    await waitFor(() => expect(rows()[1].textContent).toContain('999,00'))
+    expect(api.calls.filter(({ url }) => url.pathname.endsWith('/post'))).toHaveLength(1)
+  })
+
+  it('takes a new Idempotency-Key when the draft changed after a lost answer, and keeps it when it did not', async () => {
+    let version = 1
+    const api = stubApi([[draft]], {
+      detailAnswer: async () => json(200, detail({ version })),
+      postAnswer: async () => {
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    const posts = () => api.calls.filter(({ url }) => url.pathname.endsWith('/post'))
+    const post = async (nth: number) => {
+      fireEvent.click(action('journal.action.post'))
+      await confirmPost()
+      await waitFor(() => expect(posts()).toHaveLength(nth))
+      // The failure is said in its own dialog, which is closed before the next try.
+      const said = await screen.findByRole('alertdialog')
+      fireEvent.click(within(said).getAllByRole('button').at(-1)!)
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      return new Headers(posts()[nth - 1].init?.headers).get('Idempotency-Key')
+    }
+    const first = await post(1)
+    expect(await post(2)).toBe(first)
+
+    version = 2
+    expect(await post(3)).not.toBe(first)
+  })
+
+  it('reads the list again instead of posting an invoice that is posted already', async () => {
+    const api = stubApi([[draft], [{ ...draft, status: 'posted', number: 'INV/2026/000009' }]], {
+      detailAnswer: async () => json(200, detail({ status: 'posted', version: 2 })),
+    })
+    renderPage('az')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rows()[1])
+    fireEvent.click(action('journal.action.post'))
+    await confirmPost()
+
+    await screen.findByText('INV/2026/000009')
+    expect(api.calls.some(({ url }) => url.pathname.endsWith('/post'))).toBe(false)
+  })
+
   it('does not post when the confirmation is cancelled', async () => {
     const api = stubApi([[draft]])
     renderPage('az')
@@ -626,7 +805,7 @@ describe('DocumentJournal', () => {
       `For support: inventory.insufficient_stock · ${TRACE}`,
     ],
   ] as const)('says a refused post in %s as the document does: the unit, the next step, the reference apart', async (locale, sentence, next, reference) => {
-    signedIn.permissions = ['inventory.write']
+    signedIn.permissions = [...WRITER, 'inventory.write']
     await refusedPost(
       { ...shortage, productId: 'p-2', productCode: 'P-2', productName: 'Yağ 5W-30', available: '2.0000', requested: '5.0000', traceId },
       locale,
@@ -1116,6 +1295,23 @@ describe('mark for deletion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'İşarəni götür' }))
     await loaded()
     expect(sent(api.calls, '/d-0001/unmark-for-deletion')).toHaveLength(1)
+  })
+
+  it('says why the mark cannot be taken off an invoice of an order when its price is now under the limit', async () => {
+    stubApi([[marked]], {
+      markAnswer: async () =>
+        json(409, { title: 'Refused.', code: 'sales.price_below_minimum', productName: 'Yağ filtri', lowestPrice: '12.5' }),
+    })
+    renderPage()
+    await waitFor(() => expect(states()).toEqual(['marked']))
+    fireEvent.click(document.querySelector('tbody tr')!)
+    fireEvent.click(screen.getByRole('button', { name: 'İşarəni götür' }))
+
+    expect(
+      await screen.findByText(
+        /«Yağ filtri» üçün ən aşağı qiymətiniz: 12,50?\. Sifarişdə qaimədəki qiymət və endirimlə bu miqdar artıq qalmayıb\./,
+      ),
+    ).toBeTruthy()
   })
 
   it('says why a mark was refused', async () => {

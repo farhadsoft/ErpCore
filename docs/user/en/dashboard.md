@@ -8,7 +8,7 @@ See the company's state on one screen: the sales of a month and of the month bef
 
 ## Prerequisites
 
-- Permission: `reporting.dashboard`. Admin, Accountant and Sales have it.
+- Permission: `reporting.dashboard`. Admin, Accountant, Sales and Shop manager have it.
 - The cards depend on separate permissions: the sales cards on `reporting.sales`, the receivables cards on `reporting.receivables`, the stock cards on `reporting.stock` (and the stock value card also on `inventory.cost.read`). A card whose permission you lack is **not shown at all** — the server decides.
 - The data belongs to the selected company (the company menu in the top bar).
 

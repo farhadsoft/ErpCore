@@ -20,16 +20,18 @@ namespace ErpCore.Modules.Inventory.Endpoints;
 internal static class OpeningStockImportEndpoints
 {
     private const string FileRules =
-        "The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows, one per warehouse and product, with the columns of the template. `asOf` (yyyy-MM-dd) dates all of it, from 2000-01-01 to today in the company's time zone. A quantity and a unit cost are rounded to four decimals. ";
+        "The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows, one per warehouse, product and characteristic value, with the columns of the template. A company that uses characteristics names the value on every row of a tracked product that has a quantity; a value the product does not have yet is created by the load. `asOf` (yyyy-MM-dd) is the shop's or warehouse's first day, from 2000-01-01 to today in the company's time zone: the file says what there was at its start. The book at that date is every movement dated before it and every opening stock document that is not cancelled; only what the file has more than the book is added. A quantity and a unit cost are rounded to four decimals. ";
 
     public static RouteGroupBuilder MapOpeningStockImport(this RouteGroupBuilder group)
     {
         group.MapGet("/opening-stock/import/template", async (
                 string? language,
                 ITenantProfileQuery profiles,
+                IOpeningStockImport imports,
                 CancellationToken cancellationToken) =>
                 await profiles.GetCurrentAsync(cancellationToken) is { } company
-                    ? ExportWriter.File(OpeningStockTemplate.Write(company.BaseCurrency, language))
+                    ? ExportWriter.File(OpeningStockTemplate.Write(
+                        company.BaseCurrency, language, await imports.UsesCharacteristicsAsync(cancellationToken)))
                     : InventoryProblems.Failure(new Error("inventory.tenant_required", "Stock is posted inside a company.")))
             .RequirePermission(InventoryPermissions.Opening)
             .ScopeRefused()
@@ -60,7 +62,7 @@ internal static class OpeningStockImportEndpoints
             .ScopeRefused()
             .WithSummary("Checks a file of opening stock and saves nothing")
             .WithDescription(FileRules
-                + "The answer lists every row as new, existing (loaded already with the same figures), empty (no stock) or invalid with its errors, the counts, and per warehouse the lines and the total cost. Costs are left out without inventory.cost.read.");
+                + "The answer lists every row as new (to be added), existing (the book holds that quantity; costDiffers says the cost is another one), empty, invalid with its errors, or not booked: not_received (sent here before the date and not taken in before it), more (the book holds more than the file), below_zero, counted (on or after the date), later_opening, no_cost (pieces in the book without a cost), no_value (the row names a value and the book holds the product without one). Each row has the file's quantity, book, toAdd and movedSince (the movements on or after the date), each warehouse their totals, and notInFile the products the book holds and the file does not name (at most 2000 of notInFileCount). Costs and costDiffers are left out without inventory.cost.read.");
 
         group.MapPost("/opening-stock/import/apply", async (
                 DateOnly? asOf,
@@ -84,7 +86,7 @@ internal static class OpeningStockImportEndpoints
             .Idempotent<OpeningFileLoad>("inventory", Loaded)
             .WithSummary("Loads a file of opening stock, all of it or nothing")
             .WithDescription(FileRules
-                + "The file is checked again; any invalid row is 422 metadata.import_rows_invalid with the first 100 of them, and nothing is loaded. Otherwise the new rows are posted as one opening stock document per warehouse, and rows that are loaded already or have no stock are skipped; a file with nothing new answers 200 without documents. `employeeId` names the employee, by default the signed-in user's own. "
+                + "The file is checked again; any invalid row is 422 metadata.import_rows_invalid with the first 100 of them, and nothing is loaded. Otherwise what the new rows add is posted as one opening stock document per warehouse, dated asOf, each movement on the later of asOf and the product's last movement there; the other rows are counted in the answer and not booked, and a file with nothing to add answers 200 without documents. `employeeId` names the employee, by default the signed-in user's own. "
                 + "A second load in the company while one runs is 409 metadata.import_running. An Idempotency-Key belongs to the route, not to the file: use a new one for another file, another date, or after a refusal.");
 
         return group;

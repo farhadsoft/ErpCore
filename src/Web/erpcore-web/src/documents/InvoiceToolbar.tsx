@@ -14,7 +14,9 @@ export type InvoiceOff = Record<'post' | 'save' | 'print' | 'preview' | 'mark' |
 type Props = {
   title: string
   busy: boolean
-  /** False for a price credit note the member may not post (sales.credit_price). */
+  /** False without sales.write: there is no Save and no deletion mark (GH #1178). */
+  mayWrite: boolean
+  /** False without sales.post, and for a credit note the member may not post (sales.credit, sales.credit_price). */
   mayPost: boolean
   posted: boolean
   marked: boolean
@@ -39,7 +41,7 @@ type Props = {
  * that menu, each with its reason when it is off (GH #820). A button that can never be used again is not drawn there.
  */
 export function InvoiceToolbar(props: Props) {
-  const { title, busy, mayPost, posted, marked, off, createItems } = props
+  const { title, busy, mayWrite, mayPost, posted, marked, off, createItems } = props
   const intl = useIntl()
   const phone = usePhone()
   const text = (key: MessageKey) => intl.formatMessage(message(key))
@@ -48,7 +50,7 @@ export function InvoiceToolbar(props: Props) {
   const postClose = mayPost && (
     <FormButton text={text('form.action.postClose')} shortcut="postClose" primary offReason={off.post} busy={busy} onClick={props.onPostClose} />
   )
-  const save = <FormButton text={text('form.action.save')} shortcut="save" offReason={off.save} busy={busy} onClick={props.onSave} />
+  const save = mayWrite && <FormButton text={text('form.action.save')} shortcut="save" offReason={off.save} busy={busy} onClick={props.onSave} />
   // A phone shows the document first, with share, print and download there (GH #895).
   const print = (
     <FormButton
@@ -65,10 +67,10 @@ export function InvoiceToolbar(props: Props) {
   const close = <FormButton text={text('form.close')} shortcut="close" onClick={props.onClose} />
 
   if (phone) {
-    const mark: MoreItem = { id: 'mark', label: markLabel, offReason: off.mark, onChoose: props.onMark }
+    const mark: MoreItem[] = mayWrite ? [{ id: 'mark', label: markLabel, offReason: off.mark, onChoose: props.onMark }] : []
     const items: MoreItem[] = [
       ...(posted
-        ? [mark]
+        ? mark
         : [
             // A marked draft cannot be posted until the mark is off.
             ...(marked || !mayPost ? [] : [{ id: 'post', label: 'journal.action.post' as const, offReason: off.post, onChoose: props.onPost }]),
@@ -79,7 +81,7 @@ export function InvoiceToolbar(props: Props) {
       ...(creates && off.create ? [{ id: 'create', label: 'form.action.basedOn' as const, offReason: off.create, onChoose: () => {} }] : []),
       { id: 'structure', label: 'structure.title', offReason: off.structure, onChoose: props.onStructure },
       { id: 'movements', label: 'form.action.more', offReason: off.movements, onChoose: props.onMovements },
-      ...(posted ? [] : [{ ...mark, apart: true }]),
+      ...(posted ? [] : mark.map((item) => ({ ...item, apart: true }))),
     ]
 
     return (
@@ -114,7 +116,7 @@ export function InvoiceToolbar(props: Props) {
       <span className="journal-separator" aria-hidden="true" />
       {print}
       {!posted && <FormButton text={text('form.action.preview')} offReason={off.preview} busy={busy} onClick={props.onPreview} />}
-      <FormButton text={text(markLabel)} offReason={off.mark} busy={busy} onClick={props.onMark} />
+      {mayWrite && <FormButton text={text(markLabel)} offReason={off.mark} busy={busy} onClick={props.onMark} />}
       <span className="journal-toolbar-end">
         {create}
         {off.structure ? (

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.Modules.Inventory.Infrastructure;
 using ErpCore.Modules.Payments.Infrastructure;
@@ -74,6 +75,30 @@ internal static class IdempotentRoutes
                     new { date = Today, reason = "Typed twice" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.refunds WHERE tenant_id = '{world.Tenant}' AND reverses_refund_id = '{refund}'"));
             }),
+        new("expenses", "payments", typeof(PaymentsDbContext), "POST /api/payments/expenses", HttpStatusCode.Created, "id", "payments.money_out",
+            world => Task.FromResult(new RouteCall(
+                "/api/payments/expenses",
+                new { date = Today, category = "other", method = "bank", amount = "10.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")))),
+        new("expense-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/expenses/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.money_out",
+            async world =>
+            {
+                var expense = await world.ExpenseAsync();
+                return new RouteCall(
+                    $"/api/payments/expenses/{expense}/reverse",
+                    new { date = Today, reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{expense}'"));
+            }),
+        new("shop-expenses", "payments", typeof(PaymentsDbContext), "POST /api/payments/shop-expenses", HttpStatusCode.Created, "id", "payments.money_out",
+            async world =>
+            {
+                await world.WarehouseAsync();
+                await world.Sales.OpenForShopsAsync("other");
+                return new RouteCall(
+                    "/api/payments/shop-expenses",
+                    new { category = "other", amount = "10.00" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'"));
+            }),
         new("orders", "sales", typeof(SalesDbContext), "POST /api/sales/orders", HttpStatusCode.Created, "id", "sales.orders",
             async world =>
             {
@@ -88,6 +113,16 @@ internal static class IdempotentRoutes
                         lines = new[] { new { productId = product, quantity = "1", unitPrice = "10.00", discountPercent = "0" } },
                     },
                     () => world.CountAsync($"SELECT count(*) FROM sales.orders WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("order-sales", "sales", typeof(SalesDbContext), "POST /api/sales/orders/{id:guid}/invoice", HttpStatusCode.Created, "id", "sales.invoices",
+            async world =>
+            {
+                var order = await world.OrderAsync();
+                var warehouse = await world.WarehouseAsync();
+                return new RouteCall(
+                    $"/api/sales/orders/{order}/invoice",
+                    new { issueDate = Today, warehouseId = warehouse },
+                    () => world.CountAsync($"SELECT count(*) FROM sales.invoices WHERE tenant_id = '{world.Tenant}' AND order_id = '{order}'"));
             }),
         new("invoices", "sales", typeof(SalesDbContext), "POST /api/sales/invoices", HttpStatusCode.Created, "id", "sales.invoices",
             async world =>
@@ -202,17 +237,20 @@ internal static class IdempotentRoutes
     public static IdempotentRoute Named(string name) => All.Single(route => route.Name == name);
 
     /// <summary>Sends one keyed call in the company's browser.</summary>
-    public static async Task<HttpResponseMessage> SendAsync(SalesHarness company, RouteCall call, string key)
+    public static Task<HttpResponseMessage> SendAsync(SalesHarness company, RouteCall call, string key) => SendAsync(company.Client, call, key);
+
+    /// <summary>The same, from a browser of the caller's: another member's, say.</summary>
+    public static async Task<HttpResponseMessage> SendAsync(HttpClient client, RouteCall call, string key)
     {
         if (call.Body is not string csv)
         {
-            return await BffHarness.PostJsonAsync(company.Client, call.Path, call.Body, new Dictionary<string, string> { ["Idempotency-Key"] = key });
+            return await BffHarness.PostJsonAsync(client, call.Path, call.Body, new Dictionary<string, string> { ["Idempotency-Key"] = key });
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, call.Path) { Content = new StringContent(csv, Encoding.UTF8, "text/csv") };
-        request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(company.Client));
+        request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(client));
         request.Headers.Add("Idempotency-Key", key);
-        return await company.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 }
 
@@ -224,6 +262,8 @@ internal sealed class RouteWorld(SalesHarness sales)
 {
     /// <summary>An opening stock file of the product and the warehouse a world creates.</summary>
     public const string OpeningFile = "warehouse,code,quantity,unitCost\nMAIN,P-1,5,10.00\n";
+
+    public const string OpeningFileWithoutCost = "warehouse,code,quantity,unitCost\nMAIN,P-1,5,0\n";
 
     private Guid? _warehouse;
 
@@ -265,6 +305,28 @@ internal sealed class RouteWorld(SalesHarness sales)
     public async Task<Guid> CustomerAsync() => _customer ??= await sales.CreateCustomerAsync();
 
     public async Task<Guid> ProductAsync() => _product ??= await sales.CreateProductAsync();
+
+    /// <summary>A draft order of one unit of the product.</summary>
+    public async Task<Guid> OrderAsync()
+    {
+        var response = await sales.PostJsonAsync(
+            "/api/sales/orders",
+            new
+            {
+                customerId = await CustomerAsync(),
+                orderDate = IdempotentRoutes.Today,
+                warehouseId = await WarehouseAsync(),
+                lines = new[] { new { productId = await ProductAsync(), quantity = "1", unitPrice = "10.00", discountPercent = "0" } },
+            });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    public async Task<Guid> OrderLineAsync(Guid order)
+    {
+        var read = await sales.Client.GetFromJsonAsync<JsonElement>($"/api/sales/orders/{order}", Ct);
+        return read.GetProperty("lines")[0].GetProperty("id").GetGuid();
+    }
 
     /// <summary>An opening stock document of one product, in a company moved to Azerbaijan, which may enter one.</summary>
     public async Task<Guid> OpeningAsync()
@@ -383,6 +445,19 @@ internal sealed class RouteWorld(SalesHarness sales)
         }
 
         return refund;
+    }
+
+    /// <summary>An expense of 10.00 the ledger has posted; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> ExpenseAsync(bool undone = false)
+    {
+        await sales.MapExpensesAsync();
+        var expense = await sales.SpentAsync(IdempotentRoutes.Today);
+        if (undone)
+        {
+            Assert.Equal(HttpStatusCode.Created, (await sales.UndoExpenseAsync(expense, IdempotentRoutes.Today)).StatusCode);
+        }
+
+        return expense;
     }
 
     private async Task<Guid> PostKeyedAsync(string path, object body)

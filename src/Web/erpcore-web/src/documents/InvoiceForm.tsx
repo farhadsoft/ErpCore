@@ -6,7 +6,7 @@ import { moveFocus } from '../components/arrowKeys'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
 import { usePhone } from '../components/usePhone'
-import { can } from '../auth/session'
+import { can, onlyWarehouse } from '../auth/session'
 import { saveBlob } from '../download'
 import { message } from '../i18n/locale'
 import { normalizeDecimal } from '../metadata/fields'
@@ -67,6 +67,7 @@ import { priceListOf, withPriceList } from './priceList'
 import { PriceListField } from './PriceListField'
 import { usePriceList } from './usePriceList'
 import { useFailureText } from './useFailureText'
+import { useUnmarkRefusal } from './useUnmarkRefusal'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { usePreview } from './usePreview'
@@ -176,19 +177,22 @@ function InvoiceEditor({
   const format = useDisplayFormat()
   const form = useRef<HTMLElement>(null)
   const reason = useFailureText()
+  const unmarkRefusal = useUnmarkRefusal()
   const missing = intl.formatMessage(message('sales.missing'))
 
   const [detail, setDetail] = useState<InvoiceDetail | null>(initial)
-  const [draft, setDraft] = useState<Draft>(() => (initial ? draftOf(initial) : copyOf ? draftOf(copyOf, false) : blankDraft()))
+  const { user } = useAuth()
+  const ownShop = onlyWarehouse(user)
+  const [draft, setDraft] = useState<Draft>(() => (initial ? draftOf(initial) : copyOf ? draftOf(copyOf, false) : blankDraft('', ownShop)))
   // The values as last saved; a copy starts unsaved, so it counts as changed from the first moment.
-  const [saved, setSaved] = useState<string>(() => (initial ? snapshot(draftOf(initial)) : snapshot(blankDraft())))
+  const [saved, setSaved] = useState<string>(() => (initial ? snapshot(draftOf(initial)) : snapshot(blankDraft('', ownShop))))
   // A new invoice or a copy gets the company's date when the server answers: a typed date stays, and the form is not marked changed.
   useCompanyToday((today) => {
     if (initial || !today) return
     setDraft((current) => ({ ...current, issueDate: current.issueDate || today, saleDate: current.saleDate || today }))
     setSaved((current) =>
-      withPriceList(current, '') === snapshot(blankDraft())
-        ? withPriceList(snapshot(blankDraft(today)), priceListOf(current))
+      withPriceList(current, '') === snapshot(blankDraft('', ownShop))
+        ? withPriceList(snapshot(blankDraft(today, ownShop)), priceListOf(current))
         : current,
     )
   })
@@ -207,7 +211,11 @@ function InvoiceEditor({
   const [showing, setShowing] = useState<null | 'posted' | 'draft'>(null)
   const phone = usePhone()
 
-  const readOnly = detail !== null && (detail.status === 'posted' || detail.kind === 'credit_note')
+  // A posted document and a credit note are closed to edits for everyone.
+  const closed = detail !== null && (detail.status === 'posted' || detail.kind === 'credit_note')
+  // Without sales.write the server refuses a save and a mark: a draft opens locked too (GH #1178).
+  const mayWrite = can(user, 'sales.write')
+  const readOnly = closed || !mayWrite
   const changed = snapshot(draft) !== saved
   useUnsavedChanges(changed && !readOnly)
   // A credit note corrects its invoice's prices and has no list of its own.
@@ -221,7 +229,6 @@ function InvoiceEditor({
     savedName: (detail ?? copyOf)?.priceListName,
   })
   const posted = detail?.status === 'posted'
-  const { user } = useAuth()
   // Counts the payments recorded here, so the line under the totals asks again.
   const [payments, setPayments] = useState(0)
   // A credit note owes nothing of its own, and payments are a permission of their own.
@@ -237,8 +244,10 @@ function InvoiceEditor({
   // A saved credit note cannot be changed, but its draft is still posted from here.
   const creditDraft = detail?.kind === 'credit_note' && !posted
   const mayReprice = can(user, 'sales.credit_price')
-  // Posting a price note asks for the same right as making one: without it the post buttons are not offered.
-  const mayPost = !(creditDraft && detail?.creditKind === 'price' && !mayReprice)
+  // Posting is a right of its own, which sales.write does not carry (GH #1182). A credit note also asks for sales.credit
+  // (GH #1204), and a price note for the same right as making one: without them the post buttons are not offered.
+  const creditRefused = creditDraft && (!can(user, 'sales.credit') || (detail.creditKind === 'price' && !mayReprice))
+  const mayPost = can(user, 'sales.post') && !creditRefused
   // A service is corrected by its price only, so without the right there is nothing to credit on an invoice of services.
   const mayCredit = mayReprice || (detail?.lines.some((line) => line.productKind !== 'service') ?? true)
   // A member who cannot make a credit note is told who can (GH #1005).
@@ -360,7 +369,7 @@ function InvoiceEditor({
     const { employeeId } = employee
     try {
       // Another name is another request: it must not meet the key of the refused or lost one.
-      await keys.run(`post:${id}:${version}${employeeId ? `:${employeeId}` : ''}`, (key) => postInvoice(id, key, employeeId))
+      await keys.run(`post:${id}:${version}${employeeId ? `:${employeeId}` : ''}`, (key) => postInvoice(id, version, key, employeeId))
     } catch (cause) {
       if (employee.refused(cause)) {
         setBusy(false)
@@ -396,7 +405,13 @@ function InvoiceEditor({
     try {
       await markInvoice(detail.id, value)
     } catch (cause) {
-      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('journal.mark.failed'), { reason: said })))
+      const price = value ? null : unmarkRefusal(cause)
+      const refused = reason(cause)
+      setError(
+        inSentence(price ? { ...refused, text: price } : refused, (said) =>
+          intl.formatMessage(message('journal.mark.failed'), { reason: said }),
+        ),
+      )
       setBusy(false)
       return
     }
@@ -555,12 +570,13 @@ function InvoiceEditor({
       <InvoiceToolbar
         title={title}
         busy={busy}
+        mayWrite={mayWrite}
         mayPost={mayPost}
         posted={posted}
         marked={marked}
         off={{
           post: postOff,
-          save: posted ? onlyDraft : readOnly ? lockedReason : null,
+          save: posted ? onlyDraft : closed ? lockedReason : null,
           print: posted ? null : postFirst,
           preview: detail && !changed ? null : saveFirst,
           mark: markOff,
@@ -647,7 +663,7 @@ function InvoiceEditor({
         </p>
       )}
       {/* A posted credit note is corrected by nothing of its own, so it says nothing about a correction. */}
-      {readOnly && !(posted && detail.kind === 'credit_note') && <LockedNotice>{lockedReason}</LockedNotice>}
+      {closed && !(posted && detail.kind === 'credit_note') && <LockedNotice>{lockedReason}</LockedNotice>}
       {owedBack && (
         <div className="state-banner refund-band">
           <span>
@@ -736,7 +752,8 @@ function InvoiceEditor({
               ariaLabel={intl.formatMessage(message('form.field.customer'))}
               value={draft.customerId}
               label={draft.customerLabel || names[draft.customerId] || ''}
-              disabled={readOnly}
+              // An invoice made from an order keeps the order's customer; the server refuses another.
+              disabled={readOnly || orderId !== null}
               onChange={(customerId, customerLabel) => edit({ customerId, customerLabel })}
             />
           </label>

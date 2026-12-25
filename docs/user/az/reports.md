@@ -109,6 +109,29 @@ Serverin göndərdiyi vəziyyətə görə cədvəlin üstündə banner çıxa bi
 Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.
 - Qeyd: "Üzləşdirmə yalnız filtrsiz hesabat üçün göstərilir."
 
+## Məhsul üzrə satış və Məhsul üzrə gəlir
+
+Bunlar ayrıca iki ekrandır. **Satış** tabının məhsul üzrə qruplaşdırılması deyil.
+
+- **Məhsul üzrə satış** üçün `reporting.sales` lazımdır (Administrator, Mühasib, Satış).
+- **Məhsul üzrə gəlir** üçün `reporting.sales` və `inventory.cost.read` lazımdır (Administrator, Mühasib).
+- **CSV** və **XLSX** üçün əlavə olaraq `reporting.export` lazımdır (Administrator, Mühasib).
+- Yerlərlə məhdudlaşdırılmış üzv hesabatı aça bilmir: **Bu hesabata baxmaq icazəniz yoxdur.**
+
+1. **Satış > Məhsul üzrə satış** və ya **Satış > Məhsul üzrə gəlir** açın (**Hesabatlar** qrupunda). **Hesabatlar** bölməsində də hər ikisi var. Dövr bu ayın əvvəlindən bu günə qədərdir.
+2. **Anbar** (və ya **Bütün anbarlar**), **Başlanğıc** və **Son** seçin. Hesabat dərhal yenilənir. Anbarsız qaimə yalnız **Bütün anbarlar** seçiləndə sayılır.
+3. **Məhsul axtar** xanasına adın və ya kodun bir hissəsini, yaxud barkodu tam yazın. **Axtarışı təmizlə** axtarışı silir.
+4. **Məhsul üzrə satış**: **Məhsul**, **Kod**, **Vahid**, **Miqdar**, **Məbləğ**. ƏDV olduqda sütunlar **Məbləğ, ƏDV-siz**, **ƏDV** və **ƏDV daxil məbləğ** olur.
+5. **Məhsul üzrə gəlir**: **Satış məbləği** (ƏDV-siz), **Maya məbləği** və **Gəlir**. **Gəlir** satışdan mayanı çıxandan qalandır.
+6. **Müqayisə qiyməti** xanasında **Maya dəyəri** qalsa, maya mal anbardan çıxanda yazılan dəyərdir. Qiymət siyahısı seçsəniz, maya = siyahı qiyməti × miqdar; hər satış üçün həmin günün qiyməti götürülür. Yalnız şirkətin valyutasında olan siyahılar təklif edilir, o da `catalog.read` olanda.
+7. Satış gününə siyahıda qiyməti olmayan məhsulda **qiymət yoxdur** yazılır. O, maya və gəlir cəminə daxil olmur; **Cəmi** altındakı sətir belə məhsulların sayını və satış məbləğini göstərir. Xidmətin mayası yoxdur.
+8. Hesabat 100 sətir göstərir. **Daha … sətir göstər** növbətiləri əlavə edir. Cəmlər yalnız ekrandakı sətirlərə deyil, bütün hesabata aiddir. Axtarışdan sonra isə yalnız tapılan məhsullara aid olur (**Cəmi: tapılanlar**). **Çap** yalnız ekrandakı sətirləri çap edir.
+9. **CSV** və ya **XLSX** basın: filtrdən keçən bütün sətirlər yüklənir.
+
+**Nə sayılır:** **verilmə tarixi** dövrə düşən təsdiqlənmiş qaimələr və kredit qaimələri. Qaytarmalar və kredit qaimələri öz dövründə çıxılır. Müxtəlif vahidləri toplayan miqdar "—" kimi göstərilir.
+
+Mənbə: `SalesByProductPage.tsx`, `IncomeByProductPage.tsx`, `ProductReportFrame.tsx`, `useProductReport.ts`, `navigation.ts`, `ProductReportEndpoints.cs`, `ProductReports.cs`.
+
 ## Dövriyyə-qalıq cədvəli
 
 PR #276 ilə əlavə olunub. `ledger.read` icazəsi lazımdır (Administrator və Mühasib rolları).
@@ -135,8 +158,9 @@ Ekran bir dəfəyə 100 sətir göstərir; **Daha 100 sətir göstər** növbət
 
 1. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Hər sətir jurnala yazılmamış bir sənəddir, səbəbi ilə birlikdə.
 2. Həll olunanları da görmək üçün **Həll olunanları da göstər** seçin.
+3. Səbəb aradan qaldırılandan sonra **Hamısını təkrar et** düyməsini basın (`ledger.manage` icazəsi lazımdır). Şirkətin bütün açıq yazılışları ən köhnədən başlayaraq yenidən jurnala yazılır. Sonra ekran neçəsinin yazıldığını, neçəsinin açıq qaldığını göstərir; açıq qalanların səbəbi siyahıdadır.
 
-Təkrar cəhd üçün hələ ekran yoxdur. Siyahıda sənədin nömrəsi yox, mənbənin daxili ID-si göstərilir.
+Minlərlə sətir olanda bu bir qədər çəkir. Yarımçıq qalsa, yazılanlar yazılmış qalır: qalanı üçün düyməni yenidən basın. Siyahıda sənədin nömrəsi yox, mənbənin daxili ID-si göstərilir.
 
 ## Tez-tez rast gəlinən xətalar
 

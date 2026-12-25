@@ -3,10 +3,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.Modules.Reporting.Contracts;
 using ErpCore.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ErpCore.IntegrationTests.Reporting;
 
@@ -278,7 +280,11 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
             Assert.Equal(email, user.GetProperty("email").GetString());
 
             Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/reporting/sales?from=2026-01-01&to=2026-02-28", Ct)).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/reporting/dashboard", Ct)).StatusCode);
+            // The home page holds the sales tile only: what is owed to the company and what is out of stock are other reports' rights.
+            var dashboard = await browser.GetFromJsonAsync<JsonElement>("/api/reporting/dashboard", Ct);
+            Assert.Equal(JsonValueKind.Object, dashboard.GetProperty("sales").ValueKind);
+            Assert.Equal(JsonValueKind.Null, dashboard.GetProperty("receivables").ValueKind);
+            Assert.Equal(JsonValueKind.Null, dashboard.GetProperty("stock").ValueKind);
 
             // The export needs reporting.export as well, which the Sales starter role does not hold.
             var export = await browser.GetAsync("/api/reporting/sales/export?from=2026-01-01&to=2026-02-28&format=csv", Ct);
@@ -483,6 +489,41 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         }
         finally
         {
+            await company.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task The_dashboard_holds_no_sales_tile_for_a_member_without_the_sales_report_right()
+    {
+        var company = await golden.OpenCompanyAsync(postgres, "reports-no-sales-tile");
+        HttpClient? browser = null;
+        try
+        {
+            var email = $"reports-{Guid.NewGuid():N}@example.com";
+            Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, SalesRole)).StatusCode);
+            await company.Handler.AcceptInvitationAsync(company.Client, email);
+
+            // Every right but reporting.sales, the dashboard among them. No starter role is made so; a role made by hand can be.
+            var every = company.Handler.Factory.Services.GetRequiredService<PermissionSet>().All;
+            await LocationScopeSetup.GrantAsync(
+                company.Handler, company.Client, email, [.. every.Where(permission => permission != ReportingPermissions.SalesReport)]);
+
+            browser = company.Handler.NewBrowser();
+            await BffHarness.LoginAsync(browser, email);
+            var user = await browser.GetFromJsonAsync<JsonElement>("/bff/user", Ct);
+            Assert.Equal(email, user.GetProperty("email").GetString());
+
+            var dashboard = await browser.GetFromJsonAsync<JsonElement>("/api/reporting/dashboard", Ct);
+            Assert.Equal(JsonValueKind.Null, dashboard.GetProperty("sales").ValueKind);
+            // The other tiles are there, so the missing one is the sales right's doing and not an empty page.
+            Assert.Equal(JsonValueKind.Object, dashboard.GetProperty("receivables").ValueKind);
+            Assert.Equal(JsonValueKind.Object, dashboard.GetProperty("stock").ValueKind);
+            Assert.Equal(HttpStatusCode.Forbidden, (await browser.GetAsync("/api/reporting/sales", Ct)).StatusCode);
+        }
+        finally
+        {
+            browser?.Dispose();
             await company.DisposeAsync();
         }
     }

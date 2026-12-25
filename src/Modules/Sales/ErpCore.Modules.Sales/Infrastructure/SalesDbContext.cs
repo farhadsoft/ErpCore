@@ -112,6 +112,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
                 .HasFilter("number IS NOT NULL")
                 .HasDatabaseName("ux_invoices_tenant_kind_number");
             invoice.HasIndex(entity => entity.CorrectsInvoiceId);
+            invoice.HasIndex(entity => entity.OrderId);
             invoice.HasIndex(entity => new { entity.Kind, entity.Status });
 
             // A report reads one date range: the issue date narrows the tenant's invoices before anything else.

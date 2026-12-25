@@ -6,9 +6,10 @@ import { blankDraft, inputOf, missingFields, newLineKey, type Draft, type Missin
  * sale date, due date or exemption basis.
  */
 
-export function orderDraft(order: OrderDetail | null, today = ''): Draft {
+export function orderDraft(order: OrderDetail | null, today = '', warehouseId = ''): Draft {
   const blank = blankDraft(today)
-  if (!order) return { ...blank, saleDate: '' }
+  // Only a new order is prefilled: a stored one without a warehouse stays without one.
+  if (!order) return { ...blank, warehouseId, saleDate: '' }
   return {
     ...blank,
     customerId: order.customerId,

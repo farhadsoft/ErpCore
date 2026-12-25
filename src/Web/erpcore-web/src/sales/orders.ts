@@ -13,6 +13,19 @@ export interface OrderLine {
   /** Read from the catalog when the order is answered; the order list leaves them out. */
   productName?: string | null
   unitCode?: string | null
+  /** What no invoice has taken yet, counted over every shop's invoices. */
+  openQuantity?: string | null
+}
+
+/** One invoice made from the order; a member of some shops is shown only those shops' invoices. */
+export interface OrderInvoice {
+  id: string
+  /** A draft has none. */
+  number?: string | null
+  status: 'draft' | 'posted'
+  issueDate: string
+  warehouseId: string
+  markedForDeletion: boolean
 }
 
 export interface OrderDetail {
@@ -26,8 +39,9 @@ export interface OrderDetail {
   /** The user who created it; old documents name none. */
   createdBy?: string | null
   status: 'draft' | 'invoiced'
-  /** The invoice made from the order, once there is one. */
+  /** The first invoice made from the order that is not marked for deletion, once there is one. */
   invoiceId: string | null
+  invoices?: OrderInvoice[]
   markedForDeletion: boolean
   lines: OrderLine[]
   version: number
@@ -80,13 +94,19 @@ export async function markOrder(id: string, marked: boolean): Promise<void> {
   await answer(await send(`${path(id)}/${marked ? 'mark' : 'unmark'}-for-deletion`, 'POST'))
 }
 
+/** One order line and how much of it this invoice takes. */
+export interface SellLine {
+  orderLineId: string
+  quantity: string
+}
+
 /**
- * Makes the order's invoice draft. The server does not read an `Idempotency-Key` here; a second call is refused with
- * `sales.order_already_invoiced`, so a lost answer is recovered by reading the order's `invoiceId`.
+ * Makes an invoice draft of the named lines (without `lines`, of everything still open). The `Idempotency-Key` replays the answer,
+ * so a lost one is recovered by sending the same body again.
  */
 export async function invoiceOrder(
   id: string,
-  body: { issueDate: string; warehouseId: string },
+  body: { issueDate: string; warehouseId: string; version: number; lines?: SellLine[] },
   idempotencyKey: string,
 ): Promise<InvoiceDetail> {
   return answer(await send(`${path(id)}/invoice`, 'POST', body, idempotencyKey))

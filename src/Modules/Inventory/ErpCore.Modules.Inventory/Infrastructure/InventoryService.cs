@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.Tenancy;
@@ -26,7 +27,9 @@ internal sealed class InventoryService(
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IProductQuery products,
-    IWarehouseCodes codes) : IInventoryService
+    IWarehouseCodes codes,
+    IDataScope dataScope,
+    IProductCharacteristics characteristics) : IInventoryService
 {
     private const string WarehouseCodeIndex = "ux_warehouses_tenant_code";
 
@@ -43,7 +46,13 @@ internal sealed class InventoryService(
         var warehouses = await db.Warehouses
             .AsNoTracking()
             .OrderBy(warehouse => warehouse.Code)
-            .Select(warehouse => new WarehouseDto(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive, warehouse.Version))
+            .Select(warehouse => new WarehouseDto(
+                warehouse.Id.Value,
+                warehouse.Code,
+                warehouse.Name,
+                warehouse.IsActive,
+                warehouse.Version,
+                warehouse.Kind))
             .ToListAsync(cancellationToken);
         return Result.Success<IReadOnlyList<WarehouseDto>>(warehouses);
     }
@@ -65,7 +74,8 @@ internal sealed class InventoryService(
             return Result.Failure<WarehouseDto>(invalid);
         }
 
-        var warehouse = Warehouse.Create(tenantId, input.Code!, input.Name!, input.IsActive, clock.UtcNow);
+        var warehouse = Warehouse.Create(
+            tenantId, input.Code!, input.Name!, input.IsActive, input.Kind ?? WarehouseKinds.Warehouse, clock.UtcNow);
         db.Warehouses.Add(warehouse);
 
         try
@@ -87,7 +97,7 @@ internal sealed class InventoryService(
     /// <summary>Nobody typed a code, so the company's rule gives it. The day is read first: the counter is locked until the commit.</summary>
     private async Task<Result<WarehouseDto>> CreateWithNextCodeAsync(TenantId tenantId, WarehouseInput input, CancellationToken cancellationToken)
     {
-        if (NameProblem(input) is { } invalid)
+        if ((NameProblem(input) ?? KindProblem(input)) is { } invalid)
         {
             return Result.Failure<WarehouseDto>(invalid);
         }
@@ -95,7 +105,8 @@ internal sealed class InventoryService(
         var day = await profiles.TodayAsync(clock, cancellationToken);
         var saved = await db.AddWithGeneratedCodeAsync(
             (transaction, token) => codes.AssignAsync(day, transaction, token),
-            code => Result.Success(Warehouse.Create(tenantId, code, input.Name!, input.IsActive, clock.UtcNow)),
+            code => Result.Success(Warehouse.Create(
+                tenantId, code, input.Name!, input.IsActive, input.Kind ?? WarehouseKinds.Warehouse, clock.UtcNow)),
             Taken,
             cancellationToken);
         return saved.IsSuccess ? Result.Success(View(saved.Value)) : Result.Failure<WarehouseDto>(saved.Error!);
@@ -128,7 +139,7 @@ internal sealed class InventoryService(
                 new Dictionary<string, object?> { ["documents"] = open }));
         }
 
-        warehouse.Update(input.Code!, input.Name!, input.IsActive, clock.UtcNow);
+        warehouse.Update(input.Code!, input.Name!, input.IsActive, input.Kind ?? warehouse.Kind, clock.UtcNow);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -222,6 +233,12 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(TenantRequired);
         }
 
+        // Asked first: another location's warehouse is refused before anything about it is said.
+        if (!(await dataScope.GetAsync(cancellationToken)).Allows(input.WarehouseId))
+        {
+            return Result.Failure<StockCountView>(InventoryScope.OutOfScope);
+        }
+
         var warehouse = new WarehouseId(input.WarehouseId);
         if (!await db.Warehouses.AnyAsync(entity => entity.Id == warehouse && entity.IsActive, cancellationToken))
         {
@@ -235,12 +252,25 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(invalid);
         }
 
+        var named = await NameCountLinesAsync(input.Lines ?? [], cancellationToken);
+        if (named.IsFailure)
+        {
+            return Result.Failure<StockCountView>(named.Error!);
+        }
+
+        var (lines, tracked) = named.Value;
+
         // The draft and the answer to a keyed request commit together: a retry after a lost response replays this draft.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var count = StockCount.Create(tenantId, warehouse, clock.UtcNow);
         db.Counts.Add(count);
-        var book = await BookAsync(warehouse, [.. (input.Lines ?? []).Select(line => line.ProductId)], cancellationToken);
-        AddLines(count, input.Lines, line => book.GetValueOrDefault(line.ProductId));
+        var book = await BookAsync(warehouse, [.. lines.Select(line => line.ProductId)], tracked, cancellationToken);
+        if (NothingWithoutValue(lines, tracked, book.Of) is { } unnamed)
+        {
+            return Result.Failure<StockCountView>(unnamed);
+        }
+
+        AddLines(count, lines, line => book.Of(line));
         await db.SaveChangesAsync(cancellationToken);
 
         var view = await ViewAsync(count.Id, cancellationToken);
@@ -256,11 +286,14 @@ internal sealed class InventoryService(
         int? version,
         CancellationToken cancellationToken)
     {
+        var scope = await dataScope.GetAsync(cancellationToken);
+
         // The row lock a posting takes too: the draft check, the version check and the write are one step, so a save cannot
         // replace the lines of a count that is being posted, and of two saves of one version only the first is taken.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var count = await LockCountAsync(id, cancellationToken);
-        if (count is null)
+        // Another location's count does not exist for this member, so nothing about its state is answered.
+        if (count is null || !scope.Allows(count.WarehouseId.Value))
         {
             return Result.Failure<StockCountView>(NotFound);
         }
@@ -280,15 +313,31 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(invalid);
         }
 
+        var named = await NameCountLinesAsync(lines, cancellationToken);
+        if (named.IsFailure)
+        {
+            return Result.Failure<StockCountView>(named.Error!);
+        }
+
+        var (counted, tracked) = named.Value;
         var existing = await db.CountLines.Where(line => line.StockCountId == count.Id).ToListAsync(cancellationToken);
-        // A product already on the draft keeps the book quantity it was first typed against, whatever number is typed now; a line
-        // that kept none keeps none. Only a new line, or one counted again, reads the balance (decision 121).
-        var kept = existing.DistinctBy(line => line.ProductId).ToDictionary(line => line.ProductId, line => line.ExpectedQuantity);
-        bool ReadsBook(CountLineInput line) => line.Recounted || !kept.ContainsKey(line.ProductId);
-        var book = await BookAsync(count.WarehouseId, [.. lines.Where(ReadsBook).Select(line => line.ProductId)], cancellationToken);
+        // A part already on the draft (a product, and its value when it is kept by one) keeps the book quantity it was first typed
+        // against, whatever number is typed now; a line that kept none keeps none. Only a new line, or one counted again, reads the
+        // balance (decision 121).
+        var kept = existing
+            .DistinctBy(line => (line.ProductId, line.CharacteristicId))
+            .ToDictionary(line => (line.ProductId, line.CharacteristicId), line => line.ExpectedQuantity);
+        bool ReadsBook(CountLineInput line) => line.Recounted || !kept.ContainsKey((line.ProductId, line.CharacteristicId));
+        var book = await BookAsync(
+            count.WarehouseId, [.. counted.Where(ReadsBook).Select(line => line.ProductId)], tracked, cancellationToken);
+        decimal? Expected(CountLineInput line) => ReadsBook(line) ? book.Of(line) : kept[(line.ProductId, line.CharacteristicId)];
+        if (NothingWithoutValue(counted, tracked, Expected) is { } unnamed)
+        {
+            return Result.Failure<StockCountView>(unnamed);
+        }
 
         db.CountLines.RemoveRange(existing);
-        AddLines(count, lines, line => ReadsBook(line) ? book.GetValueOrDefault(line.ProductId) : kept[line.ProductId]);
+        AddLines(count, counted, Expected);
         count.Touch();
         await db.SaveChangesAsync(cancellationToken);
         var view = await ViewAsync(count.Id, cancellationToken);
@@ -320,7 +369,9 @@ internal sealed class InventoryService(
                 new Dictionary<string, IReadOnlyList<string>> { ["/to"] = ["to is before from."] }));
         }
 
-        var query = db.Counts.AsNoTracking();
+        // Filtered before the filters, the cursor and the page, so nothing of another location is counted or pointed at.
+        var visible = db.Counts.AsNoTracking().Seen(await dataScope.GetAsync(cancellationToken));
+        var query = visible;
         if (status is { } wanted)
         {
             query = query.Where(count => count.Status == wanted);
@@ -350,7 +401,7 @@ internal sealed class InventoryService(
         if (filter.Cursor is { } cursor)
         {
             var before = new StockCountId(cursor);
-            var started = await db.Counts.AsNoTracking()
+            var started = await visible
                 .Where(count => count.Id == before)
                 .Select(count => (DateTimeOffset?)count.CreatedAt)
                 .SingleOrDefaultAsync(cancellationToken);
@@ -391,7 +442,8 @@ internal sealed class InventoryService(
     public async Task<Result<StockCountView>> GetCountAsync(Guid id, CancellationToken cancellationToken)
     {
         var countId = new StockCountId(id);
-        return await db.Counts.AsNoTracking().AnyAsync(count => count.Id == countId, cancellationToken)
+        var scope = await dataScope.GetAsync(cancellationToken);
+        return await db.Counts.AsNoTracking().Seen(scope).AnyAsync(count => count.Id == countId, cancellationToken)
             ? Result.Success(await ViewAsync(countId, cancellationToken))
             : Result.Failure<StockCountView>(NotFound);
     }
@@ -405,6 +457,8 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(employee.Error!);
         }
 
+        var scope = await dataScope.GetAsync(cancellationToken);
+
         // The row lock serialises two postings of one count: the second waits here, then reads the status the first one wrote, so
         // its adjustments never start. The draft check therefore lives inside the transaction, not before it. The company row is locked
         // before the count's: a closing waits for this count, or this count sees its date.
@@ -412,7 +466,8 @@ internal sealed class InventoryService(
         var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
 
         var count = await LockCountAsync(id, cancellationToken);
-        if (count is null)
+        // Another location's count does not exist for this member, so nothing about its state is answered.
+        if (count is null || !scope.Allows(count.WarehouseId.Value))
         {
             return Result.Failure<StockCountView>(NotFound);
         }
@@ -502,7 +557,7 @@ internal sealed class InventoryService(
     public async Task<Result<MovementList>> ListMovementsAsync(MovementFilter filter, CancellationToken cancellationToken)
     {
         var take = Math.Clamp(filter.Limit ?? 50, 1, filter.MaxLimit);
-        var query = db.Movements.AsNoTracking();
+        var query = db.Movements.AsNoTracking().Seen(await dataScope.GetAsync(cancellationToken));
         if (filter.ProductId is { } product)
         {
             query = query.Where(movement => movement.ProductId == product);
@@ -558,7 +613,8 @@ internal sealed class InventoryService(
                 movement.OccurredAt,
                 // A movement from before documents had dates belongs to the UTC day of its instant, as the filter above has it.
                 movement.MovementDate ?? CompanyTime.Today(movement.OccurredAt, CompanyTime.Utc),
-                movement.StateId?.Value))
+                movement.StateId?.Value,
+                movement.CharacteristicId))
             .ToList();
 
         var next = rows.Count > take ? rows[take - 1].Id.Value : (Guid?)null;
@@ -569,9 +625,9 @@ internal sealed class InventoryService(
         return Result.Success(new MovementList(items, next, names));
     }
 
-    /// <summary>The first line a count may not hold: a negative counted quantity, then a product counted twice.</summary>
+    /// <summary>The first line a count may not hold: a negative counted quantity, then a part counted twice.</summary>
     private static Error? InvalidLines(IReadOnlyList<CountLineInput>? lines) =>
-        Unbounded(lines) ?? NegativeCount(lines) ?? DuplicateProduct(lines);
+        Unbounded(lines) ?? NegativeCount(lines) ?? DuplicatePart(lines);
 
     /// <summary>A count holds what its columns hold, and no more lines than a posting.</summary>
     private static Error? Unbounded(IReadOnlyList<CountLineInput>? lines)
@@ -613,17 +669,21 @@ internal sealed class InventoryService(
     }
 
     /// <summary>
-    /// A product is counted on one line. Each line is measured against the balance as it stands before any adjustment, so a second line
-    /// for the same product would adjust it a second time and leave the stock below the count.
+    /// A part (a product, and its value when it is kept by one) is counted on one line. Each line is measured against the stock as it
+    /// stands before any adjustment, so a second line for the same part would adjust it a second time and leave it below the count. A
+    /// value still typed as text is compared once it has its id.
     /// </summary>
-    private static Error? DuplicateProduct(IReadOnlyList<CountLineInput>? lines)
+    private static Error? DuplicatePart(IReadOnlyList<CountLineInput>? lines)
     {
-        var seen = new HashSet<Guid>();
+        var seen = new HashSet<(Guid, Guid?)>();
         foreach (var (index, line) in (lines ?? []).Index())
         {
-            if (!seen.Add(line.ProductId))
+            if (line.Characteristic is null && !seen.Add((line.ProductId, line.CharacteristicId)))
             {
-                return Field("inventory.posting_invalid", "A product is counted on one line only.", $"/lines/{index}/productId");
+                return Field(
+                    "inventory.posting_invalid",
+                    line.CharacteristicId is null ? "A product is counted on one line only." : "A value is counted on one line only.",
+                    $"/lines/{index}/productId");
             }
         }
 
@@ -650,12 +710,107 @@ internal sealed class InventoryService(
         return null;
     }
 
-    private void AddLines(StockCount count, IReadOnlyList<CountLineInput>? lines, Func<CountLineInput, decimal?> expected)
+    private void AddLines(StockCount count, IReadOnlyList<CountLineInput> lines, Func<CountLineInput, decimal?> expected)
     {
-        foreach (var line in lines ?? [])
+        foreach (var line in lines)
         {
-            db.CountLines.Add(StockCountLine.Create(count.TenantId, count.Id, line.ProductId, line.CountedQuantity, expected(line)));
+            db.CountLines.Add(StockCountLine.Create(
+                count.TenantId, count.Id, line.ProductId, line.CountedQuantity, expected(line), line.CharacteristicId));
         }
+    }
+
+    /// <summary>
+    /// The lines with every typed value turned into its id (plan 58, part B), and the products on them that are kept by a value: none
+    /// with the company's switch off, when no line names one and Catalog is not asked. A typed value is found, or added to the
+    /// product's list; a save refused after that may leave an unused value.
+    /// </summary>
+    private async Task<Result<(IReadOnlyList<CountLineInput> Lines, IReadOnlySet<Guid> Tracked)>> NameCountLinesAsync(
+        IReadOnlyList<CountLineInput> lines,
+        CancellationToken cancellationToken)
+    {
+        static Result<(IReadOnlyList<CountLineInput>, IReadOnlySet<Guid>)> Refused(string code, string message, string field) =>
+            Result.Failure<(IReadOnlyList<CountLineInput>, IReadOnlySet<Guid>)>(Field(code, message, field));
+
+        static string At(int index, CountLineInput line) =>
+            $"/lines/{index}/{(line.Characteristic is null ? "characteristicId" : "characteristic")}";
+
+        var naming = lines.Index()
+            .Where(line => line.Item.CharacteristicId is not null || line.Item.Characteristic is not null)
+            .ToList();
+        foreach (var (index, line) in naming)
+        {
+            if (line.CharacteristicId is not null && line.Characteristic is not null)
+            {
+                return Refused("inventory.posting_invalid", "Name the value by its id or by its text, not by both.", At(index, line));
+            }
+        }
+
+        if (!await db.Settings.AnyAsync(settings => settings.UseCharacteristics, cancellationToken))
+        {
+            return naming.Count == 0
+                ? Result.Success((lines, (IReadOnlySet<Guid>)new HashSet<Guid>()))
+                : Refused(
+                    "inventory.characteristics_off",
+                    "Characteristics are not switched on for this company.",
+                    At(naming[0].Index, naming[0].Item));
+        }
+
+        var tracked = await characteristics.TrackedAsync([.. lines.Select(line => line.ProductId)], cancellationToken);
+        var values = await characteristics.GetAsync(
+            [.. naming.Where(line => line.Item.CharacteristicId is not null).Select(line => line.Item.CharacteristicId!.Value)],
+            cancellationToken);
+        foreach (var (index, line) in naming)
+        {
+            if (!tracked.Contains(line.ProductId))
+            {
+                return Refused(
+                    "inventory.characteristic_not_tracked", "This product does not track a characteristic.", At(index, line));
+            }
+
+            if (line.CharacteristicId is { } id && (!values.TryGetValue(id, out var value) || value.ProductId != line.ProductId))
+            {
+                return Refused("inventory.characteristic_not_found", "This product has no value with that id.", At(index, line));
+            }
+        }
+
+        var resolved = lines.ToList();
+        foreach (var (index, line) in naming.Where(line => line.Item.Characteristic is not null))
+        {
+            var found = await characteristics.FindOrCreateAsync(line.ProductId, line.Characteristic, cancellationToken);
+            if (found.IsFailure)
+            {
+                return Refused(found.Error!.Code, found.Error.Message, At(index, line));
+            }
+
+            resolved[index] = line with { CharacteristicId = found.Value, Characteristic = null };
+        }
+
+        return DuplicatePart(resolved) is { } twice
+            ? Result.Failure<(IReadOnlyList<CountLineInput>, IReadOnlySet<Guid>)>(twice)
+            : Result.Success(((IReadOnlyList<CountLineInput>)resolved, tracked));
+    }
+
+    /// <summary>
+    /// A line of a product kept by a value names one. The exception is goods the books still hold without one (stock from before the
+    /// product was marked): a line without a value may count those, and the post lets it count them only down.
+    /// </summary>
+    private static Error? NothingWithoutValue(
+        IReadOnlyList<CountLineInput> lines,
+        IReadOnlySet<Guid> tracked,
+        Func<CountLineInput, decimal?> expected)
+    {
+        foreach (var (index, line) in lines.Index())
+        {
+            if (line.CharacteristicId is null && tracked.Contains(line.ProductId) && expected(line) == 0)
+            {
+                return Field(
+                    "inventory.characteristic_required",
+                    "This product is kept by its characteristic: name it.",
+                    $"/lines/{index}/characteristicId");
+            }
+        }
+
+        return null;
     }
 
     private Task<StockCount?> LockCountAsync(Guid id, CancellationToken cancellationToken) =>
@@ -663,18 +818,48 @@ internal sealed class InventoryService(
             .FromSql($"SELECT * FROM inventory.stock_counts WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
 
-    /// <summary>The book quantity of products in one warehouse now; a product with no balance row has nothing on hand.</summary>
-    private async Task<Dictionary<Guid, decimal>> BookAsync(
+    /// <summary>
+    /// The book quantity of products in one warehouse now; a product with no balance row has nothing on hand. A product in
+    /// <paramref name="tracked"/> is read part by part, and until it has parts all it holds is without a value.
+    /// </summary>
+    private async Task<CountBook> BookAsync(
         WarehouseId warehouse,
         IReadOnlyCollection<Guid> productIds,
-        CancellationToken cancellationToken) =>
-        await db.Balances
+        IReadOnlySet<Guid> tracked,
+        CancellationToken cancellationToken)
+    {
+        var totals = await db.Balances
             .AsNoTracking()
             .Where(balance => balance.WarehouseId == warehouse && productIds.Contains(balance.ProductId))
             .ToDictionaryAsync(balance => balance.ProductId, balance => balance.Quantity, cancellationToken);
+        var byValue = productIds.Where(tracked.Contains).Distinct().ToList();
+        var parts = byValue.Count == 0
+            ? []
+            : await db.BalanceParts
+                .AsNoTracking()
+                .Where(part => part.WarehouseId == warehouse && byValue.Contains(part.ProductId))
+                .Select(part => new { part.ProductId, part.CharacteristicId, part.Quantity })
+                .ToListAsync(cancellationToken);
+        var split = parts.Select(part => part.ProductId).ToHashSet();
+        var values = parts
+            .GroupBy(part => (part.ProductId, part.CharacteristicId))
+            .ToDictionary(group => group.Key, group => group.Sum(part => part.Quantity));
+        return new CountBook(totals, split, values);
+    }
+
+    private sealed record CountBook(
+        Dictionary<Guid, decimal> Totals,
+        HashSet<Guid> Split,
+        Dictionary<(Guid Product, Guid? Characteristic), decimal> Parts)
+    {
+        public decimal? Of(CountLineInput line) =>
+            Split.Contains(line.ProductId) ? Parts.GetValueOrDefault((line.ProductId, line.CharacteristicId))
+            : line.CharacteristicId is null ? Totals.GetValueOrDefault(line.ProductId)
+            : 0m;
+    }
 
     private static WarehouseDto View(Warehouse warehouse) =>
-        new(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive, warehouse.Version);
+        new(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive, warehouse.Version, warehouse.Kind);
 
     private async Task<StockCountView> ViewAsync(StockCountId id, CancellationToken cancellationToken)
     {
@@ -682,13 +867,16 @@ internal sealed class InventoryService(
         var lines = await db.CountLines
             .AsNoTracking()
             .Where(line => line.StockCountId == id)
+            // The order the post refuses lines in (StockPostingService.AdjustAsync); the two change together.
             .OrderBy(line => line.ProductId)
+            .ThenBy(line => line.CharacteristicId)
             // A draft does not show the book quantity it keeps: whoever counts is not told what the books say.
             .Select(line => new CountLineView(
                 line.Id.Value,
                 line.ProductId,
                 line.CountedQuantity,
-                count.IsDraft ? null : line.ExpectedQuantity))
+                count.IsDraft ? null : line.ExpectedQuantity,
+                line.CharacteristicId))
             .ToListAsync(cancellationToken);
 
         return new StockCountView(
@@ -723,8 +911,13 @@ internal sealed class InventoryService(
         var code = input.Code?.Trim() ?? string.Empty;
         return code.Length is 0 or > 32
             ? Field("inventory.warehouse_invalid", "A warehouse code is 1 to 32 characters.", "/code")
-            : NameProblem(input);
+            : NameProblem(input) ?? KindProblem(input);
     }
+
+    private static Error? KindProblem(WarehouseInput input) =>
+        input.Kind is null || WarehouseKinds.All.Contains(input.Kind, StringComparer.Ordinal)
+            ? null
+            : Field("inventory.warehouse_invalid", $"A warehouse's kind is {string.Join(" or ", WarehouseKinds.All)}.", "/kind");
 
     private static Error? NameProblem(WarehouseInput input)
     {

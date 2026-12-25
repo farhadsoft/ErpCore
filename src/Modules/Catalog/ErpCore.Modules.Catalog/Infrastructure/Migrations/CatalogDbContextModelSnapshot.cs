@@ -438,6 +438,12 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
 
+                    b.Property<bool>("HasCharacteristics")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("has_characteristics");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
@@ -536,6 +542,59 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasDatabaseName("ux_product_barcodes_tenant_code");
 
                     b.ToTable("product_barcodes", "catalog");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductCharacteristic", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("NormalizedValue")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("normalized_value");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("value");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_characteristics");
+
+                    b.HasIndex("TenantId", "ProductId", "NormalizedValue")
+                        .IsUnique()
+                        .HasDatabaseName("ux_product_characteristics_product_value");
+
+                    b.ToTable("product_characteristics", "catalog");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductGroup", b =>
@@ -743,6 +802,17 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_product_barcodes_products_product_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductCharacteristic", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_characteristics_products_tenant_id_product_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductGroup", b =>

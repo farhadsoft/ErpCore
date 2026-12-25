@@ -1,6 +1,7 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Payments.Infrastructure;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
@@ -29,14 +30,14 @@ internal static class PaymentsEndpoints
                         "An amount is a decimal string and a payment date is yyyy-MM-dd."));
                 }
 
-                var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId), cancellationToken);
+                var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId, body.EmployeeId), cancellationToken);
                 return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Write)
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Records a payment against a posted invoice")
-            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken.");
+            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken. `employeeId` names the employee; without it the signed-in user's own is taken.");
 
         group.MapPost("/payments/{id:guid}/reverse", async (
                 Guid id,
@@ -70,7 +71,7 @@ internal static class PaymentsEndpoints
                 }
 
                 var result = await payments.RecordRefundAsync(
-                    new RefundInput(body.InvoiceId, body.RefundDate, body.Method, amount, body.WarehouseId),
+                    new RefundInput(body.InvoiceId, body.RefundDate, body.Method, amount, body.WarehouseId, body.EmployeeId),
                     cancellationToken);
                 return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
             })
@@ -78,7 +79,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Gives money back to the buyer of an invoice that owes them")
-            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. The answer is the row of the payment list: kind `refund`, amount negative.");
+            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative.");
 
         group.MapPost("/refunds/{id:guid}/reverse", async (
                 Guid id,
@@ -162,13 +163,13 @@ internal static class PaymentsEndpoints
 
     /// <summary>
     /// The refusal of a request without an idempotency key, or null. The filter lets such a request through, and money given back twice
-    /// cannot be taken back, so the refund routes ask for a key.
+    /// cannot be taken back, so the refund and expense routes ask for a key.
     /// </summary>
-    private static IResult? KeyMissing(HttpRequest request) =>
+    internal static IResult? KeyMissing(HttpRequest request) =>
         string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header])
             ? PaymentsProblems.Failure(new Error(
                 "payments.key_required",
-                $"A refund and its undo need an {IdempotencyErrors.Header} header, so a repeat is not recorded twice."))
+                $"Money given back or paid out, and its undo, need an {IdempotencyErrors.Header} header, so a repeat is not recorded twice."))
             : null;
 
     /// <summary>The answer to a recorded payment, undo or refund; the idempotency key stores exactly this, inside the same transaction.</summary>
@@ -231,19 +232,21 @@ internal static class PaymentsEndpoints
         reversesId = payment.ReversesId,
         reversedById = payment.ReversedById,
         reason = payment.Reason,
+        employeeId = payment.EmployeeId,
+        employeeName = payment.EmployeeName,
     };
 }
 
 /// <summary>The body of a payment: the amount is a decimal string, as everywhere else on the wire.</summary>
-internal sealed record PaymentBody(Guid InvoiceId, string PaymentDate, string Method, string Amount, Guid? WarehouseId = null);
+internal sealed record PaymentBody(Guid InvoiceId, string PaymentDate, string Method, string Amount, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
 /// <summary>The body of an undo; both fields are required, and the service says so with a code of its own for each.</summary>
 internal sealed record PaymentReversalBody(string? Date = null, string? Reason = null);
 
 /// <summary>The body of a refund: a positive amount as a decimal string, and a date for card and bank only.</summary>
-internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null);
+internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
-/// <summary>Payments' RFC 7807 mapping: a missing invoice, payment or refund is 404, what the invoice's state refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
+/// <summary>Payments' RFC 7807 mapping: a missing invoice, payment, refund, expense or expense article is 404, what the invoice's state refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
     public static IResult Failure(Error error)
@@ -251,7 +254,8 @@ internal static class PaymentsProblems
         var status = error.Code switch
         {
             DataScopeMiddleware.OutOfScopeCode => StatusCodes.Status403Forbidden,
-            "payments.invoice_not_found" or "payments.payment_not_found" or "payments.refund_not_found" => StatusCodes.Status404NotFound,
+            "payments.invoice_not_found" or "payments.payment_not_found" or "payments.refund_not_found" or "payments.expense_not_found"
+                or "payments.article_not_found" => StatusCodes.Status404NotFound,
             "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
             "payments.exceeds_outstanding"
                 or "payments.exceeds_overpaid"
@@ -259,7 +263,12 @@ internal static class PaymentsProblems
                 or "payments.refund_date_early"
                 or "payments.reverse_date_early"
                 or "payments.already_reversed"
-                or "payments.undo_refund_first" => StatusCodes.Status409Conflict,
+                or "payments.undo_refund_first"
+                or "payments.original_not_booked"
+                or "payments.article_exists"
+                or "payments.article_retired"
+                or "payments.own_shop_unknown"
+                or EmployeeStamp.InactiveCode => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
 

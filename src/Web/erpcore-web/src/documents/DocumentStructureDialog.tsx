@@ -16,9 +16,17 @@ import { DocumentDialog } from './DocumentDialog'
 /** The document the structure was opened from; any member of the chain leads to the same tree. */
 export type StructureStart = { kind: 'order' | 'invoice' | 'credit_note'; id: string }
 
-type Chain = { order: OrderDetail | null; invoice: InvoiceDetail | null; notes: InvoiceSummary[] }
+type Chain = { order: OrderDetail | null; invoices: { invoice: InvoiceDetail; notes: InvoiceSummary[] }[]; focus: InvoiceDetail | null }
 
-type Money = { payments: Payment[]; receivable: Receivable } | { forbidden: true } | { error: string } | null
+/** One posted invoice's money; `number` names it where several are shown. */
+type InvoiceMoney = { id: string; number: string; payments: Payment[]; receivable: Receivable }
+
+type Money = { invoices: InvoiceMoney[] } | { forbidden: true } | { error: string } | null
+
+const TOTALS = ['structure.gross', 'structure.credited', 'structure.paid', 'structure.outstanding'] as const
+
+const figureOf = (receivable: Receivable, key: (typeof TOTALS)[number]) =>
+  receivable[key.slice('structure.'.length) as 'gross' | 'credited' | 'paid' | 'outstanding']
 
 /** Every credit note of one invoice, page by page, in the server's order (newest first). */
 async function creditNotesOf(invoiceId: string, signal: AbortSignal): Promise<InvoiceSummary[]> {
@@ -32,27 +40,36 @@ async function creditNotesOf(invoiceId: string, signal: AbortSignal): Promise<In
   }
 }
 
-/** Order → invoice → credit notes, read through the links the documents carry, whichever of them the user started from. */
+/**
+ * Order → its invoices → each one's credit notes, read through the links the documents carry, whichever of them the user started
+ * from. `focus` is the invoice the user came from, or the order's only one; without it the money of every posted invoice is shown.
+ */
 async function loadChain(start: StructureStart, signal: AbortSignal): Promise<Chain> {
   let order: OrderDetail | null = null
-  let invoice: InvoiceDetail | null = null
+  let from: InvoiceDetail | null = null
   if (start.kind === 'order') {
     order = await getOrder(start.id, signal)
-    if (order.invoiceId) invoice = await getInvoice(order.invoiceId, signal)
   } else {
     const document = await getInvoice(start.id, signal)
-    invoice =
+    from =
       document.kind === 'credit_note' && document.correctsInvoiceId ? await getInvoice(document.correctsInvoiceId, signal) : document
-    if (invoice.orderId) order = await getOrder(invoice.orderId, signal)
+    if (from.orderId) order = await getOrder(from.orderId, signal)
   }
-  const notes = invoice && invoice.status === 'posted' ? await creditNotesOf(invoice.id, signal) : []
-  return { order, invoice, notes }
+  const listed = order?.invoices?.map((invoice) => invoice.id) ?? (order?.invoiceId ? [order.invoiceId] : [])
+  const ids = from && !listed.includes(from.id) ? [...listed, from.id] : listed
+  const invoices = await Promise.all(
+    ids.map(async (id) => {
+      const invoice = from?.id === id ? from : await getInvoice(id, signal)
+      return { invoice, notes: invoice.status === 'posted' ? await creditNotesOf(invoice.id, signal) : [] }
+    }),
+  )
+  return { order, invoices, focus: from ?? (invoices.length === 1 ? invoices[0].invoice : null) }
 }
 
 /**
- * "Sənəd strukturu": the order, the invoice made from it, the invoice's credit notes, each with its own amount as
- * the server stored it, and under them the money taken and given back. Payments are a permission of their own, so without it the documents still show and a note says why
- * the payments do not.
+ * "Sənəd strukturu": the order, the invoices made from it, their credit notes, each with its own amount as
+ * the server stored it, and under them the money taken and given back, invoice by invoice when more than one is posted.
+ * Payments are a permission of their own, so without it the documents still show and a note says why the payments do not.
  */
 export function DocumentStructureDialog({ start, onClose }: { start: StructureStart; onClose: () => void }) {
   const intl = useIntl()
@@ -73,22 +90,36 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const invoiceId = chain && 'invoice' in chain && chain.invoice?.status === 'posted' ? chain.invoice.id : null
+  // Whose money is asked for: the invoice in focus, else every posted one of the order. Only a posted invoice owes anything.
+  const loaded = chain && 'invoices' in chain ? chain : null
+  const owing = !loaded
+    ? []
+    : loaded.focus
+      ? [loaded.focus].filter((invoice) => invoice.status === 'posted')
+      : loaded.invoices.map(({ invoice }) => invoice).filter((invoice) => invoice.status === 'posted')
+  const asked = owing.map((invoice) => invoice.id).join()
+  // Only then does each figure need the name of its invoice.
+  const several = owing.length > 1
   useEffect(() => {
-    if (!invoiceId) return
+    if (!asked) return
     const abort = new AbortController()
-    Promise.all([
-      getJson<Payment[]>(withQuery('/api/payments/payments', { invoiceId }), abort.signal),
-      getReceivable(invoiceId, abort.signal),
-    ]).then(
-      ([payments, receivable]) => !abort.signal.aborted && setMoney({ payments, receivable }),
+    Promise.all(
+      owing.map(async (invoice) => {
+        const [payments, receivable] = await Promise.all([
+          getJson<Payment[]>(withQuery('/api/payments/payments', { invoiceId: invoice.id }), abort.signal),
+          getReceivable(invoice.id, abort.signal),
+        ])
+        return { id: invoice.id, number: invoice.number ?? '', payments, receivable }
+      }),
+    ).then(
+      (invoices) => !abort.signal.aborted && setMoney({ invoices }),
       (cause: unknown) =>
         !abort.signal.aborted &&
         setMoney(cause instanceof ForbiddenError ? { forbidden: true } : { error: reason(cause) }),
     )
     return () => abort.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoiceId])
+  }, [asked])
 
   const current = (kind: StructureStart['kind'], id: string) => kind === start.kind && id === start.id
   const item = (key: string, isCurrent: boolean, text: ReactNode, amount: ReactNode, children?: ReactNode) => (
@@ -120,6 +151,12 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
       </span>
     )
 
+  const shownMoney = money && 'invoices' in money ? money.invoices : []
+  // The server answers the newest first; a history reads from the oldest, across the invoices too.
+  const payments = shownMoney
+    .flatMap(({ number, payments }) => [...payments].reverse().map((payment) => ({ payment, number })))
+    .sort((a, b) => a.payment.paymentDate.localeCompare(b.payment.paymentDate))
+
   let body: ReactNode
   if (!chain) {
     body = (
@@ -134,9 +171,8 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
       </p>
     )
   } else {
-    const { order, invoice, notes } = chain
-    const invoiceNode =
-      invoice &&
+    const { order, invoices } = chain
+    const invoiceNodes = invoices.map(({ invoice, notes }) =>
       item(
         invoice.id,
         current('invoice', invoice.id),
@@ -154,7 +190,8 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
             )}
           </ul>
         ) : undefined,
-      )
+      ),
+    )
     body = (
       <>
         <ul className="document-structure" aria-label={label('structure.title')}>
@@ -168,9 +205,9 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
                   {order.markedForDeletion && <span className="muted structure-flag">{label('journal.marked')}</span>}
                 </>,
                 null,
-                invoiceNode ? <ul>{invoiceNode}</ul> : undefined,
+                invoiceNodes.length > 0 ? <ul>{invoiceNodes}</ul> : undefined,
               )
-            : invoiceNode}
+            : invoiceNodes}
         </ul>
         {money && 'forbidden' in money && <p className="muted">{label('structure.paymentsForbidden')}</p>}
         {money && 'error' in money && (
@@ -178,13 +215,45 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
             {money.error}
           </p>
         )}
-        {money && 'payments' in money && money.payments.length > 0 && (
-          <table className="movements structure-payments">
+        {several && shownMoney.length > 0 && (
+          <table className="movements structure-balances">
+            <thead>
+              <tr>
+                <th scope="col">{label('order.invoices.document')}</th>
+                {TOTALS.map((key) => (
+                  <th key={key} scope="col" className="amount">
+                    {label(key)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shownMoney.map(({ id, number, receivable }) => (
+                <tr key={id}>
+                  <th scope="row">{number}</th>
+                  {TOTALS.map((key) => {
+                    const amount = figureOf(receivable, key)
+                    return (
+                      <td key={key} className="amount" data-label={label(key)}>
+                        {amount === undefined ? label('sales.missing') : <MoneyText amount={amount} currency={receivable.currency} />}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {payments.length > 0 && (
+          <table className={`movements structure-payments${several ? ' several' : ''}`}>
             <caption>{label('structure.payments')}</caption>
             <thead>
               <tr>
                 <th scope="col">{label('journal.column.date')}</th>
-                <th scope="col">{label('journal.column.entry')}</th>
+                {several && <th scope="col">{label('order.invoices.document')}</th>}
+                <th scope="col" className="payment-entry">
+                  {label('journal.column.entry')}
+                </th>
                 <th scope="col">{label('payment.method')}</th>
                 <th scope="col" className="amount">
                   {label('journal.column.amount')}
@@ -192,11 +261,16 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
               </tr>
             </thead>
             <tbody>
-              {/* The server answers the newest first; a history reads from the oldest. The sign is the server's. */}
-              {[...money.payments].reverse().map((payment) => (
+              {/* The sign is the server's. */}
+              {payments.map(({ payment, number }) => (
                 <tr key={payment.id}>
                   <td>{formatDate(payment.paymentDate, format)}</td>
-                  <td>
+                  {several && <td>{number}</td>}
+                  {/* A narrow screen leaves out the word of an ordinary payment, not of money given back or undone. */}
+                  <td
+                    className="payment-entry"
+                    data-plain={(payment.kind !== 'refund' && !payment.reversesId && !payment.reversedById) || undefined}
+                  >
                     <PaymentEntry payment={payment} />
                   </td>
                   <td>{label(PAYMENT_METHODS[payment.method])}</td>
@@ -208,27 +282,22 @@ export function DocumentStructureDialog({ start, onClose }: { start: StructureSt
             </tbody>
           </table>
         )}
-        {money && 'receivable' in money && (
-          <dl className="structure-totals">
-            {(
-              [
-                ['structure.gross', money.receivable.gross],
-                ['structure.credited', money.receivable.credited],
-                ['structure.paid', money.receivable.paid],
-                ['structure.outstanding', money.receivable.outstanding],
-              ] as const
-            ).map(([key, amount]) =>
-              amount === undefined ? null : (
-                <div key={key}>
-                  <dt>{label(key)}</dt>
-                  <dd className="amount">
-                    <MoneyText amount={amount} currency={money.receivable.currency} />
-                  </dd>
-                </div>
-              ),
-            )}
-          </dl>
-        )}
+        {!several &&
+          shownMoney.map(({ id, receivable }) => (
+            <dl key={id} className="structure-totals">
+              {TOTALS.map((key) => {
+                const amount = figureOf(receivable, key)
+                return amount === undefined ? null : (
+                  <div key={key}>
+                    <dt>{label(key)}</dt>
+                    <dd className="amount">
+                      <MoneyText amount={amount} currency={receivable.currency} />
+                    </dd>
+                  </div>
+                )
+              })}
+            </dl>
+          ))}
       </>
     )
   }

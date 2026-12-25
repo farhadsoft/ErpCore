@@ -34,7 +34,8 @@ internal interface IIdempotencyStore
     /// <summary>
     /// Opens the context's connection and takes the key's session lock on it, then reads the key: a key whose command still runs is
     /// <see cref="IdempotencyOutcome.InProgress"/>, an answered key is <see cref="IdempotencyOutcome.Replay"/>, and a free one is
-    /// <see cref="IdempotencyOutcome.Proceed"/>. An answer older than <see cref="IdempotencyEntry.Lifetime"/> is deleted first. Disposing
+    /// <see cref="IdempotencyOutcome.Proceed"/>. Another user's answered key replays <see cref="IdempotencyAnswer.Foreign"/>, which
+    /// carries nothing of theirs. An answer older than <see cref="IdempotencyEntry.Lifetime"/> is deleted first. Disposing
     /// the hold releases the lock and closes the connection.
     /// </summary>
     Task<IdempotencyHold> HoldAsync(string key, string endpoint, CancellationToken cancellationToken);
@@ -46,7 +47,10 @@ internal interface IIdempotencyStore
     /// </summary>
     Task<bool> RememberAsync(IdempotencyHold hold, int status, string body);
 
-    /// <summary>The answer the request that won the key's unique index committed; null when it has not answered (a legacy claim).</summary>
+    /// <summary>
+    /// The answer the request that won the key's unique index committed; null when it has not answered (a legacy claim), and
+    /// <see cref="IdempotencyAnswer.Foreign"/> when the winner was another user's.
+    /// </summary>
     Task<IdempotencyAnswer?> WinnerAsync(IdempotencyHold hold);
 
     /// <summary>Whether a failure is this table's unique index refusing a second row for the key.</summary>
@@ -54,7 +58,11 @@ internal interface IIdempotencyStore
 }
 
 /// <summary>A stored answer: the status and the body a repeat of the key receives.</summary>
-internal sealed record IdempotencyAnswer(int Status, string Body);
+internal sealed record IdempotencyAnswer(int Status, string Body)
+{
+    /// <summary>The key holds another user's answer: the repeat is refused, and nothing stored is read into it.</summary>
+    public static readonly IdempotencyAnswer Foreign = new(0, string.Empty);
+}
 
 internal enum IdempotencyOutcome
 {
@@ -71,19 +79,22 @@ internal enum IdempotencyOutcome
 /// </summary>
 internal sealed class IdempotencyHold : IAsyncDisposable
 {
-    public static readonly IdempotencyHold Unkeyed = new(IdempotencyOutcome.Unkeyed, default, string.Empty, string.Empty, release: null);
+    public static readonly IdempotencyHold Unkeyed =
+        new(IdempotencyOutcome.Unkeyed, default, userId: null, string.Empty, string.Empty, release: null);
 
     private Func<IdempotencyHold, ValueTask>? _release;
 
     public IdempotencyHold(
         IdempotencyOutcome outcome,
         TenantId tenantId,
+        Guid? userId,
         string key,
         string endpoint,
         Func<IdempotencyHold, ValueTask>? release)
     {
         Outcome = outcome;
         TenantId = tenantId;
+        UserId = userId;
         Key = key;
         Endpoint = endpoint;
         _release = release;
@@ -95,6 +106,9 @@ internal sealed class IdempotencyHold : IAsyncDisposable
     public IdempotencyAnswer? Answer { get; set; }
 
     public TenantId TenantId { get; }
+
+    /// <summary>The user of the request, as the key row records it.</summary>
+    public Guid? UserId { get; }
 
     public string Key { get; }
 
@@ -129,6 +143,9 @@ public static class IdempotencyErrors
     public const string InProgress = "idempotency.in_progress";
 
     public const string InvalidKey = "idempotency.key_invalid";
+
+    /// <summary>The key holds another user's answer.</summary>
+    public const string KeyUsed = "idempotency.key_used";
 
     public const string Header = "Idempotency-Key";
 }

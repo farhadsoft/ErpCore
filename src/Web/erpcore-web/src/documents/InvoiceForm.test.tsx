@@ -8,6 +8,8 @@ import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
 
 // The reference search has its own tests; here a choice is one click.
+// A member who may write and post sales documents: without sales.write the form opens locked (GH #1178).
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['sales.write', 'sales.post'] } }) }))
 vi.mock('./ReferenceSelect', () => ({
   ReferenceSelect: ({
     entity,
@@ -220,8 +222,24 @@ describe('InvoiceForm', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const post = calls.find((c) => c.path.endsWith('/post'))!
     expect(new Headers(post.init?.headers).get('Idempotency-Key')).toBeTruthy()
+    // The version on screen: an invoice changed elsewhere since is not posted unseen (decision 122).
+    expect(bodyOf(post)).toEqual({ version: 3 })
     // Nothing changed, so there was no save before the post.
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+  })
+
+  it('says why the mark cannot be taken off an invoice of an order when its price is now under the limit', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ markedForDeletion: true })),
+      'POST /api/sales/invoices/i-1/unmark-for-deletion': () =>
+        json(409, { title: 'Refused.', code: 'sales.price_below_minimum', productName: 'Yağ filtri', lowestPrice: '12.5' }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'İşarəni götür' }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toMatch(/«Yağ filtri» üçün ən aşağı qiymətiniz: 12,50?\./)
+    expect(dialog.textContent).toContain('İşarəni administrator götürsün.')
   })
 
   it('saves a changed draft with its version before posting it', async () => {
@@ -241,6 +259,8 @@ describe('InvoiceForm', () => {
     // Posting freezes the comment, so the save before it must carry it.
     expect(bodyOf(put).comment).toBe('Zəng edin')
     expect(calls.indexOf(put)).toBeLessThan(calls.findIndex((c) => c.path.endsWith('/post')))
+    // The version the save answered, not the one first read.
+    expect(bodyOf(calls.find((c) => c.path.endsWith('/post'))!).version).toBe(4)
   })
 
   it.each([

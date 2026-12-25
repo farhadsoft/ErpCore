@@ -20,7 +20,10 @@ public sealed record TenantAccess(bool IsActive, IReadOnlyCollection<string> Per
         IsActive && (Permissions.Contains(AllPermissions, StringComparer.Ordinal) || Permissions.Contains(permission, StringComparer.Ordinal));
 }
 
-/// <summary>The permissions of one user in one company, read from the database (never from a token).</summary>
+/// <summary>
+/// The permissions of one user in one company, read from the database (never from a token). The question may be about anyone: the
+/// identity of the request (<see cref="Tenancy.TenantContext"/>) is the same before and after the call.
+/// </summary>
 public interface ITenantAccessResolver
 {
     ValueTask<TenantAccess> GetAsync(Guid userId, TenantId tenantId, CancellationToken cancellationToken);

@@ -9,11 +9,14 @@ import { message } from '../i18n/locale'
 export function MarkConfirm({
   details,
   record,
+  also,
   onConfirm,
   onCancel,
 }: {
   details: ConfirmDetail[]
   record?: boolean
+  /** What else the mark does to this one, under the usual consequence. */
+  also?: string
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -22,7 +25,12 @@ export function MarkConfirm({
     <ConfirmDialog
       title={intl.formatMessage(message(record ? 'journal.mark.confirm' : 'journal.mark.title'))}
       details={details}
-      message={intl.formatMessage(message(record ? 'journal.mark.consequence.record' : 'journal.mark.consequence.document'))}
+      message={
+        <>
+          {intl.formatMessage(message(record ? 'journal.mark.consequence.record' : 'journal.mark.consequence.document'))}
+          {also && <span className="dialog-also">{also}</span>}
+        </>
+      }
       confirmLabel={intl.formatMessage(message('journal.confirm.yes'))}
       cancelLabel={intl.formatMessage(message('journal.confirm.no'))}
       enterConfirms

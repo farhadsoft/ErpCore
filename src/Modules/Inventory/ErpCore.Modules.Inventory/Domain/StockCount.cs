@@ -119,6 +119,9 @@ internal sealed class StockCountLine : ITenantOwned
 
     public Guid ProductId { get; private set; }
 
+    /// <summary>The counted value of the product's characteristic, a series say; empty counts goods without one.</summary>
+    public Guid? CharacteristicId { get; private set; }
+
     public decimal CountedQuantity { get; private set; }
 
     public decimal? ExpectedQuantity { get; private set; }
@@ -128,13 +131,15 @@ internal sealed class StockCountLine : ITenantOwned
         StockCountId stockCountId,
         Guid productId,
         decimal countedQuantity,
-        decimal? expectedQuantity) =>
+        decimal? expectedQuantity,
+        Guid? characteristicId = null) =>
         new()
         {
             Id = StockCountLineId.New(),
             TenantId = tenantId,
             StockCountId = stockCountId,
             ProductId = productId,
+            CharacteristicId = characteristicId,
             CountedQuantity = countedQuantity,
             ExpectedQuantity = expectedQuantity,
         };

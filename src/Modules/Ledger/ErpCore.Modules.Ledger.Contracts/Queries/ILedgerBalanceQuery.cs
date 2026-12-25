@@ -68,4 +68,27 @@ public static class LedgerSourceTypes
 
     /// <summary>The booking that takes a refund back; its source id is the reversal row.</summary>
     public const string RefundReversal = "payments.refund_reversal";
+
+    public const string Expense = "payments.expense";
+
+    /// <summary>The booking that takes an expense back; its source id is the reversal row.</summary>
+    public const string ExpenseReversal = "payments.expense_reversal";
+
+    /// <summary>Money received on a customer order before its invoice.</summary>
+    public const string Advance = "payments.advance";
+
+    /// <summary>Advance money given back to the customer.</summary>
+    public const string AdvanceRefund = "payments.advance_refund";
+
+    /// <summary>The booking that undoes a received or given-back advance; its source id is the reversal row.</summary>
+    public const string AdvanceReversal = "payments.advance_reversal";
+
+    /// <summary>Advance money used to pay an invoice.</summary>
+    public const string AdvanceApplication = "payments.advance_application";
+
+    /// <summary>
+    /// The booking that takes advance money back from an invoice. Not <see cref="AdvanceReversal"/>: a refused posting is retried by its
+    /// source type, and the two are stored with different events.
+    /// </summary>
+    public const string AdvanceUnapply = "payments.advance_unapply";
 }

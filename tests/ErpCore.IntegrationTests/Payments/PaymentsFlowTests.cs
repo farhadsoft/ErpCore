@@ -117,6 +117,18 @@ public sealed class PaymentsFlowTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_payment_above_the_largest_amount_is_refused()
+    {
+        var (invoice, _) = await PostedInvoiceAsync(3m, 20.00m, receive: 10m);
+
+        var refused = await RecordAsync(invoice, "10000000000000000.00", "bank");
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("payments.amount_invalid", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task A_plain_decimal_string_is_accepted()
     {
         var (invoice, _) = await PostedInvoiceAsync(3m, 20.00m, receive: 10m);

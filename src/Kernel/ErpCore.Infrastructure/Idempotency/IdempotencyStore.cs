@@ -38,7 +38,7 @@ internal sealed class IdempotencyStore<TContext>(
 
         // Opened here and closed by the hold, so the lock, the key read and the command's transaction share one session.
         await db.Database.OpenConnectionAsync(cancellationToken);
-        var hold = new IdempotencyHold(IdempotencyOutcome.Proceed, tenantId, key, endpoint, ReleaseAsync);
+        var hold = new IdempotencyHold(IdempotencyOutcome.Proceed, tenantId, tenant.UserId, key, endpoint, ReleaseAsync);
         try
         {
             // The try-lock never waits, so it takes no token: a cancellation observed after the server granted the lock would leave
@@ -67,7 +67,7 @@ internal sealed class IdempotencyStore<TContext>(
             if (!row.IsExpired(clock.UtcNow))
             {
                 hold.Outcome = IdempotencyOutcome.Replay;
-                hold.Answer = new IdempotencyAnswer(status, body);
+                hold.Answer = AnswerFor(hold, row.UserId, status, body);
                 return hold;
             }
 
@@ -92,7 +92,8 @@ internal sealed class IdempotencyStore<TContext>(
             return true;
         }
 
-        db.IdempotencyKeys.Add(IdempotencyEntry.Answered(hold.TenantId, hold.Key, hold.Endpoint, status, body, clock.UtcNow));
+        db.IdempotencyKeys.Add(
+            IdempotencyEntry.Answered(hold.TenantId, hold.UserId, hold.Key, hold.Endpoint, status, body, clock.UtcNow));
         try
         {
             // The command has answered: storing that answer is not the client's to cancel.
@@ -110,7 +111,7 @@ internal sealed class IdempotencyStore<TContext>(
     public async Task<IdempotencyAnswer?> WinnerAsync(IdempotencyHold hold)
     {
         var row = await RowOf(hold).SingleOrDefaultAsync(CancellationToken.None);
-        return row is { Body: { } body, Status: { } status } ? new IdempotencyAnswer(status, body) : null;
+        return row is { Body: { } body, Status: { } status } ? AnswerFor(hold, row.UserId, status, body) : null;
     }
 
     public bool IsKeyConflict(Exception exception)
@@ -126,6 +127,16 @@ internal sealed class IdempotencyStore<TContext>(
 
         return false;
     }
+
+    /// <summary>The one place a stored body leaves a row: it goes to the row's own user only.</summary>
+    private static IdempotencyAnswer AnswerFor(IdempotencyHold hold, Guid? rowUserId, int status, string body) =>
+        IsCallers(rowUserId, hold.UserId) ? new IdempotencyAnswer(status, body) : IdempotencyAnswer.Foreign;
+
+    /// <summary>
+    /// Whether a row's answer is the caller's. A row that names no user was written before rows did, and replays as it did then; a
+    /// caller with no user gets no answer of a row that names one.
+    /// </summary>
+    internal static bool IsCallers(Guid? rowUserId, Guid? callerUserId) => rowUserId is null || rowUserId == callerUserId;
 
     /// <summary>The unique index on <c>(tenant_id, key, endpoint)</c>, named as the module mapped it.</summary>
     private string? KeyIndex() =>

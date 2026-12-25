@@ -9,7 +9,8 @@ namespace ErpCore.Infrastructure.Idempotency;
 /// Wraps one route in an <c>Idempotency-Key</c>: without the header the route behaves exactly as before; with it, the first request
 /// runs and its status and body are remembered for 24 hours, and a repeat of the key replays that response with
 /// <c>Idempotent-Replay: true</c> instead of running the command again. A repeat while the first still runs is a 409
-/// <c>idempotency.in_progress</c>.
+/// <c>idempotency.in_progress</c>. An answer is its user's: another user's repeat of the key is a 409 <c>idempotency.key_used</c>
+/// that carries nothing of the answer, and the command does not run.
 ///
 /// The filter holds the key for the whole command (<see cref="IIdempotencyStore.HoldAsync"/>) and arms the recorder, and the command
 /// writes its own answer into its transaction (<see cref="IIdempotencyRecorder"/>). A request that lost the key's unique index to a
@@ -96,12 +97,23 @@ internal sealed class IdempotencyFilter(string module, Type viewType, Func<objec
 
     private static IResult Replay(HttpContext http, IdempotencyAnswer answer)
     {
+        if (ReferenceEquals(answer, IdempotencyAnswer.Foreign))
+        {
+            return KeyUsed();
+        }
+
         http.Response.Headers["Idempotent-Replay"] = "true";
         return Results.Content(
             answer.Body,
             answer.Status >= StatusCodes.Status400BadRequest ? "application/problem+json" : "application/json",
             statusCode: answer.Status);
     }
+
+    private static IResult KeyUsed() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "This Idempotency-Key was already used by another user.",
+            extensions: new Dictionary<string, object?> { ["code"] = IdempotencyErrors.KeyUsed });
 
     private static IResult InProgress() =>
         Results.Problem(

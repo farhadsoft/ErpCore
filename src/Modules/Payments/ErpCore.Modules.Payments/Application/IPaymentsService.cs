@@ -15,7 +15,7 @@ internal static class PaymentKinds
 /// What a payment or a refund looks like to its own endpoints; amounts stay decimal until the wire layer turns them into strings. A
 /// refund carries its refund date in <see cref="PaymentDate"/> and a NEGATIVE amount, so a reader that adds the column gets the net money.
 /// An undone row names its undo in <see cref="ReversedById"/>; the undo keeps the kind, names the row in <see cref="ReversesId"/>, has the
-/// opposite sign and says why. The last three are optional because an answer stored before them is still replayed.
+/// opposite sign and says why. The last five are optional because an answer stored before them is still replayed.
 /// </summary>
 internal sealed record PaymentView(
     Guid Id,
@@ -30,16 +30,30 @@ internal sealed record PaymentView(
     Guid? WarehouseId,
     Guid? ReversesId = null,
     Guid? ReversedById = null,
-    string? Reason = null);
+    string? Reason = null,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null);
 
-/// <summary>The body of a payment: which invoice, when, how, how much, and the till when the request names one.</summary>
-internal sealed record PaymentInput(Guid InvoiceId, DateOnly PaymentDate, string Method, decimal Amount, Guid? WarehouseId = null);
+/// <summary>The body of a payment: which invoice, when, how, how much, and the till and the employee when the request names them.</summary>
+internal sealed record PaymentInput(
+    Guid InvoiceId,
+    DateOnly PaymentDate,
+    string Method,
+    decimal Amount,
+    Guid? WarehouseId = null,
+    Guid? EmployeeId = null);
 
 /// <summary>
 /// The body of a refund. The date stays as the request sent it, because whether one may be sent at all depends on the method: cash is
 /// given back with the company's today, written by the server.
 /// </summary>
-internal sealed record RefundInput(Guid InvoiceId, string? RefundDate, string Method, decimal Amount, Guid? WarehouseId = null);
+internal sealed record RefundInput(
+    Guid InvoiceId,
+    string? RefundDate,
+    string Method,
+    decimal Amount,
+    Guid? WarehouseId = null,
+    Guid? EmployeeId = null);
 
 /// <summary>The body of an undo, as the request sent it: the service owns the rules for the date and the reason.</summary>
 internal sealed record ReversalInput(Guid Id, string? Date, string? Reason);

@@ -464,6 +464,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
         role={entity}
         definition={shownDefinition}
         record={record}
+        readOnly={!canWrite}
         formKey={record ? `${record.id}:${record.version}:${saves}` : 'new'}
         form={form}
         notices={notices}
@@ -491,6 +492,7 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
         key={view.kind === 'edit' ? `${view.record.id}:${view.record.version}` : 'new'}
         definition={shownDefinition}
         {...form}
+        readOnly={!canWrite}
       />
     </section>
   )

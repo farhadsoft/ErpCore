@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import type { ConfirmDetail } from '../components/ConfirmDialog'
 import { MoneyText } from '../i18n/displayFormat'
+import { useRecordSummaries } from '../metadata/useRecordNames'
 import { getInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
 import { PostConfirm } from './PostConfirm'
 import type { PostedLines } from './PostLines'
@@ -17,8 +18,9 @@ export function InvoicePostConfirm({
   onCancel,
 }: {
   row: InvoiceSummary
-  details: ConfirmDetail[]
-  /** Yes, with the document as it was read for the question: a refusal is worded from its lines. */
+  /** What the question says of the document: of the one read for it, and of the row only until that read answers. */
+  details: (read: InvoiceDetail | null) => ConfirmDetail[]
+  /** Yes, with the document as it was read for the question: its version is posted and a refusal is worded from its lines. */
   onConfirm: (detail: InvoiceDetail) => void
   onCancel: () => void
 }) {
@@ -37,9 +39,17 @@ export function InvoicePostConfirm({
 
   const answered = read?.attempt === attempt ? read : null
   const detail = answered?.detail
-  const lines: PostedLines | undefined = detail
+  // The invoice's own read names no customer: one that is no longer the row's is read from the catalog, and Yes waits for it.
+  const other = detail && row.customerId && detail.customerId !== row.customerId ? detail.customerId : ''
+  const [nameFailed, setNameFailed] = useState<number | null>(null)
+  const customers = useRecordSummaries('customer', [other], attempt, setNameFailed)
+  const named =
+    detail && (other === '' || other in customers)
+      ? { ...detail, customerName: other === '' ? row.customerName : customers[other].name || intl.formatMessage({ id: 'sales.missing' }) }
+      : null
+  const lines: PostedLines | undefined = named
     ? {
-        lines: detail.lines.map((line) => ({
+        lines: named.lines.map((line) => ({
           key: line.id,
           name: line.productName ?? intl.formatMessage({ id: 'sales.missing' }),
           code: null,
@@ -47,25 +57,25 @@ export function InvoicePostConfirm({
           quantity: line.quantity,
           amount: line.gross,
         })),
-        sale: { currency: detail.currency, total: detail.gross },
+        sale: { currency: named.currency, total: named.gross },
       }
     : undefined
 
   return (
     <PostConfirm
-      details={details}
+      details={details(named)}
       lines={lines}
       pending={
         lines
           ? undefined
           : {
-              failed: answered !== null,
+              failed: answered !== null && (!detail || nameFailed === attempt),
               amount: <MoneyText amount={row.gross} currency={row.currency} />,
               onRetry: () => setAttempt((previous) => previous + 1),
             }
       }
       consequence="journal.post.confirm"
-      onConfirm={() => detail && onConfirm(detail)}
+      onConfirm={() => named && onConfirm(named)}
       onCancel={onCancel}
     />
   )

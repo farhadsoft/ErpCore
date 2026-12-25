@@ -18,7 +18,7 @@ namespace ErpCore.IntegrationTests.Ledger;
 /// </summary>
 public sealed partial class LedgerChartMergeTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>
 {
-    private static readonly string[] AzCodes = ["000", "205", "211", "221", "223", "521", "531", "601", "611", "701", "731"];
+    private static readonly string[] AzCodes = ["000", "205", "211", "221", "223", "521", "531", "543", "601", "611", "701", "711", "721", "731"];
 
     private BffHarness _handler = null!;
 

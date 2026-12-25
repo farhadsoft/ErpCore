@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using Microsoft.Extensions.DependencyInjection;
 using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
@@ -22,6 +23,7 @@ public sealed partial class LocationScopeTests
     {
         var company = SalesHarness.OnHost(_harness, "scope-sales");
         await company.InitializeAsync();
+        await company.MapExpensesAsync();
         var ownWarehouse = await company.CreateWarehouseAsync("SHOPA");
         var otherWarehouse = await company.CreateWarehouseAsync("SHOPB");
         var customer = await company.CreateCustomerAsync("Kappa Trade", "1111111111", "buyer@kappa.example");
@@ -34,6 +36,12 @@ public sealed partial class LocationScopeTests
         var own = await ShopAsync(company, ownWarehouse, customer, product, service);
         var other = await ShopAsync(company, otherWarehouse, customer, product, service);
         var unplaced = await OrderAsync(company, null, customer, product);
+
+        var ownExpense = await company.SpentAsync(Day, shop: ownWarehouse);
+        var otherExpense = await company.SpentAsync(Day, shop: otherWarehouse);
+        var bankExpense = await company.SpentAsync(Day, method: "bank");
+
+        await company.OpenForShopsAsync("utilities");
 
         var seller = await MemberAsync(_harness, company.Client, "Sales");
         var every = _harness.Factory.Services.GetRequiredService<PermissionSet>().All;
@@ -255,6 +263,46 @@ public sealed partial class LocationScopeTests
                 await PostsAsync("other", $"/api/sales/invoices/{other.Posted}/send", new { }, HttpStatusCode.NotFound, NoInvoice);
                 await PostsAsync("own", $"/api/sales/invoices/{own.Posted}/send", new { }, HttpStatusCode.Accepted);
             },
+            ["GET /payments/expenses"] = async () =>
+            {
+                // The totals count the member's rows only: another shop's sum is as telling as its rows.
+                foreach (var query in new[] { "", $"?warehouseId={otherWarehouse}" })
+                {
+                    var listed = await member.GetFromJsonAsync<JsonElement>($"/api/payments/expenses{query}", Ct);
+                    var ids = listed.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("id").GetGuid());
+                    Assert.Equal(query.Length == 0 ? [ownExpense] : [], ids);
+                    Assert.Equal(query.Length == 0 ? "10.00" : "0.00", listed.GetProperty("total").GetString());
+                }
+            },
+            ["POST /payments/expenses"] = async () =>
+            {
+                await PostsWithKeyAsync("from the other shop's till", "/api/payments/expenses", ExpenseBody("cash", otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("from the company's bank", "/api/payments/expenses", ExpenseBody("bank"), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own", "/api/payments/expenses", ExpenseBody("cash", ownWarehouse), HttpStatusCode.Created);
+            },
+            ["GET /payments/shop-expenses"] = async () =>
+            {
+                var spent = await BffHarness.PostJsonAsync(member, "/api/payments/shop-expenses", ShopExpenseBody(), Key());
+                Assert.Equal(HttpStatusCode.Created, spent.StatusCode);
+                var row = await spent.Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+                // The other shop spends on the same day and the same article.
+                await company.CreatedExpenseAsync(row.GetProperty("date").GetString()!, category: "utilities", shop: otherWarehouse);
+                var listed = await member.GetFromJsonAsync<JsonElement>("/api/payments/shop-expenses", Ct);
+                var shops = listed.GetProperty("rows").EnumerateArray().Select(found => found.GetProperty("warehouseId").GetGuid());
+                Assert.Equal([ownWarehouse], shops.Distinct());
+            },
+            ["POST /payments/shop-expenses"] = async () =>
+            {
+                await PostsWithKeyAsync("from the other shop's till", "/api/payments/shop-expenses", ShopExpenseBody(otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own", "/api/payments/shop-expenses", ShopExpenseBody(), HttpStatusCode.Created);
+            },
+            ["POST /payments/expenses/{id:guid}/reverse"] = async () =>
+            {
+                await PostsWithKeyAsync("other", $"/api/payments/expenses/{otherExpense}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.expense_not_found");
+                await PostsWithKeyAsync("the company's", $"/api/payments/expenses/{bankExpense}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.expense_not_found");
+                await PostsWithKeyAsync("own", $"/api/payments/expenses/{ownExpense}/reverse", UndoBody(), HttpStatusCode.Created);
+            },
             ["POST /payments/payments"] = async () =>
             {
                 await PostsAsync("other shop's invoice", "/api/payments/payments", PaymentBody(other.Posted), HttpStatusCode.NotFound, NoReceivable);
@@ -293,7 +341,7 @@ public sealed partial class LocationScopeTests
         };
 
         Assert.Equal(
-            LocationScopeTable.Keys(LocationScopeTable.Filtered).Order(StringComparer.Ordinal),
+            LocationScopeTable.Keys(LocationScopeTable.FilteredSales).Order(StringComparer.Ordinal),
             checks.Keys.Order(StringComparer.Ordinal));
         foreach (var check in checks.Values)
         {
@@ -406,6 +454,11 @@ public sealed partial class LocationScopeTests
     /// <summary>Money given back: by bank on <paramref name="day"/>, or in cash from a till, which the server dates itself.</summary>
     private static object RefundBody(Guid invoice, Guid? till = null, string? day = null) =>
         new { invoiceId = invoice, amount = "5.00", method = day is null ? "cash" : "bank", refundDate = day, warehouseId = till };
+
+    private static object ExpenseBody(string method, Guid? till = null) =>
+        new { date = Day, category = "other", method, amount = "5.00", warehouseId = till };
+
+    private static object ShopExpenseBody(Guid? till = null) => new { category = "utilities", amount = "5.00", warehouseId = till };
 
     private static object UndoBody(string date = Day) => new { date, reason = "Typed twice" };
 

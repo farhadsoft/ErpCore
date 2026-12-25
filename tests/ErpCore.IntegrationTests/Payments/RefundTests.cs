@@ -40,6 +40,7 @@ public sealed class RefundTests(PostgresFixture postgres, RefundHost host) : IAs
         Assert.Equal(Text(Today.AddDays(-5)), owed.GetProperty("latestDocumentDate").GetString());
 
         await RefusedAsync(_company.RefundAsync(invoice, "100.01", "bank", Today), HttpStatusCode.Conflict, "payments.exceeds_overpaid");
+        await RefusedAsync(_company.RefundAsync(invoice, "10000000000000000.00", "bank", Today), HttpStatusCode.BadRequest, "payments.amount_invalid");
         await CreatedAsync(_company.RefundAsync(invoice, "100.00", "bank", Today));
 
         var settled = await _company.ReceivableAsync(invoice);

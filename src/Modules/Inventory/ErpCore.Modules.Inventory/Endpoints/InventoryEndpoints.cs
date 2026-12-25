@@ -56,7 +56,7 @@ internal static class InventoryEndpoints
             .RequirePermission(InventoryPermissions.Write)
             .ScopeRefused()
             .WithSummary("Changes a warehouse")
-            .WithDescription("A warehouse is deactivated with isActive:false, never deleted.");
+            .WithDescription("A warehouse is deactivated with isActive:false, never deleted. `kind` (warehouse or shop) only labels it; left out, it stays as it is.");
 
         MapPosting(group, "/receipts", StockMovementKinds.Receipt, "Receives stock at a unit cost");
         MapPosting(group, "/issues", StockMovementKinds.Issue, "Issues stock at the moving average cost");
@@ -75,15 +75,17 @@ internal static class InventoryEndpoints
                     return InventoryProblems.Failure(posting.Error!);
                 }
 
-                var result = await documents.PostOpeningAsync(posting.Value, body.AsOf, body.EmployeeId, cancellationToken);
+                var result = await documents.PostOpeningAsync(
+                    posting.Value, body.AsOf, body.EmployeeId, InventoryWire.Typed(body.Lines), cancellationToken);
                 return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Opening)
             .ScopeRefused()
             .Idempotent<StockDocumentView>("inventory", Posted)
             .WithSummary("Enters the stock the company already had, as of a chosen date")
-            .WithDescription("The body is { warehouseId, asOf, lines: [{ productId, quantity, unitCost }], sourceKey }; asOf is yyyy-MM-dd, from 2000-01-01 to today in the company's time zone; quantity and unitCost (excluding VAT, base currency) are decimal strings greater than zero with at most four decimal places, and a product is listed once. "
-                + "The document is dated asOf and numbered IQ in the year it is posted. It is refused for a product with any movement in the warehouse (inventory.opening_stock_moved, every such line named), for a company outside Azerbaijan and Ukraine (inventory.opening_country_unsupported) and when the chart of accounts cannot take the entry (inventory.opening_chart_unready).");
+            .WithDescription("The body is { warehouseId, asOf, lines: [{ productId, quantity, unitCost }], sourceKey }; asOf is yyyy-MM-dd, from 2000-01-01 to today in the company's time zone; quantity and unitCost (excluding VAT, base currency) are decimal strings greater than zero with at most four decimal places, and a product is listed once, or once per value of its characteristic. "
+                + "In a company that uses characteristics a line of a product that tracks one names it (inventory.characteristic_required): characteristicId, or characteristic with the text, which adds a value the product does not have. "
+                + "The document is dated asOf and numbered IQ in the year it is posted. It is refused for a product with any movement in the warehouse (inventory.opening_stock_moved, every such line named), for a product with a piece sent to the warehouse before the date and not taken in before it (inventory.opening_stock_not_received, every such line named), for a company outside Azerbaijan and Ukraine (inventory.opening_country_unsupported) and when the chart of accounts cannot take the entry (inventory.opening_chart_unready).");
 
         group.MapPost("/opening-stock/{id:guid}/cancel", async (
                 Guid id,
@@ -100,7 +102,7 @@ internal static class InventoryEndpoints
             .BodyMayBeMissing()
             .WithSummary("Cancels an opening stock document by reversal movements")
             .WithDescription("The body is optional: { employeeId? } names the employee who cancels, by default the signed-in user's own (identity.employee_unknown, identity.employee_inactive). The stock is taken back by opening_cancel movements dated like the document, and each journal entry is the mirror of the one the opening booked (waiting among the ledger's posting failures while that one is not posted); the document and its number stay, with cancelledAt, cancelledBy and reversalDocumentId set, and the answer is the document with lines and reversalLines. "
-                + "It is refused when the document is already cancelled (inventory.cancel_already_cancelled), is not opening stock (inventory.cancel_not_opening), is dated in the company's closed period (identity.period_closed, with closedUntil), or a product of it has another stock movement in the warehouse (inventory.opening_cancel_moved, every such line named); movements of cancelled opening documents do not count.");
+                + "It is refused when the document is already cancelled (inventory.cancel_already_cancelled), is not opening stock (inventory.cancel_not_opening), is dated in the company's closed period (identity.period_closed, with closedUntil), or a product of it was moved or counted in the warehouse after the document was posted (inventory.opening_cancel_moved, every such line named); what was recorded before does not stand in the way, and movements of cancelled opening documents do not count. The product keeps the last unit cost it had before the document.");
 
         group.MapGet("/documents", async (
                 string? kind,
@@ -127,9 +129,9 @@ internal static class InventoryEndpoints
                 });
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("Lists receipts, issues, transfers and opening stock, latest document date first, in keyset pages")
-            .WithDescription("Filters: `kind` (receipt, issue, transfer, opening or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). "
+            .WithDescription("Filters: `kind` (receipt, issue, transfer, opening or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). A member limited to locations sees their own documents and the transfers from or to them. "
                 + "Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default). `number` is null on a document older than the numbering. "
                 + "`hasZeroCost` marks a received line at cost 0, or an issued or moved line that cost 0; it is left out without inventory.cost.read. Stock counts have their own list, `/counts`.");
 
@@ -145,7 +147,7 @@ internal static class InventoryEndpoints
                     : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("One receipt, issue, transfer or opening stock document with its lines")
             .WithDescription("A line shows the quantity and cost as entered: positive on an issue, and once per moved product on a transfer. A cancelled opening document also has reversalLines, the movements that took it back, with negative quantities and costs. Amounts are decimal strings, never JSON numbers. unitCost and totalCost are left out without inventory.cost.read.");
 
@@ -174,13 +176,12 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Received(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.TransferReceive)
-            // Until location scope covers transfers (the receiver at the target), a member limited to shops is refused.
-            .ScopeRefused()
+            .ScopeFiltered()
             .Idempotent<StockDocumentDetail>("inventory", Received)
             .WithSummary("Records what arrived of a transfer that is on the way")
             .WithDescription("The body is { lines: [{ lineNo, good, damagedIn, damagedBack, extra, reason, note }], wrongItems: [{ productId, quantity, note }], note, employeeId }; quantities are decimal strings. "
                 + "Every line of the document is listed once by its lineNo, good included even when it is 0; good and damagedIn are taken into the target warehouse at the cost the goods were sent at, damagedBack stays on the way as going back, and what does not arrive is short (reason short or wrong_goods). More than is still expected is inventory.transfer_more_than_open; extra and wrongItems are noted only and never become stock. "
-                + "The receipt is dated the company's today and refused in the closed period. An Idempotency-Key header is required (inventory.idempotency_key_required). Refused on a transfer that was not sent in two steps (inventory.transfer_not_on_the_way) or has nothing left on the way (inventory.transfer_closed). The answer is the document with its receipts.");
+                + "The receipt is dated the company's today and refused in the closed period. A member limited to locations receives only at their own: at another target it is 403 access.out_of_scope. An Idempotency-Key header is required (inventory.idempotency_key_required). Refused on a transfer that was not sent in two steps (inventory.transfer_not_on_the_way) or has nothing left on the way (inventory.transfer_closed). The answer is the document with its receipts.");
 
         group.MapGet("/balances", async (
                 Guid warehouseId,
@@ -256,9 +257,9 @@ internal static class InventoryEndpoints
                 });
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("Lists stock movements, newest first, in keyset pages")
-            .WithDescription("Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default); `from` and `to` (yyyy-MM-dd, inclusive, UTC days) bound when the movement happened. "
+            .WithDescription("Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default); `from` and `to` (yyyy-MM-dd, inclusive, UTC days) bound when the movement happened. A member limited to locations sees the movements of their own, so one side of a transfer. "
                 + "`sourceType` (`sales.invoice` or `sales.credit_note`) with `sourceId` lists only the movements that document posted; a draft or a document "
                 + "without goods has none. `unitCost` and `totalCost` are left out without inventory.cost.read.");
 
@@ -315,7 +316,7 @@ internal static class InventoryEndpoints
                 return Results.Ok(result.Value.Items.Select(InventoryWire.CountSummary));
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("The company's stock counts, newest first (at most 500)")
             .WithDescription("Filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date. "
                 + "With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none.");
@@ -326,7 +327,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("One stock count with its lines: counted, expected and their difference")
             .WithDescription("Expected and difference are null until the count is posted.");
 
@@ -345,10 +346,11 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? CountCreated(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
-            .ScopeRefused()
+            .ScopeFiltered()
             .Idempotent<StockCountView>("inventory", CountCreated)
             .WithSummary("Starts a stock count of a warehouse, with its counted lines")
-            .WithDescription("A counted quantity is a decimal string, never a JSON number. An Idempotency-Key header makes a retry replay the same draft.");
+            .WithDescription("A counted quantity is a decimal string, never a JSON number. An Idempotency-Key header makes a retry replay the same draft. "
+                + "A line names a value of the product's characteristic as described for PUT /counts/{id}/lines.");
 
         group.MapPut("/counts/{id:guid}/lines", async (
                 Guid id,
@@ -367,11 +369,14 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("Replaces the counted lines of a draft stock count")
             .WithDescription(
                 "A counted quantity is a decimal string, never a JSON number. A product already on the draft keeps the book quantity it was first "
-                + "counted against, unless its line says recounted: true. A version query that is not the stored one is refused with "
+                + "counted against, unless its line says recounted: true. In a company that uses characteristics (a series, say) a line of a "
+                + "product that tracks one has characteristicId, or characteristic with the text, which adds a value the product does not have; "
+                + "a product and its value are one line, and each value keeps its own book quantity. A line without one counts only goods the "
+                + "books hold without a value, and the post takes it only down (inventory.characteristic_required). A version query that is not the stored one is refused with "
                 + "inventory.count_stale, and a posted count refuses a change with inventory.count_posted.");
 
         group.MapPost("/counts/{id:guid}/post", async (
@@ -384,7 +389,7 @@ internal static class InventoryEndpoints
                 return result.IsSuccess ? Results.Ok(InventoryWire.Count(result.Value)) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
-            .ScopeRefused()
+            .ScopeFiltered()
             .BodyMayBeMissing()
             .WithSummary("Posts the count: one count_adjustment per non-zero difference")
             .WithDescription(
@@ -431,17 +436,19 @@ internal static class InventoryEndpoints
                     return InventoryProblems.Failure(posting.Error!);
                 }
 
-                var result = await documents.PostAsync(posting.Value, body.EmployeeId, cancellationToken);
+                var result = await documents.PostAsync(
+                    posting.Value, body.EmployeeId, InventoryWire.Typed(body.Lines), cancellationToken);
                 return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Write)
-            .ScopeRefused()
+            .ScopeFiltered()
             .Idempotent<StockDocumentView>("inventory", Posted)
             .WithSummary(summary)
-            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey, documentDate, supplierId, supplierDocumentNumber, comment }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty. "
+            .WithDescription("The body is { warehouseId, targetWarehouseId, lines: [{ productId, quantity, unitCost }], sourceKey, documentDate, supplierId, supplierDocumentNumber, comment }; quantity and unitCost are decimal strings, never JSON numbers. Posting the same sourceKey twice is inventory.already_posted; one that starts with sales: or inventory: is reserved and answers 422 inventory.source_key_reserved. A member limited to locations posts from and into their own (403 access.out_of_scope); a transfer goes to any warehouse. The answer carries the document's number (MD receipt, MX issue, YR transfer), its date and warnings: unit_cost_zero for a receipt line at cost 0, issue_cost_zero for an issued or moved line that cost 0. Without inventory.cost.read the movements carry no unitCost or totalCost and warnings is empty. "
                 + "documentDate (yyyy-MM-dd) dates a receipt; without it the document is dated the company's today, and an issue or a transfer takes none. "
                 + "A date after today is inventory.date_in_future, one before 2000-01-01 inventory.date_before_floor, and one on or before the latest posted count of a received product in the warehouse 409 inventory.counted_since. "
-                + "supplierId names who the goods of a receipt came from: an active contact marked as a supplier, else inventory.supplier_unknown, inventory.not_a_supplier or 409 inventory.supplier_inactive; it may be left out. supplierDocumentNumber (at most 64 characters) is the number on the supplier's paper. A receipt and an issue take a comment of at most 500 characters. Neither text holds a control or invisible formatting character. None of the three can be changed after posting.");
+                + "supplierId names who the goods of a receipt came from: an active contact marked as a supplier, else inventory.supplier_unknown, inventory.not_a_supplier or 409 inventory.supplier_inactive; it may be left out. supplierDocumentNumber (at most 64 characters) is the number on the supplier's paper. A receipt and an issue take a comment of at most 500 characters. Neither text holds a control or invisible formatting character. None of the three can be changed after posting. "
+                + "In a company that uses characteristics (a series, say) every line of a product that tracks one has characteristicId (inventory.characteristic_required, inventory.characteristic_not_found); a receipt may give characteristic, the text, instead. A company that does not use them answers 409 inventory.characteristics_off to either.");
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>

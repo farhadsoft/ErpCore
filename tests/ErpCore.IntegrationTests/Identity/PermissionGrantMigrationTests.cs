@@ -39,12 +39,17 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string TransferReceiveGrant = "20261224160000_GrantTransferReceive";
 
+    private const string ShopManagerRole = "20261224230500_AddShopManagerRole";
+
     private const string ProbeGrantId = "29990101000000_ProbeGrant";
 
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
 
     private const string ProbePassword = "probe";
 
+    private const string ShopManager = "Shop manager";
+
+    /// <summary>The roles companies had before the shop manager's.</summary>
     private static readonly string[] StarterRoles = ["Accountant", "Sales", "Warehouse"];
 
     private static readonly string[] CostRoles = ["Accountant", "Warehouse"];
@@ -96,6 +101,7 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
             foreach (var tenant in tenants)
             {
+                // Not payments.out: no migration gives a new right to a role by its name (decision 143).
                 Assert.Equal(["payments.read", "payments.refund", "payments.reverse", "payments.write"], Permissions(granted, tenant, "Accountant", "payments."));
                 Assert.Equal(["payments.read", "payments.refund", "payments.write"], Permissions(granted, tenant, "Sales", "payments."));
                 Assert.Empty(Permissions(granted, tenant, "Warehouse", "payments."));
@@ -315,6 +321,117 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
     }
 
     [Fact]
+    public async Task The_shop_manager_role_reaches_every_existing_company_with_nobody_in_it_and_leaves_a_trail()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, TransferReceiveGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            await ExecuteAsync(DatabaseConnection(database), RoleSql(tenants[0], "Own role", "sales.read"));
+
+            await MigrateAsync(database, ShopManagerRole);
+
+            // What a new company gets, so a right added to Sales or to the shop manager later needs a migration as well.
+            var expected = Modules.Identity.Domain.StarterRoles.All
+                .Single(role => role.Name == ShopManager).Permissions.Order(StringComparer.Ordinal).ToArray();
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(expected, Permissions(granted, tenant, ShopManager, string.Empty));
+                Assert.All(StarterRoles, role => Assert.Empty(Permissions(granted, tenant, role, string.Empty)));
+            }
+
+            Assert.Equal(["sales.read"], Permissions(granted, tenants[0], "Own role", string.Empty));
+            Assert.True(await ScalarBooleanAsync(DatabaseConnection(database), "SELECT NOT EXISTS (SELECT 1 FROM identity.membership_roles)"));
+            Assert.Equal(
+                Sorted([.. tenants.Select(tenant => Entry(tenant, ShopManager, "Created", null, string.Join(", ", expected)))]),
+                await ReadTrailAsync(database, ShopManagerRole));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task A_company_with_its_own_role_named_shop_manager_keeps_it_as_it_is()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, TransferReceiveGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            await ExecuteAsync(DatabaseConnection(database), RoleSql(tenants[0], ShopManager, "sales.read"));
+
+            await MigrateAsync(database, ShopManagerRole);
+
+            var granted = await ReadPermissionsAsync(database);
+            Assert.Equal(["sales.read"], Permissions(granted, tenants[0], ShopManager, string.Empty));
+            Assert.Contains("payments.shop_expense", Permissions(granted, tenants[1], ShopManager, string.Empty));
+            Assert.StartsWith($"{tenants[1]}|", Assert.Single(await ReadTrailAsync(database, ShopManagerRole)), StringComparison.Ordinal);
+
+            await MigrateAsync(database, TransferReceiveGrant);
+
+            // Down takes back only what Up added.
+            var left = Assert.Single(await ReadPermissionsAsync(database));
+            Assert.Equal((tenants[0], ShopManager, "sales.read"), (left.TenantId, left.Role, left.Permission));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task Taking_the_shop_manager_role_back_leaves_it_where_a_member_has_it()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, TransferReceiveGrant);
+            var tenants = await SeedCompaniesAsync(database);
+            await MigrateAsync(database, ShopManagerRole);
+            var before = Permissions(await ReadPermissionsAsync(database), tenants[0], ShopManager, string.Empty);
+
+            // The user need not exist, so the foreign keys are off for this one row.
+            await ExecuteAsync(DatabaseConnection(database), $"""
+                BEGIN;
+                SET LOCAL session_replication_role = replica;
+                INSERT INTO identity.membership_roles (membership_id, role_id, tenant_id)
+                SELECT gen_random_uuid(), id, tenant_id FROM identity.tenant_roles WHERE tenant_id = '{tenants[0]}' AND name = '{ShopManager}';
+                COMMIT;
+                """);
+
+            await MigrateAsync(database, TransferReceiveGrant);
+
+            var left = await ReadPermissionsAsync(database);
+            Assert.Equal(before, Permissions(left, tenants[0], ShopManager, string.Empty));
+            Assert.All(left, row => Assert.Equal((tenants[0], ShopManager), (row.TenantId, row.Role)));
+            Assert.True(await ScalarBooleanAsync(DatabaseConnection(database), $"""
+                SELECT count(*) = 1 AND bool_and(tenant_id = '{tenants[0]}') FROM identity.tenant_roles WHERE name = '{ShopManager}'
+                """));
+            Assert.True(await ScalarBooleanAsync(DatabaseConnection(database), $"""
+                SELECT count(*) = 1 AND bool_and(tenant_id = '{tenants[1]}' AND entity_type = 'RolePermission' AND user_id IS NULL
+                                                 AND changes -> 0 ->> 'old' = '{ShopManager}' AND changes -> 1 ->> 'old' = '{string.Join(", ", before)}')
+                  FROM audit.entries WHERE correlation_id = '{ShopManagerRole}' AND action = 'Deleted'
+                """));
+
+            // Going up again changes nothing for that company and adds the role back to the other.
+            await MigrateAsync(database, ShopManagerRole);
+            var again = await ReadPermissionsAsync(database);
+            Assert.All(tenants, tenant => Assert.Equal(before, Permissions(again, tenant, ShopManager, string.Empty)));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
     public async Task A_non_superuser_owner_migrates_the_reporting_grant_into_nothing()
     {
         // The failure the guard in DatabaseMigrator prevents, shown without it: FORCE RLS filters the table's own owner, so the
@@ -326,7 +443,7 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
         {
             await MigrateAsync(database, BeforeReportingGrant, role);
             await SeedCompaniesAsync(database, role);
-            await MigrateAsync(database, target: null, role);
+            await MigrateAsync(database, "20261129190000_GrantReportingPermissions", role);
 
             var granted = await ReadPermissionsAsync(database);
 
@@ -482,6 +599,13 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
             await ExecuteAsync(DatabaseConnection(database), operation.Sql);
         }
     }
+
+    /// <summary>A role the company made itself, with one permission.</summary>
+    private static string RoleSql(Guid tenant, string name, string permission) => $"""
+        INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{name}');
+        INSERT INTO identity.tenant_role_permissions (tenant_id, role_id, permission)
+        SELECT tenant_id, id, '{permission}' FROM identity.tenant_roles WHERE tenant_id = '{tenant}' AND name = '{name}'
+        """;
 
     private static string Entry(Guid tenant, string role, string action, string? old, string? @new) =>
         $"{tenant}|{role}|{action}|Role:{(action == "Deleted" ? role : null)}>{(action == "Created" ? role : null)}|Permission:{old}>{@new}";

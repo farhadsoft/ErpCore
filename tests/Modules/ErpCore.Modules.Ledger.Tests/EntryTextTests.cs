@@ -25,8 +25,10 @@ public sealed class EntryTextTests
             ["stock_count_gain"] = "611",
             ["stock_count_loss"] = "731",
             ["opening_balance"] = "000",
+            ["expense_transport"] = "711",
+            ["expense_other"] = "721",
         },
-        new HashSet<string>(StringComparer.Ordinal) { "211", "601", "221", "223", "205", "531", "701", "611", "731", "000" },
+        new HashSet<string>(StringComparer.Ordinal) { "211", "601", "221", "223", "205", "531", "701", "611", "731", "000", "711", "721" },
         language);
 
     private static SalesPostingLine Line() => new("goods", "S18", new Money(100m, Azn), new Money(0m, Azn));
@@ -45,6 +47,10 @@ public sealed class EntryTextTests
 
     private static PaymentRefunded Refund(string method) => new(
         Guid.CreateVersion7(), new TenantId(Guid.CreateVersion7()), Guid.CreateVersion7(), new DateOnly(2026, 12, 23), method,
+        new Money(100m, Azn), null);
+
+    private static ExpenseRecorded Expense(string category) => new(
+        Guid.CreateVersion7(), new TenantId(Guid.CreateVersion7()), "XR/2026/0001", category, new DateOnly(2026, 12, 23), "cash",
         new Money(100m, Azn), null);
 
     private static StockMoved Stock(string kind, decimal cost = 10m) => new(
@@ -95,6 +101,20 @@ public sealed class EntryTextTests
         Assert.Equal(expected, text);
         Assert.DoesNotContain(refund.RefundId.ToString(), text, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("az", "rent", "Xərc XR/2026/0001 (icarə)")]
+    [InlineData("az", "salary", "Xərc XR/2026/0001 (əməkhaqqı)")]
+    [InlineData("az", "transport", "Xərc XR/2026/0001 (nəqliyyat)")]
+    [InlineData("az", "utilities", "Xərc XR/2026/0001 (kommunal)")]
+    [InlineData("az", "other", "Xərc XR/2026/0001 (digər)")]
+    [InlineData("en", "rent", "Expense XR/2026/0001 (rent)")]
+    [InlineData("en", "salary", "Expense XR/2026/0001 (salary)")]
+    [InlineData("en", "transport", "Expense XR/2026/0001 (transport)")]
+    [InlineData("en", "utilities", "Expense XR/2026/0001 (utilities)")]
+    [InlineData("en", "other", "Expense XR/2026/0001 (other)")]
+    public void An_expense_names_its_number_and_what_it_was_for(string language, string category, string expected) =>
+        Assert.Equal(expected, PostingRules.For(Expense(category), ChartOf(language), Azn).Value.Description);
 
     [Theory]
     [InlineData("az", StockMovementKinds.Receipt, "Mal mədaxili")]

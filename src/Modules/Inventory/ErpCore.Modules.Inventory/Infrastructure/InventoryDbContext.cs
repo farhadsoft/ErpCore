@@ -37,10 +37,12 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     {
         modelBuilder.Entity<Warehouse>(warehouse =>
         {
-            warehouse.ToTable("warehouses");
+            warehouse.ToTable("warehouses", table => table.HasCheckConstraint(
+                "ck_warehouses_kind", $"kind IN ('{string.Join("', '", WarehouseKinds.All)}')"));
             warehouse.HasKey(entity => entity.Id);
             warehouse.Property(entity => entity.Code).HasMaxLength(32).IsRequired();
             warehouse.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
+            warehouse.Property(entity => entity.Kind).HasMaxLength(16).HasDefaultValue(WarehouseKinds.Warehouse).IsRequired();
             warehouse.Property(entity => entity.Version).IsConcurrencyToken();
             warehouse.HasIndex(entity => new { entity.TenantId, entity.Code })
                 .IsUnique()
@@ -90,6 +92,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             settings.Property(entity => entity.AllowNegativeStock).HasDefaultValue(false);
             settings.Property(entity => entity.RequireTransferReceipt).HasDefaultValue(false);
             settings.Property(entity => entity.UseStates).HasDefaultValue(false);
+            settings.Property(entity => entity.UseCharacteristics).HasDefaultValue(false);
             settings.HasIndex(entity => entity.TenantId)
                 .IsUnique()
                 .HasDatabaseName("ux_settings_tenant");
@@ -227,8 +230,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             part.ToTable("stock_balance_parts");
             part.HasKey(entity => entity.Id);
             part.Property(entity => entity.Quantity).HasPrecision(18, 4);
-            part.HasIndex(entity => new { entity.TenantId, entity.WarehouseId, entity.ProductId, entity.StateId })
+            // Empty is a characteristic of its own here, so goods without one are held once per state too.
+            part.HasIndex(entity => new { entity.TenantId, entity.WarehouseId, entity.ProductId, entity.CharacteristicId, entity.StateId })
                 .IsUnique()
+                .AreNullsDistinct(false)
                 .HasDatabaseName("ux_stock_balance_parts_tenant_warehouse_product_state");
         });
         modelBuilder.MapIdempotencyKeys("idempotency_keys");

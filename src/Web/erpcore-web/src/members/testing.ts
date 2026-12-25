@@ -4,11 +4,14 @@ import type { Member } from './api'
 
 /* A stub of the member endpoints for the tests of this screen: it keeps the list a command changes. */
 
-type Answers = Partial<Record<'list' | 'roles' | 'invite' | 'resend' | 'revoke' | 'setRoles' | 'disable', () => Response>>
+type Answers = Partial<
+  Record<'list' | 'roles' | 'invite' | 'resend' | 'revoke' | 'setRoles' | 'disable' | 'scope' | 'warehouses', () => Response>
+>
 
 const ROLES = [
   { id: 'r-1', name: 'Admin', permissions: ['*'] },
   { id: 'r-2', name: 'Sales', permissions: ['sales.read', 'sales.write'] },
+  { id: 'r-4', name: 'Shop manager', permissions: ['sales.read', 'sales.write', 'payments.shop_expense'] },
   { id: 'r-3', name: 'Warehouse', permissions: ['inventory.write'] },
 ]
 
@@ -19,21 +22,39 @@ const member = (id: string, email: string, status: Member['status'], expiresAt: 
   status,
   roles,
   expiresAt,
+  restrictLocations: false,
+  warehouseIds: [],
 })
 
-export function membersApi(answers: Answers = {}) {
+export const SHOPS = [
+  { id: 'w-1', code: 'WH-1', name: 'Əsas anbar', isActive: true },
+  { id: 'w-2', code: 'WH-2', name: 'Mağaza', isActive: true },
+  { id: 'w-3', code: 'WH-3', name: 'Sədərək', isActive: true },
+]
+
+/** `patch` changes single members of the list, by membership id. */
+export function membersApi(answers: Answers = {}, patch: Record<string, Partial<Member>> = {}) {
   let members = [
     member('m-admin', 'admin@example.az', 'Active', null, ['Admin']),
     member('m-sales', 'sales@example.az', 'Active', null, ['Sales']),
     member('m-pending', 'pending@example.az', 'Invited', '2999-06-15T12:00:00Z', ['Sales']),
     member('m-expired', 'expired@example.az', 'Invited', '2000-06-15T12:00:00Z', ['Sales']),
-  ]
+  ].map((m) => ({ ...m, ...patch[m.membershipId] }))
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), window.location.origin).pathname
     if (path === '/api/identity/members') return answers.list?.() ?? json(200, members)
     if (path === '/api/identity/roles') {
       return answers.roles?.() ?? json(200, ROLES)
+    }
+    if (path === '/api/inventory/warehouses') return answers.warehouses?.() ?? json(200, SHOPS)
+    const scope = /^\/api\/identity\/members\/([\w-]+)\/scope$/.exec(path)
+    if (scope && init?.method === 'PUT') {
+      const refusal = answers.scope?.()
+      if (refusal) return refusal
+      const stored = JSON.parse(String(init.body)) as Pick<Member, 'restrictLocations' | 'warehouseIds'>
+      members = members.map((m) => (m.membershipId === scope[1] ? { ...m, ...stored } : m))
+      return new Response(null, { status: 204 })
     }
     const change = /^\/api\/identity\/members\/([\w-]+)\/(roles|disable)$/.exec(path)
     if (change) {
@@ -71,7 +92,7 @@ export function membersApi(answers: Answers = {}) {
           headers: new Headers(init?.headers),
           body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
         })),
-    /** Every role change sent: the screen sends none to ask what the user may do. */
+    /** Every change of a member sent (roles, warehouses): the screen sends none to ask what the user may do. */
     puts: () =>
       fetchMock.mock.calls
         .filter(([, init]) => init?.method === 'PUT')

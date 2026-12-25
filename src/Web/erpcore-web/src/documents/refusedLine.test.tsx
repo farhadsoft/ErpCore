@@ -5,6 +5,9 @@ import { InvoiceForm } from './InvoiceForm'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stored, stubApi, wrap } from './testing'
 
+// The orders list offers Create only with the right (GH #980).
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', permissions: ['sales.write', 'sales.post'] } }) }))
+
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
 

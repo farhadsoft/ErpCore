@@ -38,6 +38,7 @@ internal sealed partial class StockPostingService(
     ITenantContext tenant,
     IClock clock,
     IProductQuery products,
+    IProductCharacteristics characteristics,
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
     IDbContextOutbox<InventoryDbContext> outbox,
@@ -234,7 +235,8 @@ internal sealed partial class StockPostingService(
             await joinedTransaction.CreateSavepointAsync(PostingSavepoint, CancellationToken.None);
             savepointCreated = true;
 
-            var onCaller = new StockPostingService(joined, options, tenant, clock, products, profiles, closingDate, outbox, idempotency, numbers);
+            var onCaller = new StockPostingService(
+                joined, options, tenant, clock, products, characteristics, profiles, closingDate, outbox, idempotency, numbers);
             var posted = await onCaller.ValidateAsync(posting, cancellationToken) is { } invalid
                 ? Result.Failure<PostedStock>(invalid)
                 : await onCaller.ExecuteAsync(posting, count: null, numbering, asOf, tenantId, currency, timeZone, closing, cancellationToken);
@@ -322,8 +324,8 @@ internal sealed partial class StockPostingService(
     /// <summary>
     /// Takes back the stock of an opening document, on the transaction in which <see cref="StockDocumentService"/> holds the lock of its
     /// header: one <c>opening_cancel</c> movement per movement of the document, under a new document id, with its quantity and total cost
-    /// negated and its date, so every balance returns to exactly zero. Refused if that date is in the company's closed period, or if
-    /// any of the products has moved in the warehouse since.
+    /// negated and its date, so every balance returns to what it was, its last unit cost too. Refused if the document's date is in the
+    /// company's closed period, or if any of the products was moved or counted in the warehouse after the document was posted.
     /// The movements carry no source key, so nothing a caller posted earlier can stand in the way. Nothing is saved here.
     /// </summary>
     internal async Task<Result<StockPostingResult>> ReverseOpeningAsync(
@@ -358,35 +360,36 @@ internal sealed partial class StockPostingService(
         var warehouse = document.WarehouseId;
         var asked = originals.Select(movement => movement.ProductId).ToList();
 
-        // The same order as every posting takes them (Touched).
+        // The same order as every posting takes them (Touched); once per product, which a document may hold under two characteristics.
         var balances = await LockAsync(
-            [.. asked.Order().Select(product => (warehouse.Value, product))],
+            [.. asked.Distinct().Order().Select(product => (warehouse.Value, product))],
             tenantId,
             cancellationToken);
 
         // After the locks, so a posting of the same product that was in flight has committed and its movements are seen.
-        var moved = await MovedAsync(warehouse, asked, document.Id.Value, cancellationToken);
-        if (moved.Count > 0)
+        var history = await HistoryBeforeCancelAsync(document, asked, cancellationToken);
+        if (history.MovedAfter.Count > 0)
         {
             return Result.Failure<StockPostingResult>(await MovedErrorAsync(
                 "inventory.opening_cancel_moved",
-                "The document is not cancelled: these products have other stock movements in the warehouse",
-                "has other stock movements in this warehouse.",
+                "The document is not cancelled: these products were moved or counted in the warehouse after it",
+                "was moved or counted in this warehouse after this document.",
                 asked,
-                moved,
+                history.MovedAfter,
                 cancellationToken));
         }
 
-        // Opening stock came in as New, so it is New that must still hold it: the total may be there in another state.
+        // Opening stock came in as New under its characteristic, so it is that part that must still hold it: the total may be there
+        // elsewhere.
         var rules = await RulesAsync(tenantId, cancellationToken);
         var parts = await PartsAsync([.. asked.Select(product => (warehouse.Value, product))], tenantId, rules, cancellationToken);
         foreach (var original in originals)
         {
             var balance = balances[(warehouse.Value, original.ProductId)];
-            if (parts.IsSplit(balance) && parts.Available(balance, state: null) < original.Quantity)
+            if (parts.IsSplit(balance) && parts.Available(balance, original.CharacteristicId, state: null) < original.Quantity)
             {
-                return Result.Failure<StockPostingResult>(
-                    await ShortAsync(parts, balance, state: null, original.Quantity, cancellationToken));
+                return Result.Failure<StockPostingResult>(await ShortAsync(
+                    parts, balance, original.CharacteristicId, state: null, original.Quantity, cancellationToken));
             }
         }
 
@@ -396,8 +399,11 @@ internal sealed partial class StockPostingService(
         foreach (var original in originals)
         {
             var balance = balances[(warehouse.Value, original.ProductId)];
-            parts.Move(balance, state: null, -original.Quantity);
-            balance.Apply(new StockBalanceState(balance.Quantity - original.Quantity, balance.TotalCost - original.TotalCost, 0m));
+            parts.Move(balance, original.CharacteristicId, state: null, -original.Quantity);
+            balance.Apply(new StockBalanceState(
+                balance.Quantity - original.Quantity,
+                balance.TotalCost - original.TotalCost,
+                history.LastCostBefore.GetValueOrDefault(original.ProductId)));
 
             var date = original.MovementDate ?? document.DocumentDate;
             var movement = StockMovement.Create(
@@ -413,7 +419,8 @@ internal sealed partial class StockPostingService(
                 original.OccurredAt,
                 date,
                 sourceKey: null,
-                tenant.UserId);
+                tenant.UserId,
+                characteristicId: original.CharacteristicId);
             db.Movements.Add(movement);
             movements.Add(movement);
             events.Add(new StockMoved(
@@ -474,6 +481,11 @@ internal sealed partial class StockPostingService(
             return Result.Failure<PostedStock>(wrongState);
         }
 
+        if (await CharacteristicRefusalAsync(posting, rules.UseCharacteristics, cancellationToken) is { } wrongValue)
+        {
+            return Result.Failure<PostedStock>(wrongValue);
+        }
+
         // Sent now and received later: the goods leave the source and reach the target only by a receipt. Every transfer is written
         // here, so no way of posting one can take goods into the target without it.
         var onTheWay = posting.Kind == StockMovementKinds.Transfer && rules.RequireTransferReceipt;
@@ -497,7 +509,7 @@ internal sealed partial class StockPostingService(
         var lines = EmptyForNew(posting.Lines, tenantId);
         if (count is not null)
         {
-            var adjusted = await AdjustAsync(count, cancellationToken);
+            var adjusted = await AdjustAsync(count, rules, cancellationToken);
             if (adjusted.IsFailure)
             {
                 return Result.Failure<PostedStock>(adjusted.Error!);
@@ -515,6 +527,13 @@ internal sealed partial class StockPostingService(
             && await AlreadyMovedAsync(posting.WarehouseId, lines, cancellationToken) is { } moved)
         {
             return Result.Failure<PostedStock>(moved);
+        }
+
+        if (posting.Kind == StockMovementKinds.Opening
+            && asOf is { } from
+            && await StillOnTheWayAsync(posting.WarehouseId, lines, from, cancellationToken) is { } waiting)
+        {
+            return Result.Failure<PostedStock>(waiting);
         }
 
         var documentId = numbering?.DocumentId ?? Guid.CreateVersion7();
@@ -560,72 +579,79 @@ internal sealed partial class StockPostingService(
         var batch = new MovementBatch(
             db, tenantId, documentId, firstLineNo: 1, currency, occurredAt, documentDate, posting.SourceKey, tenant.UserId);
 
-        foreach (var line in lines)
+        // Read before any line moves: a count's lines of one product are valued together (StockCosting.Adjust).
+        var isCount = count is not null || posting.Kind == StockMovementKinds.CountAdjustment;
+        var counted = isCount ? CountValues(posting.WarehouseId, lines, balances) : [];
+
+        foreach (var (index, line) in lines.Index())
         {
             var source = balances[(posting.WarehouseId, line.ProductId)];
 
-            if (count is not null || posting.Kind == StockMovementKinds.CountAdjustment)
+            if (isCount)
             {
-                if (line.Quantity > 0)
+                if (line.Quantity < 0
+                    && IsShort(parts.Available(source, line.CharacteristicId, state: null), -line.Quantity, allowNegative, state: null))
                 {
-                    var unitCost = source.State.AverageUnitCost;
-                    var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
-                    parts.Move(source, state: null, line.Quantity);
-                    source.Apply(after);
-                    batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, cost);
+                    return Result.Failure<PostedStock>(await ShortAsync(
+                        parts, source, line.CharacteristicId, state: null, -line.Quantity, cancellationToken));
                 }
-                else
-                {
-                    if (IsShort(parts.Available(source, state: null), -line.Quantity, allowNegative, state: null))
-                    {
-                        return Result.Failure<PostedStock>(await ShortAsync(parts, source, state: null, -line.Quantity, cancellationToken));
-                    }
 
-                    var unitCost = source.State.AverageUnitCost;
-                    var (after, cost) = StockCosting.Issue(source.State, -line.Quantity);
-                    parts.Move(source, state: null, line.Quantity);
-                    source.Apply(after);
-                    batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, -cost);
-                }
+                var (unitCost, lastUnitCost, cost) = counted[index];
+                parts.Move(source, line.CharacteristicId, state: null, line.Quantity);
+                source.Apply(new StockBalanceState(source.State.Quantity + line.Quantity, source.State.TotalCost + cost, lastUnitCost));
+                batch.Record(
+                    source.WarehouseId, line.ProductId, StockMovementKinds.CountAdjustment, line.Quantity, unitCost, cost,
+                    characteristic: line.CharacteristicId);
             }
             else if (posting.Kind is StockMovementKinds.Receipt or StockMovementKinds.Opening)
             {
                 var unitCost = line.UnitCost!.Value;
                 var (after, cost) = StockCosting.Receive(source.State, line.Quantity, unitCost);
-                parts.Move(source, state: null, line.Quantity);
+                parts.Move(source, line.CharacteristicId, state: null, line.Quantity);
                 source.Apply(after);
-                batch.Record(source.WarehouseId, line.ProductId, posting.Kind, line.Quantity, unitCost, cost);
+                batch.Record(
+                    source.WarehouseId, line.ProductId, posting.Kind, line.Quantity, unitCost, cost,
+                    characteristic: line.CharacteristicId);
             }
             else if (posting.Kind == StockMovementKinds.Issue)
             {
-                if (IsShort(parts.Available(source, line.StateId), line.Quantity, allowNegative, line.StateId))
+                if (IsShort(
+                    parts.Available(source, line.CharacteristicId, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
-                    return Result.Failure<PostedStock>(await ShortAsync(parts, source, line.StateId, line.Quantity, cancellationToken));
+                    return Result.Failure<PostedStock>(await ShortAsync(
+                        parts, source, line.CharacteristicId, line.StateId, line.Quantity, cancellationToken));
                 }
 
                 var unitCost = source.State.AverageUnitCost;
                 var (after, cost) = StockCosting.Issue(source.State, line.Quantity);
-                parts.Move(source, line.StateId, -line.Quantity);
+                parts.Move(source, line.CharacteristicId, line.StateId, -line.Quantity);
                 source.Apply(after);
-                batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.Issue, -line.Quantity, unitCost, -cost, line.StateId);
+                batch.Record(
+                    source.WarehouseId, line.ProductId, StockMovementKinds.Issue, -line.Quantity, unitCost, -cost, line.StateId,
+                    line.CharacteristicId);
             }
             else
             {
-                if (IsShort(parts.Available(source, line.StateId), line.Quantity, allowNegative, line.StateId))
+                if (IsShort(
+                    parts.Available(source, line.CharacteristicId, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
-                    return Result.Failure<PostedStock>(await ShortAsync(parts, source, line.StateId, line.Quantity, cancellationToken));
+                    return Result.Failure<PostedStock>(await ShortAsync(
+                        parts, source, line.CharacteristicId, line.StateId, line.Quantity, cancellationToken));
                 }
 
                 var unitCost = source.State.AverageUnitCost;
                 var (afterSource, cost) = StockCosting.Issue(source.State, line.Quantity);
-                parts.Move(source, line.StateId, -line.Quantity);
+                parts.Move(source, line.CharacteristicId, line.StateId, -line.Quantity);
                 source.Apply(afterSource);
-                batch.Record(source.WarehouseId, line.ProductId, StockMovementKinds.Transfer, -line.Quantity, unitCost, -cost, line.StateId);
+                batch.Record(
+                    source.WarehouseId, line.ProductId, StockMovementKinds.Transfer, -line.Quantity, unitCost, -cost, line.StateId,
+                    line.CharacteristicId);
 
                 if (!onTheWay)
                 {
                     batch.TransferIn(
-                        parts, balances[(posting.TargetWarehouseId!.Value, line.ProductId)], line.StateId, line.Quantity, cost);
+                        parts, balances[(posting.TargetWarehouseId!.Value, line.ProductId)], line.CharacteristicId, line.StateId,
+                        line.Quantity, cost);
                 }
             }
         }
@@ -663,6 +689,26 @@ internal sealed partial class StockPostingService(
 
         var result = new StockPostingResult(documentId, [.. movements.Select(movement => View(movement, currency))], events);
         return Result.Success(new PostedStock(result, number, documentDate, now, onTheWay));
+    }
+
+    /// <summary>What each line of a count is worth, from the balances as they are before the first one moves.</summary>
+    private static (decimal UnitCost, decimal LastUnitCost, decimal Cost)[] CountValues(
+        Guid warehouse,
+        IReadOnlyList<StockPostingLine> lines,
+        Dictionary<(Guid Warehouse, Guid Product), StockBalance> balances)
+    {
+        var values = new (decimal UnitCost, decimal LastUnitCost, decimal Cost)[lines.Count];
+        foreach (var product in lines.Index().GroupBy(line => line.Item.ProductId))
+        {
+            var (unitCost, lastUnitCost, costs) = StockCosting.Adjust(
+                balances[(warehouse, product.Key)].State, [.. product.Select(line => line.Item.Quantity)]);
+            foreach (var ((index, _), cost) in product.Zip(costs))
+            {
+                values[index] = (unitCost, lastUnitCost, cost);
+            }
+        }
+
+        return values;
     }
 
     private static bool FitsColumns(IReadOnlyList<StockMovement> movements, IEnumerable<StockBalance> balances, LockedParts parts) =>
@@ -745,6 +791,59 @@ internal sealed partial class StockPostingService(
             }
         }
 
+        return await OpenedLaterAsync(warehouse, received, chosen, cancellationToken);
+    }
+
+    /// <summary>
+    /// Why a receipt cannot be dated before a product's latest opening stock in the warehouse: that opening is what was there at the
+    /// start of its date, so it holds what had arrived already. On the date itself, or later, the goods are new.
+    /// </summary>
+    private async Task<Error?> OpenedLaterAsync(
+        WarehouseId warehouse,
+        List<Guid> received,
+        DateOnly chosen,
+        CancellationToken cancellationToken)
+    {
+        var documents = await db.Documents.AsNoTracking()
+            .Where(document => document.WarehouseId == warehouse && document.Kind == StockMovementKinds.Opening
+                && document.CancelledAt == null && document.DocumentDate > chosen)
+            .Select(document => new { document.Id, document.DocumentDate })
+            .ToListAsync(cancellationToken);
+        if (documents.Count == 0)
+        {
+            return null;
+        }
+
+        var dates = documents.ToDictionary(document => document.Id.Value, document => document.DocumentDate);
+        var ids = dates.Keys.ToList();
+        var lines = await db.Movements.AsNoTracking()
+            .Where(movement => ids.Contains(movement.DocumentId) && received.Contains(movement.ProductId))
+            .Select(movement => new { movement.DocumentId, movement.ProductId })
+            .ToListAsync(cancellationToken);
+
+        foreach (var productId in received)
+        {
+            var latest = lines.Where(line => line.ProductId == productId)
+                .Select(line => dates[line.DocumentId])
+                .DefaultIfEmpty(DateOnly.MinValue)
+                .Max();
+            if (latest > chosen)
+            {
+                var product = await products.GetAsync(productId, cancellationToken);
+                var label = product is null ? "this product" : $"{product.Code} {product.Name}";
+                var day = latest.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                return new Error(
+                    "inventory.opened_since",
+                    $"{label} has opening stock from {day}, so that stock already covers this receipt.",
+                    Extensions: new Dictionary<string, object?>
+                    {
+                        ["productCode"] = product?.Code,
+                        ["productName"] = product?.Name,
+                        ["openedOn"] = day,
+                    });
+            }
+        }
+
         return null;
     }
 
@@ -780,11 +879,15 @@ internal sealed partial class StockPostingService(
     }
 
     /// <summary>
-    /// The count's adjustments: one signed difference per line that does not match the book quantity it kept. Under the balance
-    /// locks, a line whose kept quantity is not the balance any more, or that kept none, refuses the whole count and every such
-    /// product is named (decision 121): the program cannot tell whether a later document happened before or after the counting.
+    /// The count's adjustments: one signed difference per line that does not match the book quantity it kept. A line of a product
+    /// kept by a value measures and moves that value's part only. Under the balance locks, a line whose kept quantity is not the
+    /// book quantity any more, or that kept none, refuses the whole count and every such product is named (decision 121): the program
+    /// cannot tell whether a later document happened before or after the counting.
     /// </summary>
-    private async Task<Result<IReadOnlyList<StockPostingLine>>> AdjustAsync(StockCount count, CancellationToken cancellationToken)
+    private async Task<Result<IReadOnlyList<StockPostingLine>>> AdjustAsync(
+        StockCount count,
+        StockRules rules,
+        CancellationToken cancellationToken)
     {
         if (!await ActiveAsync(count.WarehouseId.Value, cancellationToken))
         {
@@ -794,13 +897,20 @@ internal sealed partial class StockPostingService(
         var lines = await db.CountLines
             .Where(line => line.StockCountId == count.Id)
             .OrderBy(line => line.ProductId)
+            .ThenBy(line => line.CharacteristicId)
             .ToListAsync(cancellationToken);
 
         var pairs = lines.Select(line => (count.WarehouseId.Value, line.ProductId)).Distinct().ToList();
         var balances = await LockAsync(pairs, count.TenantId, cancellationToken);
+        var parts = await PartsAsync(pairs, count.TenantId, rules, cancellationToken);
+        var tracked = rules.UseCharacteristics
+            ? await characteristics.TrackedAsync([.. lines.Select(line => line.ProductId)], cancellationToken)
+            : new HashSet<Guid>();
+        var values = await characteristics.GetAsync(
+            [.. lines.Where(line => line.CharacteristicId is not null).Select(line => line.CharacteristicId!.Value)], cancellationToken);
 
         var adjustments = new List<StockPostingLine>();
-        var moved = new HashSet<Guid>();
+        var movedLines = new HashSet<int>();
         foreach (var (line, index) in lines.Select((line, index) => (line, index)))
         {
             if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
@@ -815,28 +925,71 @@ internal sealed partial class StockPostingService(
                 return Result.Failure<IReadOnlyList<StockPostingLine>>(ProductNotStocked(product, index));
             }
 
-            var expected = balances[(count.WarehouseId.Value, line.ProductId)].State.Quantity;
+            var takes = tracked.Contains(line.ProductId);
+            CharacteristicValue? value = null;
+            if (line.CharacteristicId is { } named)
+            {
+                // A draft may be older than a change of the switch or of the product's mark.
+                if (!rules.UseCharacteristics)
+                {
+                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                        "inventory.characteristics_off", "Characteristics are not switched on for this company.", index));
+                }
+
+                if (!takes)
+                {
+                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                        "inventory.characteristic_not_tracked", "This product does not track a characteristic.", index));
+                }
+
+                if (!values.TryGetValue(named, out value) || value.ProductId != line.ProductId)
+                {
+                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                        "inventory.characteristic_not_found", "This product has no value with that id.", index));
+                }
+            }
+
+            var balance = balances[(count.WarehouseId.Value, line.ProductId)];
+            var expected = takes
+                ? parts.Holdings(balance, line.CharacteristicId).Sum(holding => holding.Quantity)
+                : balance.State.Quantity;
             if (line.ExpectedQuantity != expected)
             {
-                moved.Add(line.ProductId);
+                movedLines.Add(index);
                 continue;
             }
 
+            // Goods without a value, held from before the product was marked, are only counted down, or up to nothing from below
+            // zero: nothing new comes in without a value, and nothing drives that part below zero.
+            if (takes && line.CharacteristicId is null && (expected == 0 || line.CountedQuantity > Math.Max(expected, 0)))
+            {
+                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                    "inventory.characteristic_required",
+                    "This product is kept by its characteristic: name it. Goods without one are only counted down.",
+                    index));
+            }
+
             var difference = line.CountedQuantity - expected;
+            if (difference > 0 && value is { IsActive: false })
+            {
+                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicError(
+                    "inventory.characteristic_inactive", $"The value '{value.Value}' is deactivated; nothing is received under it.", index));
+            }
+
             if (difference != 0)
             {
-                adjustments.Add(new StockPostingLine(line.ProductId, difference, null));
+                adjustments.Add(new StockPostingLine(line.ProductId, difference, null, null, line.CharacteristicId));
             }
         }
 
-        if (moved.Count > 0)
+        if (movedLines.Count > 0)
         {
             return Result.Failure<IReadOnlyList<StockPostingLine>>(await MovedErrorAsync(
                 "inventory.count_moved",
                 "The stock of these products moved after they were counted, or no quantity was kept for them; count them again",
                 "has to be counted again.",
-                [.. lines.Select(line => line.ProductId)],
-                moved,
+                [.. lines.Select((line, index) => movedLines.Contains(index) ? line.ProductId : Guid.Empty)],
+                [.. movedLines.Select(index => lines[index].ProductId)],
                 cancellationToken));
         }
 
@@ -1027,9 +1180,9 @@ internal sealed partial class StockPostingService(
 
         for (var earlier = 0; earlier < index; earlier++)
         {
-            if (lines[earlier].ProductId == line.ProductId)
+            if (lines[earlier].ProductId == line.ProductId && lines[earlier].CharacteristicId == line.CharacteristicId)
             {
-                return Invalid("A product is entered once in opening stock.", $"/lines/{index}/productId");
+                return Invalid("A product, or one value of it, is entered once in opening stock.", $"/lines/{index}/productId");
             }
         }
 
@@ -1046,7 +1199,7 @@ internal sealed partial class StockPostingService(
         CancellationToken cancellationToken)
     {
         var asked = lines.Select(line => line.ProductId).ToList();
-        var moved = await MovedAsync(new WarehouseId(warehouseId), asked, ownDocumentId: null, cancellationToken);
+        var moved = await MovedAsync(new WarehouseId(warehouseId), asked, cancellationToken);
         return moved.Count == 0
             ? null
             : await MovedErrorAsync(
@@ -1059,14 +1212,38 @@ internal sealed partial class StockPostingService(
     }
 
     /// <summary>
+    /// A typed opening is refused, per product, when a piece of it was sent to the warehouse before the date and not taken in before
+    /// it: the piece may lie on the shelf unrecorded, and its receipt would then add it a second time. The opening file has the same
+    /// rule per product and series.
+    /// </summary>
+    private async Task<Error?> StillOnTheWayAsync(
+        Guid warehouseId,
+        IReadOnlyList<StockPostingLine> lines,
+        DateOnly asOf,
+        CancellationToken cancellationToken)
+    {
+        var asked = lines.Select(line => line.ProductId).ToList();
+        var waiting = (await NotReceivedAsync([new WarehouseId(warehouseId)], asked, asOf, cancellationToken))
+            .Select(row => row.Product)
+            .ToHashSet();
+        return waiting.Count == 0
+            ? null
+            : await MovedErrorAsync(
+                "inventory.opening_stock_not_received",
+                "Goods sent to the warehouse before the date were not taken in before it; receive them, then count. These have such goods",
+                "has goods sent here before the date and not taken in before it.",
+                asked,
+                waiting,
+                cancellationToken);
+    }
+
+    /// <summary>
     /// Which of the products the warehouse has a movement of that still counts. A cancelled opening document and its reversal took each
-    /// other back and count for nothing, and <paramref name="ownDocumentId"/>, the opening being cancelled, is not in its own way. What
-    /// decides is that a movement exists, never its date.
+    /// other back and count for nothing. What decides is that a movement exists, never its date.
     /// </summary>
     private async Task<HashSet<Guid>> MovedAsync(
         WarehouseId warehouse,
         List<Guid> asked,
-        Guid? ownDocumentId,
         CancellationToken cancellationToken)
     {
         var cancelled = await db.Documents.AsNoTracking()
@@ -1074,11 +1251,6 @@ internal sealed partial class StockPostingService(
             .Select(document => new { document.Id, document.ReversalDocumentId })
             .ToListAsync(cancellationToken);
         var ignored = cancelled.SelectMany(document => new[] { document.Id.Value, document.ReversalDocumentId!.Value }).ToList();
-        if (ownDocumentId is { } own)
-        {
-            ignored.Add(own);
-        }
-
         return (await db.Movements.AsNoTracking()
                 .Where(movement => movement.WarehouseId == warehouse
                     && asked.Contains(movement.ProductId)
@@ -1087,6 +1259,78 @@ internal sealed partial class StockPostingService(
                 .Distinct()
                 .ToListAsync(cancellationToken))
             .ToHashSet();
+    }
+
+    /// <summary>
+    /// What the cancel of an opening needs to know of its products in its warehouse: which were recorded again after it, and the last
+    /// unit cost each had before it. "After" is when it was posted, not the date it carries: a movement's instant is the posting's,
+    /// except an opening's, whose instant is its date, so an opening is placed by its document. A count is placed by its own posting,
+    /// whether or not it differed.
+    /// </summary>
+    private async Task<(HashSet<Guid> MovedAfter, Dictionary<Guid, decimal> LastCostBefore)> HistoryBeforeCancelAsync(
+        StockDocument document,
+        List<Guid> asked,
+        CancellationToken cancellationToken)
+    {
+        var warehouse = document.WarehouseId;
+        var posted = document.PostedAt!.Value;
+        var openings = await db.Documents.AsNoTracking()
+            .Where(other => other.WarehouseId == warehouse && other.Kind == StockMovementKinds.Opening)
+            .Select(other => new { other.Id, other.PostedAt, other.ReversalDocumentId, other.CancelledAt })
+            .ToListAsync(cancellationToken);
+        var live = openings
+            .Where(other => other.CancelledAt is null && other.Id != document.Id)
+            .ToDictionary(other => other.Id.Value, other => other.PostedAt!.Value);
+
+        // Everything that is not a plain movement: the openings, live and cancelled, and the reversals.
+        List<Guid> apart =
+        [
+            .. openings.Select(other => other.Id.Value),
+            .. openings.Where(other => other.ReversalDocumentId is not null).Select(other => other.ReversalDocumentId!.Value),
+        ];
+        var plain = db.Movements.AsNoTracking()
+            .Where(movement => movement.WarehouseId == warehouse
+                && asked.Contains(movement.ProductId)
+                && !apart.Contains(movement.DocumentId));
+        var liveIds = live.Keys.ToList();
+        var others = await db.Movements.AsNoTracking()
+            .Where(movement => liveIds.Contains(movement.DocumentId) && asked.Contains(movement.ProductId))
+            .Select(movement => new { movement.DocumentId, movement.ProductId, movement.UnitCost })
+            .ToListAsync(cancellationToken);
+
+        var after = (await plain
+                .Where(movement => movement.OccurredAt >= posted)
+                .Select(movement => movement.ProductId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        after.UnionWith(others.Where(line => live[line.DocumentId] >= posted).Select(line => line.ProductId));
+        after.UnionWith(await (
+                from line in db.CountLines
+                join count in db.Counts on line.StockCountId equals count.Id
+                where count.WarehouseId == warehouse && count.PostedAt >= posted && asked.Contains(line.ProductId)
+                select line.ProductId)
+            .ToListAsync(cancellationToken));
+
+        // A price paid: what came in at a cost that is not below zero, as StockCosting keeps it.
+        var bought = await plain
+            .Where(movement => movement.Quantity > 0 && movement.UnitCost >= 0 && movement.OccurredAt < posted)
+            .GroupBy(movement => movement.ProductId)
+            .Select(group => group
+                .OrderByDescending(movement => movement.OccurredAt)
+                .ThenByDescending(movement => movement.LineNo)
+                .Select(movement => new { movement.ProductId, movement.UnitCost, movement.OccurredAt })
+                .First())
+            .ToListAsync(cancellationToken);
+        var last = bought
+            .Select(movement => (movement.ProductId, movement.UnitCost, At: movement.OccurredAt))
+            .Concat(others
+                .Where(line => live[line.DocumentId] < posted)
+                .Select(line => (line.ProductId, line.UnitCost, At: live[line.DocumentId])))
+            .GroupBy(cost => cost.ProductId)
+            .ToDictionary(group => group.Key, group => group.MaxBy(cost => cost.At).UnitCost);
+
+        return (after, last);
     }
 
     /// <summary>The refusal for moved products: each line that names one, by its place in the document, and the products.</summary>
@@ -1123,7 +1367,7 @@ internal sealed partial class StockPostingService(
 
         return new Error(
             code,
-            $"{title}: {string.Join(", ", labels)}.",
+            $"{title}: {string.Join(", ", labels.Distinct())}.",
             fields,
             new Dictionary<string, object?> { ["products"] = named });
     }
@@ -1192,7 +1436,8 @@ internal sealed partial class StockPostingService(
         decimal available,
         decimal requested,
         CancellationToken cancellationToken,
-        StateShortage? states = null)
+        StateShortage? states = null,
+        (Guid? Id, string? Value) characteristic = default)
     {
         var product = await products.GetAsync(productId, cancellationToken);
         var label = product is null ? "this product" : $"{product.Code} {product.Name}";
@@ -1206,6 +1451,13 @@ internal sealed partial class StockPostingService(
             ["available"] = availableText,
             ["requested"] = requestedText,
         };
+        var ofValue = string.Empty;
+        if (characteristic.Id is not null)
+        {
+            ofValue = $" ({characteristic.Value})";
+            extensions["characteristicId"] = characteristic.Id;
+            extensions["characteristic"] = characteristic.Value;
+        }
         var inState = string.Empty;
         var elsewhere = string.Empty;
         if (states is not null)
@@ -1231,7 +1483,7 @@ internal sealed partial class StockPostingService(
 
         return new Error(
             "inventory.insufficient_stock",
-            $"Only {availableText} of {label}{inState} in stock; {requestedText} requested.{elsewhere}",
+            $"Only {availableText} of {label}{ofValue}{inState} in stock; {requestedText} requested.{elsewhere}",
             Extensions: extensions);
     }
 
@@ -1255,7 +1507,8 @@ internal sealed partial class StockPostingService(
             new Money(movement.TotalCost, currency),
             movement.OccurredAt,
             movement.MovementDate,
-            movement.StateId?.Value);
+            movement.StateId?.Value,
+            movement.CharacteristicId);
 
     private static Error AlreadyPosted(string sourceKey) =>
         new("inventory.already_posted", $"The posting '{sourceKey}' was already recorded.");

@@ -1,5 +1,7 @@
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
@@ -34,25 +36,29 @@ internal sealed class StockDocumentService(
     IEmployeeDirectory employees,
     IPartyQuery parties,
     IDbContextOutbox<InventoryDbContext> outbox,
-    IIdempotencyRecorder idempotency) : IStockDocumentService
+    IIdempotencyRecorder idempotency,
+    IDataScope dataScope,
+    IProductCharacteristics characteristics) : IStockDocumentService
 {
-    public Task<Result<StockDocumentView>> PostAsync(StockPosting posting, Guid? employeeId, CancellationToken cancellationToken)
+    public Task<Result<StockDocumentView>> PostAsync(
+        StockPosting posting, Guid? employeeId, IReadOnlyList<string?>? typed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(posting);
-        return PostDatedAsync(posting, employeeId, asOf: null, cancellationToken);
+        return PostDatedAsync(posting, employeeId, asOf: null, typed, cancellationToken);
     }
 
     public async Task<Result<StockDocumentView>> PostOpeningAsync(
         StockPosting posting,
         DateOnly? asOf,
         Guid? employeeId,
+        IReadOnlyList<string?>? typed,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(posting);
 
         var date = await OpeningStockRules.CheckAsync(asOf, profiles, ledger, clock, cancellationToken);
         return date.IsSuccess
-            ? await PostDatedAsync(posting, employeeId, date.Value, cancellationToken)
+            ? await PostDatedAsync(posting, employeeId, date.Value, typed, cancellationToken)
             : Result.Failure<StockDocumentView>(date.Error!);
     }
 
@@ -60,8 +66,15 @@ internal sealed class StockDocumentService(
         StockPosting posting,
         Guid? employeeId,
         DateOnly? asOf,
+        IReadOnlyList<string?>? typed,
         CancellationToken cancellationToken)
     {
+        // Asked first: the goods move out of, or into, a location of the member's own; a transfer may go to any other (decision 4).
+        if (!(await dataScope.GetAsync(cancellationToken)).Allows(posting.WarehouseId))
+        {
+            return Result.Failure<StockDocumentView>(InventoryScope.OutOfScope);
+        }
+
         var supplier = await SupplierNameAsync(posting, cancellationToken);
         if (supplier.IsFailure)
         {
@@ -75,6 +88,14 @@ internal sealed class StockDocumentService(
             return Result.Failure<StockDocumentView>(employee.Error!);
         }
 
+        // Last before the transaction: a new value is saved on Catalog's connection.
+        var named = await NameValuesAsync(posting, typed, cancellationToken);
+        if (named.IsFailure)
+        {
+            return Result.Failure<StockDocumentView>(named.Error!);
+        }
+
+        posting = named.Value;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
@@ -137,6 +158,66 @@ internal sealed class StockDocumentService(
             db.ChangeTracker.Clear();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The posting with every typed value turned into its id (plan 58, part B): found, or added to the product's list. Only goods
+    /// that come in name a value by its text, and only of a product that tracks a characteristic, in a company that has switched them
+    /// on. A posting with no typed text asks nothing.
+    /// </summary>
+    private async Task<Result<StockPosting>> NameValuesAsync(
+        StockPosting posting,
+        IReadOnlyList<string?>? typed,
+        CancellationToken cancellationToken)
+    {
+        var texts = posting.Lines.Index()
+            .Select(line => (line.Index, Line: line.Item, Text: typed?.ElementAtOrDefault(line.Index)))
+            .Where(line => line.Text is not null)
+            .ToList();
+        if (texts.Count == 0)
+        {
+            return Result.Success(posting);
+        }
+
+        static Result<StockPosting> Refused(string code, string message, int index) =>
+            Result.Failure<StockPosting>(
+                new Error(code, message, new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/characteristic"] = [message] }));
+
+        var first = texts[0].Index;
+        if (posting.Kind is not (StockMovementKinds.Receipt or StockMovementKinds.Opening))
+        {
+            return Refused("inventory.posting_invalid", "Only goods that come in take a new value; name one that is in stock.", first);
+        }
+
+        if (texts.Find(line => line.Line.CharacteristicId is not null) is { Text: not null } both)
+        {
+            return Refused("inventory.posting_invalid", "Name the value by its id or by its text, not by both.", both.Index);
+        }
+
+        if (!await db.Settings.AnyAsync(settings => settings.UseCharacteristics, cancellationToken))
+        {
+            return Refused("inventory.characteristics_off", "Characteristics are not switched on for this company.", first);
+        }
+
+        var tracked = await characteristics.TrackedAsync([.. texts.Select(line => line.Line.ProductId)], cancellationToken);
+        var lines = posting.Lines.ToList();
+        foreach (var (index, line, text) in texts)
+        {
+            if (!tracked.Contains(line.ProductId))
+            {
+                return Refused("inventory.characteristic_not_tracked", "This product does not track a characteristic.", index);
+            }
+
+            var found = await characteristics.FindOrCreateAsync(line.ProductId, text, cancellationToken);
+            if (found.IsFailure)
+            {
+                return Refused(found.Error!.Code, found.Error.Message, index);
+            }
+
+            lines[index] = line with { CharacteristicId = found.Value };
+        }
+
+        return Result.Success(posting with { Lines = lines });
     }
 
     /// <summary>
@@ -237,6 +318,7 @@ internal sealed class StockDocumentService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
+        var scope = await dataScope.GetAsync(cancellationToken);
 
         // The employee is settled before the transaction, as in a posting: the own record is saved on Identity's connection.
         var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
@@ -255,9 +337,15 @@ internal sealed class StockDocumentService(
             var document = await db.Documents
                 .FromSql($"SELECT * FROM inventory.stock_documents WHERE id = {id} FOR UPDATE")
                 .SingleOrDefaultAsync(cancellationToken);
-            if (document is null)
+            if (document is null || !scope.Sees(document))
             {
                 return NotFound();
+            }
+
+            // The target receives (decision 124): the source's member reads the transfer and takes nothing into the other location.
+            if (document.TargetWarehouseId is { } target && !scope.Allows(target.Value))
+            {
+                return Result.Failure<StockDocumentDetail>(InventoryScope.OutOfScope);
             }
 
             if (document.TransitState is not { } state)
@@ -314,7 +402,9 @@ internal sealed class StockDocumentService(
             return Invalid<StockDocumentList>("to", "to is before from.");
         }
 
-        var query = db.Documents.AsNoTracking();
+        // Filtered before the filters, the cursor and the page, so nothing of another location is counted or pointed at.
+        var visible = db.Documents.AsNoTracking().Seen(await dataScope.GetAsync(cancellationToken));
+        var query = visible;
         if (filter.Kind is { } kind)
         {
             query = query.Where(document => document.Kind == kind);
@@ -339,7 +429,7 @@ internal sealed class StockDocumentService(
         if (filter.Cursor is { } cursor)
         {
             var before = new StockDocumentId(cursor);
-            var date = await db.Documents.AsNoTracking()
+            var date = await visible
                 .Where(document => document.Id == before)
                 .Select(document => (DateOnly?)document.DocumentDate)
                 .SingleOrDefaultAsync(cancellationToken);
@@ -396,7 +486,8 @@ internal sealed class StockDocumentService(
     public async Task<Result<StockDocumentDetail>> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         var documentId = new StockDocumentId(id);
-        var document = await db.Documents.AsNoTracking().SingleOrDefaultAsync(row => row.Id == documentId, cancellationToken);
+        var scope = await dataScope.GetAsync(cancellationToken);
+        var document = await db.Documents.AsNoTracking().Seen(scope).SingleOrDefaultAsync(row => row.Id == documentId, cancellationToken);
         if (document is null)
         {
             return NotFound();
@@ -470,7 +561,8 @@ internal sealed class StockDocumentService(
                 sign * movement.Quantity,
                 movement.UnitCost,
                 new Money(sign * movement.TotalCost, currency),
-                movement.StateId?.Value);
+                movement.StateId?.Value,
+                CharacteristicId: movement.CharacteristicId);
             if (document.TransitState is null)
             {
                 return view;
@@ -506,7 +598,8 @@ internal sealed class StockDocumentService(
                 movement.Quantity,
                 movement.UnitCost,
                 movement.TotalCost,
-                movement.StateId))],
+                movement.StateId,
+                CharacteristicId: movement.CharacteristicId))],
             [.. receipts.Select(receipt => new StockTransferReceiptView(
                 receipt.Id.Value,
                 receipt.Kind,

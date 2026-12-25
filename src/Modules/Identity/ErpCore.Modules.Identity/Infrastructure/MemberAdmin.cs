@@ -35,8 +35,7 @@ internal sealed partial class MemberAdmin(
     IHttpContextAccessor http,
     HostSessionRevoker sessions,
     IWarehouseQuery warehouses,
-    IPriceListQuery priceLists,
-    IOptions<LocationScopeRelease> locationScope) : IMemberAdmin
+    IPriceListQuery priceLists) : IMemberAdmin
 {
     public async Task<IReadOnlyList<MemberSummary>> ListAsync(CancellationToken cancellationToken)
     {
@@ -589,7 +588,7 @@ internal sealed partial class MemberAdmin(
 
     /// <summary>
     /// Why a location limit cannot be given, or null. The order matters: a member who holds every permission is told that first,
-    /// and a warehouse the company does not have is refused whether or not a limit is switched on.
+    /// and a warehouse the company does not have is refused also when no limit is asked for.
     /// </summary>
     private async Task<Error?> ScopeRefusalAsync(
         bool restrictLocations,
@@ -607,10 +606,7 @@ internal sealed partial class MemberAdmin(
             return new Error("identity.warehouse_not_found", "One of the warehouses does not exist in this company.");
         }
 
-        // Removed by the last part of GH #620, with LocationScopeRelease.
-        return restrictLocations && !locationScope.Value.Released
-            ? new Error("identity.location_scope_not_available", "Limiting a member to locations is not available yet.")
-            : null;
+        return null;
     }
 
     /// <summary>Replaces the member's location rows; tracked changes only, so each one is audited. The caller saves.</summary>

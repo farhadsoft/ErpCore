@@ -4,17 +4,15 @@ using ErpCore.Modules.Inventory.Domain;
 namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 
 /// <summary>
-/// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, <c>Rows</c> names the other rows of the same product, and the
-/// document is the opening stock document the row disagrees with. A message never repeats a cost: not everyone may read one.
+/// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, and <c>Rows</c> names the other rows of the same product. A
+/// message never repeats a cost: not everyone may read one.
 /// </summary>
 internal sealed record OpeningRowError(
     string? Field,
     int? Column,
     string Code,
     string Message,
-    IReadOnlyList<int>? Rows = null,
-    Guid? DocumentId = null,
-    string? DocumentNumber = null);
+    IReadOnlyList<int>? Rows = null);
 
 /// <summary>A warehouse as a row names it.</summary>
 internal sealed record OpeningWarehouse(Guid Id, string Code, string Name, bool IsActive);
@@ -32,6 +30,20 @@ internal sealed class OpeningFileRow(int number)
 
     public string? ProductCode { get; set; }
 
+    /// <summary>The value of the product's characteristic as the cell writes it, or null when the cell is empty or absent.</summary>
+    public string? CharacteristicText { get; set; }
+
+    /// <summary>
+    /// The value the row is about. A value the product does not have yet holds a made-up id, which no movement has, until a load
+    /// creates the value: see <see cref="IsNewValue"/>.
+    /// </summary>
+    public Guid? CharacteristicId { get; set; }
+
+    /// <summary>Two texts that are one value have one key.</summary>
+    public string? ValueKey { get; set; }
+
+    public bool IsNewValue { get; set; }
+
     public decimal Quantity { get; set; }
 
     public decimal UnitCost { get; set; }
@@ -47,6 +59,9 @@ internal sealed class OpeningFileRow(int number)
 
     /// <summary>The warehouse and product; asked only of a row without errors, which has both.</summary>
     public (Guid Warehouse, Guid Product) Pair => (Warehouse!.Id, Product!.Id);
+
+    /// <summary>What a row's book is kept by: the warehouse, the product and the value, if it names one.</summary>
+    public (Guid Warehouse, Guid Product, Guid? Characteristic) Key => (Warehouse!.Id, Product!.Id, CharacteristicId);
 
     /// <summary>The cost the ledger gets; asked only of a row without errors, whose figures are in range.</summary>
     public decimal TotalCost => StockCosting.Round(Quantity * UnitCost, StockCosting.TotalDecimals);

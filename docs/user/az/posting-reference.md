@@ -11,7 +11,7 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 - Plan şirkətin ilk yazılışında, şirkətin ölkəsinə görə yüklənir. Əvvəl əlavə etdiyiniz hesablar saxlanılır ([hesablar planı](chart-of-accounts.md#hesab-əlavə-etmək)).
 - Hesab adları Maliyyə Nazirliyinin 09.12.2019 tarixli Q-15 qaydalarında olduğu kimi azərbaycanca saxlanılır, ona görə bütün ekranlarda azərbaycanca görünür. İngiliscə ad almış şirkətdə adlar növbəti jurnala yazılışda bir dəfə dəyişdirilir; yeni yazılış olana qədər ingiliscə qalır.
 - Yazılış şirkətin əsas valyutasında aparılır. Başqa valyutadakı sənəd rədd edilir.
-- Yazılış sənədlə eyni anda deyil, bir az sonra yaranır. Rədd edilən yazılış **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür. Sənəd təsdiqlənmiş qalır. Səbəb aradan qaldırıldıqdan sonra təkrar cəhd yalnız API ilədir: `POST /api/ledger/posting-failures/{id}/retry`.
+- Yazılış sənədlə eyni anda deyil, bir az sonra yaranır. Rədd edilən yazılış **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür. Sənəd təsdiqlənmiş qalır. Səbəb aradan qaldırıldıqdan sonra orada **Hamısını təkrar et** düyməsini basın; yalnız birini təkrar etmək API ilədir: `POST /api/ledger/posting-failures/{id}/retry`.
 
 ## Hesablar
 
@@ -24,10 +24,13 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 | `inventory` | 205 | Mallar | Goods |
 | `stock_count_gain` | 611 | Sair əməliyyat gəlirləri | Other operating income |
 | `stock_count_loss` | 731 | Sair əməliyyat xərcləri | Other operating expenses |
+| `expense_transport` | 711 | Kommersiya xərcləri | Commercial expenses |
+| `expense_other` | 721 | İnzibati xərclər | Administrative expenses |
 | `grni` (qəbul edilmiş, qaiməsi olmayan mal) | 531 | Malsatan və podratçılara qısamüddətli kreditor borcları | Short-term payables to suppliers and contractors |
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 | `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (`templates/charts-of-accounts/az.json`) |
+| `customer_advances` | 543 | Alınmış qısamüddətli avanslar | Short-term advances received (mühasib təsdiqləməlidir) |
 
 Şirkət rolu başqa hesaba yönəldə bilər (`PUT /api/ledger/roles/{role}`, `ledger.manage` icazəsi). Artıq yaranmış yazılışlar dəyişmir.
 
@@ -76,6 +79,20 @@ Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə n
 
 Ödəniş bir təsdiqlənmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin əks yazılışı **Satış > Ödəniş qəbzləri** siyahısında **Əks yazılış et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da əks yazılışı eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
 
+## Xərc
+
+Hələlik yalnız API ilə (`POST /api/payments/expenses`, `payments.out` icazəsi). Tarix: **xərcin tarixi**. Təsvir: Azərbaycanda `Xərc {nömrə} (icarə)`, digər ölkələrdə `Expense {nömrə} (rent)`, mötərizədə kateqoriyanın adı; şirkətin əlavə etdiyi maddə `expense_other` roluna yazılır və `other` sözü ilə göstərilir; şərh jurnala yazılmır.
+
+| Kateqoriya | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Nəqliyyat** | 711 | 221 (nağd) və ya 223 (bank) | Xərclənən məbləğ, ƏDV daxil |
+| **İcarə, əməkhaqqı, kommunal, digər** | 721 | 221 (nağd) və ya 223 (bank) | Xərclənən məbləğ, ƏDV daxil |
+| **Xərcin əks yazılışı** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ |
+
+- Ukraynada hesablar 93 (nəqliyyat) və 92-dir (qalanları). Polşa və Almaniya planlarında bu iki rolun hesabı yoxdur: administrator `expense_transport` və `expense_other` rollarını təyin edənə qədər hər xərc **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
+- Jurnalında yazılış olan şirkət hesabı və onun rolunu ilk xərclə alır. Həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: rolu özünüz təyin edin.
+- Jurnala yazılmış xərc `POST /api/payments/expenses/{id}/reverse` ilə geri alınır, həmin yazılışın öz hesabları ilə.
+
 ## Əl ilə anbar mədaxili və məxarici
 
 Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: məxaric **təsdiqlədiyiniz** günü alır (şirkətinizin saat qurşağı üzrə), onu seçmək olmur. Mədaxil formadakı **Tarix**i alır: əvvəlki gün seçməsəniz, bu gün ([məhdudiyyətlər](stock-documents.md#mədaxilin-tarixi)). Təsvir: Azərbaycanda `Mal mədaxili` və ya `Mal məxarici`, digər ölkələrdə `Stock receipt` və ya `Stock issue`; hər sətir üçün ayrıca yazılış.
@@ -91,7 +108,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 
 ## İnventarizasiya
 
-**Anbar > İnventarizasiya**, inventarizasiya təsdiqlənəndə. Fərqi olan hər sətir üçün bir yazılış. Tarix: inventarizasiyanın təsdiqləndiyi gün, şirkətinizin saat qurşağı üzrə. Təsvir: Azərbaycanda `İnventarizasiya: artıq` və ya `İnventarizasiya: əskik`, digər ölkələrdə `Stock count surplus` və ya `Stock count shortage`.
+**Anbar > İnventarizasiya**, inventarizasiya təsdiqlənəndə. Fərqi olan hər məhsul üçün bir yazılış. Tarix: inventarizasiyanın təsdiqləndiyi gün, şirkətinizin saat qurşağı üzrə. Təsvir: Azərbaycanda `İnventarizasiya: artıq` və ya `İnventarizasiya: əskik`, digər ölkələrdə `Stock count surplus` və ya `Stock count shortage`.
 
 | Fərq | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -116,7 +133,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - İlkin qalıq yazılışı əl ilə əks yazılışla geri qaytarılmır (`409 ledger.opening_not_reversible`). Əvəzinə ilkin qalıq sənədini ləğv edin.
 - Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
 - Tarix ilkin yazılışın tarixindən əvvəl ola bilməz (`409 ledger.reverse_date_early`), həmin tarixlə şirkətin vaxt qurşağında bu gündən hansı gecdirsə, ondan sonra da ola bilməz (`400 ledger.reverse_date_future`).
-- Ödənişin, pul qaytarmanın və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin və ya qaytarmanın özünü geri alın.
+- Ödənişin, pul qaytarmanın, xərcin və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin, qaytarmanın və ya xərcin özünü geri alın.
 - **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi təsdiqlənmiş qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
 - Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər birinə ayrıca əks yazılış edilir.
 
@@ -125,7 +142,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - **Anbarlar arası yerdəyişmə.** Yazılış yoxdur.
 - **Müştəri sifarişləri** və təsdiqlənməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
-- Kassa və bank sənədləri hazırlanmayıb, ona görə menyuda hələ **Pul vəsaitləri** bölməsi yoxdur. Müştəri ödənişi qaimədən qeyd edilir.
+- Kassa və bank sənədləri hazırlanmayıb, ona görə menyuda hələ **Pul vəsaitləri** bölməsi yoxdur. Müştəri ödənişi qaimədən, xərc isə API ilə qeyd edilir.
 - **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Malların ilkin qalığının öz sənədi var: [İlkin qalıqlar](opening-stock.md).
 
 ## Harada yoxlamaq olar

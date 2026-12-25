@@ -6,7 +6,7 @@
 >
 > **English summary.**
 > - **Ready on screen:** accounts and company switch; users and roles (invite, resend, revoke, change roles, disable); customers, suppliers (with addresses, contact persons and adding the second role), products and their group trees; warehouses; customer orders, sales invoices, credit notes, payment receipts, document structure and movements; goods receipt, issue and transfer (each with a journal and a read-only view of a posted document) and stock counts; sales, stock (with Reserved and Free), receivables and trial balance reports with downloads where listed below; chart of accounts, account card and posting failures; audit log; company settings; Studio; search.
-> - **API only:** emailing an invoice; deleting a sales order; barcodes; retrying a posting failure and journal reversal; mapping ledger account roles; a list of all journal entries; loading products and customers from an XLSX or CSV file (no prices).
+> - **API only:** emailing an invoice; deleting a sales order; barcodes; retrying a single posting failure (the screen retries all) and journal reversal; mapping ledger account roles; a list of all journal entries; loading products and customers from an XLSX or CSV file (no prices).
 > - **Not started:** purchases, cash and bank documents, e-qaimə.
 > - **Partial:** AI assistant (off until the operator configures a provider; never tried with a live model), MCP (one tool), Rules and Importing (skeletons).
 > - **Formats:** company number and date formats are on screen. ADR-0010 was amended for them ([ADR-0012](adr/0012-presentation-is-configuration.md)).

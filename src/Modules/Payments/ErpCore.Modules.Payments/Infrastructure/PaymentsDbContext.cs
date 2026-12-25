@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Payments.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,9 @@ namespace ErpCore.Modules.Payments.Infrastructure;
 internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> options)
     : ModuleDbContext(options, "payments"), IIdempotencyDbContext
 {
+    // Written out, because migrations read the checks below: a sixth built-in article needs a migration of its own.
+    private const string BuiltInCodes = "('rent', 'salary', 'transport', 'utilities', 'other')";
+
     private const string OriginalRow = " IS NULL AND amount > 0 AND reason IS NULL";
 
     // The control characters are written out because the answer of [[:cntrl:]] for U+0080 to U+009F depends on the database's locale.
@@ -21,17 +25,67 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     /// <summary>The same rule for a refund row.</summary>
     internal const string RefundReversalCheck = "(reverses_refund_id" + OriginalRow + ") OR (reverses_refund_id" + UndoRow + ")";
 
+    /// <summary>The same rule for a row of money paid out.</summary>
+    internal const string MoneyOutReversalCheck = "(reverses_id" + OriginalRow + ") OR (reverses_id" + UndoRow + ")";
+
+    /// <summary>The expense rule as <c>AddMoneyOut</c> wrote it. Only that migration, and the way back to it, read this text: never edit it.</summary>
+    internal const string ExpenseCheck =
+        "kind <> 'expense' OR (category IS NOT NULL AND category IN ('rent', 'salary', 'transport', 'utilities', 'other') "
+        + "AND target_warehouse_id IS NULL AND supplier_id IS NULL AND (method = 'cash' OR warehouse_id IS NULL))";
+
+    /// <summary>
+    /// An expense names an article, with the article's name unless it is one of the five every company has, and neither a receiving shop
+    /// nor a supplier; the bank pays for no single shop. The foreign key says which articles there are.
+    /// </summary>
+    internal const string ExpenseArticleCheck =
+        "kind <> 'expense' OR (category IS NOT NULL AND (category IN " + BuiltInCodes + ") = (category_name IS NULL) "
+        + "AND target_warehouse_id IS NULL AND supplier_id IS NULL AND (method = '" + PaymentMethods.Cash + "' OR warehouse_id IS NULL))";
+
+    /// <summary>One of the five articles has no name of its own; every other article has one, on one line.</summary>
+    internal const string ArticleNameCheck =
+        "(code IN " + BuiltInCodes + " AND name IS NULL) OR (code NOT IN " + BuiltInCodes
+        + @" AND name IS NOT NULL AND char_length(btrim(name)) BETWEEN 1 AND 100 AND name !~ '[\x01-\x1f\x7f-\x9f]')";
+
+    /// <summary>What salaries are paid is never the shops' business.</summary>
+    internal const string ArticleForShopsCheck = "NOT (for_shops AND code = 'salary')";
+
+    /// <summary>One name once per company, in any case, retired articles included. On <c>lower(name)</c>, so the migration makes it.</summary>
+    internal const string ArticleNameIndex = "ux_expense_articles_name";
+
+    /// <summary>A shop and a supplier are stored with their names or not at all.</summary>
+    internal const string MoneyOutNamesCheck =
+        "(warehouse_id IS NULL) = (warehouse_name IS NULL) AND (target_warehouse_id IS NULL) = (target_warehouse_name IS NULL) "
+        + "AND (supplier_id IS NULL) = (supplier_name IS NULL)";
+
+    /// <summary>A comment is one line with something on it.</summary>
+    internal const string CommentCheck =
+        @"comment IS NULL OR (char_length(btrim(comment)) BETWEEN 1 AND 500 AND comment !~ '[\x01-\x1f\x7f-\x9f]')";
+
+    /// <summary>An employee is stored with the name or not at all; a row recorded before employees existed has neither.</summary>
+    internal const string EmployeeCheck = "(employee_id IS NULL) = (employee_name IS NULL)";
+
     public DbSet<IdempotencyEntry> IdempotencyKeys => Set<IdempotencyEntry>();
 
     public DbSet<Payment> Payments => Set<Payment>();
 
     public DbSet<Refund> Refunds => Set<Refund>();
 
+    public DbSet<MoneyOut> MoneyOut => Set<MoneyOut>();
+
+    public DbSet<ExpenseArticle> ExpenseArticles => Set<ExpenseArticle>();
+
+    /// <summary>A method added to the list changes this check, so it cannot come without its migration.</summary>
+    private static string MethodCheck(IReadOnlyList<string> methods) => $"method IN ('{string.Join("', '", methods)}')";
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Payment>(payment =>
         {
-            payment.ToTable("payments", table => table.HasCheckConstraint("ck_payments_reversal", ReversalCheck));
+            payment.ToTable("payments", table =>
+            {
+                table.HasCheckConstraint("ck_payments_reversal", ReversalCheck);
+                table.HasCheckConstraint("ck_payments_employee", EmployeeCheck);
+            });
             payment.HasKey(entity => entity.Id);
             payment.Property(entity => entity.Method).HasMaxLength(8).IsRequired();
             payment.Property(entity => entity.Amount).HasPrecision(18, 2);
@@ -40,6 +94,7 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             payment.HasIndex(entity => new { entity.TenantId, entity.InvoiceId })
                 .HasDatabaseName("ix_payments_tenant_invoice");
             payment.Property(entity => entity.Reason).HasMaxLength(500);
+            payment.Property(entity => entity.EmployeeName).HasMaxLength(100);
             payment.HasIndex(entity => new { entity.TenantId, entity.Id, entity.InvoiceId, entity.Currency, entity.Method, entity.Amount })
                 .IsUnique()
                 .HasDatabaseName("ux_payments_link");
@@ -52,7 +107,8 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             refund.ToTable("refunds", table =>
             {
                 table.HasCheckConstraint("ck_refunds_reversal", RefundReversalCheck);
-                table.HasCheckConstraint("ck_refunds_method", "method IN ('cash', 'card', 'bank')");
+                table.HasCheckConstraint("ck_refunds_method", MethodCheck(PaymentMethods.All));
+                table.HasCheckConstraint("ck_refunds_employee", EmployeeCheck);
             });
             refund.HasKey(entity => entity.Id);
             refund.Property(entity => entity.Method).HasMaxLength(8).IsRequired();
@@ -67,12 +123,72 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
                 .IsUnique()
                 .HasDatabaseName("ux_refunds_tenant_id");
             refund.Property(entity => entity.Reason).HasMaxLength(500);
+            refund.Property(entity => entity.EmployeeName).HasMaxLength(100);
             refund.HasIndex(entity => new { entity.TenantId, entity.Id, entity.InvoiceId, entity.Currency, entity.Method, entity.Amount })
                 .IsUnique()
                 .HasDatabaseName("ux_refunds_link");
             refund.HasIndex(entity => new { entity.TenantId, entity.ReversesRefundId })
                 .IsUnique()
                 .HasDatabaseName("ux_refunds_one_reversal");
+        });
+        modelBuilder.Entity<MoneyOut>(money =>
+        {
+            money.ToTable("money_out", table =>
+            {
+                table.HasCheckConstraint("ck_money_out_kind", "kind IN ('expense')");
+                table.HasCheckConstraint("ck_money_out_method", MethodCheck(PaymentMethods.OfExpenses));
+                table.HasCheckConstraint("ck_money_out_reversal", MoneyOutReversalCheck);
+                table.HasCheckConstraint("ck_money_out_expense", ExpenseArticleCheck);
+                table.HasCheckConstraint("ck_money_out_names", MoneyOutNamesCheck);
+                table.HasCheckConstraint("ck_money_out_comment", CommentCheck);
+            });
+            money.HasKey(entity => entity.Id);
+            money.Property(entity => entity.Kind).HasMaxLength(16).IsRequired();
+            money.Property(entity => entity.Category).HasMaxLength(16);
+            money.Property(entity => entity.CategoryName).HasMaxLength(100);
+            money.HasOne<ExpenseArticle>()
+                .WithMany()
+                .HasForeignKey(entity => new { entity.TenantId, entity.Category })
+                .HasPrincipalKey(article => new { article.TenantId, article.Code })
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_money_out_article");
+            money.HasIndex(entity => new { entity.TenantId, entity.Category })
+                .HasDatabaseName("ix_money_out_tenant_category");
+            money.Property(entity => entity.Number).HasMaxLength(64).IsRequired();
+            money.Property(entity => entity.Method).HasMaxLength(8).IsRequired();
+            money.Property(entity => entity.Amount).HasPrecision(18, 2);
+            money.Property(entity => entity.Currency).HasColumnType("character(3)");
+            money.Property(entity => entity.WarehouseName).HasMaxLength(200);
+            money.Property(entity => entity.TargetWarehouseName).HasMaxLength(200);
+            money.Property(entity => entity.SupplierName).HasMaxLength(200);
+            money.Property(entity => entity.EmployeeName).HasMaxLength(100).IsRequired();
+            money.Property(entity => entity.Comment).HasMaxLength(500);
+            money.Property(entity => entity.Reason).HasMaxLength(500);
+            money.HasIndex(entity => new { entity.TenantId, entity.Kind, entity.Date })
+                .HasDatabaseName("ix_money_out_tenant_kind_date");
+            money.HasIndex(entity => new { entity.TenantId, entity.Number })
+                .IsUnique()
+                .HasFilter("reverses_id IS NULL")
+                .HasDatabaseName("ux_money_out_number");
+            money.HasIndex(entity => new { entity.TenantId, entity.Id, entity.Kind, entity.Number, entity.Currency, entity.Method, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_money_out_link");
+            money.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
+                .IsUnique()
+                .HasDatabaseName("ux_money_out_one_reversal");
+        });
+        modelBuilder.Entity<ExpenseArticle>(article =>
+        {
+            article.ToTable("expense_articles", table =>
+            {
+                table.HasCheckConstraint("ck_expense_articles_name", ArticleNameCheck);
+                table.HasCheckConstraint("ck_expense_articles_for_shops", ArticleForShopsCheck);
+            });
+            article.HasKey(entity => entity.Id);
+            article.HasAlternateKey(entity => new { entity.TenantId, entity.Code }).HasName("uq_expense_articles_code");
+            article.Ignore(entity => entity.IsBuiltIn);
+            article.Property(entity => entity.Code).HasMaxLength(16).IsRequired();
+            article.Property(entity => entity.Name).HasMaxLength(100);
         });
         modelBuilder.MapIdempotencyKeys("idempotency_keys");
     }

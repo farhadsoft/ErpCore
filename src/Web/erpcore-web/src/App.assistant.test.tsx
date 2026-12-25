@@ -13,10 +13,12 @@ import { resetUnsavedChanges } from './unsaved'
  * only the API is stubbed.
  */
 
-const permissions = vi.hoisted(() => ({ current: ['*'] as string[] }))
+const permissions = vi.hoisted(() => ({ current: ['*'] as string[], limited: false }))
 vi.mock('./auth/AuthProvider', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  useAuth: () => ({ user: { userId: 'u-1', email: 'admin@demo.example.com', tenantId: 't-a', permissions: permissions.current } }),
+  useAuth: () => ({
+    user: { userId: 'u-1', email: 'admin@demo.example.com', tenantId: 't-a', permissions: permissions.current, restrictLocations: permissions.limited },
+  }),
 }))
 vi.mock('./auth/TenantSwitcher', () => ({ TenantSwitcher: () => null }))
 vi.mock('./documents/SalesDocuments', () => ({ SalesDocuments: () => <p>page:documents</p> }))
@@ -64,6 +66,7 @@ describe('The top bar AI assistant button (ERPCO-254)', () => {
   })
   afterEach(() => {
     permissions.current = ['*']
+    permissions.limited = false
     cleanup()
     vi.unstubAllGlobals()
   })
@@ -123,6 +126,19 @@ describe('The top bar AI assistant button (ERPCO-254)', () => {
     const title = screen.getByRole('heading', { name: messages['studio.ai.title'] })
     await waitFor(() => expect(document.activeElement).toBe(title))
     expect(title.getAttribute('aria-describedby')).toBe(hint.id)
+  })
+
+  it('is not there for a member limited to some shops, whom the host refuses (GH #620)', async () => {
+    permissions.current = ['metadata.definitions.manage']
+    permissions.limited = true
+    const api = stubApi(configured)
+    renderApp()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(screen.queryByRole('button', { name: en['nav.assistant'] })).toBeNull()
+    expect(api.statusReads()).toBe(0)
   })
 
   it.each([

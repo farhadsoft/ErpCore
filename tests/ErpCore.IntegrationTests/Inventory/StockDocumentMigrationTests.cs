@@ -24,6 +24,10 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 
     private const string BeforeTransferReceipts = "20261224150000_AddReceiptSupplier";
 
+    private const string BeforeValues = "20261224230125_AddWarehouseKind";
+
+    private const string BeforeCountValues = "20261225020124_AddStockCharacteristic";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -310,6 +314,89 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             await MigrateAsync(database, target: null, role);
             await MigrateAsync(database, BeforeTransferReceipts, role);
             await MigrateAsync(database, target: null, role);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Theory]
+    [InlineData("part")]
+    [InlineData("movement")]
+    public async Task Values_cannot_be_reverted_while_stock_is_kept_by_one(string holder)
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            // An unused database goes back and forward again.
+            await MigrateAsync(database, BeforeValues, role);
+            await MigrateAsync(database, target: null, role);
+
+            var tenant = Guid.CreateVersion7();
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            await TestDatabase.ExecuteAsync(owner, "SET session_replication_role = replica", Ct);
+            await TestDatabase.ExecuteAsync(
+                owner,
+                holder == "part"
+                    ? "INSERT INTO inventory.stock_balance_parts (id, tenant_id, warehouse_id, product_id, state_id, characteristic_id, quantity) "
+                        + $"VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{tenant}', '{tenant}', '{tenant}', '{Guid.CreateVersion7()}', 0)"
+                    : "INSERT INTO inventory.stock_movements (id, tenant_id, document_id, line_no, kind, warehouse_id, product_id, characteristic_id, quantity, unit_cost, total_cost, occurred_at, created_by) "
+                        + $"VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{tenant}', 1, 'receipt', '{tenant}', '{tenant}', '{Guid.CreateVersion7()}', 1, 1, 1, now(), '{tenant}')",
+                Ct);
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeValues, role));
+
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+            Assert.Equal(
+                1L,
+                await TestDatabase.CountAsync(
+                    owner,
+                    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'inventory' AND table_name = 'stock_balance_parts' AND column_name = 'characteristic_id'",
+                    Ct));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Count_values_cannot_be_reverted_while_a_count_names_one()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            // An unused database goes back and forward again.
+            await MigrateAsync(database, BeforeCountValues, role);
+            await MigrateAsync(database, target: null, role);
+
+            var tenant = Guid.CreateVersion7();
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            await TestDatabase.ExecuteAsync(owner, "SET session_replication_role = replica", Ct);
+            await TestDatabase.ExecuteAsync(
+                owner,
+                "INSERT INTO inventory.stock_count_lines (id, tenant_id, stock_count_id, product_id, characteristic_id, counted_quantity) "
+                    + $"VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{tenant}', '{tenant}', '{Guid.CreateVersion7()}', 1)",
+                Ct);
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeCountValues, role));
+
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+            Assert.Equal(
+                1L,
+                await TestDatabase.CountAsync(
+                    owner,
+                    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'inventory' AND table_name = 'stock_count_lines' AND column_name = 'characteristic_id'",
+                    Ct));
         }
         finally
         {

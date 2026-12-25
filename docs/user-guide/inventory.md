@@ -19,6 +19,8 @@ The Inventory module (`src/Modules/Inventory/`) manages warehouses, append-only 
 
 ## User workflows
 
+`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named.
+
 ### 1. Create a warehouse and post stock receipts, issues, or transfers (API)
 
 Role needed: `inventory.write` (`Admin` or `Warehouse` in `StarterRoles.cs`) to create warehouses or post movements; `inventory.read` (`Admin`, `Accountant`, `Sales`, or `Warehouse`) to read warehouses, balances, and movements.

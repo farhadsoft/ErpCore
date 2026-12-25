@@ -47,10 +47,27 @@ internal sealed class CachedTenantAccessResolver(IdentityDbContext db, HybridCac
         (IdentityDbContext Db, Guid UserId, TenantId TenantId, IClock Clock, TenantContext Tenant) state,
         CancellationToken cancellationToken)
     {
-        // The role tables are row-level secured: the company must be published before they are read.
+        // The role tables are row-level secured: the asked user and company must be published before they are read. The request keeps
+        // its own identity afterwards, also when the read fails: the question may be about another member, and what the request
+        // records next must name the one who sent it.
+        var (user, company) = (state.Tenant.UserId, state.Tenant.Current);
         state.Tenant.UserId = state.UserId;
         state.Tenant.Current = state.TenantId;
+        try
+        {
+            return await ReadAsync(state, cancellationToken);
+        }
+        finally
+        {
+            state.Tenant.UserId = user;
+            state.Tenant.Current = company;
+        }
+    }
 
+    private static async Task<AccessSnapshot> ReadAsync(
+        (IdentityDbContext Db, Guid UserId, TenantId TenantId, IClock Clock, TenantContext Tenant) state,
+        CancellationToken cancellationToken)
+    {
         var membership = await state.Db.Memberships
             .Where(m => m.UserId == state.UserId && m.TenantId == state.TenantId && m.Status == MembershipStatus.Active)
             .Select(m => m.Id)

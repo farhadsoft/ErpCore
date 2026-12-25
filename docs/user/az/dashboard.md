@@ -8,7 +8,7 @@
 
 ## İlkin şərtlər
 
-- İcazə: `reporting.dashboard`. Administrator, Mühasib və Satış rollarında var.
+- İcazə: `reporting.dashboard`. Administrator, Mühasib, Satış və Satıcı-menecer rollarında var.
 - Kartlar ayrıca icazələrə bağlıdır: satış kartları `reporting.sales`, debitor kartları `reporting.receivables`, anbar kartları `reporting.stock` (anbar dəyəri kartına həm də `inventory.cost.read` lazımdır). İcazəsi olmayan kart **heç göstərilmir** — server qərar verir.
 - Məlumatlar seçilmiş şirkətə aiddir (yuxarı paneldəki şirkət menyusu).
 

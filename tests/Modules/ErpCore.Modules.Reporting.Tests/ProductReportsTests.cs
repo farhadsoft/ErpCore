@@ -366,6 +366,9 @@ public sealed class ProductReportsTests
 
         public Task<bool> IsPayerOnAsync(DateOnly onDate, CancellationToken cancellationToken) => Task.FromResult(Payer);
 
+        public Task<DateOnly?> LastNonPayerDayAsync(DateOnly onDate, CancellationToken cancellationToken) =>
+            Task.FromResult<DateOnly?>(Payer ? null : onDate);
+
         public Task<bool> CanReadAsync(CancellationToken cancellationToken) => Task.FromResult(MayReadCosts);
 
         public Task<IReadOnlyList<SalesDocumentCost>> CostsAsync(

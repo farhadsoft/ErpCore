@@ -23,6 +23,10 @@ internal static class SalesProblems
                 or "sales.stale_version"
                 or "sales.write_contended"
                 or "sales.order_already_invoiced"
+                or "sales.order_has_documents"
+                or "sales.order_marked"
+                or "sales.order_quantity_exceeded"
+                or "sales.order_invoice_customer_fixed"
                 or "sales.document_marked"
                 or "sales.credit_stale"
                 or "sales.credit_zero"
@@ -37,6 +41,9 @@ internal static class SalesProblems
                 or "sales.seller_tax_id_missing"
                 or "sales.base_currency_invalid"
                 or "sales.price_list_currency"
+                or "sales.price_below_minimum"
+                or "sales.price_not_in_list"
+                or "sales.price_date_not_allowed"
                 or "identity.employee_inactive"
                 or "sales.vat_status_changed" => StatusCodes.Status409Conflict,
             "sales.credit_required" or "sales.credit_price_required" => StatusCodes.Status403Forbidden,

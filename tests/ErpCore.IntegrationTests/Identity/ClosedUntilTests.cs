@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using Npgsql;
 
@@ -320,6 +321,23 @@ public sealed class ClosedUntilTests(PostgresFixture postgres) : IAsyncLifetime,
     }
 
     [Fact]
+    public async Task An_expense_and_its_undo_cannot_be_dated_in_the_closed_period()
+    {
+        await using var company = await CompanyAsync();
+        await company.MapExpensesAsync();
+        var early = await company.SpentAsync(Text(Before));
+        await CloseAsync(company, Closed);
+
+        await AssertClosedAsync(await company.ExpenseAsync(Text(Closed)), "/date");
+        await AssertClosedAsync(await company.UndoExpenseAsync(early, Text(Closed)), "/date");
+        Assert.Equal(1, await ExpenseRowsAsync(company));
+
+        await CreatedAsync(company.ExpenseAsync(Text(Open)));
+        await CreatedAsync(company.UndoExpenseAsync(early, Text(Open)));
+        Assert.Equal(3, await ExpenseRowsAsync(company));
+    }
+
+    [Fact]
     public async Task A_refused_posting_retried_after_the_closing_keeps_its_closed_date()
     {
         await using var company = await CompanyAsync();
@@ -493,6 +511,12 @@ public sealed class ClosedUntilTests(PostgresFixture postgres) : IAsyncLifetime,
     {
         await using var owner = await OwnerAsync();
         return (int)await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM payments.{table} WHERE tenant_id = '{company.Tenant.Value}' AND reverses_{table.TrimEnd('s')}_id IS NOT NULL", Ct);
+    }
+
+    private async Task<int> ExpenseRowsAsync(SalesHarness company)
+    {
+        await using var owner = await OwnerAsync();
+        return (int)await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{company.Tenant.Value}'", Ct);
     }
 
     private Task<NpgsqlConnection> OwnerAsync() => TestDatabase.OpenOwnerConnectionAsync(_harness.OwnerConnectionString, Ct);

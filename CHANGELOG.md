@@ -2,6 +2,53 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.8] - 2026-12-25
+
+### Read before you upgrade
+
+- **New database migrations, applied by the upgrade itself.** Make a backup first.
+- **Some customer orders open again.** An order marked Invoiced whose invoices no longer cover it (a quantity lowered on the invoice, or an invoice marked for deletion) is open again and reserves its unsold goods. Look through the customer orders list; mark such an order for deletion to close it. If it still has a draft invoice, post that invoice or mark it for deletion first.
+- **A draft invoice made from an order before this version for another customer than the order's** is refused on save. Mark it for deletion and sell the order again; posting it unchanged is not refused, so do not post it.
+- **A selling limit set through the API is now enforced** on that member's sales.
+- **Prices and discounts are rounded before totals are counted** (prices to 4 decimals, discounts to 2), for everyone.
+- **An opening stock file now means the start of its date.** The date starts empty and is typed.
+- **Upgrading from 0.1.6 or older:** do the steps under 0.1.7 below. After the upgrade, **Retry all** on **Reports > Posting failures** posts the refused entries of a company at once. A retry keeps the date of the document, also in a closed period.
+
+### Security
+
+- A remembered `Idempotency-Key` belongs to the user who first sent it. Another user's repeat is `409` `idempotency.key_used`, and nothing runs. Sales, Inventory and Payments each get one migration.
+
+### Added
+
+- **Part of a customer order can be sold.** **Sales > Customer orders**, open the order, **Create based on > Sales invoice**: the window takes a quantity for each line. A partly sold order shows what is sold and what is open and lists its invoices. API: `POST /api/sales/orders/{id}/invoice` takes optional `lines[]` and an `Idempotency-Key`; without `lines` it invoices everything still open.
+- **Retry all** on **Reports > Posting failures** posts every open failed journal entry again, the oldest first (needs `ledger.manage`). API: `POST /api/ledger/posting-failures/retry`.
+- **A member can be limited to some warehouses.** An Admin chooses them on **Settings > Users and roles** (API: `PUT /api/identity/members/{id}/scope`, or in the invitation). A limited member sees and writes the sales, payment and stock documents of those warehouses only; reports, accounting, the audit log and the user list are closed to them. Stock documents, movements and counts answer within their warehouses.
+- **Expenses (API only, no screen).** Record, undo and list expenses under `/api/payments/expenses`, with the company's own expense articles. A shop manager records what the own shop spent today in cash under `/api/payments/shop-expenses`. The ledger posts them; the Polish and German charts need the roles `expense_transport` and `expense_other` set first.
+- **New starter role `Shop manager`** and new permissions `payments.out`, `payments.articles`, `payments.shop_expense` and `sales.price.override`. Existing companies get the role with nobody in it; of the existing roles only Admin gets the other new rights.
+- **A member's selling limit is checked** (API to set it): no sale below their price list less their discount, and only with today's date (`409` `sales.price_below_minimum`, `sales.price_date_not_allowed` or `sales.price_not_in_list`). An Admin may sell below a limit, and that is written to the audit log.
+- **A warehouse has a kind**, `warehouse` or `shop` (API only). It is a label, and a new last column of the warehouse CSV and XLSX list.
+- **Characteristic values on a product (API only):** `/api/catalog/products/{id}/characteristics`. Nothing in the app uses them yet.
+- **Product series in stock and counts: server part, not switched on.** No screen or route marks a product or switches series on.
+- **Customer advances in the ledger: server part, not used yet.** Nothing records an advance.
+
+### Changed
+
+- **An order with an invoice not marked for deletion cannot be edited** (`409` `sales.order_has_documents`), and that invoice keeps the order's customer. An order with a draft invoice cannot be marked for deletion.
+- **Each shop and warehouse can start its stock on its own day.** An opening stock file loads on any day, and only what it holds and the books do not is added. The check shows the quantity in the file, in the book, to be added and moved since. Adding to opening stock that is already there needs **I counted again**. A receipt dated before a product's latest opening stock is refused (`409` `inventory.opened_since`).
+- **A company recorded as not a VAT payer** has "not subject" as its default VAT rate. No screen records the VAT status yet.
+
+### Fixed
+
+- **A member without the right is no longer offered what the server refuses:** Create, Copy, the deletion mark and **Post** on sales documents, including credit note drafts; forms open locked.
+- **A document changed in another window is no longer posted unseen:** an invoice, an invoice made from an order, or a price setting document. The question before posting from the invoice list shows the invoice as it is now.
+- **The next opening stock file asks for its date again**, and the question before loading says when the date is more than a month back.
+- **Income by product** offers only price lists in the company currency for comparison.
+- **Reports by product** show a negative quantity in red also in the total rows.
+
+### Documentation
+
+- New: what is new in 0.1.8 (az, en).
+
 ## [0.1.7] - 2026-12-25
 
 ### Read before you upgrade

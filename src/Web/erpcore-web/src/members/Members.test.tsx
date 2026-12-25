@@ -43,11 +43,12 @@ describe('Members (GH #139)', () => {
     expect(within(pending).getByText('Invitation pending')).toBeTruthy()
     // The shared formatter in the preset of the UI language; the day is the same in every time zone at noon UTC.
     expect(within(pending).getByText(/2999/)).toBeTruthy()
-    expect(within(pending).getAllByRole('button')).toHaveLength(2)
+    // Warehouses, Resend and Revoke.
+    expect(within(pending).getAllByRole('button')).toHaveLength(3)
 
     const expired = await row('expired@example.az')
     expect(within(expired).getByText('Invitation expired')).toBeTruthy()
-    expect(within(expired).getAllByRole('button')).toHaveLength(2)
+    expect(within(expired).getAllByRole('button')).toHaveLength(3)
 
     const active = await row('admin@example.az')
     expect(within(active).getByText('Active')).toBeTruthy()
@@ -238,6 +239,20 @@ describe('Members (GH #139)', () => {
     expect(hasUnsavedChanges()).toBe(false)
   })
 
+  it('offers the shop manager role by its name and sends the stored one (decision 133)', async () => {
+    const api = membersApi()
+    renderMembers('az')
+
+    const sales = await row('sales@example.az')
+    fireEvent.click(within(sales).getByRole('button', { name: az['members.roles.change.label'].replace('{email}', 'sales@example.az') }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Satıcı-menecer' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: az['members.roles.save'] }))
+
+    await waitFor(() => expect(api.puts()).toHaveLength(1))
+    expect(api.puts()[0].body).toEqual({ roles: ['Sales', 'Shop manager'] })
+  })
+
   it('asks before changed roles are thrown away', async () => {
     const api = membersApi()
     renderMembers()
@@ -310,6 +325,7 @@ describe('Members (GH #139)', () => {
       ['Sales', false],
       ['Warehouse', false],
       ['Admin', true],
+      ['Shop manager', true],
     ])
     expect(screen.getByRole('checkbox', { name: 'Admin', description: en['dialog.role.blocked'] })).toBeTruthy()
   })

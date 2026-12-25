@@ -6,6 +6,7 @@ const STARTER_ROLES: Record<string, MessageKey> = {
   Admin: 'members.role.admin',
   Accountant: 'members.role.accountant',
   Sales: 'members.role.sales',
+  'Shop manager': 'members.role.shopManager',
   Warehouse: 'members.role.warehouse',
 }
 

@@ -95,7 +95,7 @@ public sealed class AuditCaptureTests
     {
         // A key row holds the replayed response body; the business row behind it has its own trail.
         using var context = new CaptureDbContext();
-        context.Add(IdempotencyEntry.Answered(TenantId.New(), "key", "POST /api/payments/payments", 201, "{}", DateTimeOffset.UtcNow));
+        context.Add(IdempotencyEntry.Answered(TenantId.New(), Guid.NewGuid(), "key", "POST /api/payments/payments", 201, "{}", DateTimeOffset.UtcNow));
 
         Assert.Empty(AuditCapture.Collect([.. context.ChangeTracker.Entries()], userId: null, DateTimeOffset.UtcNow, correlationId: null));
     }

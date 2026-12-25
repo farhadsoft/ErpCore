@@ -1,36 +1,129 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
-import { message } from '../i18n/locale'
+import { message, type MessageKey } from '../i18n/locale'
+import { unitName } from '../catalog/unitName'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate, formatMoney, formatTrimmedQuantity, trimZeros } from '../i18n/format'
+import { addDecimals } from '../journal/decimal'
 import { ProblemError } from '../metadata/api'
+import { normalizeDecimal } from '../metadata/fields'
+import { useRecordSummaries } from '../metadata/useRecordNames'
 import type { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
-import { getOrder, invoiceOrder } from '../sales/orders'
+import { getOrder, invoiceOrder, type OrderDetail, type OrderInvoice, type OrderLine } from '../sales/orders'
+import { getCompany } from '../settings/api'
+import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
+import { showTyped } from './draft'
 import { useCompanyToday } from '../today'
 import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { invoiceState } from './orderInvoices'
 import { WarehouseSelect } from './WarehouseSelect'
+import { useAuth } from '../auth/AuthProvider'
+import { onlyWarehouse } from '../auth/session'
 
 type Props = {
-  orderId: string
-  /** Where the order's goods are reserved, offered first; empty when it names no warehouse. */
-  orderWarehouseId: string
+  /** The order as it is on screen: one changed elsewhere since is not invoiced unseen (decision 122). */
+  order: OrderDetail
   keys: ActionKeys
-  onInvoiced: (invoiceId: string) => void
+  /** Opens an invoice: the new draft, or one the window names. */
+  onOpenInvoice: (invoiceId: string) => void
+  /** The order read again after the server refused what was asked: the window and the form show what it holds now. */
+  onReread: (order: OrderDetail) => void
   onClose: () => void
 }
 
-/** "Əsasında yarat → Satış qaiməsi": the warehouse (the order's, when it has one) and the invoice's date. */
-export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvoiced, onClose }: Props) {
+/** Refusals that say the order on screen is out of date: it is read again and the user checks the quantities. */
+const CHANGED = ['sales.stale_version', 'sales.order_quantity_exceeded']
+
+/** Nothing: an empty box, or zero written any way. */
+const none = (quantity: string) => /^0*(\.0*)?$/.test(quantity)
+
+const openOf = (line: OrderLine) => line.openQuantity ?? line.quantity
+
+const difference = (from: string, take: string) => addDecimals([from, `-${take}`])
+
+/** The same goods at the same price and discount. */
+const alike = (a: OrderLine, b: OrderLine) =>
+  a.productId === b.productId &&
+  trimZeros(a.unitPrice) === trimZeros(b.unitPrice) &&
+  trimZeros(a.discountPercent) === trimZeros(b.discountPercent)
+
+/** The typed quantity as sent (`2,5` → `2.5`, `4.` → `4`, `.5` → `0.5`); null when it is not a number above zero. */
+function quantityOf(typed: string): string | null {
+  const wire = normalizeDecimal(typed.trim()).replace(/^\./, '0.').replace(/\.$/, '')
+  return /^\d+(\.\d+)?$/.test(wire) && !none(wire) ? wire : null
+}
+
+/** The set without, or with, these ids. */
+function toggled(set: ReadonlySet<string>, ids: readonly string[], add: boolean): ReadonlySet<string> {
+  const next = new Set(set)
+  for (const id of ids) {
+    if (add) next.add(id)
+    else next.delete(id)
+  }
+  return next
+}
+
+function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<Record<string, T>> {
+  if (!(id in record)) return record
+  const next = { ...record }
+  delete next[id]
+  return next
+}
+
+/**
+ * "Əsasında yarat → Satış qaiməsi" ("Sell"): the warehouse (the order's, when it has one), the invoice's date, and which lines
+ * go to this invoice and how much of each; every line with something left, all of it, unless unticked or typed otherwise. A price
+ * or discount is never sent: the invoice takes the order's.
+ */
+export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, onClose }: Props) {
   const intl = useIntl()
+  const format = useDisplayFormat()
   const reason = useFailureText()
+  const form = useRef<HTMLFormElement>(null)
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
-  const [warehouseId, setWarehouseId] = useState(orderWarehouseId)
+  const [currency, setCurrency] = useState('')
+  const { user } = useAuth()
+  const [warehouseId, setWarehouseId] = useState(() => order.warehouseId || onlyWarehouse(user))
   const [issueDate, setIssueDate] = useState('')
   useCompanyToday((today) => setIssueDate((typed) => typed || today))
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
+  // Only what was typed over, or held when the order was read again, is kept.
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({})
+  const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set())
+  /** What is wrong with a line, said under it. */
+  const [wrong, setWrong] = useState<Readonly<Record<string, string>>>({})
+  /** A line the last refusal pointed at without words of its own. */
+  const [refusedLine, setRefusedLine] = useState<string | null>(null)
+  /** Set once the order turned out to have changed: the invoices made meanwhile, and what a cut quantity was. */
+  const [changed, setChanged] = useState<{
+    made: OrderInvoice[]
+    was: Readonly<Record<string, string>>
+    replaced: boolean
+  } | null>(null)
+  const [soldOut, setSoldOut] = useState(false)
+
+  const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
+  const lines = order.lines.map((line) => ({ ...line, open: openOf(line), sellable: !none(openOf(line)) }))
+  const sellable = lines.filter((line) => line.sellable)
+  const sell = (line: { id: string; open: string }) => typed[line.id] ?? trimZeros(line.open)
+  const products = useRecordSummaries(
+    'product',
+    order.lines.map((line) => line.productId),
+  )
+  const nameOf = (line: OrderLine) => line.productName || products[line.productId]?.name || String(line.lineNo)
+  const figure = (quantity: string) => formatTrimmedQuantity(quantity, format)
+  /** A unit price in the company's money format, unless that would round it: a price is shown as it is. */
+  const priced = (wire: string) => {
+    const value = trimZeros(wire)
+    const { decimals } = format.money
+    const rounds = decimals !== 'auto' && (value.split('.')[1]?.length ?? 0) > decimals
+    return currency && !rounds ? formatMoney(value, currency, format) : showTyped(value, format)
+  }
 
   useEffect(() => {
     const abort = new AbortController()
@@ -38,67 +131,330 @@ export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvo
       (list) => !abort.signal.aborted && setWarehouses(list),
       (cause: unknown) => !abort.signal.aborted && setError(reason(cause)),
     )
+    // Without the currency a price is shown as a plain number.
+    getCompany(abort.signal).then(
+      (company) => !abort.signal.aborted && setCurrency(company.baseCurrency),
+      () => undefined,
+    )
     return () => abort.abort()
     // The failure text reads the locale; a language change must not ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // The first line that is wrong gets the focus, once the fields may be typed in again.
+  useEffect(() => {
+    if (!busy) form.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus()
+  }, [wrong, busy])
+
+  /** Shows the order as it is now: ticks and quantities stay, a quantity above what is left is cut and said. */
+  function reread(now: OrderDetail) {
+    const held: Record<string, string> = {}
+    const was: Record<string, string> = {}
+    const unticked = new Set<string>()
+    const kept = new Set<string>()
+    let replaced = false
+    // Saving an order gives its lines new ids: an old line is then the next one alike, in table order.
+    const renamed = lines.filter((shown) => !now.lines.some((line) => line.id === shown.id))
+    for (const line of now.lines) {
+      let before = lines.find((shown) => shown.id === line.id)
+      if (!before) {
+        const at = renamed.findIndex((shown) => alike(shown, line))
+        if (at >= 0) [before] = renamed.splice(at, 1)
+      }
+      const open = openOf(line)
+      if (!before) {
+        // No old line matches: it starts as on opening, ticked, and that is said.
+        if (!none(open)) replaced = true
+        continue
+      }
+      kept.add(before.id)
+      if (!before.sellable) {
+        // Open again since the window was opened: not ticked by itself either.
+        if (!none(open)) unticked.add(line.id)
+        continue
+      }
+      // A box nobody typed in is not held: it follows what is open now.
+      const entered = typed[before.id]
+      const quantity = entered === undefined ? null : quantityOf(entered)
+      const over = quantity !== null && difference(open, quantity)?.startsWith('-')
+      if (entered !== undefined) held[line.id] = over ? trimZeros(open) : entered
+      if (cleared.has(before.id)) unticked.add(line.id)
+      else if (over) was[line.id] = quantity
+    }
+    // A choice made on a line that is gone is said, not silently dropped.
+    if (sellable.some((line) => !kept.has(line.id) && (cleared.has(line.id) || typed[line.id] !== undefined))) replaced = true
+    const known = new Set((order.invoices ?? []).map((invoice) => invoice.id))
+    setTyped(held)
+    setCleared(unticked)
+    const made = (now.invoices ?? []).filter((invoice) => !known.has(invoice.id) && !invoice.markedForDeletion)
+    setChanged({ made, was, replaced })
+  }
+
   async function create(event: FormEvent) {
     event.preventDefault()
     if (busy) return
+    setError(null)
+    setWrong({})
+    setRefusedLine(null)
+    setChanged(null)
     if (!warehouseId || !issueDate) {
-      setError({ text: intl.formatMessage(message('order.invoice.incomplete')) })
+      setError({ text: t('order.invoice.incomplete') })
       return
     }
-    const body = { issueDate, warehouseId }
-    setError(null)
+    const ticked = sellable.filter((line) => !cleared.has(line.id))
+    if (ticked.length === 0) {
+      setError({ text: t('order.sell.nothing') })
+      return
+    }
+    const picked: { orderLineId: string; quantity: string }[] = []
+    const mistakes: Record<string, string> = {}
+    for (const line of ticked) {
+      const quantity = quantityOf(sell(line))
+      if (quantity === null) mistakes[line.id] = t('order.sell.zero')
+      else if (difference(line.open, quantity)?.startsWith('-')) mistakes[line.id] = t('order.sell.above', { quantity: figure(line.open) })
+      else picked.push({ orderLineId: line.id, quantity })
+    }
+    if (Object.keys(mistakes).length > 0) {
+      setWrong(mistakes)
+      return
+    }
+    // The lines are always named: what another sale took since is refused, not quietly sold short.
+    const body = { issueDate, warehouseId, version: order.version, lines: picked }
     setBusy(true)
     try {
-      const invoice = await keys.run(`invoice:${orderId}:${JSON.stringify(body)}`, (key) => invoiceOrder(orderId, body, key))
-      onInvoiced(invoice.id)
+      const invoice = await keys.run(`invoice:${order.id}:${JSON.stringify(body)}`, (key) => invoiceOrder(order.id, body, key))
+      onOpenInvoice(invoice.id)
     } catch (cause) {
-      // An earlier attempt whose answer was lost made the invoice already: the order names it.
-      if (cause instanceof ProblemError && cause.code === 'sales.order_already_invoiced') {
-        const existing = await getOrder(orderId).then(
-          (order) => order.invoiceId,
-          () => null,
-        )
-        if (existing) {
-          onInvoiced(existing)
-          return
-        }
-      }
-      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('order.invoice.failed'), { reason: said })))
+      await refused(cause, picked)
       setBusy(false)
     }
   }
 
-  return (
-    <DocumentDialog title={intl.formatMessage(message('order.invoice.title'))} onClose={onClose}>
-      <form onSubmit={(event) => void create(event)}>
-        <div className="dialog-fields">
-          <label>
-            {intl.formatMessage(message('form.field.warehouse'))}
-            <WarehouseSelect
-              ariaLabel={intl.formatMessage(message('form.field.warehouse'))}
-              value={warehouseId}
-              label={
-                warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ??
-                intl.formatMessage(message('order.warehouse.unlisted'))
-              }
-              activeOnly
-              inputProps={{ placeholder: intl.formatMessage(message('form.select.warehouse')) }}
-              onChange={(id, name) => {
-                if (id) setWarehouses((list) => (list.some((w) => w.id === id) ? list : [...list, { id, name }]))
-                setWarehouseId(id)
-              }}
-            />
-          </label>
-          <label>
-            {intl.formatMessage(message('form.field.issueDate'))}
-            <input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
-          </label>
+  async function refused(cause: unknown, picked: readonly { orderLineId: string }[]) {
+    const failed = (said: Said) => setError(inSentence(said, (text) => t('order.invoice.failed', { reason: text })))
+    if (!(cause instanceof ProblemError)) return failed(reason(cause))
+    if (cause.code === 'sales.order_already_invoiced') {
+      const now = await getOrder(order.id).catch(() => null)
+      if (now) onReread(now)
+      setSoldOut(true)
+      return
+    }
+    const at = Object.keys(cause.errors)
+      .map((pointer) => /^\/lines\/(\d+)\//.exec(pointer)?.[1])
+      .find((index) => index !== undefined)
+    const line = at === undefined ? undefined : picked[Number(at)]?.orderLineId
+    if (cause.code !== undefined && CHANGED.includes(cause.code)) {
+      const now = await getOrder(order.id).catch(() => null)
+      if (now) {
+        reread(now)
+        onReread(now)
+        return
+      }
+    }
+    if (cause.price?.code === 'sales.price_below_minimum' && line !== undefined) {
+      setWrong({
+        [line]: t('refusalFacts.sales.price_below_minimum.sell', {
+          productName: cause.price.productName,
+          lowestPrice: priced(cause.price.lowestPrice),
+        }),
+      })
+      // The line says which and how low; the window's line says only why nothing was made.
+      return failed({ ...reason(cause), text: t('refusal.sales.price_below_minimum') })
+    }
+    setRefusedLine(line ?? null)
+    failed(reason(cause))
+  }
+
+  const title = t('order.invoice.title')
+  const invoiceName = (invoice: OrderInvoice) => `${t('sales.kind.invoice')} ${invoice.number ?? t('sales.status.draft')}`
+  const invoiceLink = (invoice: OrderInvoice) => (
+    <button type="button" className="link-button" onClick={() => onOpenInvoice(invoice.id)}>
+      {invoiceName(invoice)}
+    </button>
+  )
+
+  if (soldOut || sellable.length === 0) {
+    const sold = (order.invoices ?? []).filter((invoice) => !invoice.markedForDeletion)
+    return (
+      <DocumentDialog title={title} onClose={onClose}>
+        <p role="status">{t('order.sell.done')}</p>
+        <ul className="sell-invoices">
+          {sold.map((invoice) => (
+            <li key={invoice.id}>
+              {invoiceLink(invoice)} · {formatDate(invoice.issueDate, format)} · {t(invoiceState(invoice))}
+            </li>
+          ))}
+        </ul>
+        <div className="modal-actions">
+          <button type="button" className="journal-button" onClick={onClose}>
+            {t('form.close')}
+            <kbd aria-hidden="true">Esc</kbd>
+          </button>
         </div>
+      </DocumentDialog>
+    )
+  }
+
+  const allTicked = sellable.every((line) => !cleared.has(line.id))
+
+  return (
+    <DocumentDialog title={title} onClose={onClose}>
+      <form ref={form} onSubmit={(event) => void create(event)}>
+        {changed && (
+          <div role="alert" className="state-locked sell-changed">
+            <p>{t('order.sell.changed')}</p>
+            {changed.replaced && <p>{t('order.sell.replaced')}</p>}
+            {changed.made.map((invoice) => (
+              <p key={invoice.id}>
+                {invoiceLink(invoice)} · {formatDate(invoice.issueDate, format)}
+              </p>
+            ))}
+          </div>
+        )}
+        {/* Nothing is changed while the invoice is being made. */}
+        <fieldset disabled={busy}>
+          <div className="dialog-fields">
+            <label>
+              {t('form.field.warehouse')}
+              <WarehouseSelect
+                ariaLabel={t('form.field.warehouse')}
+                value={warehouseId}
+                label={warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? t('order.warehouse.unlisted')}
+                disabled={busy}
+                activeOnly
+                inputProps={{ placeholder: t('form.select.warehouse') }}
+                onChange={(id, name) => {
+                  if (id) setWarehouses((list) => (list.some((w) => w.id === id) ? list : [...list, { id, name }]))
+                  setWarehouseId(id)
+                }}
+              />
+            </label>
+            <label>
+              {t('form.field.issueDate')}
+              <input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
+            </label>
+          </div>
+          {/* On a phone each line is a card. */}
+          <table className="sell-lines">
+            <thead>
+              <tr>
+                <th scope="col" className="sell-tick">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={allTicked}
+                      onChange={(event) =>
+                        setCleared(
+                          toggled(
+                            cleared,
+                            sellable.map((line) => line.id),
+                            !event.target.checked,
+                          ),
+                        )
+                      }
+                    />
+                    <span>{t('order.sell.all')}</span>
+                  </label>
+                </th>
+                <th scope="col">{t('form.line.product')}</th>
+                <th scope="col" className="amount">
+                  {t('form.line.price')}
+                </th>
+                <th scope="col" className="amount">
+                  {t('order.sell.col.ordered')}
+                </th>
+                <th scope="col" className="amount">
+                  {t('order.sell.col.sold')}
+                </th>
+                <th scope="col" className="amount">
+                  {t('order.sell.col.open')}
+                </th>
+                <th scope="col">{t('order.sell.col.now')}</th>
+              </tr>
+            </thead>
+            {lines.map((line) => {
+              const ticked = line.sellable && !cleared.has(line.id)
+              const was = changed?.was[line.id]
+              const note = wrong[line.id]
+              const noteId = `sell-note-${line.id}`
+              const code = products[line.productId]?.code
+              const invalid = note !== undefined || refusedLine === line.id
+              return (
+                // One group per line: the line, and what is said about it under it.
+                <tbody key={line.id} data-closed={line.sellable ? undefined : true} data-refused={invalid || undefined}>
+                  <tr>
+                    <td className="sell-tick">
+                      {line.sellable && (
+                        <input
+                          type="checkbox"
+                          aria-label={t('order.sell.pick', { product: nameOf(line) })}
+                          checked={ticked}
+                          onChange={(event) => {
+                            setCleared(toggled(cleared, [line.id], !event.target.checked))
+                            setWrong((current) => without(current, line.id))
+                          }}
+                        />
+                      )}
+                    </td>
+                    <td className="sell-product">
+                      <span>{nameOf(line)}</span>
+                      {code && <span className="muted">{code}</span>}
+                    </td>
+                    <td className="amount sell-price" data-label={t('form.line.price')}>
+                      {priced(line.unitPrice)}
+                    </td>
+                    <td className="amount sell-figure" data-label={t('order.sell.col.ordered')}>
+                      {figure(line.quantity)}
+                    </td>
+                    <td className="amount sell-figure" data-label={t('order.sell.col.sold')}>
+                      {figure(difference(line.quantity, line.open) ?? '')}
+                    </td>
+                    <td className="amount sell-figure" data-label={t('order.sell.col.open')}>
+                      {figure(line.open)}
+                    </td>
+                    <td className="sell-now" data-label={t('order.sell.col.now')}>
+                      {line.sellable ? (
+                        <span className="sell-entry">
+                          <DecimalInput
+                            label={t('order.sell.quantity', { product: nameOf(line) })}
+                            value={sell(line)}
+                            invalid={invalid}
+                            disabled={busy}
+                            describedBy={note !== undefined || was !== undefined ? noteId : undefined}
+                            show={figure}
+                            onChange={(value) => {
+                              setTyped((current) => ({ ...current, [line.id]: value }))
+                              setWrong((current) => without(current, line.id))
+                              setRefusedLine(null)
+                            }}
+                          />
+                          <span>{line.unitCode ? unitName(intl, line.unitCode) : ''}</span>
+                        </span>
+                      ) : (
+                        t('sales.missing')
+                      )}
+                    </td>
+                  </tr>
+                  {(note !== undefined || was !== undefined) && (
+                    <tr className="sell-note">
+                      <td />
+                      <td colSpan={6} id={noteId}>
+                        {note !== undefined ? (
+                          <span className="error">{note}</span>
+                        ) : (
+                          <span className="muted">{t('order.sell.was', { quantity: figure(was!) })}</span>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              )
+            })}
+          </table>
+          {lines.some((line) => !none(difference(line.quantity, line.open) ?? '')) && (
+            <p className="dialog-note under">{t('order.sell.drafts')}</p>
+          )}
+        </fieldset>
         {error && (
           <p role="alert" className="error">
             <ProblemText said={error} />
@@ -106,11 +462,11 @@ export function InvoiceFromOrderDialog({ orderId, orderWarehouseId, keys, onInvo
         )}
         <div className="modal-actions">
           <button type="submit" className="journal-button" disabled={busy}>
-            {intl.formatMessage(message('order.invoice.create'))}
+            {t('order.invoice.create')}
             <kbd aria-hidden="true">Enter</kbd>
           </button>
           <button type="button" className="journal-button" onClick={onClose}>
-            {intl.formatMessage(message('journal.confirm.cancel'))}
+            {t('journal.confirm.cancel')}
             <kbd aria-hidden="true">Esc</kbd>
           </button>
         </div>

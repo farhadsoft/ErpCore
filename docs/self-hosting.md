@@ -458,7 +458,9 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
   Alert on **`erpcore_dead_letters > 0`**. The gauge reaches a collector only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the same
   endpoint that receives traces); without it the metric stays in-process and `/health` is the only place the count appears.
 - Each parked message logs an `Error` with its message id and the exception's type and stack frames. A business refusal is not parked: it lands in
-  `ledger.posting_failures`, the accountant sees it on `/api/ledger/posting-failures`, fixes the chart and retries it there.
+  `ledger.posting_failures`, the accountant sees it on **Reports > Posting failures**, fixes the chart and chooses **Retry all** there.
+  It is one request for all rows, the oldest first. nginx cuts a request off after 60 seconds by default: with thousands of open rows,
+  raise `proxy_read_timeout`, because every call begins again with the oldest rows still open.
 - To drain the queue, replay with the `wolverine` CLI against the runtime connection string (see the Wolverine "dead letter queue"
   guide); every handler is idempotent per `(source_type, source_event_id)`, so a replay cannot post twice.
 

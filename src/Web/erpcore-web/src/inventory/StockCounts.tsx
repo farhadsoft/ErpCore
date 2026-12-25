@@ -11,7 +11,7 @@ export function StockCounts() {
   const [view, setView] = useState<View>({ mode: 'list' })
   const canWrite = can(useAuth().user, 'inventory.write')
 
-  if (view.mode === 'form') return <CountForm id={view.id} onClose={() => setView({ mode: 'list' })} />
+  if (view.mode === 'form') return <CountForm id={view.id} viewOnly={!canWrite} onClose={() => setView({ mode: 'list' })} />
   return (
     <CountsJournal
       onOpen={(id) => setView({ mode: 'form', id })}

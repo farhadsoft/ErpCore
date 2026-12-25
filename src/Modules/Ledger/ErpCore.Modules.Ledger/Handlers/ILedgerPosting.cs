@@ -30,4 +30,18 @@ public interface ILedgerPosting
     Task<Result> PostAsync(PaymentReversed message, CancellationToken cancellationToken);
 
     Task<Result> PostAsync(RefundReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(ExpenseRecorded message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(ExpenseReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(AdvanceReceived message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(AdvanceRefunded message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(AdvanceReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(AdvanceApplied message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(AdvanceApplicationReversed message, CancellationToken cancellationToken);
 }

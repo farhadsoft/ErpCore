@@ -46,7 +46,7 @@ A service product has no stock, so it cannot be counted. The product list on a c
 
 - The stock of each counted product becomes the counted quantity.
 - The posted count shows **Expected** and **Difference** per line and can no longer be changed.
-- Each line with a difference writes a journal entry a moment later: a surplus as income, a shortage as an expense ([posting reference](posting-reference.md#stock-count)). Do not use a count to enter opening stock: it would be booked as income.
+- Each product with a difference writes a journal entry a moment later: a surplus as income, a shortage as an expense ([posting reference](posting-reference.md#stock-count)). Do not use a count to enter opening stock: it would be booked as income.
 
 ## Related pages
 

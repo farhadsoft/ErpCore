@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DocumentStructureDialog, type StructureStart } from './DocumentStructureDialog'
-import { json, posted, stubApi, wrap } from './testing'
+import { json, posted, stored, stubApi, wrap } from './testing'
 import az from '../locales/az.json'
 
 /* The document structure: one tree from any document of the chain, the documents' own amounts, and the payments under it,
@@ -188,5 +188,76 @@ describe('document structure', () => {
     expect(markedRow).toContain('Silinməyə işarəli')
     // The label stands apart from the date, also in the current document's bold name.
     for (const row of [invoiceRow, markedRow]) expect(row).toMatch(/\d{4} Silinməyə işarəli/)
+  })
+})
+
+describe('document structure of an order sold in parts', () => {
+  const second = posted({ id: 'i-2', orderId: 'o-1', number: 'INV/2026/000002', issueDate: '2026-12-08', gross: '59.00' })
+  const draft = stored({ id: 'i-2', orderId: 'o-1', issueDate: '2026-12-08', gross: '59.00' })
+  const listed = (id: string) => ({ id, number: null, status: 'draft', issueDate: '2026-12-04', warehouseId: 'w-1', markedForDeletion: false })
+  const money: Record<string, unknown> = {
+    'i-1': receivable,
+    'i-2': { invoiceId: 'i-2', gross: '59.00', credited: '0.00', paid: '59.00', outstanding: '0.00', currency: 'AZN' },
+  }
+  // The second invoice's money is older than the first one's: the history is by date, not by invoice.
+  const paid: Record<string, unknown[]> = {
+    'i-1': payments,
+    'i-2': [{ ...payments[0], id: 'p-2', invoiceId: 'i-2', paymentDate: '2026-12-06', method: 'cash', amount: '59.00' }],
+  }
+  const partsApi = (other: typeof second | typeof draft = second) => {
+    const api = stubApi({
+      'GET /api/sales/orders/o-1': () => json(200, { ...order, status: 'draft', invoices: [listed('i-1'), listed('i-2')] }),
+      'GET /api/sales/invoices/i-1': () => json(200, invoice),
+      'GET /api/sales/invoices/i-2': () => json(200, other),
+      'GET /api/sales/invoices': () => json(200, []),
+      'GET /api/payments/payments': () => json(200, paid[api.calls[api.calls.length - 1].query.get('invoiceId')!]),
+      'GET /api/payments/receivables/i-1': () => json(200, money['i-1']),
+      'GET /api/payments/receivables/i-2': () => json(200, money['i-2']),
+    })
+    return api
+  }
+  const cells = (table: HTMLElement) =>
+    [...table.querySelectorAll('tbody tr')].map((line) =>
+      [...line.querySelectorAll('th, td')].map((cell) => cell.textContent!.replace(/\s/g, ' ')),
+    )
+
+  it('shows the money of every posted invoice by itself, and the payments of all of them from the oldest', async () => {
+    partsApi()
+    const { dialog, tree } = await open({ kind: 'order', id: 'o-1' })
+    expect(rows(tree)).toHaveLength(3)
+    const history = await within(dialog).findByRole('table', { name: 'Ödənişlər' })
+
+    expect(cells(dialog.querySelector<HTMLElement>('.structure-balances')!)).toEqual([
+      ['INV/2026/000001', '236,00 ₼', '70,80 ₼', '100,00 ₼', '65,20 ₼'],
+      ['INV/2026/000002', '59,00 ₼', '0,00 ₼', '59,00 ₼', '0,00 ₼'],
+    ])
+    expect(cells(history)).toEqual([
+      ['06.12.2026', 'INV/2026/000002', az['journal.entry.payment'], 'Nağd', '59,00 ₼'],
+      ['07.12.2026', 'INV/2026/000001', az['journal.entry.payment'], 'Bank', '100,00 ₼'],
+    ])
+    expect(dialog.querySelector('.structure-totals')).toBeNull()
+    // On a narrow screen the word "payment" is left out of these rows.
+    expect(history.querySelectorAll('tbody td[data-plain]')).toHaveLength(2)
+  })
+
+  it('names no invoice beside the money when only one of them is posted, and asks for no money of a draft', async () => {
+    const api = partsApi(draft)
+    const { dialog, tree } = await open({ kind: 'order', id: 'o-1' })
+    expect(rows(tree)).toHaveLength(3)
+    const history = await within(dialog).findByRole('table', { name: 'Ödənişlər' })
+
+    expect(cells(history)[0]).toHaveLength(4)
+    expect(dialog.querySelector('.structure-balances')).toBeNull()
+    expect(dialog.querySelector('.structure-totals')!.textContent).toContain('65,20')
+    expect(api.sent('GET', '/api/payments/payments').map((call) => call.query.get('invoiceId'))).toEqual(['i-1'])
+  })
+
+  it('shows only the money of the invoice it was opened from', async () => {
+    const api = partsApi()
+    const { dialog, tree } = await open({ kind: 'invoice', id: 'i-2' })
+    expect(rows(tree)).toHaveLength(3)
+    await within(dialog).findByRole('table', { name: 'Ödənişlər' })
+    expect(dialog.querySelector('.structure-balances')).toBeNull()
+    expect(api.sent('GET', '/api/payments/payments').map((call) => call.query.get('invoiceId'))).toEqual(['i-2'])
   })
 })

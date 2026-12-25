@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -34,7 +35,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     private static readonly string[] Watched =
     [
         "sales.orders", "sales.invoices", "sales.invoice_lines",
-        "payments.payments", "payments.refunds",
+        "payments.payments", "payments.refunds", "payments.money_out",
         "ledger.journal_entries",
         "inventory.stock_documents", "inventory.stock_movements", "inventory.stock_balances", "inventory.stock_counts",
         "numbering.number_series",
@@ -54,7 +55,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     public static TheoryData<string> Writers =>
     [
         "invoice", "credit note", "order to invoice", "invoice draft", "invoice edit", "credit note draft", "payment", "ledger reversal",
-        "refund", "payment undo", "refund undo",
+        "refund", "payment undo", "refund undo", "expense", "expense undo",
         "receipt", "issue", "transfer", "opening", "opening file", "stock posting", "stock posting on the caller", "count", "opening cancel",
     ];
 
@@ -251,6 +252,12 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
                     "/api/inventory/counts",
                     new { warehouseId = warehouse, lines = new[] { new { productId = goods, countedQuantity = "3" } } });
                 return Sends($"/api/inventory/counts/{count}/post", new { }, Movements, ("inventory.stock_counts", count));
+            case "expense":
+                return Sends(
+                    "/api/payments/expenses", new { date = Dated, category = "other", method = "cash", amount = "1.00" }, "payments.money_out");
+            case "expense undo":
+                var expense = await _company.SpentAsync(Dated);
+                return Sends($"/api/payments/expenses/{expense}/reverse", new { date = Dated, reason = "Typed twice" }, "payments.money_out");
             case "stock posting":
                 return new Writer(() => PostStockAsync(warehouse, goods, onCaller: false), Movements);
             case "stock posting on the caller":

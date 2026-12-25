@@ -25,9 +25,6 @@ const ROW_ERRORS: Record<string, MessageKey> = {
   'inventory.opening_row_negative': 'openingFile.error.negative',
   'inventory.opening_row_range': 'openingFile.error.range',
   'inventory.opening_row_cost': 'openingFile.error.cost',
-  'inventory.opening_row_moved': 'openingFile.error.moved',
-  'inventory.opening_row_differs': 'openingFile.error.differs',
-  'inventory.opening_row_locked': 'openingFile.error.locked',
   'metadata.import_duplicate_row': 'openingFile.error.duplicate',
   'metadata.import_cell_not_text': 'openingFile.error.notText',
   'metadata.import_cell_without_header': 'openingFile.error.noHeader',
@@ -71,7 +68,6 @@ export function useOpeningFileText() {
     return text(ROW_ERRORS[error.code], {
       column: error.field ? columnName(error.field) : text('openingFile.columnNumber', { number: error.column ?? '' }),
       rows: (error.rows ?? []).join(', '),
-      number: error.documentNumber ?? '',
     })
   }
 

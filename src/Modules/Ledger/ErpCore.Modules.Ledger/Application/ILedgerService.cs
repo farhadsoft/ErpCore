@@ -39,6 +39,12 @@ internal interface ILedgerService
 
     /// <summary>Re-posts a recorded failure after the chart was fixed; success sets its resolution.</summary>
     Task<Result<PostingFailureView>> RetryAsync(Guid failureId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Retries every open failure of the company, one after another. One that fails again stays open and is counted; it does not stop
+    /// the others.
+    /// </summary>
+    Task<Result<RetryAllView>> RetryAllAsync(CancellationToken cancellationToken);
 }
 
 internal sealed record AccountInput(string Code, string Name, string Type, string? ParentCode);
@@ -104,6 +110,9 @@ internal sealed record EntryView(
     decimal TotalDebit,
     decimal TotalCredit,
     string Currency);
+
+/// <summary>What a retry of every open failure did: <c>Total</c> is <c>Posted</c> plus <c>Failed</c>, the ones that stay open.</summary>
+internal sealed record RetryAllView(int Total, int Posted, int Failed);
 
 internal sealed record PostingFailureView(
     Guid Id,

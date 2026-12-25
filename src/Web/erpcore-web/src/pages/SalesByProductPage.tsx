@@ -99,7 +99,7 @@ export function SalesByProductPage() {
               <td role="cell" data-label="" data-empty className="text">
                 {unit(totals.unit)}
               </td>
-              <td role="cell" data-label="" data-empty>
+              <td role="cell" data-label="" data-empty className={negative(totals.quantity)}>
                 {figure(totals.quantity)}
               </td>
               <td role="cell" data-card="aside" className={negative(showVat ? totals.net : totals.gross)}>

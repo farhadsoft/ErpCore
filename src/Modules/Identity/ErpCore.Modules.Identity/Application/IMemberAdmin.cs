@@ -44,9 +44,8 @@ internal interface IMemberAdmin
     /// Limits one member, invited members included, to the given warehouses, or lifts the limit. A limit with no warehouse leaves
     /// the member with no location. Refuses your own membership (<c>identity.cannot_change_own_scope</c>), a member whose access
     /// exceeds your own (<c>identity.cannot_manage_higher_member</c>), a revoked invitation (<c>identity.invitation_revoked</c>),
-    /// a member who holds every permission (<c>identity.member_has_full_access</c>), a warehouse the company does not have
-    /// (<c>identity.warehouse_not_found</c>) and, until limits are released, any limit
-    /// (<c>identity.location_scope_not_available</c>). Errors: <c>identity.member_not_found</c>.
+    /// a member who holds every permission (<c>identity.member_has_full_access</c>) and a warehouse the company does not have
+    /// (<c>identity.warehouse_not_found</c>). Errors: <c>identity.member_not_found</c>.
     /// </summary>
     Task<Result> SetScopeAsync(
         Guid membershipId,

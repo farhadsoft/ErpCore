@@ -20,12 +20,17 @@ import {
   resendInvitation,
   revokeInvitation,
   setMemberRoles,
+  setMemberScope,
   type Member,
   type Role,
+  type Scope,
 } from './api'
 import { MemberStatusMark, STATUSES, STATUS_LABEL, statusOf, type Status } from './MemberStatus'
 import { roleName } from './roleName'
 import { RolesDialog } from './RolesDialog'
+import { ScopeDialog } from './ScopeDialog'
+import { ScopeFields, sentScope } from './ScopeFields'
+import { listWarehouses, type WarehouseName } from '../sales/api'
 import { useWindowState } from '../components/windowContext'
 import { useFormValidation } from '../components/formValidation'
 
@@ -43,12 +48,19 @@ const REFUSALS: Partial<Record<string, MessageKey>> = {
   'identity.member_not_found': 'members.error.memberGone',
   'identity.role_not_found': 'members.error.roleGone',
   'identity.invitation_revoked': 'members.error.invitationRevoked',
+  'identity.warehouse_not_found': 'members.scope.gone',
+  'identity.member_has_full_access': 'members.scope.admin',
+  'identity.cannot_change_own_scope': 'members.scope.own',
 }
+
+const EVERYWHERE: Scope = { restrictLocations: false, warehouseIds: [] }
 
 type Loaded = {
   members: Member[]
   /** Null when the user may not read roles: then there is no invite form and no role change. */
   roles: Role[] | null
+  /** Null when the warehouses cannot be read: then they are neither named nor chosen here. */
+  warehouses: WarehouseName[] | null
   /** The instant of the answer, against which an invitation is pending or expired. */
   at: number
 }
@@ -63,8 +75,12 @@ function ungrantable(roles: Role[], actor: Member | undefined): string[] {
   return roles.filter((role) => !role.permissions.every((permission) => held.has(permission))).map((role) => role.name)
 }
 
+/** A role with `*` sees every warehouse; the server refuses to limit a member who holds one. */
+const seesEverything = (roles: Role[] | null, held: string[]) =>
+  roles?.some((role) => held.includes(role.name) && role.permissions.includes('*')) ?? false
+
 /**
- * Users and roles: the company's members, filtered here by status and address; Change roles and Disable for another active member; for a pending invitation
+ * Users and roles: the company's members, filtered here by status and address; their warehouses; Change roles and Disable for another active member; for a pending invitation
  * its expiry, Resend and Revoke. The web session carries no permission list, so what the user may do is asked of the
  * server, which checks every command again.
  */
@@ -87,6 +103,9 @@ export function Members({ userId }: { userId?: string }) {
   const [revoking, setRevoking] = useState<Member | null>(null)
   const [disabling, setDisabling] = useState<Member | null>(null)
   const [changing, setChanging] = useState<Member | null>(null)
+  const [scoping, setScoping] = useState<Member | null>(null)
+  // The warehouses of the invitation being written.
+  const [scope, setScope] = useState<Scope>(EVERYWHERE)
   const [keys] = useState(() => new ActionKeys())
   const [statusFilter, setStatusFilter] = useState<Status | ''>('')
   const [search, setSearch] = useState('')
@@ -100,7 +119,7 @@ export function Members({ userId }: { userId?: string }) {
     return true
   })
 
-  useUnsavedChanges(email.trim() !== '' || picked.length > 0)
+  useUnsavedChanges(email.trim() !== '' || picked.length > 0 || scope.restrictLocations)
 
   const text = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
 
@@ -111,10 +130,12 @@ export function Members({ userId }: { userId?: string }) {
       throw cause
     })
     const members = listMembers(abort.signal)
-    Promise.all([members, roles]).then(
-      ([members, list]) => {
+    // Without them the screen still works: it says who is limited and offers no choice.
+    const warehouses = listWarehouses(abort.signal).catch(() => null)
+    Promise.all([members, roles, warehouses]).then(
+      ([members, list, warehouses]) => {
         if (abort.signal.aborted) return
-        setData({ members, roles: list, at: Date.now() })
+        setData({ members, roles: list, warehouses, at: Date.now() })
         setLoadError(null)
       },
       (cause: unknown) => {
@@ -157,12 +178,40 @@ export function Members({ userId }: { userId?: string }) {
     event.preventDefault()
     const address = email.trim()
     if (address === '') return
-    const sent = await run(() => inviteMember(address, picked), text('members.invited', { email: address }), address)
+    // Only a limit is sent: an invitation for every warehouse is the request it always was.
+    const limit =
+      scope.restrictLocations && data?.warehouses && !seesEverything(data.roles, picked)
+        ? sentScope(scope, data.warehouses)
+        : undefined
+    const sent = await run(() => inviteMember(address, picked, limit), text('members.invited', { email: address }), address)
     if (sent) {
       setEmail('')
       setPicked([])
+      setScope(EVERYWHERE)
     }
   }
+
+  const changeScope = (member: Member, chosen: Scope) =>
+    run(
+      () => setMemberScope(member.membershipId, chosen),
+      text(member.status === 'Invited' ? 'members.scope.saved.invited' : 'members.scope.saved', { email: member.email }),
+    )
+
+  /** What the column says of one member: every warehouse, their names, or that none is chosen. */
+  function warehousesOf(member: Member): string {
+    if (!member.restrictLocations) return text('members.scope.all')
+    if (member.warehouseIds.length === 0) return text('members.scope.none')
+    if (!data?.warehouses) return text('members.scope.some')
+    return data.warehouses
+      .filter((warehouse) => member.warehouseIds.includes(warehouse.id))
+      .map((warehouse) => warehouse.name)
+      .join(', ')
+  }
+
+  // The server refuses it on your own membership and on a role that sees everything.
+  const mayScope = (member: Member) =>
+    (member.status === 'Invited' || (member.status === 'Active' && member.userId !== userId)) &&
+    !seesEverything(data?.roles ?? null, member.roles)
 
   const resend = (member: Member) =>
     run(
@@ -262,6 +311,12 @@ export function Members({ userId }: { userId?: string }) {
               ))}
             </fieldset>
           </div>
+          {data.warehouses &&
+            (seesEverything(data.roles, picked) ? (
+              <p className="muted">{text('members.scope.admin')}</p>
+            ) : (
+              <ScopeFields scope={scope} onChange={setScope} warehouses={data.warehouses} />
+            ))}
           <div className="member-invite-actions">
             <button type="submit" className="journal-button primary" disabled={busy} aria-keyshortcuts="Control+Enter">
               {text('members.invite.send')}
@@ -324,6 +379,7 @@ export function Members({ userId }: { userId?: string }) {
               <tr>
                 <th>{text('members.column.email')}</th>
                 <th>{text('members.column.roles')}</th>
+                <th>{text('members.scope.title')}</th>
                 <th>{text('members.column.status')}</th>
                 <th>{text('members.column.expires')}</th>
                 {manage && <th>{text('members.column.actions')}</th>}
@@ -341,12 +397,18 @@ export function Members({ userId }: { userId?: string }) {
                 >
                   <td data-card="title">{member.email}</td>
                   <td data-label={text('members.column.roles')}>{member.roles.map((role) => roleName(intl, role)).join(', ')}</td>
+                  <td data-label={text('members.scope.title')}>{warehousesOf(member)}</td>
                   <td data-card="aside">
                     <MemberStatusMark status={statusOf(member, data.at)} />
                   </td>
                   <td className="date" data-label={text('members.column.expires')} data-empty={!member.expiresAt || undefined}>{member.expiresAt ? formatDateTime(member.expiresAt, format) : ''}</td>
                   {manage && (
                     <td className="member-actions">
+                      {data.warehouses && mayScope(member) && (
+                        <>
+                          {rowButton('members.scope.title', 'members.scope.choose.label', member.email, () => setScoping(member))}{' '}
+                        </>
+                      )}
                       {member.status === 'Invited' && (
                         <>
                           {rowButton('members.resend', 'members.resend.label', member.email, () => void resend(member))}{' '}
@@ -405,6 +467,18 @@ export function Members({ userId }: { userId?: string }) {
           onSave={(roles) => {
             setChanging(null)
             void changeRoles(changing, roles)
+          }}
+        />
+      )}
+
+      {scoping && data?.warehouses && (
+        <ScopeDialog
+          member={scoping}
+          warehouses={data.warehouses}
+          onClose={() => setScoping(null)}
+          onSave={(chosen) => {
+            setScoping(null)
+            void changeScope(scoping, chosen)
           }}
         />
       )}

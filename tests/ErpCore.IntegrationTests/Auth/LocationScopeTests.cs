@@ -10,16 +10,14 @@ using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
 namespace ErpCore.IntegrationTests.Auth;
 
 /// <summary>
-/// What a member limited to some locations gets (GH #620), on the host as it ships: the limit cannot yet be saved through the API,
-/// so the tests write its rows. <see cref="LocationScopeSaveTests"/> covers the saving.
+/// What a member limited to some locations gets (GH #620). The tests write the limit's rows; <see cref="LocationScopeSaveTests"/>
+/// covers the saving.
 /// </summary>
 public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private BffHarness _harness = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static readonly string[] SalesRole = ["Sales"];
 
     public ValueTask InitializeAsync()
     {
@@ -38,13 +36,15 @@ public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyn
         await GrantAsync(_harness, admin, member.Email, [.. every]);
         Assert.Equal(HttpStatusCode.OK, (await member.Browser.GetAsync("/api/reporting/dashboard", Ct)).StatusCode);
 
-        await RestrictAsync(_harness, member.Email, await WarehouseAsync(admin));
+        var own = await WarehouseAsync(admin);
+        await RestrictAsync(_harness, member.Email, own);
 
         List<string> wrong = [];
         foreach (var (key, declared) in LocationScopeTable.Expected())
         {
             var (method, route) = (key.Split(' ')[0], key.Split(' ')[1]);
-            using var response = await SendAsync(member.Browser, method, "/api" + Filled(route));
+            // A write names the member's own location: a stock write that names none is refused.
+            using var response = await SendAsync(member.Browser, method, "/api" + Filled(route), new { warehouseId = own });
             var code = await CodeAsync(response);
             var refused = response.StatusCode == HttpStatusCode.Forbidden && code == DataScopeMiddleware.OutOfScopeCode;
             if (declared == DataScopeClass.Refused ? !refused : response.StatusCode == HttpStatusCode.Forbidden)
@@ -145,44 +145,12 @@ public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyn
     }
 
     [Fact]
-    public async Task A_limit_cannot_be_saved_yet_and_lifting_one_can()
-    {
-        var admin = await CompanyAsync(_harness);
-        var warehouse = await WarehouseAsync(admin);
-        var seller = await MemberAsync(_harness, admin, "Sales");
-        var membership = await MembershipAsync(admin, seller.Email);
-
-        await AssertProblemAsync(
-            HttpStatusCode.Conflict, "identity.location_scope_not_available", await PutScopeAsync(admin, membership, true, warehouse));
-        Assert.False((await ListedAsync(admin, seller.Email)).GetProperty("restrictLocations").GetBoolean());
-        Assert.Equal(HttpStatusCode.NoContent, (await PutScopeAsync(admin, membership, false)).StatusCode);
-
-        // A body that does not say is not read as lifting the limit.
-        await AssertProblemAsync(
-            HttpStatusCode.BadRequest,
-            "identity.scope_invalid",
-            await BffHarness.PutJsonAsync(admin, $"/api/identity/members/{membership}/scope", new { }));
-
-        var invited = $"scope-{Guid.NewGuid():N}@example.com";
-        await AssertProblemAsync(
-            HttpStatusCode.Conflict,
-            "identity.location_scope_not_available",
-            await BffHarness.PostJsonAsync(
-                admin,
-                "/api/identity/members/invitations",
-                new { email = invited, roles = SalesRole, restrictLocations = true, warehouseIds = new[] { warehouse } }));
-        var members = await admin.GetFromJsonAsync<JsonElement>("/api/identity/members", Ct);
-        Assert.DoesNotContain(members.EnumerateArray(), member => member.GetProperty("email").GetString() == invited);
-    }
-
-    [Fact]
     public async Task A_holder_of_every_permission_is_never_limited()
     {
         var admin = await CompanyAsync(_harness);
         var second = await MemberAsync(_harness, admin, "Admin");
         var membership = await MembershipAsync(admin, second.Email);
 
-        // Its own error, decided before the refusal of any limit.
         await AssertProblemAsync(
             HttpStatusCode.Conflict, "identity.member_has_full_access", await PutScopeAsync(admin, membership, true));
 
@@ -206,13 +174,13 @@ public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyn
     [GeneratedRegex(@"\{(\w+)(?::\w+)?\}")]
     private static partial Regex Parameter();
 
-    private static async Task<HttpResponseMessage> SendAsync(HttpClient browser, string method, string path)
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient browser, string method, string path, object? body = null)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
         if (method != "GET")
         {
             request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(browser));
-            request.Content = JsonContent.Create(new { });
+            request.Content = JsonContent.Create(body ?? new { });
         }
 
         return await browser.SendAsync(request, Ct);

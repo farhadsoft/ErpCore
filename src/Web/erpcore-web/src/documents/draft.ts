@@ -50,12 +50,15 @@ export function blankLine(): LineDraft {
   return { key: newLineKey(), productId: '', productLabel: '', quantity: '1', unitPrice: '', discountPercent: '0', server: null }
 }
 
-/** `today` is the company's; a form that opens before the server has answered it starts with empty dates. */
-export function blankDraft(today = ''): Draft {
+/**
+ * `today` is the company's; a form that opens before the server has answered it starts with empty dates. `warehouseId` is the
+ * shop a member limited to one starts with.
+ */
+export function blankDraft(today = '', warehouseId = ''): Draft {
   return {
     customerId: '',
     customerLabel: '',
-    warehouseId: '',
+    warehouseId,
     issueDate: today,
     saleDate: today,
     dueDate: '',

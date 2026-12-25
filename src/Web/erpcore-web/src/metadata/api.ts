@@ -51,8 +51,12 @@ export type PriceFacts =
   | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
   | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string }
   | { code: 'sales.price_date_not_allowed'; from: string; to: string }
+  // A member's own price limit: the lowest price they may sell the product at (plan B).
+  | { code: 'sales.price_below_minimum'; productName: string; lowestPrice: string }
   // Not a price rule, but read the same way: a receipt dated on or before a count of one of its products (GH #786).
   | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string }
+  // The same for a receipt dated before a product's opening stock in the warehouse (ERPCO-659).
+  | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string }
   | { code: 'identity.period_closed'; closedUntil: string }
   // Not before the latest posted document of its kind and year (decision 117).
   | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string }
@@ -69,7 +73,9 @@ const PRICE_FACTS = {
   'sales.price_change_not_allowed': { productCode: name(128), productName: name(400), listName: name(200), listPrice: price },
   'sales.price_not_in_list': { productCode: name(128), productName: name(400), listName: name(200), on: day },
   'sales.price_date_not_allowed': { from: day, to: day },
+  'sales.price_below_minimum': { productName: name(400), lowestPrice: price },
   'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
+  'inventory.opened_since': { productCode: name(128), productName: name(400), openedOn: day },
   'identity.period_closed': { closedUntil: day },
   'sales.issue_date_before_last': { lastDate: day },
   'sales.credit_note_date_before_last': { lastDate: day },

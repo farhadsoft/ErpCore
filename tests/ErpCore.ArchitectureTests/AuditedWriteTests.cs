@@ -41,6 +41,10 @@ public sealed partial class AuditedWriteTests
             "ExecuteSql: transaction-scoped advisory lock on the company's chart, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/PaymentsService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the invoice being paid, a lock, not a write",
+        ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/ExpenseService.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the expense being undone, a lock, not a write",
+        ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/ExpenseArticleService.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the company's expense articles, a lock, not a write",
         ["src/Modules/Sales/ErpCore.Modules.Sales/Infrastructure/InvoiceDocuments.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the invoice's first render, a lock, not a write",
         ["src/Modules/Sales/ErpCore.Modules.Sales/Infrastructure/InvoiceSender.cs"] =

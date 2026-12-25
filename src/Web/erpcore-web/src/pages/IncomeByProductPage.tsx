@@ -28,6 +28,12 @@ export function IncomeByProductPage() {
   const [priceLists, setPriceLists] = useState<PriceList[]>([])
   const state = useProductReport<IncomeReport>(getIncomeReport, { priceListId })
   const { visit } = useWindowState()
+  const { report } = state
+  // The company's currency, as a report says it. Kept: there is no report while the next one is read.
+  const [currency, setCurrency] = useState('')
+  if (report && report.currency !== currency) setCurrency(report.currency)
+  // The server refuses a list in another currency, so none is offered.
+  const offered = priceLists.filter((list) => list.currency === currency)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -43,7 +49,6 @@ export function IncomeByProductPage() {
   const unit = (code: string | null) => (code ? unitName(intl, code) : '')
   const figure = (value: string | null) => (value === null ? DASH : formatTrimmedQuantity(value, format))
   const negative = (value: string | null) => (value?.startsWith('-') ? 'negative' : undefined)
-  const { report } = state
 
   return (
     <ProductReportFrame
@@ -59,9 +64,9 @@ export function IncomeByProductPage() {
             <optgroup label={t('reports.income.actual')}>
               <option value="">{t('reports.income.cost')}</option>
             </optgroup>
-            {priceLists.length > 0 && (
+            {offered.length > 0 && (
               <optgroup label={t('reports.income.priceLists')}>
-                {priceLists.map((list) => (
+                {offered.map((list) => (
                   <option key={list.id} value={list.id}>
                     {list.name}
                   </option>
@@ -108,7 +113,7 @@ export function IncomeByProductPage() {
                 <td role="cell" data-label="" data-empty className="text">
                   {unit(row.unit)}
                 </td>
-                <td role="cell" data-label="">
+                <td role="cell" data-label="" className={negative(row.quantity)}>
                   {figure(row.quantity)}
                   <span className="on-phone">{joined(SPACE, unit(row.unit))}</span>
                 </td>
@@ -145,7 +150,7 @@ export function IncomeByProductPage() {
               <td role="cell" data-label="" data-empty className="text">
                 {unit(totals.unit)}
               </td>
-              <td role="cell" data-label="" data-empty>
+              <td role="cell" data-label="" data-empty className={negative(totals.quantity)}>
                 {figure(totals.quantity)}
               </td>
               <td role="cell" data-label={t('reports.column.salesAmount')} className={negative(totals.sales)}>

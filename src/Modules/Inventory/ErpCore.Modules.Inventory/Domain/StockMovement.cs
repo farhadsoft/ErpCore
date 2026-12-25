@@ -52,6 +52,9 @@ internal sealed class StockMovement : ITenantOwned
     /// <summary>The goods state the quantity came from or went to (plan 58); empty means New.</summary>
     public StockStateId? StateId { get; private set; }
 
+    /// <summary>The value of the product's characteristic the movement is of (plan 58); empty means none.</summary>
+    public Guid? CharacteristicId { get; private set; }
+
     public static StockMovement Create(
         TenantId tenantId,
         Guid documentId,
@@ -66,7 +69,8 @@ internal sealed class StockMovement : ITenantOwned
         DateOnly movementDate,
         string? sourceKey,
         Guid? userId,
-        StockStateId? stateId = null) =>
+        StockStateId? stateId = null,
+        Guid? characteristicId = null) =>
         new()
         {
             Id = StockMovementId.New(),
@@ -84,6 +88,7 @@ internal sealed class StockMovement : ITenantOwned
             SourceKey = sourceKey,
             CreatedBy = userId,
             StateId = stateId,
+            CharacteristicId = characteristicId,
         };
 }
 
@@ -148,6 +153,11 @@ internal sealed class InventorySettings : ITenantOwned
     /// The company switch "Goods have states" (plan 58), off by default. No route sets it yet: it ships with the screens (plan 58, PR S4).
     /// </summary>
     public bool UseStates { get; private set; }
+
+    /// <summary>
+    /// The company switch "Goods have characteristics" (plan 58, part B), off by default. No route sets it yet.
+    /// </summary>
+    public bool UseCharacteristics { get; private set; }
 
     public static InventorySettings Create(TenantId tenantId, bool allowNegativeStock) =>
         new()

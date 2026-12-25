@@ -4,13 +4,20 @@
 
 ## Məqsəd
 
-Şirkət ErpCore-dan istifadəyə başlamazdan əvvəl anbarda olan malları daxil etmək: hər anbar üzrə miqdar və vahidin maya dəyəri, seçdiyiniz tarixə.
+Şirkət ErpCore-dan istifadəyə başlamazdan əvvəl anbarda olan malları daxil etmək: hər mağaza və ya anbar üzrə miqdar və vahidin maya dəyəri, onun ErpCore-da ilk gününün əvvəlinə.
 
 Belə mallar üçün mədaxil yox, bu sənəd istifadə olunur. Mədaxil onların dəyərini təchizatçıya borc kimi yazır. İlkin qalıq sənədi borc yaratmır.
 
-## Əvvəlcə bunu edin: mədaxildən və inventarizasiyadan əvvəl
+## Mağazanın ilk günü
 
-İlkin qalığı anbarın ilk mədaxilindən, məxaricindən, yerdəyişməsindən və ya inventarizasiyasından **əvvəl** daxil edin. Məhsulun həmin anbarda hər hansı anbar hərəkəti varsa, server ilkin qalığı rədd edir və belə məhsulların hamısının adını göstərir (`inventory.opening_stock_moved`, `StockPostingService`, `OpeningStockTests` testləri). Orada hələ hərəkəti olmayan məhsulu sonra da daxil etmək olar.
+Hər mağaza və anbar öz günündə başlayır: bu, onun ErpCore-da **ilk günüdür**. Bir gün əvvəl axşam sayın. Sonra ilk gün, satışdan əvvəl, həmin günün tarixi ilə [faylı](#fayldan-yükləmək) yükləyin (və ya [sənədi ekranda daxil edin](#ilkin-qalığı-ekranda-daxil-etmək)). Tarix günün **əvvəlini** bildirir. Bu gündən sonra ola bilməz.
+
+- **Fayl** istənilən gün, mal hərəkət etdikdən sonra da yüklənir. O, yalnız faylda olub uçotda olmayanı yazır.
+- **Ekranda yazılan** sənəd məhsulun həmin anbarda hər hansı anbar hərəkəti varsa rədd edilir və belə məhsulların hamısının adı göstərilir (`inventory.opening_stock_moved`, `StockPostingService`, `OpeningStockTests` testləri). Belə məhsul üçün fayldan istifadə edin. Tarixdən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul da rədd edilir (`inventory.opening_stock_not_received`).
+- Yerdəyişmə hələlik bir addımda təsdiqlənir: mal göndərildiyi gündən mağazanın uçotundadır. Hələ yolda olan mal uçotda olar, faylda olmaz və yükləmə mağazaya az yazar. Saymazdan əvvəl malın çatmasını gözləyin.
+- Yerdəyişmələri baş verdiyi gün daxil edin. Əslində köçürülüb, amma daxil edilməyən mal iki dəfə sayılır.
+- Yerdəyişmə iki addımda (göndərilmə və qəbul) aparılmağa başlayanda (hələ aktiv deyil), mal çatan gün, mağazanın öz sayımından əvvəl də, qəbulu təsdiq edin. İlk gündən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul fayldan yazılmır, ekranda yazılan sənəd də onu rədd edir.
+- Bütün mağazalar başlayana qədər **Anbar qalığının mənfiyə düşməsinə icazə ver** söndürülü qalsın.
 
 ## İlkin şərtlər
 
@@ -27,11 +34,11 @@ Aşağıdakı adlar və mətnlər ekranın kodundan və Azərbaycan mətnlərind
 
 1. **Anbar > Sənədlər > İlkin qalıqlar** açın. Bənd yalnız `inventory.opening` və `inventory.read` icazəsi olan üzvə görünür; olmasa səhifə "İlkin qalıqları yalnız administrator daxil edə bilər." yazır. Siyahı boşdursa: "Hələ ilkin qalıq daxil edilməyib."
 2. **+ Yarat** basın.
-3. **Tarix** seçin: miqdarların aid olduğu gün. Ekran ayın 1-ni təklif edir. Tarix bu gündən sonra və 2000-ci ildən əvvəl ola bilməz. Nömrə təsdiqləmə zamanı verilir.
+3. **Tarix** yazın: mağazanın ilk günü. Sahə boş açılır və tarix yazılmadan heç nə təsdiqlənmir. Bu gündən sonra və 2000-ci ildən əvvəl ola bilməz. Nömrə təsdiqləmə zamanı verilir.
 4. **Anbar** seçin. Hər sənəd bir anbar üçündür.
 5. Hər sətirdə **Məhsul** seçin, **Miqdar** və **Vahidin maya dəyəri (ƏDV-siz)** daxil edin (şirkətin əsas valyutasında). Hər ikisi sıfırdan böyük olmalı, ən çox 4 onluq rəqəm ola bilər. Hər məhsul bir dəfə yazılır. Sənəddə ən çox 500 sətir olur. Forma hər sətrin **Ümumi maya dəyərini** və aşağıda sənədin **Ümumi maya dəyərini** göstərir; onu köhnə uçotunuzla tutuşdurun.
-6. **Təsdiqlə və bağla** (əsas düymə) və ya **Təsdiqlə** basın. Pəncərə sual verir: "Sənəd anbar və mühasibat uçotunda dərhal əks etdiriləcək. Onu dəyişmək olmur. Səhv olarsa, məhsullar sonradan hərəkət etməyibsə, sənədi ləğv edib yenidən daxil etmək olar." **Bəli** seçin. **Təsdiqlə və bağla** sonra siyahıya qayıdır.
-7. Təsdiqlənmiş sənəd dəyişdirilmir ("Təsdiqlənmiş sənəd dəyişdirilə bilməz. Səhv varsa, məhsullar sonradan hərəkət etməyibsə, sənədi ləğv edib yenidən daxil edin."). **Hərəkətlər** onun anbar hərəkətlərini açır.
+6. **Təsdiqlə və bağla** (əsas düymə) və ya **Təsdiqlə** basın. Pəncərə sual verir: "Sənəd anbar və mühasibat uçotunda dərhal əks etdiriləcək. Onu dəyişmək olmur. Səhv olarsa, məhsullar sonradan hərəkət etməyibsə və inventarizasiya edilməyibsə, sənədi ləğv edib yenidən daxil etmək olar." **Bəli** seçin. **Təsdiqlə və bağla** sonra siyahıya qayıdır.
+7. Təsdiqlənmiş sənəd dəyişdirilmir ("Təsdiqlənmiş sənəd dəyişdirilə bilməz. Səhv varsa, məhsullar sonradan hərəkət etməyibsə və inventarizasiya edilməyibsə, sənədi ləğv edib yenidən daxil edin."). **Hərəkətlər** onun anbar hərəkətlərini açır.
 
 Saxlanılan qaralama yoxdur: server saxlamır (`StockPostingForm.tsx` kod şərhi). Sətir yanlışdırsa, forma onu sadalayır; məhsulun həmin anbarda artıq hərəkəti varsa, ekran "Sənəd təsdiqlənmədi, heç nə yazılmadı. Bu məhsulların bu anbarda artıq hərəkəti var:" yazır, hər sətri göstərir və "İlkin qalıq yalnız hərəkəti olmayan məhsula daxil edilir. Bu sətirləri silin." deyir, **Anbar hərəkətlərinə baxın** keçidi ilə.
 
@@ -46,28 +53,55 @@ Məhsul çoxdursa, sənədləri əl ilə yazmaq əvəzinə faylı yükləyin. `i
 1. **Anbar > Sənədlər > İlkin qalıqlar** açın və **Fayldan yüklə** basın.
 2. **Şablonu endir** basın. Bu, **Anbar**, **Kod**, **Miqdar**, **Maya dəyəri (ƏDV-siz)** və **Ad** sütunları olan Excel faylıdır; ayrıca vərəq onları izah edir. Bir sətir bir anbardakı bir məhsuldur. **Anbar** və **Kod** artıq olan anbarın və məhsulun kodudur. **Ad** yalnız sizin oxumağınız üçündür.
 3. Doldurun. `.xlsx` və ya UTF-8 `.csv` faylı qəbul edilir. Bir faylda ən çox 2000 sətir və 2 MB ola bilər. Daha çoxdursa, ondan sonra növbəti faylı yükləyin.
-4. **Tarix** seçin: qalıqların aid olduğu gün, bütün fayl üçün eynidir. Ekran ayın 1-ni təklif edir.
+4. **Tarix** yazın: mağazanın ilk günü, bütün fayl üçün eynidir. Sahə boş açılır və tarix yazılmadan fayl yoxlanılmır və yüklənmir. Bu gündən sonrakı tarix rədd edilir: "Bu, mağazanın ilk günüdür: faylı həmin gün yükləyin."
 5. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
 6. Yoxlamanın nəticəsini oxuyun:
-   - Xülasə sətirləri sayır: yüklənəcək, artıq yüklənib, qalıq yoxdur və səhvi olan. 4-dən çox onluq rəqəmi olan ədədlər yuvarlaqlaşdırılır, belə sətirlər də sayılır.
-   - **Anbarlar üzrə: köhnə uçotunuzla tutuşdurun** hər anbar üçün sətirlərin sayını və ümumi maya dəyərini göstərir. Onları köhnə uçotunuzla tutuşdurun.
-   - **Faylın sətirləri** hər sətirlə nə olacağını, səhv varsa səbəbini göstərir. **Yalnız səhvi olan sətirləri göstər** qalanlarını gizlədir.
-7. **Yüklə** basın və təsdiq edin. Hər anbar üçün bir sənəd yaradılır: ya hamısı, ya heç biri. Fayldan yaradılan sənəddə 2000-ə qədər sətir ola bilər.
-8. Ekran yaradılan sənədləri nömrələri ilə göstərir. **Növbəti faylı yüklə** yenidən başlayır.
+   - Xülasə sətirləri sayır: yüklənəcək, artıq uçotda olan, qalıq olmayan, yazılmayacaq və səhvi olan. 4-dən çox onluq rəqəmi olan ədədlər yuvarlaqlaşdırılır, belə sətirlər də sayılır.
+   - **Anbarlar üzrə: köhnə uçotunuzla tutuşdurun** hər anbar üçün **Faylda**, **Uçotda**, **Əlavə olunacaq** və **Sonrakı hərəkət** miqdarlarını, yüklənəcək sətirləri, əlavə olunacaq maya dəyərini və artıq uçotda olan sətirləri göstərir.
+   - **Faylın sətirləri** hər sətirlə nə olacağını göstərir: nəticə, dörd miqdar, vahidin maya dəyəri və fayldakı maya dəyəri. **Yalnız səhvi olan sətirləri göstər** və **Yalnız baxılmalı sətirləri göstər** qalanlarını gizlədir.
+   - **Uçotda var, faylda yoxdur: sayın** uçotda olub faylda adı çəkilməyən məhsulları sadalayır.
+7. Sətir həmin anbarda artıq ilkin qalığı olan məhsula əlavə edə bilər. Belə sətirdə həmin sənəd və onun tarixi göstərilir və **Yüklə** işləməzdən əvvəl **Yenidən saydım** qutusunu işarələməlisiniz. Bu, daha sonrakı tarixlə həmin siyahıdırsa, artıq satılmış mal yenidən uçota alınacaq. Tarix və ya fayl dəyişəndə işarə silinir.
+8. **Yüklə** basın və təsdiq edin. Tarix bir aydan çox əvvələ düşürsə, pəncərə bunu yazır, amma tarixi rədd etmir: bunun mağazanın ilk günü olduğunu yoxlayın. Tarixdə və ya ondan sonra mal hərəkət edibsə, pəncərə neçə sətirdə olduğunu yazır: bu ədədlər faylın üstündə qalır. Onları qalanları ilə birlikdə saymısınızsa, tarix çox erkəndir. Nəsə əlavə olunan hər anbar üçün bir sənəd yaradılır: ya hamısı, ya heç biri. Fayldan yaradılan sənəddə 2000-ə qədər sətir ola bilər.
+9. Ekran yaradılan sənədləri nömrələri ilə göstərir. **Növbəti faylı yüklə** yenidən, boş tarixlə başlayır: həmin faylın tarixini yazın. Hələ sayılmalı olanları görmək üçün həmin faylı yenidən seçin.
 
-Sətirlərlə necə davranılır:
+Dörd miqdarın mənası:
 
-- Miqdarı boş və ya 0 olan sətir ötürülür. Lakin həmin anbarda həmin məhsul artıq ilkin qalıq sənədində yazılıbsa, sətir fərqli sətir kimi rədd edilir (aşağıda).
-- Eyni miqdar və maya dəyəri ilə artıq yüklənmiş sətir ötürülür, ona görə eyni faylı yenidən yükləmək olar.
-- İlkin qalıq sənədindəkindən fərqli olan sətir rədd edilir və sənədin nömrəsi göstərilir. Həmin sənədi ləğv edib faylı yenidən yükləyin. Sənədin bir məhsulu artıq hərəkət etdiyi üçün onu ləğv etmək olmursa, miqdarı sayım ilə düzəldin; maya dəyəri səhvdirsə, mühasibə müraciət edin.
-- Bir sətirdə səhv olduqca heç nə yüklənmir. Faylı düzəldin və yenidən seçin.
-- `inventory.cost.read` icazəsi olmadan maya dəyəri göstərilmir.
+| Sütun | Mənası |
+|---|---|
+| Faylda | Fayla görə tarixin əvvəlində anbarda olan |
+| Uçotda | ErpCore-da həmin ana olan: tarixdən əvvəlki hərəkətlər və məhsul üçün artıq yüklənmiş bütün ilkin qalıqlar |
+| Əlavə olunacaq | Fayldakından uçotdakı çıxılır, faylın maya dəyəri ilə |
+| Sonrakı hərəkət | Tarixdə və ya ondan sonrakı hərəkətlər. Onlar faylın üstündə qalır |
 
-İlk satışdan əvvəl yekunları yoxlayın. Bir səhv sətir bütün sənədi ləğv etmək deməkdir, məhsullarından biri hərəkət edəndən sonra isə sənədi ləğv etmək olmur ([Səhv sənədi ləğv etmək](#səhv-sənədi-ləğv-etmək)).
+Hər sətirlə nə olur:
+
+| Nəticə | Mənası və nə etməli |
+|---|---|
+| **Əlavə olunacaq** | Fərq uçota yazılır. |
+| **Artıq uçotdadır** | Uçotda eyni miqdar var, ona görə heç nə əlavə olunmur və eyni faylı yenidən yükləmək olar. Faylın maya dəyəri fərqlidirsə, uçotdakı qalır. |
+| **Qalıq yoxdur, ötürülür** | Boş və ya 0 miqdar, uçotda da heç nə yoxdur. |
+| Yazılmayacaq: tarixdən əvvəl bura göndərilən mal tarixədək qəbul edilməyib | Qəbul edin, sonra sayın. |
+| Yazılmayacaq: uçotda fayldakından çoxdur | Sayın. Uçotda mal olduğu halda faylda 0 da bura aiddir. |
+| Yazılmayacaq: həmin tarixə və ya bu günə qalıq sıfırdan aşağıdır | Sayın. |
+| Yazılmayacaq: həmin tarixdə və ya ondan sonra inventarizasiya edilib | Sayın. |
+| Yazılmayacaq: daha sonrakı tarixli ilkin qalığı var | Sayın. |
+| Yazılmayacaq: uçotda maya dəyəri olmayan mal var | Mühasibə müraciət edin. |
+| **Səhv var** | Məsələn, naməlum kod və ya əlavə olunacaq sətirdə maya dəyərinin olmaması. Bir sətirdə səhv olduqca heç nə yüklənmir: faylı düzəldin və yenidən seçin. |
+
+Yazılmayan sətir başqalarını dayandırmır. `inventory.cost.read` icazəsi olmadan maya dəyəri göstərilmir.
+
+Uçotdakı miqdarı fayldakına bərabər olan sətir üçün ilkin qalıq sətri yaranmır. Ona görə faylın tarixindən əvvəlki tarixli mədaxil həmin məhsul üçün yenə də qəbul edilir və mal iki dəfə sayıla bilər. Artıq sayılmış mala belə mədaxil daxil etməyin.
+
+İlk satışdan əvvəl yekunları yoxlayın. Bir səhv sətir bütün sənədi ləğv etmək deməkdir, məhsullarından biri hərəkət edəndən və ya inventarizasiya ediləndən sonra isə sənədi ləğv etmək olmur ([Səhv sənədi ləğv etmək](#səhv-sənədi-ləğv-etmək)).
 
 Server aydın cavab verməzsə, ekran faylın yüklənib-yüklənmədiyini bilmədiyini yazır. Faylı və tarixi dəyişmədən **Yüklə** düyməsini yenidən basın: yazılanlar ikinci dəfə əlavə edilmir.
 
-Mənbə: `OpeningFile.tsx`, `OpeningFileTables.tsx`, `locales/az.json` (`openingFile.*`), `OpeningFileCheck.cs`, `OpeningFileReader.cs`, `OpeningStockTemplate.cs`; testlər `openingFile.test.tsx`. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
+Nəticənin köhnə proqramınızdan fərqlənə biləcəyi hallar:
+
+- Mağazaya köçürülən mal göndərən anbarın maya dəyərini saxlayır. 8-lik 4 ədəd göndərilib, fayldan 10-luq 6 ədəd əlavə edilsə, mağazada 100 yox, 92 olur.
+- Mağaza başlamazdan əvvəl bir məhsuldan öz köhnə qalığından çox sata bilər. Onda köçürülən mal sayımla itki kimi çıxır, pulu isə ilkin kassa qalığı kimi daxil olur. Əslində heç bir mal çatışmır, 000 hesabı isə həmin məbləğ qədər artıq olur. ErpCore-da bunun üçün yazılış yoxdur: mühasibə bildirin.
+
+Mənbə: `OpeningFile.tsx`, `OpeningFileTables.tsx`, `locales/az.json` (`openingFile.*`), `OpeningFileCheck.cs`, `OpeningFileReader.cs`, `OpeningStockTemplate.cs`, `StockPostingService.OpeningFile.cs`; testlər `openingFile.test.tsx`, `OpeningStockTests`. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 
 ## API ilə
 
@@ -83,7 +117,7 @@ Bu bugün işləyir (1-ci və 2-ci hissə birləşdirildikdən sonra). `inventor
 
    `asOf` məcburidir. Miqdar və vahidin maya dəyəri rəqəm yox, onluq sətirdir.
 2. Cavab təsdiqlənmiş sənəddir (`201`).
-3. `Idempotency-Key` başlığını göndərə bilərsiniz: eyni açarla təkrar sorğu ilk cavabı qaytarır.
+3. `Idempotency-Key` başlığını göndərə bilərsiniz: eyni istifadəçinin eyni açarla təkrar sorğusu ilk cavabı qaytarır. Başqa istifadəçi həmin açarla `409 idempotency.key_used` alır.
 4. Sənədi oxumaq üçün: `GET /api/inventory/documents/{id}`. `GET /api/inventory/documents?kind=opening` onların siyahısını verir.
 
 Mənbə: `InventoryEndpoints.cs` (`/opening-stock`), `InventoryWire.cs` (`OpeningStockBody`). Ətraflı və xəta kodları: [api-appendix.md](api-appendix.md).
@@ -91,7 +125,7 @@ Mənbə: `InventoryEndpoints.cs` (`/opening-stock`), `InventoryWire.cs` (`Openin
 ## Təsdiqləmə nə edir
 
 - Sənədə `IQ/2026/0001` kimi nömrə verilir.
-- Sənəd və anbar hərəkətləri sizin seçdiyiniz tarixi daşıyır.
+- Sənəd və anbar hərəkətləri sizin yazdığınız tarixi daşıyır. Fayldan yükləmədə həmin tarixdən sonra hərəkət etmiş məhsulun hərəkəti onun son hərəkətinin tarixi ilə yazılır.
 - Nömrədəki il təsdiqləmə ilidir. Nümunə: 31 dekabr 2026 tarixinə olan qalıq 5 yanvar 2027-də təsdiqlənsə, nömrə `IQ/2027/0001`, tarix 31 dekabr 2026 olur.
 - Həmin anbarda məhsulun qalığı və orta maya dəyəri mədaxildə olduğu kimi dəyişir.
 - Sənədi dəyişmək və silmək olmur.
@@ -117,37 +151,41 @@ Heç nə yazılmır və nömrə sərf olunmur. API göstərilən kodlarla cavab 
 
 | Səbəb | Nə etməli |
 |---|---|
-| Məhsulun bu anbarda artıq hərəkəti var. Belə məhsulların hamısının adı göstərilir (`409 inventory.opening_stock_moved`). | Həmin sətirləri silin. Hərəkəti olan malın qalığını bu sənədlə daxil etmək olmur. |
-| Tarix yoxdur, bu gündən sonradır və ya 1 yanvar 2000-dən əvvəldir (`400`, `asOf` sahəsi) | Tarixi düzəldin. |
+| Yalnız ekranda yazılan sənəd: məhsulun bu anbarda artıq hərəkəti var. Belə məhsulların hamısının adı göstərilir (`409 inventory.opening_stock_moved`). | Həmin sətirləri silin və onları [fayldan](#fayldan-yükləmək) yükləyin. |
+| Yalnız ekranda yazılan sənəd: məhsulun malı tarixdən əvvəl bu anbara göndərilib, tarixədək qəbul edilməyib. Belə məhsulların hamısının adı göstərilir (`409 inventory.opening_stock_not_received`). | Qəbul edin, sayın, sonra bu malları qəbul edildiyi gündən sonrakı tarixli [fayldan](#fayldan-yükləmək) yükləyin. |
+| Tarix bu gündən sonradır (`400 inventory.opening_date_future`) | Bu, mağazanın ilk günüdür: həmin gün daxil edin və ya yükləyin. |
+| Tarix yoxdur və ya 1 yanvar 2000-dən əvvəldir (`400`, `asOf` sahəsi) | Tarixi düzəldin. |
 | Tarix şirkətin dövrü bağladığı günə qədərdir və ya həmin gündür (`400 identity.period_closed`, bax: [Tənzimləmələr](settings.md#şirkət)) | Daha sonrakı tarix verin və ya dövrü bağlayan administratora müraciət edin. |
 | Miqdar və ya vahidin maya dəyəri sıfır və ya mənfidir, yaxud 4-dən çox onluq rəqəmi var | Sətri düzəldin. |
 | Eyni məhsul iki sətirdədir | Bir sətir saxlayın. |
 | Şirkət Azərbaycanda və ya Ukraynada deyil (`400 inventory.opening_country_unsupported`) | İlkin qalıq sənədi əlçatan deyil. |
 | Hesablar planı yazılışı qəbul edə bilmir: 000 kodu başqa hesab üçün işlənib, yazılış üçün lazım olan hesab aktiv deyil və ya mallar üçün hesab təyin edilməyib (`409 inventory.opening_chart_unready`) | Mühasibə müraciət edin. Ekranda: "Bu şirkətdə ilkin qalıq daxil etmək hələ mümkün deyil." |
 
-Həmin anbarda hələ hərəkəti olmayan məhsullar üçün sonradan ikinci sənəd daxil edə bilərsiniz.
+Həmin anbarda hələ hərəkəti olmayan məhsullar üçün sonradan ekranda ikinci sənəd daxil edə bilərsiniz. İkinci fayl da birinci ilə eyni qaydalarla işləyir.
+
+İlkin qalıqdan sonra, məhsulun həmin anbardakı ən son ilkin qalığından əvvəlki tarixə (bu günə yox, özünüzün yazdığı tarixə) mədaxil rədd edilir (`409 inventory.opened_since`): o vaxta qədər gələn mal ilkin qalıqda artıq var. Ekran məhsulu və tarixi göstərir. Həmin tarixdə və ya sonra gələn mal üçün o tarixi və ya daha sonrakını seçin.
 
 ## Səhv sənədi ləğv etmək
 
 Düymə təsdiqlənmiş sənəddədir (ekranda). O, API ilə də işləyir. `inventory.opening` icazəsi lazımdır.
 
 1. Ekranda: **Anbar > Sənədlər > İlkin qalıqlar**, təsdiqlənmiş sənədi açın və **Sənədi ləğv et** basın.
-2. Pəncərə **Sənəd ləğv edilsin?** soruşur və sənədi, tarixi, anbarı, sətirlərin sayını və məbləği göstərir. Mətn: "Anbar qalıqları və mühasibat uçotu sənədin təsdiqlənməsindən əvvəlki vəziyyətə qaytarılacaq: əks hərəkətlər yazılır, sənəd və nömrəsi silinmir. Sənədin məhsullarından biri sonradan hərəkət edibsə, ləğv mümkün olmur." Sonra **Sənədi ləğv et** basın.
+2. Pəncərə **Sənəd ləğv edilsin?** soruşur və sənədi, tarixi, anbarı, sətirlərin sayını və məbləği göstərir. Mətn: "Anbar qalıqları və mühasibat uçotu sənədin təsdiqlənməsindən əvvəlki vəziyyətə qaytarılacaq: əks hərəkətlər yazılır, sənəd və nömrəsi silinmir. Sənədin məhsullarından biri sonradan bu anbarda hərəkət edibsə və ya inventarizasiya edilibsə, ləğv mümkün olmur." Sonra **Sənədi ləğv et** basın.
 3. Əvəzinə API ilə: gövdəsiz `POST /api/inventory/opening-stock/{id}/cancel`.
 
-Ləğv edilmiş sənəddə ekran qeyd göstərir: "Sənəd … tarixində ləğv edilib. Anbar qalıqları və mühasibat uçotu əks hərəkətlərlə qaytarılıb, sənəd və nömrəsi qalır. Səhvi düzəltmək üçün yeni İlkin qalıqlar sənədi daxil edin." Düymə "Sənəd artıq ləğv edilib." səbəbi ilə söndürülür. Məhsul sonradan hərəkət edibsə, heç nə yazılmır və ekran hər belə məhsul sətrini göstərir. Server aydın cavab verməzsə, ekran sənədin ləğv edilib-edilmədiyini bilmədiyini yazır; **Sənədi ləğv et** düyməsini yenidən basın (sənəd iki dəfə ləğv olunmur).
+Ləğv edilmiş sənəddə ekran qeyd göstərir: "Sənəd … tarixində ləğv edilib. Anbar qalıqları və mühasibat uçotu əks hərəkətlərlə qaytarılıb, sənəd və nömrəsi qalır. Səhvi düzəltmək üçün yeni İlkin qalıqlar sənədi daxil edin." Düymə "Sənəd artıq ləğv edilib." səbəbi ilə söndürülür. Məhsul sonradan hərəkət edibsə və ya inventarizasiya edilibsə, heç nə yazılmır və ekran hər belə məhsul sətrini göstərir. Server aydın cavab verməzsə, ekran sənədin ləğv edilib-edilmədiyini bilmədiyini yazır; **Sənədi ləğv et** düyməsini yenidən basın (sənəd iki dəfə ləğv olunmur).
 
 - Anbar qalıqları eyni miqdar və maya dəyəri ilə əks hərəkətlərlə, sənədin tarixi ilə qaytarılır. Jurnal yazılışı ilkin qalığın yazdığı yazılışın güzgüsüdür, hesablar sonradan dəyişsə belə eynidir. Sənəd və nömrəsi qalır, kimin və nə vaxt ləğv etdiyi göstərilir.
 - İlkin qalıq hələ jurnala yazılmayıbsa, ləğv jurnala yazılmayan əməliyyatlar siyahısında gözləyir (`ledger.original_entry_missing`) və yenidən cəhd edilə bilər.
-- Sənəd artıq ləğv edilibsə (`inventory.cancel_already_cancelled`), ilkin qalıq sənədi deyilsə (`inventory.cancel_not_opening`), bağlı dövrə tarixlənibsə (`400 identity.period_closed`) və ya sənəddəki **hər hansı** məhsulun həmin anbarda başqa hərəkəti varsa (`inventory.opening_cancel_moved`, belə məhsulların hamısı göstərilir), ləğv rədd edilir (`409`). Ləğv edilmiş ilkin qalıq sənədlərinin hərəkətləri sayılmır. Ona görə ilk satışdan əvvəl məbləğləri yoxlayın.
+- Sənəd artıq ləğv edilibsə (`inventory.cancel_already_cancelled`), ilkin qalıq sənədi deyilsə (`inventory.cancel_not_opening`), bağlı dövrə tarixlənibsə (`400 identity.period_closed`) və ya sənəddəki **hər hansı** məhsul sənəd təsdiqləndikdən sonra həmin anbarda hərəkət edibsə və ya inventarizasiya edilibsə (`inventory.opening_cancel_moved`, belə məhsulların hamısı göstərilir), ləğv rədd edilir (`409`). Fərq tapmayan inventarizasiya da sayılır. Sənəddən əvvəl yazılmış hərəkətlər və ləğv edilmiş ilkin qalıq sənədlərinin hərəkətləri mane olmur. Ləğv düz sənədin miqdarını və maya dəyərini geri götürür, ondan əvvəl ödənilmiş son maya dəyəri qalır. Ona görə ilk satışdan əvvəl məbləğləri yoxlayın.
 - Ləğvdən sonra eyni məhsulları yenidən daxil etmək olar.
-- Bu məhsullardan biri hərəkət etdikdən sonra bu sənədlə düzəliş etmək olmur.
+- Bu məhsullardan biri hərəkət etdikdən və ya inventarizasiya edildikdən sonra sənədi geri qaytarmaq olmur.
 
 ## Məlum məhdudiyyətlər
 
 - Bir sənəd bir anbar üçündür. Ekranda yazılan sənəddə ən çox 500, fayldan yaradılan sənəddə ən çox 2000 sətir olur.
 - Bir faylda ən çox 2000 sətir və 2 MB ola bilər.
-- Köhnə qalığı artıq mədaxil kimi daxil etmisinizsə, bu sənəd təchizatçıya borcu silmir. Həmin məhsul üçün sənəd rədd ediləcək, çünki məhsulun hərəkəti var. Mədaxili hələlik ləğv etmək olmur.
+- Köhnə qalığı artıq mədaxil kimi daxil etmisinizsə, bu sənəd təchizatçıya borcu silmir. Ekranda yazılan sənəd həmin məhsul üçün rədd ediləcək, çünki məhsulun hərəkəti var; fayl isə mədaxil edilmiş malı artıq uçotda sayır və yalnız qalanını əlavə edir. Mədaxili hələlik ləğv etmək olmur.
 - Müştəri borcları, təchizatçılara borclar, kassa və bank qalıqları burada daxil edilmir.
 
 ## Əlaqəli səhifələr

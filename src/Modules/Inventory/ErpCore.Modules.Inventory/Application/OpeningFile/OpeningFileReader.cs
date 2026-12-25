@@ -15,6 +15,9 @@ internal static class OpeningFileReader
 
     public const string Code = "code";
 
+    /// <summary>The value of the product's characteristic; only a company that uses characteristics fills it in.</summary>
+    public const string Characteristic = "characteristic";
+
     public const string Quantity = "quantity";
 
     public const string UnitCost = "unitCost";
@@ -38,6 +41,7 @@ internal static class OpeningFileReader
     [
         Column(Warehouse, "Warehouse", "Anbar", "Склад", "Magazyn"),
         Column(Code, "Code", "Kod", "Код", "Kod"),
+        Column(Characteristic, "Characteristic", "Seriya", "Характеристика", "Cecha"),
         Column(Quantity, "Quantity", "Miqdar", "Кількість", "Ilość"),
         Column(UnitCost, "Unit cost (excl. VAT)", "Maya dəyəri (ƏDV-siz)", "Собівартість (без ПДВ)", "Koszt jednostkowy (bez VAT)"),
         Column(ProductName, "Name", "Ad", "Назва", "Nazwa"),
@@ -46,7 +50,7 @@ internal static class OpeningFileReader
     /// <summary>How many of the rows of one product a row names: a file of one row repeated would name every row in every row.</summary>
     private const int NamedDuplicates = 10;
 
-    public static bool IsRequired(string column) => column != ProductName;
+    public static bool IsRequired(string column) => column is not (ProductName or Characteristic);
 
     /// <summary>The rows with their figures, or the refusal of the header, which names every wrong column.</summary>
     public static Result<IReadOnlyList<OpeningFileRow>> Read(ImportSheet sheet)
@@ -58,15 +62,21 @@ internal static class OpeningFileReader
             : Result.Success<IReadOnlyList<OpeningFileRow>>([.. sheet.Rows.Select(row => Read(row, columns.Value))]);
     }
 
-    /// <summary>Gives every row its warehouse and product, and refuses the ones that cannot take stock and a pair that is there twice.</summary>
+    /// <summary>
+    /// Gives every row its warehouse, product and value, and refuses the ones that cannot take stock and a product and value that are
+    /// in a warehouse twice. Without <paramref name="values"/> the company does not use characteristics.
+    /// </summary>
     public static void Resolve(
         IReadOnlyList<OpeningFileRow> rows,
         IReadOnlyDictionary<string, OpeningWarehouse> warehouses,
-        IReadOnlyDictionary<string, ProductInfo> products)
+        IReadOnlyDictionary<string, ProductInfo> products,
+        OpeningValues? values = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(warehouses);
         ArgumentNullException.ThrowIfNull(products);
+        values ??= OpeningValues.None;
+        var created = new Dictionary<(Guid Product, string Key), Guid>();
         foreach (var row in rows)
         {
             if (row.WarehouseCode is { } warehouse)
@@ -95,11 +105,16 @@ internal static class OpeningFileReader
                 row.Errors.Add(new OpeningRowError(
                     Code, null, "inventory.opening_row_service", "The product is a service, and a service has no stock."));
             }
+            else
+            {
+                ResolveValue(row, product.Id, values, created);
+            }
         }
 
+        // A row whose value is wrong is refused for that, and is not one of a repeated pair.
         var repeated = rows
-            .Where(row => row.Warehouse is not null && row.Product is not null)
-            .GroupBy(row => row.Pair)
+            .Where(row => row.Warehouse is not null && row.Product is not null && !row.Errors.Any(error => error.Field == Characteristic))
+            .GroupBy(row => (row.Pair, row.ValueKey))
             .Where(same => same.Count() > 1);
         foreach (var same in repeated)
         {
@@ -110,10 +125,63 @@ internal static class OpeningFileReader
                     null,
                     null,
                     "metadata.import_duplicate_row",
-                    $"The file holds this product in this warehouse more than once: rows {string.Join(", ", numbers)}.",
+                    $"The file holds this product{(same.Key.ValueKey is null ? "" : " with this value")} in this warehouse more than once: rows {string.Join(", ", numbers)}.",
                     Rows: numbers));
             }
         }
+    }
+
+    /// <summary>
+    /// The row's value. A tracked product's row with pieces names one; a row of nothing without one is about the product as a whole.
+    /// A value that is new gets a made-up id, the same for every row that names it.
+    /// </summary>
+    private static void ResolveValue(
+        OpeningFileRow row,
+        Guid product,
+        OpeningValues values,
+        Dictionary<(Guid Product, string Key), Guid> created)
+    {
+        var tracked = values.InUse && values.Tracked.Contains(product);
+        if (row.CharacteristicText is not { } text)
+        {
+            if (tracked && row.Quantity != 0 && !row.Errors.Any(error => error.Field == Characteristic))
+            {
+                Refuse("inventory.opening_row_characteristic_required", "This product tracks a characteristic, so the row names its value.");
+            }
+        }
+        else if (!values.InUse)
+        {
+            Refuse("inventory.opening_row_characteristic_off", "The company does not use characteristics, so this cell is left empty.");
+        }
+        else if (!tracked)
+        {
+            Refuse("inventory.opening_row_characteristic_not_tracked", "This product does not track a characteristic.");
+        }
+        else if (values.Matches[(product, text)] is { IsFailure: true } refused)
+        {
+            Refuse(refused.Error!.Code, refused.Error.Message);
+        }
+        else
+        {
+            var match = values.Matches[(product, text)].Value;
+            row.ValueKey = match.Key;
+            row.IsNewValue = match.Id is null;
+            if (match.Id is { } id)
+            {
+                row.CharacteristicId = id;
+            }
+            else
+            {
+                if (!created.TryGetValue((product, match.Key), out var madeUp))
+                {
+                    created[(product, match.Key)] = madeUp = Guid.CreateVersion7();
+                }
+
+                row.CharacteristicId = madeUp;
+            }
+        }
+
+        void Refuse(string code, string message) => row.Errors.Add(new OpeningRowError(Characteristic, null, code, message));
     }
 
     /// <summary>
@@ -172,6 +240,9 @@ internal static class OpeningFileReader
                 case Code:
                     row.ProductCode = CodeOf(row, Code, index, cell);
                     break;
+                case Characteristic when !cell.IsEmpty:
+                    row.CharacteristicText = TextOf(row, Characteristic, index, cell);
+                    break;
                 case Quantity:
                     row.Quantity = NumberOf(row, Quantity, index, cell);
                     break;
@@ -202,6 +273,12 @@ internal static class OpeningFileReader
             return null;
         }
 
+        return TextOf(row, field, index, cell);
+    }
+
+    /// <summary>The text of a cell that holds one; a number is refused, because the spreadsheet may have changed it.</summary>
+    private static string? TextOf(OpeningFileRow row, string field, int index, ImportCell cell)
+    {
         var problem = ImportCellRules.Unreadable(cell) ?? (cell.Kind == ImportCellKind.Text ? null : ImportCellRules.NotText);
         if (problem is null)
         {
@@ -261,4 +338,17 @@ internal static class OpeningFileReader
 
     private static ImportName Column(string name, string en, string az, string uk, string pl) =>
         new(name, new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = en, ["az"] = az, ["uk"] = uk, ["pl"] = pl });
+}
+
+/// <summary>
+/// What the file's values mean: whether the company uses characteristics, which products track one, and each text of the file read as
+/// a value of its product.
+/// </summary>
+internal sealed record OpeningValues(
+    bool InUse,
+    IReadOnlySet<Guid> Tracked,
+    IReadOnlyDictionary<(Guid Product, string Text), Result<CharacteristicMatch>> Matches)
+{
+    public static OpeningValues None { get; } =
+        new(false, new HashSet<Guid>(), new Dictionary<(Guid Product, string Text), Result<CharacteristicMatch>>());
 }

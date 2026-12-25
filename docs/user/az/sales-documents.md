@@ -57,7 +57,7 @@ Təsdiqlənmiş qaimədə yekun məbləğlərin altında (telefonda statusun alt
 
 ## Sifariş və qaimədə qiymət növü
 
-Şirkətdə ən azı bir [qiymət siyahısı](set-prices.md#qiymət-siyahıları) varsa, yeni sifarişin və yeni qaimənin başlığında **Qiymət növü** sahəsi görünür və əsas siyahı artıq seçilmiş olur. **Seçilməyib** olduqda hər qiyməti özünüz yazırsınız. Kredit qaiməsində bu sahə yoxdur.
+Şirkətdə ən azı bir [qiymət növü](set-prices.md#qiymət-növləri) varsa, yeni sifarişin və yeni qaimənin başlığında **Qiymət növü** sahəsi görünür və əsas növ artıq seçilmiş olur. **Seçilməyib** olduqda hər qiyməti özünüz yazırsınız. Kredit qaiməsində bu sahə yoxdur.
 
 - Məhsul seçəndə onun qiyməti sənədin tarixinə görə siyahıdan dolur. Sətrin ilk məhsulunu seçməzdən əvvəl yazdığınız qiymət qalır. Başqa məhsul seçsəniz, qiymət dəyişir; eyni məhsulu yenidən seçmək heç nəyi dəyişmir.
 - Siyahıda qiyməti olmayan məhsulda **Qiymət** boş qalır və altında **«…» üzrə qiymət yoxdur** yazılır. Qiyməti özünüz yazın.
@@ -69,21 +69,28 @@ Təsdiqlənmiş qaimədə yekun məbləğlərin altında (telefonda statusun alt
 
 Sifariş və ya qaimədə 1000 simvoladək şərh ola bilər. Onu sifariş və ya qaimə formasında sətirlərin altındakı **Şərh** sahəsinə yazın. Kredit qaiməsində şərh yoxdur. Jurnallar onu **Şərh** sütununda göstərir.
 
-**Şərhə şəxsi məlumat yazmayın.** Qaimə təsdiqləndikdən sonra onun şərhini nə dəyişmək, nə də silmək olur: sənədi saxlamaq öhdəliyi silinmə tələbindən üstündür. Sifarişin şərhi isə ondan qaimə yaradılan kimi kilidlənir, qaimə hələ qaralama olsa belə.
+**Şərhə şəxsi məlumat yazmayın.** Qaimə təsdiqləndikdən sonra onun şərhini nə dəyişmək, nə də silmək olur: sənədi saxlamaq öhdəliyi silinmə tələbindən üstündür. Sifarişin silinməyə işarələnməmiş qaiməsi varkən onun şərhi dəyişdirilmir, qaimə hələ qaralama olsa belə.
 
 ## Müştəri sifarişləri
 
 **Satış > Müştəri sifarişləri** bəndini açın.
 
 1. **Yarat** basın. Müştəri və tarix seçin, sətirləri əlavə edin və **Yadda saxla** basın. **Anbar** məcburi deyil: məhsullar həmin anbarda rezerv edilir (aşağıda). **Şərh** də məcburi deyil; sifarişdən yaradılan qaimə onu götürür.
-2. **Əsasında yarat** basıb **Satış qaiməsi** seçin. Sifarişin anbarı artıq seçilmiş olur; sifarişdə anbar yoxdursa, seçin. Tarixi seçin, sonra **Yarat** basın.
-3. Qaralama qaimə açılır. Sifariş **Qaimə yazılıb** statusu alır və daha dəyişdirilmir.
+2. **Əsasında yarat** basıb **Satış qaiməsi** seçin. Pəncərədə sətirlər **Qiymət**, **Sifarişdə**, **Satılıb**, **Qalıb** və **İndi satılır** sütunları ilə göstərilir. Qalığı olan hər sətir işarəlidir və qalığın hamısı yazılmış olur; tam satılmış sətir solğun göstərilir. Sifarişin anbarı artıq seçilmiş olur; sifarişdə anbar yoxdursa, seçin. Tarixi seçin.
+3. Qalanın hamısını satmaq üçün **Yarat** basın. Bir hissəsini satmaq üçün daha kiçik miqdar yazın və ya sətri qaiməyə salmamaq üçün işarəsini götürün (**Bütün sətirlər** hamısını işarələyir və ya işarəni götürür). İşarəli sətirdə miqdar 0-dan böyük və qalıqdan çox olmamalıdır. Seçilmiş sətirlərlə, sifarişin qiymət və endirimləri ilə qaralama qaimə açılır. Sifariş daha dəyişdirilmir və **Qismən satılıb** statusu alır. Qaimələri onun hamısını əhatə etdikdə **Qaimə yazılıb** statusu alır; o vaxta qədər **Əsasında yarat** növbəti qaiməni yaradır.
 
 **Sətirlərin hədləri.** Hər sətirdə miqdar 0-dan böyük, qiymət 0 və ya daha çox, endirim isə 0-dan 100-ə qədər olmalıdır. Əks halda sifariş yadda saxlanmır (yeni sifariş də, saxlanmış sifarişdəki dəyişiklik də); yazdıqlarınız ekranda qalır.
 
 Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmır.
 
-**Rezerv edilən məhsullar.** Açıq sifariş, həmçinin ondan yaradılmış qaralama qaimə, qaimə təsdiqlənənə və ya sənəd silinməyə işarələnənə qədər məhsullarını rezerv edir. Xidmətlər rezerv edilmir. [Anbar hesabatı](reports.md) nəyin rezervdə, nəyin sərbəst olduğunu göstərir. Anbarı olmayan sifariş hesabatın **Anbarsız** sətrində sayılır. Rezerv başqa sənədin təsdiqlənməsinə mane olmur: təsdiqlənmə yalnız anbardakı qalığı yoxlayır.
+**Sifarişin hissə-hissə satılması.** Qismən satılmış sifarişin sətirlərində **Satılıb** və **Qalıb** göstərilir; qaralama qaimələrdəki miqdar da satılmış sayılır. Sətirlərin altında **Sifarişin qaimələri** siyahısında hər qaimə tarixi, anbarı və vəziyyəti ilə göstərilir; açmaq üçün onun üzərinə basın. Yalnız öz mağazalarınızın qaimələrini görürsünüz. Qaralama qaimədə miqdarı azaldıb yadda saxlayın və ya həmin qaiməni silinməyə işarələyin: çıxarılan hissəni **Əsasında yarat** ilə yenidən satmaq olar. Pəncərə açıq ikən sifariş dəyişibsə, heç nə yaradılmır: pəncərə indiki miqdarları göstərir, qalıqdan çox olan miqdarı azaldır, nə yazdığınızı bildirir və **Yarat** düyməsini yenidən basmağınızı gözləyir. Əlavə edilmiş, yaxud məhsulu, qiyməti və ya endirimi dəyişdirilmiş sətir qalan bütün miqdarla işarələnir və pəncərə sətirlərin dəyişdirildiyini bildirir. Ən aşağı qiymətinizdən aşağı qiymət rədd edilir və sətirdə ən aşağı qiymət göstərilir.
+
+- Sifarişin silinməyə işarələnməmiş qaiməsi varkən sifariş dəyişdirilmir: yadda saxlama rədd edilir. Belə qaimədə sifarişin müştərisi qalır.
+- Qaiməsi olan sifariş (qaimə işarəli olsa da) silinmir.
+- Qaralama qaiməsi olan sifariş silinməyə işarələnmir. Qaimələri təsdiqləndikdən sonra sifarişin işarələnməsi satılmamış hissəni bağlayır; təsdiq sualı bunu əvvəlcədən bildirir. Qalanını yenidən satmaq üçün işarəni götürün.
+- İşarəli qaimənin işarəsi bu hallarda götürülmür: sifariş işarəlidir, sifarişin müştərisi dəyişdirilib və ya məhsullar artıq yenidən qaiməyə yazılıb. [Satış limitiniz](api-appendix.md#üzvün-ən-aşağı-satış-qiyməti) varsa, qaimədəki qiymət bu günkü ən aşağı qiymətinizdən aşağı olduqda və sifarişdə eyni qiymət və endirimlə həmin miqdar artıq qalmadıqda da işarə götürülmür.
+
+**Rezerv edilən məhsullar.** Açıq sifariş ondan yaradılmış qaimələrə hələ düşməmiş hissəni öz anbarında rezerv edir. Sifarişdən yaradılmış qaralama qaimə öz məhsullarını öz anbarında rezerv edir. Qaimə təsdiqlənəndə və ya sənəd silinməyə işarələnəndə rezerv bitir; yalnız qaimə işarələnəndə məhsullar sifarişə qayıdır. Xidmətlər rezerv edilmir. [Anbar hesabatı](reports.md) nəyin rezervdə, nəyin sərbəst olduğunu göstərir. Anbarı olmayan sifariş hesabatın **Anbarsız** sətrində sayılır. Rezerv başqa sənədin təsdiqlənməsinə mane olmur: təsdiqlənmə yalnız anbardakı qalığı yoxlayır.
 
 **Qalıq xəbərdarlığı.** Yadda saxlanmış qaralama qaimədə anbardakı sərbəst qalıqdan (qalıq minus başqa sənədlərin rezervi) çox məhsul tələb olunursa, həmin məhsullar başlığın üstündə sadalanır. Bu yalnız xəbərdarlıqdır, sənədi yadda saxlaya bilərsiniz. Anbardakı qalıq çatmırsa və şirkət mənfi qalığa icazə vermirsə, təsdiqləmə rədd edilir. Yadda saxlanmamış dəyişiklik olduqda xəbərdarlıq gizlədilir; onu görmək üçün anbar qalıqlarına baxış icazəsi lazımdır.
 
@@ -150,7 +157,7 @@ Kredit qaiməsinin qaralaması dəyişdirilmir; lazım olsa, yenisini yaradın. 
 
 ## Sənəd strukturu
 
-Saxlanmış sifarişdə, qaimədə və ya kredit qaiməsində **Sənəd strukturu** düyməsini basın. Pəncərədə zəncir görünür: sifariş, ondan yaradılmış qaimə, onun kredit qaimələri və ödənişləri, məbləğləri ilə. Açdığınız sənəd "(bu sənəd)" ilə işarələnir. Təsdiqlənmiş qaimə üçün **Qaimə üzrə yekun məbləğ**, **Kredit qaimələri**, **Ödənilib** və **Ödənilməli qalıq** da göstərilir. Qaralama kredit qaiməsi "hesablanmır" kimi qeyd olunur. Ödənişlərə girişiniz yoxdursa, sənədlər yenə görünür, amma ödənişlər və dörd yekun məbləğ gizlədilir və səbəbi yazılır. Bu funksiyadan əvvəl sifarişdən yaradılmış qaimədə sifariş yadda saxlanmayıb: pəncərə həmin qaimədən və ya onun kredit qaiməsindən açılanda sifariş görünmür. Sifarişdən açılanda isə qaimə görünür.
+Saxlanmış sifarişdə, qaimədə və ya kredit qaiməsində **Sənəd strukturu** düyməsini basın. Pəncərədə zəncir görünür: sifariş, ondan yaradılmış qaimələr, onların kredit qaimələri və ödənişləri, məbləğləri ilə. Sifarişin birdən çox qaiməsi təsdiqlənibsə və pəncərəni sifarişdən açırsınızsa, yekun məbləğlər hər qaimə üçün ayrıca göstərilir, ödənişlər isə ən köhnəsindən başlayaraq qaiməsinin nömrəsi ilə sadalanır. Açdığınız sənəd "(bu sənəd)" ilə işarələnir. Təsdiqlənmiş qaimə üçün **Qaimə üzrə yekun məbləğ**, **Kredit qaimələri**, **Ödənilib** və **Ödənilməli qalıq** da göstərilir. Qaralama kredit qaiməsi "hesablanmır" kimi qeyd olunur. Ödənişlərə girişiniz yoxdursa, sənədlər yenə görünür, amma ödənişlər və dörd yekun məbləğ gizlədilir və səbəbi yazılır. Bu funksiyadan əvvəl sifarişdən yaradılmış qaimədə sifariş yadda saxlanmayıb: pəncərə həmin qaimədən və ya onun kredit qaiməsindən açılanda sifariş görünmür. Sifarişdən açılanda isə həmin qaimə görünür.
 
 ## Qaralamaya PDF kimi baxış
 
@@ -167,6 +174,7 @@ Telefonda **Çap** faylı dərhal yükləmir: PDF ayrıca ekranda açılır, tə
 | "Doldurun: …" | Tələb olunan dəyər yoxdur; mesaj onu (sətir nömrəsi ilə) adlandırır | Doldurun |
 | "Sənəd saxlanmadı: …" | Server saxlamadan imtina etdi, məsələn qaralamanı başqası dəyişib (`sales.stale_version`) | Səbəbi oxuyun; dəyişibsə, qaralamanı yenidən açın |
 | "Sənəd təsdiqlənmədi: …" | Məsələn, anbarda kifayət qədər qalıq yoxdur və ya ƏDV azadolma əsası çatışmır | Səbəbdə adı çəkilən dəyəri düzəldin |
+| "Sənəd təsdiqlənmədi: Sənəd siz açandan sonra dəyişib; səhifəni yeniləyib yenidən cəhd edin." (`sales.stale_version`). Sifarişdən: "Qaimə yaradılmadı: …" | Sənəd başqa pəncərədə və ya başqa adam tərəfindən dəyişdirilib, ona görə heç nə təsdiqlənməyib və yaradılmayıb | Səhifəni yeniləyin, sənədi yoxlayın, sonra yenidən cəhd edin |
 | "Sənəd təsdiqlənmədi: Verilmə tarixi bugünkü tarixdən sonradır." | Tarix şirkətin saat qurşağındakı bu gündən sonradır | Bu günü və ya daha əvvəlki tarixi yazın |
 | "Sənəd təsdiqlənmədi: Verilmə tarixi son təsdiqlənmiş qaimənin tarixindən (tarix) əvvəldir…" (`sales.issue_date_before_last`) | Həmin ildə, istənilən anbar üzrə, daha sonrakı tarixli qaimə artıq təsdiqlənib | Həmin tarixi və ya daha sonrakını yazın. O gün hələ gəlməyibsə (yeniləmədən və ya saat qurşağı dəyişəndən sonra mümkündür), həmin gün təsdiqləyin |
 | "Sənəd təsdiqlənmədi: Bu kredit qaiməsinin tarixi son təsdiqlənmiş kredit qaiməsinin tarixindən (tarix) əvvəldir…" (`sales.credit_note_date_before_last`) | Daha sonrakı tarixli kredit qaiməsi artıq təsdiqlənib, yadda saxlanmış kredit qaiməsi isə dəyişdirilmir | Həmin və ya daha sonrakı tarixlə yeni kredit qaiməsi yaradın, bunu isə silinməyə işarələyin |

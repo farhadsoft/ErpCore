@@ -9,6 +9,8 @@ import { useReason } from '../journal/useJournal'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
 import { DocumentDialog } from './DocumentDialog'
+import { useAuth } from '../auth/AuthProvider'
+import { isLimited } from '../auth/session'
 
 type Entry = {
   id: string
@@ -140,7 +142,10 @@ export function MovementsDialog({
 }) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  // The journal is the whole company's: the host refuses it to a member limited to some shops (GH #620).
+  const limited = isLimited(useAuth().user)
   const entries = useRows<Entry>(async (signal) => {
+    if (limited) return []
     const answer = await getJson<{ items: Entry[] }>(withQuery('/api/ledger/entries', { sourceType, sourceId }), signal)
     return answer.items
   })
@@ -150,32 +155,34 @@ export function MovementsDialog({
 
   return (
     <DocumentDialog title={label('form.action.more')} onClose={onClose}>
-      <Section title="movements.ledger" loaded={entries}>
-        {(rows) =>
-          rows.map((entry) => (
-            <table key={entry.id} className="document-lines movements">
-              <caption>{[formatDate(entry.date, format), entry.description, entry.currency].join(' · ')}</caption>
-              <thead>
-                <tr>
-                  <th colSpan={2}>{label('movements.account')}</th>
-                  <th className="amount">{label('movements.debit')}</th>
-                  <th className="amount">{label('movements.credit')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entry.lines.map((line) => (
-                  <tr key={line.lineNo}>
-                    <td>{line.accountCode}</td>
-                    <td>{line.accountName}</td>
-                    <td className="amount">{formatAmount(line.debit, format)}</td>
-                    <td className="amount">{formatAmount(line.credit, format)}</td>
+      {!limited && (
+        <Section title="movements.ledger" loaded={entries}>
+          {(rows) =>
+            rows.map((entry) => (
+              <table key={entry.id} className="document-lines movements">
+                <caption>{[formatDate(entry.date, format), entry.description, entry.currency].join(' · ')}</caption>
+                <thead>
+                  <tr>
+                    <th colSpan={2}>{label('movements.account')}</th>
+                    <th className="amount">{label('movements.debit')}</th>
+                    <th className="amount">{label('movements.credit')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          ))
-        }
-      </Section>
+                </thead>
+                <tbody>
+                  {entry.lines.map((line) => (
+                    <tr key={line.lineNo}>
+                      <td>{line.accountCode}</td>
+                      <td>{line.accountName}</td>
+                      <td className="amount">{formatAmount(line.debit, format)}</td>
+                      <td className="amount">{formatAmount(line.credit, format)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))
+          }
+        </Section>
+      )}
       <Section title="movements.stock" loaded={stock}>
         {(rows) => <StockMovementsTable rows={rows} products={products} />}
       </Section>

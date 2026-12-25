@@ -83,6 +83,45 @@ public sealed class VatRateSettingsTests
             merged.Select(rate => (rate.Code, rate.Percent, rate.Category)));
     }
 
+    [Fact]
+    public void A_non_payers_default_is_not_subject_and_offered_whatever_the_settings_say()
+    {
+        var merged = VatRateSettings.Merge(
+            VatRates.For("AZ", Today),
+            [Setting("18", isEnabled: true, isDefault: true), Setting("np", isEnabled: false)],
+            Today,
+            lastNonPayerDay: Today,
+            "Asia/Baku");
+
+        var standard = Assert.Single(merged, rate => rate.IsDefault);
+        Assert.Equal(("np", true), (standard.Code, standard.IsEnabled));
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    public void A_payers_default_counts_only_when_chosen_after_its_last_non_payer_day(int lastNonPayerDay, bool counts)
+    {
+        // The setting is written on Today; the company is asked about two days later.
+        var merged = VatRateSettings.Merge(
+            VatRates.For("AZ", Today),
+            [Setting("18", isEnabled: true, isDefault: true)],
+            Today.AddDays(2),
+            Today.AddDays(lastNonPayerDay),
+            "Asia/Baku");
+
+        Assert.Equal(counts ? ["18"] : Array.Empty<string>(), merged.Where(rate => rate.IsDefault).Select(rate => rate.Code));
+    }
+
+    [Fact]
+    public void A_non_payer_in_a_country_without_a_not_subject_rate_keeps_its_settings()
+    {
+        var merged = VatRateSettings.Merge(
+            VatRates.For("DE", Today), [Setting("19", isEnabled: true, isDefault: true)], Today, lastNonPayerDay: Today, "Europe/Berlin");
+
+        Assert.Equal(["19"], merged.Where(rate => rate.IsDefault).Select(rate => rate.Code));
+    }
+
     private static VatRateSetting Setting(string code, bool isEnabled, bool isDefault = false) =>
         VatRateSetting.Create(Tenant, code, isEnabled, isDefault, Now);
 }

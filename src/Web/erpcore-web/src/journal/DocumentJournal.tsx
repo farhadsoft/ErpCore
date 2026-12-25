@@ -11,11 +11,13 @@ import { draftOf } from '../documents/draft'
 import { PdfScreen } from '../documents/PdfScreen'
 import { postRefusal } from '../documents/postRefusal'
 import { useFailureText } from '../documents/useFailureText'
+import { useUnmarkRefusal } from '../documents/useUnmarkRefusal'
 import { saveBlob } from '../download'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
-import type { Said } from '../i18n/useProblemTitle'
+import { referenceOf, type Said } from '../i18n/useProblemTitle'
+import { ProblemError } from '../metadata/api'
 import { LIST_EXPORTS } from '../reporting/api'
 import {
   INVOICE_PAGE_SIZE,
@@ -98,10 +100,14 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   const [postKeys] = useState(() => new ActionKeys())
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set())
   const readOnly = kind === 'credit_note'
+  // The server refuses a mark without sales.write (GH #1178) and a post without sales.post (GH #1182): neither carries the other.
+  const mayWrite = can(user, 'sales.write')
+  const mayPost = can(user, 'sales.post')
   // A credit note never carries an order or a comment, so Qaytarmalar has no such columns.
   const columns = COLUMNS.filter(([id]) => !readOnly || (id !== 'order' && id !== 'comment'))
   const [hidden, toggleColumn] = useHiddenColumns(kind, userId)
   const reason = useReason('sales.forbidden')
+  const unmarkRefusal = useUnmarkRefusal()
   const failure = useFailureText()
   const range = usePeriodRange(period)
   const needle = useDebounced(text).trim()
@@ -202,7 +208,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
       await markInvoice(row.id, !row.markedForDeletion)
       reload()
     } catch (cause) {
-      setActionError(intl.formatMessage(message('journal.mark.failed'), { reason: reason(cause) }))
+      const price = row.markedForDeletion ? unmarkRefusal(cause) : null
+      setActionError(
+        intl.formatMessage(message('journal.mark.failed'), { reason: price ? price + referenceOf(cause) : reason(cause) }),
+      )
     } finally {
       markBusy(row.id, false)
     }
@@ -212,12 +221,21 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
     setConfirmId(null)
     setActionError(null)
     setRefusal(null)
+    // Posted already, by an attempt whose answer was lost or from another window: the list shows it.
+    if (read.status !== 'draft') {
+      reload()
+      return
+    }
     markBusy(row.id, true)
     const { employeeId } = employee
     try {
-      await postKeys.run(`${row.id}:${employeeId ?? ''}`, (key) => postInvoice(row.id, key, employeeId))
+      await postKeys.run(`${row.id}:${read.version}:${employeeId ?? ''}`, (key) =>
+        postInvoice(row.id, read.version, key, employeeId),
+      )
       reload()
     } catch (cause) {
+      // Changed elsewhere after the question was read: the list shows it as it is now.
+      if (cause instanceof ProblemError && cause.code === 'sales.stale_version') reload()
       // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
       if (!employee.refused(cause)) setRefusal(postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said)
     } finally {
@@ -235,7 +253,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         : selected
           ? { kind: 'live', onClick: () => onCopy(selected) }
           : { kind: 'off', reason: select },
-    post: readOnly
+    post: readOnly || !mayPost
       ? undefined
       : !selected
         ? { kind: 'off', reason: select }
@@ -245,16 +263,18 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
             ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.markedNoPost')) }
             : { kind: 'live', onClick: () => setConfirmId(selected.id), busy: busy.has(selected.id) },
     // A credit note's draft can be marked too.
-    markDeleted: !selected
-      ? { kind: 'off', reason: select }
-      : selected.status !== 'draft'
-        ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.onlyDraft')) }
-        : {
-            kind: 'live',
-            label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
-            onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
-            busy: busy.has(selected.id),
-          },
+    markDeleted: !mayWrite
+      ? undefined
+      : !selected
+        ? { kind: 'off', reason: select }
+        : selected.status !== 'draft'
+          ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.onlyDraft')) }
+          : {
+              kind: 'live',
+              label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
+              onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
+              busy: busy.has(selected.id),
+            },
     print: !selected
       ? { kind: 'off', reason: select }
       : selected.status !== 'posted'
@@ -381,7 +401,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         empty={{
           none: 'journal.empty.title',
           filtered: 'journal.empty.filtered',
-          hint: readOnly ? 'credit.empty.hint' : 'journal.empty.hint',
+          hint: readOnly ? 'credit.empty.hint' : mayWrite ? 'journal.empty.hint' : undefined,
         }}
         hint="journal.hint.open"
       />
@@ -402,11 +422,14 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         <InvoicePostConfirm
           key={confirmRow.id}
           row={confirmRow}
-          details={[
-            ...factsOf(confirmRow).slice(0, -1),
-            [intl.formatMessage(message('form.field.warehouse')), confirmRow.warehouseId && warehouses.get(confirmRow.warehouseId)],
-            [intl.formatMessage(message('employee.label')), employee.name],
-          ]}
+          details={(read) => {
+            const shown = read ?? confirmRow
+            return [
+              ...factsOf(shown).slice(0, -1),
+              [intl.formatMessage(message('form.field.warehouse')), shown.warehouseId && warehouses.get(shown.warehouseId)],
+              [intl.formatMessage(message('employee.label')), employee.name],
+            ]
+          }}
           onCancel={() => setConfirmId(null)}
           onConfirm={(read) => void post(confirmRow, read)}
         />

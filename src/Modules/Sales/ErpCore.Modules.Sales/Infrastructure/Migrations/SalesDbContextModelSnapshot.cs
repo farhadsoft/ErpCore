@@ -57,6 +57,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id")
                         .HasName("pk_idempotency_keys");
 
@@ -262,6 +266,9 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
 
                     b.HasIndex("CorrectsInvoiceId")
                         .HasDatabaseName("ix_invoices_corrects_invoice_id");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_invoices_order_id");
 
                     b.HasIndex("Kind", "Status")
                         .HasDatabaseName("ix_invoices_kind_status");

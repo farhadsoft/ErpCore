@@ -64,7 +64,10 @@ function stub(answer: (url: URL) => IncomeReport = () => report()) {
       const bodies: Record<string, unknown> = {
         '/api/identity/company/calendar': { today: '2026-12-23' },
         '/api/inventory/warehouses': [{ id: 'w-1', name: 'Main' }],
-        '/api/catalog/price-lists': [{ id: 'l-1', name: 'Maya', isDefault: false, currency: 'AZN' }],
+        '/api/catalog/price-lists': [
+          { id: 'l-1', name: 'Maya', isDefault: false, currency: 'AZN' },
+          { id: 'l-2', name: 'Export', isDefault: false, currency: 'USD' },
+        ],
       }
       const body = url.pathname === '/api/reporting/income-by-product' ? answer(url) : (bodies[url.pathname] ?? [])
       return new Response(JSON.stringify(body), { status: 200 })
@@ -121,6 +124,23 @@ describe('Income by product', () => {
     await table()
 
     expect(screen.queryByText('Amounts are without VAT')).toBeNull()
+  })
+
+  it('offers only the price lists in the company currency, also while the next report is read', async () => {
+    stub()
+    show()
+    await table()
+    const compare = screen.getByRole('combobox', { name: /Compare with/ }) as HTMLSelectElement
+    const offered = () => [...compare.options].map((option) => option.textContent)
+    await waitFor(() => expect(offered()).toContain('Maya'))
+    expect(offered()).toEqual(['Cost', 'Maya'])
+
+    fireEvent.change(compare, { target: { value: 'l-1' } })
+    // The report for the list is not here yet: the choice must not disappear with the old one.
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(compare.value).toBe('l-1')
+    expect(offered()).toEqual(['Cost', 'Maya'])
+    await table()
   })
 
   it('compares with a price list, and the downloads ask for what is on screen', async () => {
@@ -253,5 +273,16 @@ describe('Income by product', () => {
       [null, 'Cost amount', true],
       ['aside', null, false],
     ])
+  })
+
+  it('shows a negative quantity in red, on a line and in the total, as drawn', async () => {
+    const returned = row('5', 'Wiper', { quantity: '-2.000000', sales: '-18.00', cost: '-11.00', income: '-7.00' })
+    const totals = { ...report().totals, unit: 'C62', quantity: '-2.000000' }
+    stub(() => report({ rows: [returned], rowCount: 1, totals }))
+    show()
+    const grid = await table()
+
+    expect(line(grid, 'Wiper').children[3].className).toBe('negative')
+    expect(grid.tFoot!.rows[0].children[3].className).toBe('negative')
   })
 })

@@ -194,7 +194,7 @@ internal static class MemberEndpoints
             // A foreign id says nothing about whether it exists: 404, like a missing one.
             "identity.member_not_found" or "identity.invitation_not_found" => StatusCodes.Status404NotFound,
             "identity.member_exists" or "identity.invitation_pending" or "identity.invitation_not_pending" or "identity.invitation_revoked"
-                or "identity.member_has_full_access" or "identity.location_scope_not_available" => StatusCodes.Status409Conflict,
+                or "identity.member_has_full_access" => StatusCodes.Status409Conflict,
 
             // Refused because of who the caller is, not because of the request: 403.
             "identity.cannot_grant_unheld_permission" or "identity.cannot_change_own_roles"

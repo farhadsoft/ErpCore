@@ -7,6 +7,8 @@ import { json, preview, stored, stubApi, wrap } from './testing'
 
 /* The answer to a save replaces what is on screen, so nothing may be edited while one is on its way. */
 
+// A member who may write and post sales documents: without sales.write the form opens locked (GH #1178).
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['sales.write', 'sales.post'] } }) }))
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
 

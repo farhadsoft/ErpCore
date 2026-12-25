@@ -24,7 +24,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![2-ci addım](../img/first-week/0208-04-anbarlar.png)
 
-3. **Satış > Qiymət siyahıları**: yaratmaq lazım deyil. **Maya** (maya dəyəri), **Satış** (əsas) və **Topdan** siyahıları əvvəldən var. Onları gördüyünüzü yoxlayın. **Maya**-nı yalnız `inventory.cost.read` icazəsi olan üzv (ilkin rollardan Administrator, Mühasib, Anbar) görür. Şəkildəki məlumatlar nümunədir. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
+3. **Satış > Qiymət növləri**: yaratmaq lazım deyil. **Maya** (maya dəyəri), **Satış** (əsas) və **Topdan** qiymət növləri əvvəldən var. Onları gördüyünüzü yoxlayın. **Maya**-nı yalnız `inventory.cost.read` icazəsi olan üzv (ilkin rollardan Administrator, Mühasib, Anbar) görür. Şəkildəki məlumatlar nümunədir. Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 
    ![3-ci addım](../img/first-week/0208-05-qiymet-siyahilari.png)
 
@@ -136,7 +136,7 @@ Bu günlərin addımlarının hələ ekranı yoxdur, ona görə sınaqda onları
 
 - **11 fevral, təchizatçıya ödəniş:** **Kimə borcluyuq** və təchizatçıya ödəniş ekranları.
 - **12 fevral, xərc:** **Pul vəsaitləri** (xərc, kassa) ekranları.
-- **14 fevral, hesabatlar:** **Məhsul üzrə satış**, **Məhsul üzrə gəlir**, **Seçilmiş qiymətlə qalıq**.
+- **14 fevral, hesabatlar:** **Seçilmiş qiymətlə qalıq**.
 
 Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-on-screen.md).
 

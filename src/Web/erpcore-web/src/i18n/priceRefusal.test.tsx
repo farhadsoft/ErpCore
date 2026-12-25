@@ -48,7 +48,18 @@ async function said(body: object, locale: keyof typeof catalogs = 'en', company:
   return renderHook(() => useFailureText(), { wrapper }).result.current(problem).text
 }
 
+const BELOW = { code: 'sales.price_below_minimum' as const, productName: 'Yağ filtri', lowestPrice: '7.125' }
+
 describe('a price refusal in the app language', () => {
+  it('says the product and the lowest price a limited member may sell it at, with every decimal', async () => {
+    const two: DisplayFormat = { ...presetOf('az'), money: { ...presetOf('az').money, decimals: 2 } }
+
+    expect(await said(BELOW, 'az', two)).toBe('«Yağ filtri» üçün ən aşağı qiymətiniz: 7,125.')
+    expect(await said(BELOW)).toBe('Your lowest price for “Yağ filtri” is 7.125.')
+    // Without the price the plain sentence stands.
+    expect(await said({ ...BELOW, lowestPrice: undefined })).toBe(en['refusal.sales.price_below_minimum'])
+  })
+
   it('says which product, price list and price, in en and az', async () => {
     expect(await said(CHANGE)).toBe('You cannot change prices. The price of "Yağ filtri" in the price list "Satış" is 8.50.')
     expect(await said(CHANGE, 'az')).toBe('Qiymətləri dəyişə bilməzsiniz. «Yağ filtri» üçün «Satış» qiyməti: 8,50.')

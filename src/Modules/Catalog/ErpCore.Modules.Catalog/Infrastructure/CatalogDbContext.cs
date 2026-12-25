@@ -11,6 +11,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<ProductBarcode> Barcodes => Set<ProductBarcode>();
 
+    public DbSet<ProductCharacteristic> ProductCharacteristics => Set<ProductCharacteristic>();
+
     public DbSet<PriceList> PriceLists => Set<PriceList>();
 
     public DbSet<PriceListItem> PriceListItems => Set<PriceListItem>();
@@ -44,6 +46,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             product.Property(entity => entity.VatRateCode).HasMaxLength(8).IsRequired();
             product.Property(entity => entity.Version).IsConcurrencyToken();
             product.Property(entity => entity.Article).HasMaxLength(64);
+            product.Property(entity => entity.HasCharacteristics).HasDefaultValue(false);
             product.HasIndex(entity => new { entity.TenantId, entity.Code })
                 .IsUnique()
                 .HasDatabaseName("ux_products_tenant_code");
@@ -89,6 +92,24 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             barcode.HasIndex(entity => new { entity.TenantId, entity.Code })
                 .IsUnique()
                 .HasDatabaseName("ux_product_barcodes_tenant_code");
+        });
+
+        modelBuilder.Entity<ProductCharacteristic>(value =>
+        {
+            value.ToTable("product_characteristics");
+            value.HasKey(entity => entity.Id);
+            value.Property(entity => entity.Value).HasMaxLength(ProductCharacteristic.MaxValueLength).IsRequired();
+            value.Property(entity => entity.NormalizedValue).HasMaxLength(ProductCharacteristic.MaxValueLength).IsRequired();
+            value.Property(entity => entity.Version).IsConcurrencyToken();
+            // The key carries tenant_id because a foreign key check ignores row-level security.
+            value.HasOne<Product>()
+                .WithMany()
+                .HasForeignKey(entity => new { entity.TenantId, entity.ProductId })
+                .HasPrincipalKey(product => new { product.TenantId, product.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            value.HasIndex(entity => new { entity.TenantId, entity.ProductId, entity.NormalizedValue })
+                .IsUnique()
+                .HasDatabaseName("ux_product_characteristics_product_value");
         });
 
         modelBuilder.Entity<PriceList>(list =>

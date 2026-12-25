@@ -9,15 +9,23 @@ namespace ErpCore.IntegrationTests;
 /// </summary>
 internal static class TableLockRace
 {
-    public static async Task<HttpResponseMessage[]> RunAsync(
+    public static Task<HttpResponseMessage[]> RunAsync(
         string migrationsConnectionString,
         string table,
+        CancellationToken cancellationToken,
+        params Func<Task<HttpResponseMessage>>[] writes) =>
+        RunBehindAsync(migrationsConnectionString, $"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE", cancellationToken, writes);
+
+    /// <summary>The same race behind any lock a statement takes for its transaction, such as an advisory lock the writes ask for.</summary>
+    public static async Task<HttpResponseMessage[]> RunBehindAsync(
+        string migrationsConnectionString,
+        string lockStatement,
         CancellationToken cancellationToken,
         params Func<Task<HttpResponseMessage>>[] writes)
     {
         await using var holder = await TestDatabase.OpenOwnerConnectionAsync(migrationsConnectionString, cancellationToken);
         await using var transaction = await holder.BeginTransactionAsync(cancellationToken);
-        await using (var command = new NpgsqlCommand($"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE", holder, transaction))
+        await using (var command = new NpgsqlCommand(lockStatement, holder, transaction))
         {
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -38,7 +46,7 @@ internal static class TableLockRace
                 {
                     var response = await early;
                     throw new InvalidOperationException(
-                        $"A write finished ({(int)response.StatusCode}) without waiting for the lock on {table}.");
+                        $"A write finished ({(int)response.StatusCode}) without waiting for: {lockStatement}");
                 }
 
                 await using var command = new NpgsqlCommand(
@@ -48,7 +56,7 @@ internal static class TableLockRace
                 return (long)(await command.ExecuteScalarAsync(ct))!;
             },
             waiting => waiting >= writes.Length,
-            $"{writes.Length} writes waiting on the lock on {table}",
+            $"{writes.Length} writes waiting on: {lockStatement}",
             cancellationToken,
             TestTimeouts.Scaled(TimeSpan.FromSeconds(15)),
             describe: waiting => $"waiting backends={waiting}");

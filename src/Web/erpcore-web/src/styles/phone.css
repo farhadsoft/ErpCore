@@ -1963,3 +1963,186 @@
     border-radius: var(--radius-2) var(--radius-2) 0 0;
   }
 }
+
+/* Selling part of an order: each line is a card with its box at the start and its three figures side by side. */
+@media screen and (max-width: 600px) {
+  .dialog-body .sell-lines,
+  .sell-lines tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .sell-lines thead,
+  .sell-lines thead tr {
+    display: block;
+  }
+
+  .sell-lines thead th:not(.sell-tick) {
+    display: none;
+  }
+
+  .sell-lines th.sell-tick {
+    display: block;
+    width: auto;
+  }
+
+  .sell-lines th.sell-tick label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 44px;
+  }
+
+  .sell-lines th.sell-tick span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .sell-lines tbody {
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .sell-lines tbody tr:not(.sell-note) {
+    display: grid;
+    grid-template-columns: 1.5rem repeat(3, minmax(0, 1fr));
+    column-gap: var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .sell-lines tbody td {
+    display: block;
+    grid-column: 2 / -1;
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .sell-lines tbody td.sell-tick {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .sell-lines tbody td.sell-product {
+    grid-row: 1;
+    font-weight: 600;
+  }
+
+  .sell-product .muted {
+    font-weight: 400;
+  }
+
+  .sell-lines tbody td.amount {
+    text-align: start;
+  }
+
+  .sell-lines tbody td.sell-figure {
+    grid-column: auto;
+  }
+
+  /* The first figure starts under the name, not under the box. */
+  .sell-lines tbody td.sell-price + td.sell-figure {
+    grid-column: 2;
+  }
+
+  .sell-lines tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--text-13);
+  }
+
+  .sell-lines tbody td.sell-price::before {
+    content: attr(data-label) ': ';
+    display: inline;
+  }
+
+  .sell-lines tbody td.sell-now {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .sell-entry input {
+    min-height: 44px;
+  }
+
+  .sell-lines .sell-note {
+    display: block;
+    padding: 0 0 var(--space-2) calc(1.5rem + var(--space-3));
+  }
+
+  .sell-lines .sell-note td:first-child {
+    display: none;
+  }
+
+  /* A phone's width holds the invoice, its date and its state. */
+  .order-invoices :is(th, td):nth-child(3) {
+    display: none;
+  }
+
+  /* One block of figures per invoice. */
+  .structure-balances,
+  .structure-balances tbody,
+  .structure-balances tbody :is(tr, th, td) {
+    display: block;
+  }
+
+  .structure-balances thead {
+    display: none;
+  }
+
+  .structure-balances tbody tr {
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .structure-balances tbody :is(th, td) {
+    border: 0;
+    padding: 2px 0;
+  }
+
+  .structure-balances tbody th {
+    font-weight: 600;
+    text-align: start;
+  }
+
+  .structure-balances tbody td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .structure-balances tbody td::before {
+    content: attr(data-label);
+    color: var(--ink-3);
+  }
+
+  /* Several invoices add a column: date, invoice, method and amount fit on a line; the word of an entry, when it says
+     something, takes a line of its own. */
+  .structure-payments.several,
+  .structure-payments.several :is(thead, tbody) {
+    display: block;
+    width: 100%;
+  }
+
+  .structure-payments.several tr {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr) auto 5.5rem;
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .structure-payments.several :is(th, td) {
+    border: 0;
+  }
+
+  .structure-payments.several :is(thead .payment-entry, td[data-plain]) {
+    display: none;
+  }
+
+  .structure-payments.several .payment-entry {
+    order: 1;
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,51 @@
+namespace ErpCore.Modules.Sales.Domain;
+
+/// <summary>One order line, as far as matching invoices to it is concerned.</summary>
+internal sealed record OrderedPiece(Guid LineId, Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+
+/// <summary>One invoice line, as far as matching it to an order is concerned.</summary>
+internal sealed record SoldPiece(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal DiscountPercent);
+
+/// <summary>
+/// How much of each order line is still to be sold. No sold quantity is stored: it is worked out from the order's live invoices
+/// (those not marked for deletion), so an edited, marked or unmarked invoice changes the answer by itself.
+/// </summary>
+internal static class OrderMatching
+{
+    /// <summary>
+    /// The open quantity of each order line after <paramref name="invoices"/>, taken in the order given. Within one invoice a piece
+    /// first fills order lines of its product with its own price and discount; what is left of it then fills any line of its product.
+    /// The first order line is filled first. A line never goes below zero: what an invoice holds beyond the order counts for nothing.
+    /// </summary>
+    /// <param name="lines">The order's lines, in line order.</param>
+    /// <param name="invoices">The lines of each invoice made from the order.</param>
+    public static Dictionary<Guid, decimal> Open(IReadOnlyList<OrderedPiece> lines, IEnumerable<IReadOnlyList<SoldPiece>> invoices)
+    {
+        var open = lines.ToDictionary(line => line.LineId, line => line.Quantity);
+        foreach (var invoice in invoices)
+        {
+            var left = invoice.Select(piece => piece.Quantity).ToArray();
+            foreach (var samePriceOnly in (bool[])[true, false])
+            {
+                for (var index = 0; index < invoice.Count; index++)
+                {
+                    var piece = invoice[index];
+                    foreach (var line in lines)
+                    {
+                        if (line.ProductId != piece.ProductId
+                            || (samePriceOnly && (line.UnitPrice != piece.UnitPrice || line.DiscountPercent != piece.DiscountPercent)))
+                        {
+                            continue;
+                        }
+
+                        var taken = Math.Min(left[index], open[line.LineId]);
+                        open[line.LineId] -= taken;
+                        left[index] -= taken;
+                    }
+                }
+            }
+        }
+
+        return open;
+    }
+}

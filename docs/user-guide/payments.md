@@ -2,7 +2,7 @@
 
 ## What it is for
 
-The Payments module (`src/Modules/Payments/`) records payments against posted sales invoices and money given back to buyers, undoes a payment or a refund recorded by mistake, lists them, adds up the money of one day, and computes per-invoice receivable balances (`gross`, `credited`, `paid`, `outstanding`, `refundable`). Payment and refund rows are append-only, and every amount on the wire is a decimal string (`PaymentsEndpoints.cs`, `PaymentAppendOnlyTests.cs`).
+The Payments module (`src/Modules/Payments/`) records payments against posted sales invoices and money given back to buyers, undoes a payment or a refund recorded by mistake, lists them, adds up the money of one day, records what the company spends (expenses, API only), and computes per-invoice receivable balances (`gross`, `credited`, `paid`, `outstanding`, `refundable`). Payment, refund and expense rows are append-only, and every amount on the wire is a decimal string (`PaymentsEndpoints.cs`, `PaymentAppendOnlyTests.cs`).
 
 ## Feature status
 
@@ -14,20 +14,26 @@ The Payments module (`src/Modules/Payments/`) records payments against posted sa
 | Undo a payment recorded by mistake (`POST /api/payments/payments/{id}/reverse`) | DONE; screen: **Reverse** in **Sales > Payment receipts** (`journal/ReverseDialog.tsx`, `ReverseDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223190000_AddPaymentReversal.cs`; `PaymentUndoTests.cs`, `PaymentUndoDatabaseTests.cs`, `PaymentUndoMigrationTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.reverse` |
 | Undo a refund recorded by mistake (`POST /api/payments/refunds/{id}/reverse`) | DONE; screen: **Reverse** in **Sales > Payment receipts** (`journal/ReverseDialog.tsx`, `ReverseDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223233000_AddRefundReversal.cs`; `RefundUndoTests.cs`, `RefundUndoDatabaseTests.cs`, `RefundUndoMigrationTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.reverse` |
 | Read the money of one day, by method, person and till (`GET /api/payments/day-totals`) | DONE; screen: **Day total** in **Sales > Payment receipts** (`journal/DayTotal.tsx`, `DayTotal.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.DayTotalsAsync`, `Application/DayTotals.cs`; `DayTotalsTests.cs` (GH #95), needs `payments.read` |
+| Record an expense, undo a wrong one and list them (`POST /api/payments/expenses`, `POST /api/payments/expenses/{id}/reverse`, `GET /api/payments/expenses`) | PARTIAL: API only, no screen yet | `ExpenseEndpoints.cs`, `ExpenseService.cs`, `Migrations/20261224190000_AddMoneyOut.cs`; `ExpenseTests.cs`, `ExpenseLedgerTests.cs`, `MoneyOutDatabaseTests.cs`, `MoneyOutMigrationTests.cs` (GH #81), needs `payments.out`, the undo `payments.reverse` |
+| Keep the company's own list of what an expense is for (`GET/POST /api/payments/expense-articles`, `PUT /api/payments/expense-articles/{id}`) | PARTIAL: API only, no screen yet | `ExpenseArticleEndpoints.cs`, `ExpenseArticleService.cs`, `Migrations/20261224230000_AddExpenseArticles.cs`; `ExpenseArticleTests.cs` (GH #81), needs `payments.articles` (`Admin`) to change, `payments.out` or `payments.articles` to read |
+| Record what the own shop spent today, as a shop manager (`POST/GET /api/payments/shop-expenses`, `GET /api/payments/shop-expenses/articles`) | PARTIAL: API only, no screen yet | `ExpenseEndpoints.cs`, `ExpenseService.cs`; `ShopExpenseTests.cs` (GH #81), needs `payments.shop_expense` |
+| Name the employee who took or gave the money (`employeeId` on payments, refunds and expenses) | PARTIAL: API only; without it the user's own employee is stored | `PaymentsService.cs`, `ExpenseService.cs`; `ExpenseTests.cs` (GH #81) |
 | List payments and read invoice receivable balance (`GET /api/payments/payments`, `GET /api/payments/receivables/{invoiceId}`) | PARTIAL | `PaymentsEndpoints.cs` (`PaymentsFlowTests.cs`); **Sales > Payment receipts** lists payments and money given back and undoes a wrong one, aged receivables are in **Reports**, and the payment window shows the open amount |
 
 ## User workflows
+
+`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named.
 
 ### 1. Check what an invoice owes and record a payment (API)
 
 Role needed: `payments.read` (`Admin`, `Accountant`, or `Sales`) to read; `payments.write` (`Admin`, `Accountant` or `Sales`) to record a payment (`StarterRoles.cs`, `PaymentsPermissions.cs`).
 
 1. Call `GET /api/payments/receivables/{invoiceId}` (`payments.read`) to inspect `{ invoiceId, gross, credited, paid, outstanding, currency, refundable, latestDocumentDate }`. `paid` is what was paid less what was given back.
-2. Call `POST /api/payments/payments` (`payments.write`) with `{ "invoiceId": "<guid>", "paymentDate": "yyyy-MM-dd", "method": "bank", "amount": "10.00" }` and an `Idempotency-Key` header (1–200 characters). `method` is `cash`, `card` or `bank`. Cash and card take an optional `warehouseId`, the till that took the money; without it the invoice's warehouse is used. If that one is no longer active and there are several to choose from, the answer is `400 payments.till_required`; a warehouse that cannot be used, or any `warehouseId` with `bank`, is `400 payments.till_invalid`.
+2. Call `POST /api/payments/payments` (`payments.write`) with `{ "invoiceId": "<guid>", "paymentDate": "yyyy-MM-dd", "method": "bank", "amount": "10.00" }` and an `Idempotency-Key` header (1–200 characters). `method` is `cash`, `card` or `bank`. Cash and card take an optional `warehouseId`, the till that took the money; without it the invoice's warehouse is used. `employeeId`, also optional, is an active employee of the company; without it your own is stored. If that one is no longer active and there are several to choose from, the answer is `400 payments.till_required`; a warehouse that cannot be used, or any `warehouseId` with `bank`, is `400 payments.till_invalid`.
 3. Result: inside one database transaction (`PaymentsService.RecordAsync`), the service acquires the invoice receivable lock, verifies the payment does not exceed `outstanding` (`409 payments.exceeds_outstanding`), inserts the payment into `payments.payments`, writes the rendered `201 Created` response into `payments.idempotency_keys` (`IdempotencyRecorder.RecordAsync`), and flushes the Wolverine outbox message for the ledger.
 4. The ledger side follows asynchronously from the published `PaymentRecorded`: `PostingRules` debits the account behind the payment's `method` role (`cash`, or `bank` for a card and a bank payment) and credits the account behind the chart's `receivables` role — both resolved from the company's own chart, never hardcoded (`src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs`). For a company created from `templates/charts-of-accounts/az.json` those roles are `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** (since PR #178) with `receivables` = `211`, so a cash payment debits `221` and a bank payment debits `223`, each crediting `211` (`tests/ErpCore.IntegrationTests/Ledger/LedgerChartTemplateTests.cs`). The other templates map the same roles to their own codes: `pl.json` `100` / `120` / `200`, `de-skr03.json` `1000` / `1200` / `1400`, `ua.json` `301` / `311` / `361`.
-5. Repeating the same `POST /api/payments/payments` with the same `Idempotency-Key` within 24 hours returns the original `201 Created` body with `Idempotent-Replay: true` without recording a second payment — even if the server crashed immediately after the transaction committed (`IdempotencyTests.cs`, `IdempotencyRouteTests.cs`).
-6. An overlapping retry sent while the first request still holds the session advisory lock receives `409 Conflict` (`idempotency.in_progress`); a key longer than 200 characters receives `400 Bad Request` (`idempotency.invalid_key`).
+5. Repeating the same `POST /api/payments/payments` with the same `Idempotency-Key` within 24 hours returns the original `201 Created` body with `Idempotent-Replay: true` without recording a second payment — even if the server crashed immediately after the transaction committed (`IdempotencyTests.cs`, `IdempotencyRouteTests.cs`). The stored answer is only for the user who sent the request: another user with the same key gets `409 idempotency.key_used`.
+6. An overlapping retry sent while the first request still holds the session advisory lock receives `409 Conflict` (`idempotency.in_progress`); a key longer than 200 characters receives `400 Bad Request` (`idempotency.key_invalid`).
 7. Call `GET /api/payments/payments?invoiceId=<guid>` (`payments.read`) to list recorded payments and refunds. Each row has `kind` (`payment` or `refund`), `createdBy` and `warehouseId`; a refund's `amount` is negative. An undo is a row of the same `kind` as the row it takes back, with the opposite `amount` (negative for a payment, positive for a refund), `reversesId` and `reason`; the row it takes back shows `reversedById`.
 
 ### 2. Give money back to the buyer
@@ -81,7 +87,37 @@ By the API:
 4. `rows` are the payments, refunds and undos of the date. `otherDate` are those entered during that day but dated another day; they are in no total here, but in the total of their own date.
 5. Add `warehouseId` to see one till. It goes by the till that took or gave the money, not by the invoice's warehouse. Rows without a till show only when you leave `warehouseId` out.
 
-This is what was recorded for the date, not the cash in the drawer: there is no opening balance and there are no expenses.
+This is what was recorded for the date, not the cash in the drawer: it has no opening balance and leaves expenses out.
+
+### 6. Record an expense and undo a wrong one (API)
+
+Role needed: `payments.out` (`Admin` or `Accountant`) to record and list; `payments.out` and `payments.reverse` together (`Admin` or `Accountant`) to undo. In a company created before this version, `Accountant` does not have `payments.out`: only `Admin` does. There is no screen yet.
+
+1. Call `POST /api/payments/expenses` with `{ "date": "yyyy-MM-dd", "category": "transport", "method": "cash", "amount": "12.50", "warehouseId": "<guid>", "comment": "Taxi to the market" }` and an `Idempotency-Key` header; without the header the answer is `400 payments.key_required`. `category` is the code of an active article: `rent`, `salary`, `transport`, `utilities`, `other` or one the company added (`400 payments.category_invalid`, `409 payments.article_retired`); `method` is `cash` or `bank`.
+2. Cash leaves the till of one shop: `warehouseId` names it, and may be left out when the company has one active warehouse or none (`400 payments.till_required`, `400 payments.till_invalid`). Money from the bank has no shop, so `warehouseId` is refused with `bank`. A member limited to some shops can use only the tills of those shops, not the bank.
+3. `date` is not after the company's today (`400 payments.date_future`) and not in a closed period (`400 identity.period_closed`).
+4. The expense gets a number, `XR/2026/0001`. The ledger debits the account of `expense_transport` or `expense_other` and credits `cash` or `bank`, for the whole amount: see the [posting reference](../user/en/posting-reference.md#expense). `books` in the list says `posted`, `pending` or `failed`.
+5. To undo, call `POST /api/payments/expenses/{id}/reverse` with `{ "date": "yyyy-MM-dd", "reason": "Typed twice" }` and an `Idempotency-Key` header. The expense stays; a second row has the same number and the opposite amount. An expense that is not in the journal yet is not undone (`409 payments.original_not_booked`). The rules for the date, the reason and a repeated undo are those of section 3.
+6. `GET /api/payments/expenses?from=&to=&warehouseId=&category=&method=` lists the expenses, newest first, with the total of each category. Undone expenses cancel out in the totals.
+
+Expenses are not in the payment list, its files or the day total.
+
+The articles are the company's own list:
+
+- Every company has the five above. They are not renamed (`400 payments.article_builtin`), but can be retired.
+- An `Admin` adds one with `POST /api/payments/expense-articles` and `{ "name": "Tea" }`. A name is there once, whatever the case (`409 payments.article_exists`). The answer has the `code` to use as `category`.
+- `PUT /api/payments/expense-articles/{id}` with `{ "name": "Tea", "active": false, "forShops": false }` renames, retires or brings back. Nothing is deleted. A retired article takes no new expense; its old ones stay in the list and the totals and can be undone.
+- An expense keeps the name its article had that day. The totals show the name of now.
+- The ledger posts an article the company added to the account of `expense_other`.
+
+### 7. Record what the shop spent today, as a shop manager (API)
+
+Role needed: `payments.shop_expense` (`Admin` or `Shop manager`; an ordinary `Sales` member does not have it). There is no screen yet. `Shop manager` is everything `Sales` may do plus this right. An `Admin` gives it in **Settings > Users and roles**, also as a second role.
+
+1. An `Admin` opens articles for the shops: `forShops` `true` on the article. `salary` cannot be opened (`400 payments.article_not_for_shops`). Until then a shop manager has no article to choose.
+2. The shop manager reads them with `GET /api/payments/shop-expenses/articles` and calls `POST /api/payments/shop-expenses` with `{ "category": "utilities", "amount": "12.50", "comment": "Light bulb" }` and an `Idempotency-Key` header. The date is today and the money is the till's cash; neither can be chosen. Any other article is `400 payments.category_invalid`.
+3. The till is that of the member's own shop: the one the member is limited to, or the only active one of the company. A member limited to several names one in `warehouseId`. In a company with several shops, a member who is not limited has no own shop (`409 payments.own_shop_unknown`). An `Admin` limits a member with **Warehouses** on the row in **Settings > Users and roles**.
+4. `GET /api/payments/shop-expenses` shows today's cash expenses of that shop on the open articles, whoever recorded them, and their undos. What the member recorded stays there with its undo, also when the article is closed or retired later that day. The undo of an earlier day's expense is not shown there, so it does not lower today's total. The full list and the undo stay with `Admin` and `Accountant`.
 
 ### Permanent project rule — no riba (no interest of any kind)
 

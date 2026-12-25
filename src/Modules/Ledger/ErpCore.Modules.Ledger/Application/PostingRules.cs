@@ -70,10 +70,34 @@ internal static class PostingRules
 
     public const string Refund = LedgerSourceTypes.Refund;
 
-    // The two reversals have no rule below: each mirrors the lines stored for its original, whatever the chart maps today.
+    public const string Expense = LedgerSourceTypes.Expense;
+
+    // The three reversals have no rule below: each mirrors the lines stored for its original, whatever the chart maps today.
     public const string PaymentReversal = LedgerSourceTypes.PaymentReversal;
 
     public const string RefundReversal = LedgerSourceTypes.RefundReversal;
+
+    public const string ExpenseReversal = LedgerSourceTypes.ExpenseReversal;
+
+    /// <summary>The role an expense is booked to: transport has an account of its own, every other category shares one.</summary>
+    public static string ExpenseRole(string category) =>
+        category == ExpenseCategories.Transport ? "expense_transport" : "expense_other";
+
+    public const string Advance = LedgerSourceTypes.Advance;
+
+    public const string AdvanceRefund = LedgerSourceTypes.AdvanceRefund;
+
+    public const string AdvanceApplication = LedgerSourceTypes.AdvanceApplication;
+
+    // Mirrored like the reversals above, so these two have no rule either.
+    public const string AdvanceReversal = LedgerSourceTypes.AdvanceReversal;
+
+    public const string AdvanceUnapply = LedgerSourceTypes.AdvanceUnapply;
+
+    /// <summary>The role of what the company owes customers who paid before their invoice.</summary>
+    public const string CustomerAdvances = "customer_advances";
+
+    private const string Receivables = "receivables";
 
     public static bool IsOpening(string movementKind) =>
         movementKind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel;
@@ -172,6 +196,7 @@ internal static class PostingRules
             posted.Amount,
             chart,
             baseCurrency,
+            Receivables,
             moneyIn: true);
 
     /// <summary>
@@ -187,9 +212,107 @@ internal static class PostingRules
             posted.Amount,
             chart,
             baseCurrency,
+            Receivables,
             moneyIn: false);
 
-    /// <summary>Money against receivables. Only cash is the cash account; a card and the bank are both the bank account.</summary>
+    /// <summary>
+    /// Money spent: the category's expense account against cash or bank, for the whole amount. A company registered for VAT books it gross
+    /// too, because input VAT is not kept apart.
+    /// </summary>
+    public static Result<JournalPosting> For(ExpenseRecorded posted, Chart chart, Currency baseCurrency)
+    {
+        if (posted.Amount.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Amount.Currency, baseCurrency);
+        }
+
+        var description = PostingTexts.Expense(chart.Language, posted.Number, posted.Category);
+        return Build(posted.ExpenseDate, Expense, posted.ExpenseId, description, posted.Amount.Currency, lines =>
+        {
+            var expense = chart.Resolve(ExpenseRole(posted.Category));
+            if (expense.IsFailure)
+            {
+                return Refuse(expense);
+            }
+
+            var asset = chart.Resolve(MoneyRole(posted.Method));
+            if (asset.IsFailure)
+            {
+                return Refuse(asset);
+            }
+
+            lines.Add(JournalLine.DebitOf(expense.Value, posted.Amount.Amount, posted.Amount.Currency));
+            lines.Add(JournalLine.CreditOf(asset.Value, posted.Amount.Amount, posted.Amount.Currency));
+            return Result.Success();
+        });
+    }
+
+    /// <summary>The account role of a payment method. Only cash is the cash account; a card and the bank are both the bank account.</summary>
+    private static string MoneyRole(string method) => method == PaymentMethods.Cash ? "cash" : "bank";
+
+    /// <summary>Money received on an order before its invoice: a debt to the customer, not a payment of a receivable.</summary>
+    public static Result<JournalPosting> For(AdvanceReceived posted, Chart chart, Currency baseCurrency) =>
+        Settlement(
+            Advance,
+            posted.AdvanceId,
+            PostingTexts.Advance(chart.Language, posted.Method),
+            posted.AdvanceDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            CustomerAdvances,
+            moneyIn: true);
+
+    /// <summary>Advance money given back: the received advance's entry with the sides swapped.</summary>
+    public static Result<JournalPosting> For(AdvanceRefunded posted, Chart chart, Currency baseCurrency) =>
+        Settlement(
+            AdvanceRefund,
+            posted.RefundId,
+            PostingTexts.AdvanceRefund(chart.Language, posted.Method),
+            posted.RefundDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            CustomerAdvances,
+            moneyIn: false);
+
+    /// <summary>An invoice paid from an advance: the debt to the customer and the customer's debt go down together; no money moves.</summary>
+    public static Result<JournalPosting> For(AdvanceApplied posted, Chart chart, Currency baseCurrency, string? invoiceNumber = null)
+    {
+        if (posted.Amount.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Amount.Currency, baseCurrency);
+        }
+
+        return Build(
+            posted.ApplicationDate,
+            AdvanceApplication,
+            posted.ApplicationId,
+            PostingTexts.AdvanceApplied(chart.Language, invoiceNumber),
+            posted.Amount.Currency,
+            lines =>
+            {
+                var advances = chart.Resolve(CustomerAdvances);
+                if (advances.IsFailure)
+                {
+                    return Refuse(advances);
+                }
+
+                var receivables = chart.Resolve(Receivables);
+                if (receivables.IsFailure)
+                {
+                    return Refuse(receivables);
+                }
+
+                lines.Add(JournalLine.DebitOf(advances.Value, posted.Amount.Amount, posted.Amount.Currency));
+                lines.Add(JournalLine.CreditOf(receivables.Value, posted.Amount.Amount, posted.Amount.Currency));
+                return Result.Success();
+            });
+    }
+
+    /// <summary>Money against the account of <paramref name="counterRole"/>. Only cash is the cash account; a card and the bank are both the bank account.</summary>
     private static Result<JournalPosting> Settlement(
         string sourceType,
         Guid sourceId,
@@ -199,6 +322,7 @@ internal static class PostingRules
         Money amount,
         Chart chart,
         Currency baseCurrency,
+        string counterRole,
         bool moneyIn)
     {
         if (amount.Currency != baseCurrency)
@@ -208,19 +332,19 @@ internal static class PostingRules
 
         return Build(date, sourceType, sourceId, description, amount.Currency, lines =>
         {
-            var asset = chart.Resolve(method == "cash" ? "cash" : "bank");
+            var asset = chart.Resolve(MoneyRole(method));
             if (asset.IsFailure)
             {
                 return Refuse(asset);
             }
 
-            var receivable = chart.Resolve("receivables");
-            if (receivable.IsFailure)
+            var counter = chart.Resolve(counterRole);
+            if (counter.IsFailure)
             {
-                return Refuse(receivable);
+                return Refuse(counter);
             }
 
-            var (debit, credit) = moneyIn ? (asset.Value, receivable.Value) : (receivable.Value, asset.Value);
+            var (debit, credit) = moneyIn ? (asset.Value, counter.Value) : (counter.Value, asset.Value);
             lines.Add(JournalLine.DebitOf(debit, amount.Amount, amount.Currency));
             lines.Add(JournalLine.CreditOf(credit, amount.Amount, amount.Currency));
             return Result.Success();

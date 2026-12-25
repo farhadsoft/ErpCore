@@ -66,8 +66,14 @@ internal interface ISalesService
     Task<Result<PriceLookup>> LookUpPricesAsync(Guid priceListId, IReadOnlyList<Guid> productIds, DateOnly on, CancellationToken cancellationToken);
 }
 
-/// <summary>The prices found in one list, in its currency, keyed by product id.</summary>
-internal sealed record PriceLookup(string Currency, IReadOnlyDictionary<Guid, PriceListPrice> Prices)
+/// <summary>
+/// The prices found in one list, in its currency, keyed by product id. <paramref name="Lowest"/> is the lowest price the signed-in member
+/// may sell each product at today, whatever list was asked for; null when nothing limits them.
+/// </summary>
+internal sealed record PriceLookup(
+    string Currency,
+    IReadOnlyDictionary<Guid, PriceListPrice> Prices,
+    IReadOnlyDictionary<Guid, decimal>? Lowest = null)
 {
     /// <summary>The ids travel in the address: 100 of them are about 4.7 KB, and Kestrel's request line holds 8 KB.</summary>
     public const int MaxProducts = 100;
@@ -84,7 +90,19 @@ internal sealed record OrderInput(
 
 internal sealed record OrderLineInput(Guid ProductId, decimal Quantity, decimal UnitPrice, decimal? DiscountPercent);
 
-internal sealed record InvoiceOrderInput(DateOnly IssueDate, DateOnly? SaleDate, Guid WarehouseId, int? Version = null);
+/// <summary>
+/// A sale from an order. Without <c>Lines</c> it takes everything still open on the order. <c>Version</c> is the order's, as the
+/// caller saw it.
+/// </summary>
+internal sealed record InvoiceOrderInput(
+    DateOnly IssueDate,
+    DateOnly? SaleDate,
+    Guid WarehouseId,
+    IReadOnlyList<SellLineInput>? Lines = null,
+    int? Version = null);
+
+/// <summary>One order line to sell: how much of it, and optionally another price or discount than the order's.</summary>
+internal sealed record SellLineInput(Guid OrderLineId, decimal Quantity, decimal? UnitPrice = null, decimal? DiscountPercent = null);
 
 internal sealed record InvoiceInput(
     Guid CustomerId,
@@ -164,7 +182,17 @@ internal sealed record OrderView(
     Guid? PriceListId = null,
     string? PriceListName = null,
     string? Number = null,
-    string? InvoiceNumber = null);
+    string? InvoiceNumber = null,
+    IReadOnlyList<OrderInvoiceView>? Invoices = null);
+
+/// <summary>One invoice made from an order, as the order lists it.</summary>
+internal sealed record OrderInvoiceView(
+    Guid Id,
+    string? Number,
+    string Status,
+    DateOnly IssueDate,
+    Guid WarehouseId,
+    bool MarkedForDeletion);
 
 /// <summary>
 /// A draft invoice's stock check. <see cref="Short"/> is true when any line asks for more than is free; a posted invoice or a
@@ -192,7 +220,8 @@ internal sealed record OrderLineView(
     decimal UnitPrice,
     decimal DiscountPercent,
     string? ProductName = null,
-    string? UnitCode = null);
+    string? UnitCode = null,
+    decimal? OpenQuantity = null);
 
 internal sealed record InvoiceView(
     Guid Id,

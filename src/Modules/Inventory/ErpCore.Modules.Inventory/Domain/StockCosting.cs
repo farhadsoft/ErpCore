@@ -72,6 +72,37 @@ internal static class StockCosting
         return Round(cost, TotalDecimals);
     }
 
+    /// <summary>
+    /// What a count's differences of one balance are worth, one product holding a line for each of its values. The balance has one
+    /// average cost, so goods that only changed their value are worth nothing and only the sum of the differences is: it is priced
+    /// at the unit cost held before any line moved, and a sum that empties the balance takes its whole remaining cost, as an issue
+    /// does. All of it goes on one line, the largest difference on the side of the sum (the first of equals), because the ledger
+    /// books each movement that has a value by itself: a value spread over the lines would be a loss and a gain nobody made. A
+    /// surplus sets the last unit cost only when more was found than was missing. For one difference this is Receive or Issue.
+    /// </summary>
+    public static (decimal UnitCost, decimal LastUnitCost, decimal[] Costs) Adjust(
+        StockBalanceState balance,
+        IReadOnlyList<decimal> quantities)
+    {
+        var unitCost = balance.AverageUnitCost;
+        var counted = quantities.Sum();
+        var carrier = 0;
+        for (var index = 1; index < quantities.Count; index++)
+        {
+            if (counted > 0 ? quantities[index] > quantities[carrier] : quantities[index] < quantities[carrier])
+            {
+                carrier = index;
+            }
+        }
+
+        var costs = new decimal[quantities.Count];
+        costs[carrier] = counted < 0 && balance.Quantity + counted == 0
+            ? -balance.TotalCost
+            : Round(counted * unitCost, TotalDecimals);
+
+        return (unitCost, counted > 0 && unitCost >= 0 ? unitCost : balance.LastUnitCost, costs);
+    }
+
     /// <summary>Stock going out at the moving average; emptying the balance takes its whole remaining cost.</summary>
     public static (StockBalanceState Balance, decimal Cost) Issue(StockBalanceState balance, decimal quantity)
     {

@@ -9,6 +9,24 @@ export interface SessionUser {
   tenantId: string | null
   /** The member's permissions in that company, `*` standing for all of them. They only hide controls: the host checks every call. */
   permissions: string[]
+  /** Limited to the warehouses of `warehouseIds` (GH #620). Absent when an older host answers: not limited. */
+  restrictLocations?: boolean
+  warehouseIds?: string[]
+}
+
+/** A member limited to some warehouses. The web only hides what the host refuses them: the host checks every call. */
+export function isLimited(user: SessionUser | null): boolean {
+  return user?.restrictLocations === true
+}
+
+/** The warehouses of a list that a member may work in: all of them unless the member is limited. */
+export function ownWarehouses<T extends { id: string }>(user: SessionUser | null, list: readonly T[]): readonly T[] {
+  return isLimited(user) ? list.filter((warehouse) => user?.warehouseIds?.includes(warehouse.id)) : list
+}
+
+/** The warehouse a new document starts with: the one of a member limited to exactly one, otherwise none. */
+export function onlyWarehouse(user: SessionUser | null): string {
+  return isLimited(user) && user?.warehouseIds?.length === 1 ? user.warehouseIds[0] : ''
 }
 
 export function can(user: SessionUser | null, permission: string): boolean {

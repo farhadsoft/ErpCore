@@ -1,7 +1,7 @@
 import { useId, useState, useSyncExternalStore } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, isLimited } from '../auth/session'
 import { moveFocus } from '../components/arrowKeys'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { message, type MessageKey } from '../i18n/locale'
@@ -34,7 +34,10 @@ export function SettingsPage({ initialTab = 'company' }: { initialTab?: Settings
   const ids = useId()
   const t = (id: MessageKey) => intl.formatMessage(message(id))
   const { user } = useAuth()
-  const tabs = TABS.filter(({ id }) => id !== 'session' || can(user, SESSION_PERMISSION))
+  // The host refuses the warehouse settings to a member limited to some shops (GH #620).
+  const tabs = TABS.filter(
+    ({ id }) => (id !== 'session' || can(user, SESSION_PERMISSION)) && (id !== 'warehouse' || !isLimited(user)),
+  )
   const [tab, setTab] = useState(initialTab)
   // The tab a click asked for while this one held unsaved work.
   const [leaving, setLeaving] = useState<SettingsTab | null>(null)

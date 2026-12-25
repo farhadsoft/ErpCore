@@ -25,5 +25,11 @@ public static class SalesPermissions
     /// </summary>
     public const string CreditPrice = "sales.credit_price";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice];
+    /// <summary>
+    /// Selling below the lowest price: a member's own limit does not bind the holder, and each such save is audited. No built-in role
+    /// has it except Admin, who holds everything.
+    /// </summary>
+    public const string PriceOverride = "sales.price.override";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice, PriceOverride];
 }

@@ -5,11 +5,14 @@ namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 /// <summary>Opening stock from a file: a check that writes nothing, and a load that posts all of it or nothing.</summary>
 internal interface IOpeningStockImport
 {
+    /// <summary>Whether the company names a characteristic's value on stock, so the file has a column for it.</summary>
+    Task<bool> UsesCharacteristicsAsync(CancellationToken cancellationToken);
+
     Task<Result<OpeningFilePreview>> PreviewAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Reads and checks the file again, then posts one opening document per warehouse in one transaction. A file whose rows are all loaded
-    /// already is a success that posts nothing.
+    /// Reads and checks the file again, then posts one opening document per warehouse in one transaction. A file with nothing the book is
+    /// missing is a success that posts nothing.
     /// </summary>
     Task<Result<OpeningFileLoad>> ApplyAsync(
         byte[] content,
@@ -20,7 +23,7 @@ internal interface IOpeningStockImport
 }
 
 /// <summary>How many rows have each outcome, and how many held more decimals than are stored.</summary>
-internal sealed record OpeningFileCounts(int Total, int New, int Existing, int Empty, int Invalid, int Rounded)
+internal sealed record OpeningFileCounts(int Total, int New, int Existing, int Empty, int Invalid, int Rounded, int NotBooked)
 {
     public static OpeningFileCounts Of(IReadOnlyList<OpeningCheckedRow> rows)
     {
@@ -32,11 +35,22 @@ internal sealed record OpeningFileCounts(int Total, int New, int Existing, int E
             Count(OpeningOutcomes.Existing),
             Count(OpeningOutcomes.Empty),
             Count(OpeningOutcomes.Invalid),
-            rows.Count(row => row.Row.IsRounded));
+            rows.Count(row => row.Row.IsRounded),
+            rows.Count(row => OpeningOutcomes.IsNotBooked(row.Outcome)));
     }
 }
 
-internal sealed record OpeningFilePreview(DateOnly AsOf, Currency Currency, IReadOnlyList<OpeningCheckedRow> Rows)
+/// <summary>A product a warehouse of the file holds in the book at the date, and the file does not name for it.</summary>
+internal sealed record OpeningUnnamed(
+    string WarehouseCode, string? ProductCode, string? ProductName, decimal Quantity, string? Characteristic = null);
+
+/// <summary><c>NotInFile</c> is the first of those; <c>NotInFileCount</c> is how many there are.</summary>
+internal sealed record OpeningFilePreview(
+    DateOnly AsOf,
+    Currency Currency,
+    IReadOnlyList<OpeningCheckedRow> Rows,
+    IReadOnlyList<OpeningUnnamed> NotInFile,
+    int NotInFileCount)
 {
     public OpeningFileCounts Counts => OpeningFileCounts.Of(Rows);
 }

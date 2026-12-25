@@ -267,3 +267,92 @@
     display: none;
   }
 }
+
+/* Selling part of an order: one row per order line, ruled across only; figures at the end of their columns. */
+.dialog-body .sell-lines {
+  width: 100%;
+  margin-block-start: var(--space-3);
+}
+
+.sell-lines :is(th, td) {
+  text-align: start;
+  vertical-align: middle;
+}
+
+.sell-lines :is(th, td).amount {
+  text-align: end;
+}
+
+.sell-lines .sell-tick {
+  width: 1.5rem;
+}
+
+/* The header's box says it by its own name; the words show where there is no header row (a phone). */
+.sell-lines th.sell-tick span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sell-product .muted {
+  display: block;
+  font-size: var(--text-13);
+}
+
+.sell-lines tbody[data-closed] td {
+  color: var(--ink-3);
+}
+
+.sell-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.sell-entry input {
+  box-sizing: border-box;
+  width: 6rem;
+  text-align: end;
+}
+
+.sell-lines [aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+/* A note belongs to the row above it: no rule between the two. */
+.sell-lines tbody:has(.sell-note) tr:not(.sell-note) td {
+  border-block-end: 0;
+}
+
+.sell-lines .sell-note td {
+  padding-block-start: 0;
+  font-size: var(--text-13);
+}
+
+.dialog-body .sell-changed {
+  margin-block-start: 0;
+  border-inline-start-color: var(--amber);
+}
+
+.sell-changed .link-button {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+
+.sell-invoices {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* What the mark does to this document, under what it does to any. */
+.dialog-also {
+  display: block;
+  margin-block-start: var(--space-3);
+}

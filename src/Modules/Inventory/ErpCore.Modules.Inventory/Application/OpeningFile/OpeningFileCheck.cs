@@ -1,45 +1,124 @@
+using ErpCore.Modules.Inventory.Domain;
+
 namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 
-/// <summary>What a load does with a row.</summary>
+/// <summary>What a load does with a row. The file means the start of its date, and only what the book is missing is booked.</summary>
 internal static class OpeningOutcomes
 {
-    /// <summary>Posted by the load.</summary>
+    /// <summary>Posted by the load: what the file has more than the book.</summary>
     public const string New = "new";
 
-    /// <summary>Loaded before with the same figures: skipped.</summary>
+    /// <summary>The book holds the file's quantity already: skipped.</summary>
     public const string Existing = "existing";
 
-    /// <summary>Nothing in stock: skipped. Exports of other systems are full of these.</summary>
+    /// <summary>Nothing in the file and nothing in the book: skipped. Exports of other systems are full of these.</summary>
     public const string Empty = "empty";
 
     /// <summary>Not right; one such row refuses the whole file.</summary>
     public const string Invalid = "invalid";
+
+    // The rows below are not booked and are listed; the other rows load.
+
+    /// <summary>Pieces sent here before the date were not taken in before it: receive them, then count.</summary>
+    public const string NotReceived = "not_received";
+
+    /// <summary>The book holds more than the file, pieces against a zero included: count it.</summary>
+    public const string More = "more";
+
+    /// <summary>The book at the date, or the stock today, is below zero: count it.</summary>
+    public const string BelowZero = "below_zero";
+
+    /// <summary>Counted on or after the date, so the count is the newer word: count it.</summary>
+    public const string Counted = "counted";
+
+    /// <summary>The product has opening stock of a later date: count it.</summary>
+    public const string LaterOpening = "later_opening";
+
+    /// <summary>The book holds pieces without a cost: ask the accountant.</summary>
+    public const string NoCost = "no_cost";
+
+    /// <summary>
+    /// The row names a value and the book holds pieces of the product without one. They may be the same pieces, so adding the row
+    /// could book them twice: count them first.
+    /// </summary>
+    public const string NoValue = "no_value";
+
+    public static bool IsNotBooked(string outcome) =>
+        outcome is NotReceived or More or BelowZero or Counted or LaterOpening or NoCost or NoValue;
 }
 
-/// <summary>What a live opening document, one that is not cancelled, holds of one product in one warehouse.</summary>
-internal sealed record LiveOpening(Guid DocumentId, string? Number, decimal Quantity, decimal UnitCost);
+/// <summary>A live opening document, one that is not cancelled, that holds a product in a warehouse.</summary>
+internal sealed record LiveOpening(Guid DocumentId, string? Number, DateOnly Date, decimal UnitCost);
 
 /// <summary>
-/// The company's stock as an opening file sees it: the live openings, and the pairs with any movement besides those. A cancelled opening
-/// and its reversal are in neither.
+/// One product in one warehouse, or one value of it, as a file of one date sees it. <c>Quantity</c> is the book: the movements dated
+/// before that date and every live opening, whatever its date. <c>MovedSince</c> is the rest, so the two add up to the stock today.
+/// The cost is kept per product and warehouse, so <c>Cost</c> is that of every value together, and <c>LastMovement</c> and
+/// <c>IsCounted</c> are the product's too. <c>Opening</c> and <c>HasLaterOpening</c> are about the row's value.
 /// </summary>
-internal sealed class OpeningStockState(
-    IReadOnlyDictionary<(Guid Warehouse, Guid Product), LiveOpening> openings,
-    IReadOnlySet<(Guid Warehouse, Guid Product)> moved)
+internal sealed record OpeningBook(
+    decimal Quantity,
+    decimal Cost,
+    decimal MovedSince,
+    DateOnly? LastMovement,
+    LiveOpening? Opening,
+    bool HasLaterOpening,
+    bool IsCounted,
+    bool IsNotReceived)
 {
-    /// <summary>The documents that cannot be cancelled any more: one moved product is enough.</summary>
-    private readonly HashSet<Guid> _locked =
-        [.. openings.Where(opening => moved.Contains(opening.Key)).Select(opening => opening.Value.DocumentId)];
+    public static OpeningBook Nothing { get; } = new(0m, 0m, 0m, null, null, false, false, false);
 
-    public LiveOpening? OpeningOf((Guid Warehouse, Guid Product) pair) => openings.GetValueOrDefault(pair);
+    /// <summary>The pieces <c>Cost</c> is the cost of: the product's in the warehouse, of every value.</summary>
+    public decimal ProductQuantity { get; init; }
 
-    public bool HasMoved((Guid Warehouse, Guid Product) pair) => moved.Contains(pair);
+    /// <summary>The latest live opening of the product in the warehouse, of any value.</summary>
+    public LiveOpening? ProductOpening { get; init; }
 
-    public bool IsLocked(LiveOpening opening) => _locked.Contains(opening.DocumentId);
+    /// <summary>The row names a value and the book holds pieces of the product without one.</summary>
+    public bool HasNoValue { get; init; }
+
+    public decimal Today => Quantity + MovedSince;
 }
 
-/// <summary>A row with its outcome; <c>Existing</c> is the document that holds it already.</summary>
-internal sealed record OpeningCheckedRow(OpeningFileRow Row, string Outcome, LiveOpening? Existing, IReadOnlyList<OpeningRowError> Errors);
+/// <summary>The books of the file's rows, by warehouse, product and value; a key that is not here has nothing.</summary>
+internal sealed class OpeningStockState(IReadOnlyDictionary<(Guid Warehouse, Guid Product, Guid? Characteristic), OpeningBook> books)
+{
+    public OpeningBook BookOf((Guid Warehouse, Guid Product, Guid? Characteristic) key) =>
+        books.GetValueOrDefault(key) ?? OpeningBook.Nothing;
+}
+
+/// <summary>
+/// A row with its outcome and the book it was decided against, which a row that is wrong by itself has none of.
+/// </summary>
+internal sealed record OpeningCheckedRow(OpeningFileRow Row, string Outcome, OpeningBook Book, IReadOnlyList<OpeningRowError> Errors)
+{
+    /// <summary>What the load adds: the file less the book, and nothing for a row it does not book.</summary>
+    public decimal Added => Outcome == OpeningOutcomes.New ? Row.Quantity - Book.Quantity : 0m;
+
+    public decimal AddedCost => StockCosting.Round(Added * Row.UnitCost, StockCosting.TotalDecimals);
+
+    /// <summary>The opening document that holds a row that is loaded already.</summary>
+    public LiveOpening? Existing => Outcome == OpeningOutcomes.Existing ? Book.Opening : null;
+
+    /// <summary>
+    /// The opening a row that will be added has there already, of its own value or else of the same product. The same paper with a
+    /// later date would book sold goods again, so the screen asks whether they were counted again.
+    /// </summary>
+    public LiveOpening? PriorOpening => Outcome == OpeningOutcomes.New ? Book.Opening ?? Book.ProductOpening : null;
+
+    /// <summary>
+    /// The file's cost is not the one the book was loaded with, or, for stock that came otherwise, not its average. Only said of a row
+    /// whose quantity the book holds already.
+    /// </summary>
+    public bool CostDiffers =>
+        Outcome == OpeningOutcomes.Existing
+        && (Book.Opening?.UnitCost ?? Average(Book)) is { } loaded
+        && Row.UnitCost != loaded;
+
+    /// <summary>The product's average cost in the warehouse, or null when its pieces add up to none.</summary>
+    private static decimal? Average(OpeningBook book) =>
+        book.ProductQuantity == 0 ? null : StockCosting.Round(book.Cost / book.ProductQuantity, StockCosting.UnitDecimals);
+}
 
 /// <summary>Decides what a load does with each row; the first rule that fits wins.</summary>
 internal static class OpeningFileCheck
@@ -55,50 +134,62 @@ internal static class OpeningFileCheck
     {
         if (row.Errors.Count > 0)
         {
-            return new OpeningCheckedRow(row, OpeningOutcomes.Invalid, null, row.Errors);
+            return new OpeningCheckedRow(row, OpeningOutcomes.Invalid, OpeningBook.Nothing, row.Errors);
         }
 
-        if (state.OpeningOf(row.Pair) is { } opening)
+        var book = state.BookOf(row.Key);
+        var outcome = Outcome(row, book);
+        if (outcome == OpeningOutcomes.New && row.UnitCost <= 0)
         {
-            // Moved since or not: what the file says is what was loaded.
-            if (opening.Quantity == row.Quantity && opening.UnitCost == row.UnitCost)
-            {
-                return new OpeningCheckedRow(row, OpeningOutcomes.Existing, opening, []);
-            }
-
-            return Invalid(row, state.IsLocked(opening)
-                ? new OpeningRowError(
-                    null,
-                    null,
-                    "inventory.opening_row_locked",
-                    $"Document {opening.Number} holds this product with another quantity or cost, and it cannot be cancelled because a product in it has moved. Correct a quantity with a stock count; for a wrong cost ask the accountant.",
-                    DocumentId: opening.DocumentId,
-                    DocumentNumber: opening.Number)
-                : new OpeningRowError(
-                    null,
-                    null,
-                    "inventory.opening_row_differs",
-                    $"Document {opening.Number} holds this product with another quantity or cost. Cancel that document, then load the file again.",
-                    DocumentId: opening.DocumentId,
-                    DocumentNumber: opening.Number));
+            return new OpeningCheckedRow(
+                row,
+                OpeningOutcomes.Invalid,
+                book,
+                [new OpeningRowError(
+                    OpeningFileReader.UnitCost, null, "inventory.opening_row_cost", "Opening stock needs a unit cost greater than zero.")]);
         }
 
-        if (row.Quantity == 0)
-        {
-            return new OpeningCheckedRow(row, OpeningOutcomes.Empty, null, []);
-        }
-
-        if (state.HasMoved(row.Pair))
-        {
-            return Invalid(row, new OpeningRowError(
-                null, null, "inventory.opening_row_moved", "The product already has stock movements in this warehouse."));
-        }
-
-        return row.UnitCost > 0
-            ? new OpeningCheckedRow(row, OpeningOutcomes.New, null, [])
-            : Invalid(row, new OpeningRowError(
-                OpeningFileReader.UnitCost, null, "inventory.opening_row_cost", "Opening stock needs a unit cost greater than zero."));
+        return new OpeningCheckedRow(row, outcome, book, []);
     }
 
-    private static OpeningCheckedRow Invalid(OpeningFileRow row, OpeningRowError error) => new(row, OpeningOutcomes.Invalid, null, [error]);
+    private static string Outcome(OpeningFileRow row, OpeningBook book)
+    {
+        if (book.IsNotReceived)
+        {
+            return OpeningOutcomes.NotReceived;
+        }
+
+        // A zero against pieces is here too, ahead of "empty".
+        if (row.Quantity < book.Quantity)
+        {
+            return OpeningOutcomes.More;
+        }
+
+        if (book.Quantity < 0 || book.Today < 0)
+        {
+            return OpeningOutcomes.BelowZero;
+        }
+
+        if (row.Quantity == book.Quantity)
+        {
+            return row.Quantity == 0 ? OpeningOutcomes.Empty : OpeningOutcomes.Existing;
+        }
+
+        if (book.HasNoValue)
+        {
+            return OpeningOutcomes.NoValue;
+        }
+
+        if (book.IsCounted)
+        {
+            return OpeningOutcomes.Counted;
+        }
+
+        if (book.HasLaterOpening)
+        {
+            return OpeningOutcomes.LaterOpening;
+        }
+
+        return book.ProductQuantity > 0 && book.Cost <= 0 ? OpeningOutcomes.NoCost : OpeningOutcomes.New;
+    }
 }

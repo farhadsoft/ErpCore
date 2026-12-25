@@ -4,8 +4,8 @@ using Npgsql;
 namespace ErpCore.IntegrationTests.Payments;
 
 /// <summary>
-/// <c>payments.payments</c> and <c>payments.refunds</c> are financial records: the runtime role may only read and append, and the trigger refuses UPDATE, DELETE and
-/// TRUNCATE for every role, the table owner included. A mistake is corrected by a later counter-entry, never by an edit.
+/// <c>payments.payments</c>, <c>payments.refunds</c> and <c>payments.money_out</c> are financial records: the runtime role may only read
+/// and append, and the trigger refuses UPDATE, DELETE and TRUNCATE for every role, the table owner included. A mistake is corrected by a later counter-entry, never by an edit.
 /// </summary>
 public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
@@ -14,6 +14,7 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
     [Theory]
     [InlineData("payments")]
     [InlineData("refunds")]
+    [InlineData("money_out")]
     public async Task The_runtime_role_may_append_and_read_but_not_update_or_delete(string table)
     {
         var tenant = TenantId.New();
@@ -44,6 +45,7 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
     [Theory]
     [InlineData("payments")]
     [InlineData("refunds")]
+    [InlineData("money_out")]
     public async Task PreventMutation_refuses_update_and_delete_even_for_the_owner(string table)
     {
         var tenant = TenantId.New();
@@ -67,12 +69,33 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
         }
     }
 
-    private static Task<int> InsertAsync(NpgsqlConnection connection, string table, TenantId tenant) =>
-        TestDatabase.ExecuteAsync(
+    private static async Task InsertAsync(NpgsqlConnection connection, string table, TenantId tenant)
+    {
+        if (table == "money_out")
+        {
+            // An expense points at an article of its own company.
+            await TestDatabase.ExecuteAsync(
+                connection,
+                $"""
+                 INSERT INTO payments.expense_articles (id, tenant_id, code, active, for_shops, created_at)
+                 VALUES (gen_random_uuid(), '{tenant.Value}', 'other', true, false, now());
+                 """,
+                Ct);
+        }
+
+        // The columns every table has, then what only this one needs.
+        var (columns, values) = table switch
+        {
+            "payments" => ("invoice_id, payment_date", "gen_random_uuid(), '2026-11-28'"),
+            "refunds" => ("invoice_id, refund_date", "gen_random_uuid(), '2026-11-28'"),
+            _ => ("kind, category, number, date, employee_id, employee_name", "'expense', 'other', 'XR/2026/0001', '2026-11-28', gen_random_uuid(), 'Aysel'"),
+        };
+        await TestDatabase.ExecuteAsync(
             connection,
             $"""
-             INSERT INTO payments.{table} (id, tenant_id, invoice_id, {(table == "payments" ? "payment_date" : "refund_date")}, method, amount, currency, created_at, created_by)
-             VALUES ('{Guid.CreateVersion7()}', '{tenant.Value}', '{Guid.CreateVersion7()}', '2026-11-28', 'bank', 10.00, 'PLN', now(), '{Guid.CreateVersion7()}');
+             INSERT INTO payments.{table} (id, tenant_id, method, amount, currency, created_at, created_by, {columns})
+             VALUES ('{Guid.CreateVersion7()}', '{tenant.Value}', 'bank', 10.00, 'PLN', now(), '{Guid.CreateVersion7()}', {values});
              """,
             Ct);
+    }
 }

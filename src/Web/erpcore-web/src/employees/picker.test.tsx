@@ -120,7 +120,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     await confirm()
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ employeeId: 'e-2' })
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3, employeeId: 'e-2' })
     expect(remembered()?.name).toBe('Orxan Quliyev')
   })
 
@@ -164,7 +164,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     await confirm()
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toBeNull()
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3 })
     expect(api.sent('GET', '/api/identity/employees')).toHaveLength(0)
     expect(screen.queryByRole('group', { name: az['employee.label'] })).toBeNull()
   })
@@ -196,7 +196,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     await confirm()
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ employeeId: 'e-3' })
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3, employeeId: 'e-3' })
   })
 
   it('opens the list when the post is refused for the name, and the next name is a new request', async () => {
@@ -223,7 +223,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(2))
     const [first, second] = api.sent('POST', '/api/sales/invoices/i-1/post')
-    expect(second.body).toEqual({ employeeId: 'e-1' })
+    expect(second.body).toEqual({ version: 3, employeeId: 'e-1' })
     expect(second.key).not.toBe(first.key)
   })
 
@@ -255,7 +255,7 @@ describe('a user with no employee record (ERPCO-548)', () => {
     expect((await askToPost()).getByText('kassa.nizami')).toBeTruthy()
     await confirm()
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toBeNull()
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3 })
 
     cleanup()
     draftApi(others)
@@ -279,7 +279,7 @@ describe('a user with no employee record (ERPCO-548)', () => {
     await askToPost()
     await confirm()
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ employeeId: 'e-7' })
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3, employeeId: 'e-7' })
   })
 })
 
@@ -334,7 +334,7 @@ describe('the other forms (ERPCO-548)', () => {
     await confirm()
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ employeeId: 'e-2' })
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3, employeeId: 'e-2' })
   })
 
   it('a post from the list that is refused for the name opens the list, and posts under the one chosen there', async () => {
@@ -364,7 +364,7 @@ describe('the other forms (ERPCO-548)', () => {
     await confirm()
 
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(2))
-    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[1].body).toEqual({ employeeId: 'e-2' })
+    expect(api.sent('POST', '/api/sales/invoices/i-1/post')[1].body).toEqual({ version: 3, employeeId: 'e-2' })
   })
 
   it('a stock count carries the chosen name', async () => {

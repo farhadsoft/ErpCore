@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can, onlyWarehouse } from '../auth/session'
 import type { ConfirmDetail } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { useShownRefusal } from '../components/useShownRefusal'
@@ -8,8 +10,10 @@ import { SoonButton } from '../components/Soon'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
+import { addDecimals } from '../journal/decimal'
 import { MarkConfirm } from '../journal/MarkConfirm'
 import { useMemberNames } from '../journal/useMemberNames'
+import { ProblemError } from '../metadata/api'
 import { useRecordNames } from '../metadata/useRecordNames'
 import { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
@@ -25,6 +29,7 @@ import { FIELD_LABELS } from './fieldLabels'
 import { useAsked } from './useAsked'
 import { InvoiceFromOrderDialog } from './InvoiceFromOrderDialog'
 import { missingInOrder, orderDraft, orderInput } from './orderDraft'
+import { invoiceState } from './orderInvoices'
 import { priceListOf, withPriceList } from './priceList'
 import { PriceListField } from './PriceListField'
 import { usePriceList } from './usePriceList'
@@ -97,20 +102,22 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const form = useRef<HTMLElement>(null)
 
   const [order, setOrder] = useState<OrderDetail | null>(initial)
-  const [draft, setDraft] = useState<Draft>(() => orderDraft(initial))
-  const [saved, setSaved] = useState<string>(() => JSON.stringify(orderInput(orderDraft(initial))))
+  const ownShop = onlyWarehouse(useAuth().user)
+  const [draft, setDraft] = useState<Draft>(() => orderDraft(initial, '', ownShop))
+  const [saved, setSaved] = useState<string>(() => JSON.stringify(orderInput(orderDraft(initial, '', ownShop))))
   // A new order gets the company's date when the server answers: a typed date stays, and the form is not marked changed.
   useCompanyToday((today) => {
     if (initial || !today) return
     setDraft((current) => ({ ...current, issueDate: current.issueDate || today }))
-    const blank = JSON.stringify(orderInput(orderDraft(null)))
+    const blank = JSON.stringify(orderInput(orderDraft(null, '', ownShop)))
     setSaved((current) =>
       withPriceList(current, '') === blank
-        ? withPriceList(JSON.stringify(orderInput(orderDraft(null, today))), priceListOf(current))
+        ? withPriceList(JSON.stringify(orderInput(orderDraft(null, today, ownShop))), priceListOf(current))
         : current,
     )
   })
-  const [confirmLeave, setConfirmLeave] = useState(false)
+  // What to do once the user agrees to lose unsaved changes: close the form, or open one of the order's invoices.
+  const [leaving, setLeaving] = useState<(() => void) | null>(null)
   const [confirmMark, setConfirmMark] = useState(false)
   const [invoicing, setInvoicing] = useState(false)
   const [structure, setStructure] = useState(false)
@@ -130,7 +137,23 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     return () => abort.abort()
   }, [])
 
-  const readOnly = order?.status === 'invoiced'
+  const invoiced = order?.status === 'invoiced'
+  // Without sales.write the server refuses a save, a mark and an invoice: the order opens locked (GH #1178).
+  const mayWrite = can(useAuth().user, 'sales.write')
+  // A part-sold order is still open, but what an invoice was made from stays as it was. A member of some shops is not shown
+  // the other shops' invoices; what is left on the lines counts them all.
+  const invoices = order?.invoices ?? []
+  const live = invoices.filter((invoice) => !invoice.markedForDeletion)
+  const soldSome = order?.lines.some((line) => line.openQuantity != null && Number(line.openQuantity) < Number(line.quantity)) ?? false
+  const partSold = !invoiced && (soldSome || live.length > 0)
+  const lockedBecause = invoiced
+    ? 'order.invoiced'
+    : partSold
+      ? order?.markedForDeletion
+        ? 'order.closedRest'
+        : 'order.partlySold'
+      : null
+  const readOnly = lockedBecause !== null || !mayWrite
   const changed = JSON.stringify(orderInput(draft)) !== saved
   useUnsavedChanges(changed && !readOnly)
   const prices = usePriceList({
@@ -149,8 +172,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   )
   const lines = draft.lines.map((line) => ({ ...line, productLabel: line.productLabel || names[line.productId] || '' }))
 
-  // An invoiced order stores no amounts, and pricing it again today could differ from its invoice: it shows "—".
-  const preview = usePreview(draft, !readOnly)
+  // An invoiced or part-sold order stores no amounts, and pricing it again today could differ from its invoices: it shows "—".
+  // So does any order for a member without sales.write: the server refuses them the preview.
+  const preview = usePreview(draft, mayWrite && !invoiced && !partSold)
   const amounts = (line: LineDraft) => preview.priced?.lines.get(line.key) ?? null
   const currency = preview.priced?.currency ?? null
 
@@ -203,7 +227,12 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     try {
       await markOrder(order.id, value)
     } catch (cause) {
-      setError(inSentence(reason(cause), (said) => intl.formatMessage(message('journal.mark.failed'), { reason: said })))
+      // One code for two cases (a save and a mark). On a mark it means a draft invoice, one this member may not be shown too.
+      const said =
+        value && cause instanceof ProblemError && cause.code === 'sales.order_has_documents'
+          ? { ...reason(cause), text: intl.formatMessage(message('order.mark.draft')) }
+          : reason(cause)
+      setError(inSentence(said, (text) => intl.formatMessage(message('journal.mark.failed'), { reason: text })))
       setBusy(false)
       return
     }
@@ -242,9 +271,17 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
     : intl.formatMessage(message('order.title.new'))
   const status = order?.markedForDeletion ? 'marked' : 'draft'
   const statusText = intl.formatMessage(
-    message(readOnly ? 'journal.status.invoiced' : order?.markedForDeletion ? 'journal.marked' : 'sales.status.draft'),
+    message(
+      invoiced
+        ? 'journal.status.invoiced'
+        : order?.markedForDeletion
+          ? 'journal.marked'
+          : partSold
+            ? 'order.status.partlySold'
+            : 'sales.status.draft',
+    ),
   )
-  const invoiceOff = readOnly
+  const invoiceOff = invoiced
     ? intl.formatMessage(message('order.invoiced'))
     : !order || changed
       ? intl.formatMessage(message('order.saveFirst'))
@@ -252,11 +289,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         ? intl.formatMessage(message('order.marked'))
         : null
   // A mark is set on the stored order, so unsaved changes would be lost with the reload after it.
-  const markOff = readOnly
+  // A draft invoice still counts on the order; with posted ones only, marking closes what is left.
+  const markOff = invoiced
     ? intl.formatMessage(message('order.invoiced'))
     : !order || changed
       ? intl.formatMessage(message('order.saveFirst'))
-      : null
+      : !order.markedForDeletion && invoices.some((invoice) => invoice.status === 'draft' && !invoice.markedForDeletion)
+        ? intl.formatMessage(message('order.mark.draft'))
+        : null
   /** What the mark question says it is about. */
   const facts: ConfirmDetail[] = [
     [intl.formatMessage(message('confirm.detail.document')), intl.formatMessage(message('journal.column.order'))],
@@ -269,7 +309,8 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   ]
   const members = useMemberNames(order?.createdBy != null)
   const responsible = order?.createdBy ? members.get(order.createdBy) : undefined
-  const leave = () => (changed && !readOnly ? setConfirmLeave(true) : onClose())
+  const unlessUnsaved = (then: () => void) => (changed && !readOnly ? setLeaving(() => then) : then())
+  const leave = () => unlessUnsaved(onClose)
 
   useDocumentKeys(form, {
     save: () => {
@@ -280,35 +321,42 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
 
   return (
     <section className="records document" aria-busy={busy} ref={form}>
-      <DocumentHeading title={title} status={{ state: readOnly ? 'invoiced' : status, text: statusText }} unsaved={changed && !readOnly} />
+      <DocumentHeading title={title} status={{ state: invoiced ? 'invoiced' : status, text: statusText }} unsaved={changed && !readOnly} />
 
       <OffToolbar busy={busy} className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
-        <span className="document-primary">
-          <FormButton
-            text={intl.formatMessage(message('form.action.save'))}
-            shortcut="save"
-            primary
-            offReason={readOnly ? intl.formatMessage(message('order.invoiced')) : null}
-            busy={busy}
-            onClick={() => void onSave()}
-          />
-        </span>
-        {order?.invoiceId && (
-          <button type="button" className="journal-button" onClick={() => onOpenInvoice(order.invoiceId!)}>
+        {mayWrite && (
+          <span className="document-primary">
+            <FormButton
+              text={intl.formatMessage(message('form.action.save'))}
+              shortcut="save"
+              primary
+              offReason={lockedBecause && intl.formatMessage(message(lockedBecause))}
+              busy={busy}
+              onClick={() => void onSave()}
+            />
+          </span>
+        )}
+        {/* With several invoices "the invoice" names none: the list under the lines opens each of them. */}
+        {order?.invoiceId && live.length <= 1 && (
+          <button type="button" className="journal-button" onClick={() => unlessUnsaved(() => onOpenInvoice(order.invoiceId!))}>
             {intl.formatMessage(message('order.openInvoice'))}
           </button>
         )}
-        <FormButton
-          text={intl.formatMessage(message(order?.markedForDeletion ? 'journal.action.unmark' : 'journal.action.markDeleted'))}
-          offReason={markOff}
-          busy={busy}
-          onClick={() => (order?.markedForDeletion ? void onMark(false) : setConfirmMark(true))}
-        />
-        <span className="journal-toolbar-end">
-          <CreateFromMenu
-            offReason={invoiceOff}
-            items={[{ id: 'invoice', label: 'order.invoice.title', onChoose: () => setInvoicing(true) }]}
+        {mayWrite && (
+          <FormButton
+            text={intl.formatMessage(message(order?.markedForDeletion ? 'journal.action.unmark' : 'journal.action.markDeleted'))}
+            offReason={markOff}
+            busy={busy}
+            onClick={() => (order?.markedForDeletion ? void onMark(false) : setConfirmMark(true))}
           />
+        )}
+        <span className="journal-toolbar-end">
+          {mayWrite && (
+            <CreateFromMenu
+              offReason={invoiceOff}
+              items={[{ id: 'invoice', label: 'order.invoice.title', onChoose: () => setInvoicing(true) }]}
+            />
+          )}
           {order ? (
             <button type="button" className="journal-button" onClick={() => setStructure(true)}>
               {intl.formatMessage(message('structure.title'))}
@@ -322,8 +370,15 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         </span>
       </OffToolbar>
 
-      {confirmLeave && <LeaveDialog onLeave={onClose} onStay={() => setConfirmLeave(false)} />}
-      {confirmMark && <MarkConfirm details={facts} onConfirm={() => void onMark(true)} onCancel={() => setConfirmMark(false)} />}
+      {leaving && <LeaveDialog onLeave={leaving} onStay={() => setLeaving(null)} />}
+      {confirmMark && (
+        <MarkConfirm
+          details={facts}
+          also={partSold ? intl.formatMessage(message('order.mark.closesRest')) : undefined}
+          onConfirm={() => void onMark(true)}
+          onCancel={() => setConfirmMark(false)}
+        />
+      )}
       {alert && (
         <p role="alert" className="error" ref={holdRefusal}>
           <ProblemText said={alert} />
@@ -334,16 +389,16 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           {notice}
         </p>
       )}
-      {readOnly && <LockedNotice>{intl.formatMessage(message('order.invoiced'))}</LockedNotice>}
+      {lockedBecause && <LockedNotice>{intl.formatMessage(message(lockedBecause))}</LockedNotice>}
       {structure && order && (
         <DocumentStructureDialog start={{ kind: 'order', id: order.id }} onClose={() => setStructure(false)} />
       )}
       {invoicing && order && (
         <InvoiceFromOrderDialog
-          orderId={order.id}
-          orderWarehouseId={order.warehouseId ?? ''}
+          order={order}
           keys={keys}
-          onInvoiced={onOpenInvoice}
+          onOpenInvoice={onOpenInvoice}
+          onReread={show}
           onClose={() => setInvoicing(false)}
         />
       )}
@@ -422,8 +477,52 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           onChange={(next) => edit({ lines: next })}
           onProduct={prices.productChosen}
           priceHint={prices.hint}
+          progress={
+            soldSome
+              ? (index) => {
+                  const line = order?.lines[index]
+                  if (line?.openQuantity == null) return null
+                  const sold = addDecimals([line.quantity, `-${line.openQuantity}`])
+                  return sold === null ? null : { sold, open: line.openQuantity }
+                }
+              : undefined
+          }
         />
       </fieldset>
+
+      {invoices.length > 0 && (
+        <div className="records">
+          <table className="document-lines movements order-invoices">
+            <caption>{intl.formatMessage(message('order.invoices'))}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{intl.formatMessage(message('order.invoices.document'))}</th>
+                <th scope="col">{intl.formatMessage(message('journal.column.date'))}</th>
+                <th scope="col">{intl.formatMessage(message('order.invoices.warehouse'))}</th>
+                <th scope="col">{intl.formatMessage(message('order.invoices.state'))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((invoice) => (
+                <tr key={invoice.id} className={invoice.markedForDeletion ? 'muted' : undefined}>
+                  <td>
+                    <button type="button" className="link-button" onClick={() => unlessUnsaved(() => onOpenInvoice(invoice.id))}>
+                      {intl.formatMessage(message('sales.kind.invoice'))}
+                      {invoice.number && ` ${invoice.number}`}
+                    </button>
+                  </td>
+                  <td>{formatDate(invoice.issueDate, format)}</td>
+                  <td>
+                    {warehouses.find((warehouse) => warehouse.id === invoice.warehouseId)?.name ??
+                      intl.formatMessage(message('sales.missing'))}
+                  </td>
+                  <td>{intl.formatMessage(message(invoiceState(invoice)))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="document-foot">
         <fieldset className="form-body" disabled={busy}>

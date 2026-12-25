@@ -11,9 +11,9 @@ The append-only double-entry journal and its reports (`src/Modules/Ledger/`).
 | Trial balance on screen | DONE | **Reports > Trial balance** (`src/Web/erpcore-web/src/ledger/TrialBalance.tsx`, `ledger/trialBalance.test.tsx`, PR #276); `GET /api/ledger/trial-balance` |
 | Journal entries of one sales document | DONE | **Actions** on a posted invoice ([sales.md](sales.md)) |
 | Account card screen (the journal, one account at a time) | DONE (not checked in a browser) | **Reports > Account card** (`ledger/AccountCard.tsx`, `ledger/accountCard.test.tsx`); `GET /api/ledger/accounts/{code}/entries`, `GET /api/ledger/entries/{id}` |
-| Posting failures screen (read only) | DONE (not checked in a browser) | **Reports > Posting failures** (`ledger/PostingFailures.tsx`, `ledger/postingFailures.test.tsx`); `GET /api/ledger/posting-failures` |
+| Posting failures screen, with **Retry all** | DONE (not checked in a browser) | **Reports > Posting failures** (`ledger/PostingFailures.tsx`, `ledger/postingFailures.test.tsx`); `GET /api/ledger/posting-failures`, `POST /api/ledger/posting-failures/retry` |
 | One list of all journal entries | NOT STARTED | No API route lists them |
-| Reversal and posting-failure retry on screen | NOT STARTED | API only |
+| Reversal and retrying a single posting failure on screen | NOT STARTED | API only |
 | Chart of accounts screen | DONE (list, add, rename, deactivate) | **Settings > Chart of accounts** (`src/Web/erpcore-web/src/ledger/ChartOfAccounts.tsx`, `chartOfAccounts.test.tsx`, PR #308); `GET`/`POST /api/ledger/accounts`, `PUT /api/ledger/accounts/{code}` |
 
 ## User workflow: trial balance
@@ -37,7 +37,7 @@ The two accounts come with the chart template only when the chart is first loade
 
 1. **Settings > Chart of accounts**: add two accounts, of type revenue for the surplus and type expense for the shortage. Never pick an account that is used for stock, sales revenue or receivables: the reports would no longer reconcile. The server does not check this.
 2. `PUT /api/ledger/roles/stock_count_gain` and `PUT /api/ledger/roles/stock_count_loss` with `{ "accountCode": "…" }`. There is no screen for this.
-3. `GET /api/ledger/posting-failures?unresolved=true`, then `POST /api/ledger/posting-failures/{id}/retry` once for each count line. An entry takes the count's date.
+3. `GET /api/ledger/posting-failures?unresolved=true`, then `POST /api/ledger/posting-failures/retry` once for all of them (**Retry all** on the screen). An entry takes the count's date.
 
 A count made after the update that stays in the "not in the journal" figure, with no failed posting listed, is for the administrator: look in the server log.
 
