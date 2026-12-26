@@ -33,7 +33,7 @@ Post a **Goods receipt** into the warehouse where the goods arrive ([stock docum
 3. Add the products and quantities.
 4. Press **Post and close** and answer **Yes**.
 
-The goods move at once. The shop does not have to confirm that they arrived. A posted transfer cannot be changed or cancelled: to send goods back, post a new transfer the other way. A transfer writes no journal entry.
+The goods move at once, and the shop does not have to confirm anything. If the company ticked **Receiving must be confirmed**, the goods are on the way until the shop receives them ([two-step transfers](stock-documents.md#transfers-in-two-steps-send-then-receive)). A posted transfer cannot be changed or cancelled: to send goods back, post a new transfer the other way. A transfer writes no journal entry. The one exception is a write-off of goods on the way ([goods on the way](goods-on-the-way.md#write-off-a-loss)).
 
 ## 4. See the stock of each place
 

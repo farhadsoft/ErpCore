@@ -48,9 +48,7 @@ internal static class VatCalculator
 
             var category = line.Category ?? (isVatPayer ? rate.Category : VatCategory.NotSubject);
             rates[index] = new VatRate(rate.Code, category == VatCategory.Taxable ? rate.Percent : 0m, category);
-            nets[index] = Round(
-                line.Quantity * line.UnitPrice * (1m - (line.DiscountPercent / 100m)),
-                policy);
+            nets[index] = LineNet(line.Quantity, line.UnitPrice, line.DiscountPercent, policy);
         }
 
         var vats = policy.Rounding == VatRoundingMode.PerRateTotals
@@ -80,6 +78,10 @@ internal static class VatCalculator
                     group.Sum(index => nets[index]),
                     group.Sum(index => vats[index])))]));
     }
+
+    /// <summary>What a line sells for before VAT, rounded as the policy says; an order's value is counted with it too.</summary>
+    public static decimal LineNet(decimal quantity, decimal unitPrice, decimal discountPercent, VatPolicy policy) =>
+        Round(quantity * unitPrice * (1m - (discountPercent / 100m)), policy);
 
     /// <summary>Every line's VAT rounded, then the lines of one rate summed and rounded once; the difference lands on the biggest line.</summary>
     private static decimal[] PerRateTotals(VatRate[] rates, decimal[] nets, VatPolicy policy)

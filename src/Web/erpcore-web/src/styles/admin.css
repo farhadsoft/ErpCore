@@ -456,3 +456,145 @@
 .settings .vat-table {
   inline-size: min(100%, 52rem);
 }
+
+/* Settings > Tax: the VAT registration card above the rates (GH #89). */
+.vat-status {
+  margin-block-end: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+}
+
+.vat-status-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.vat-status h4 {
+  margin-block: var(--space-4) var(--space-2);
+  font-size: var(--text-13);
+}
+
+.vat-status ul {
+  margin-block: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.vat-status-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: 0 var(--space-2);
+  font-size: var(--text-15);
+}
+
+.vat-pill {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--sunken);
+}
+
+.vat-pill.yes {
+  border-color: var(--green);
+  background: transparent;
+  color: var(--green);
+}
+
+.vat-products {
+  margin-block-start: var(--space-3);
+  border-block-start: 1px solid var(--rule);
+}
+
+.vat-products-done {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.vat-products-search {
+  box-sizing: border-box;
+  inline-size: min(100%, 20rem);
+  margin-block-end: var(--space-2);
+}
+
+.vat-products-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block-end: var(--space-2);
+}
+
+.vat-products-bar button {
+  margin-inline-start: auto;
+}
+
+.vat-products-table td:first-child {
+  inline-size: 3rem;
+  text-align: center;
+}
+
+.vat-status-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-block-end: var(--space-3);
+}
+
+.vat-status-date {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  margin-block-end: var(--space-2);
+}
+
+.vat-status-required::after {
+  content: ' *';
+}
+
+.state-banner.vat-status-warnings {
+  padding-inline-start: var(--space-6);
+}
+
+@media (max-width: 600px) {
+  .vat-products-bar button {
+    inline-size: 100%;
+  }
+
+  /* Each product a small card: the box, the name, the code under it. */
+  .journal .journal-table.vat-products-table[data-cards] tbody tr {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .journal .journal-table.vat-products-table[data-cards] tbody td[data-card='tick'] {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+    align-self: center;
+    inline-size: auto;
+  }
+
+  .journal .journal-table.vat-products-table[data-cards] tbody td:is([data-card='title'], [data-card='code']) {
+    grid-column: 2;
+  }
+
+  /* Each tax rate a card, two cells to a row, so the default column is in sight. */
+  .journal .journal-table.vat-table[data-cards] tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .journal .journal-table.vat-table[data-cards] tbody td {
+    grid-column: auto;
+    text-align: start;
+  }
+
+  .journal .journal-table.vat-table[data-cards] tbody td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--text-13);
+  }
+}

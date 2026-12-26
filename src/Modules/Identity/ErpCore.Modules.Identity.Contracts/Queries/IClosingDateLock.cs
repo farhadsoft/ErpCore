@@ -20,4 +20,11 @@ public interface IClosingDateLock
     /// rollback to a savepoint would release it. The holder must not update the company row.
     /// </summary>
     Task<LockedClosingDate> LockAsync(DbTransaction transaction, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same for a command that decides from what every module already wrote: it waits for the documents in flight, and a document that
+    /// comes later waits for it. What is read after this call, on any connection, is therefore everything written before, and nothing is
+    /// added until the transaction ends. The company row itself is not changed under it.
+    /// </summary>
+    Task<LockedClosingDate> LockExclusiveAsync(DbTransaction transaction, CancellationToken cancellationToken);
 }

@@ -1,0 +1,55 @@
+import { apiFetch } from '../../auth/apiFetch'
+import type { HeaderProblem } from '../../import/api'
+import { ProblemError, readProblem } from '../../metadata/api'
+
+/* Today's prices as a file, and a file of new prices as one draft price document (ERPCO-642). */
+
+export const PRICE_FILE = '/api/catalog/price-setting/file'
+
+export type PriceFileRowError = {
+  /** The column's place in the file, counted from 1; none where the fault is the whole row's. */
+  column?: number | null
+  code: string
+  message: string
+  /** The rows that repeat one another. */
+  rows?: number[] | null
+}
+
+/** A bad row: its number in the file (the header is row 1) and everything wrong with it. */
+export type PriceFileRow = { row: number; errors: PriceFileRowError[] }
+
+type RefusalBody = { columns?: unknown; limit?: unknown; max?: unknown; counts?: unknown; rows?: unknown }
+
+/** A refused file, with what its problem body says about the file: `ProblemError` carries nothing else of a body. */
+export class PriceFileRefusal extends ProblemError {
+  readonly columns: HeaderProblem[]
+  /** Which of the file's bounds was passed, and the bound. */
+  readonly bound: { name: string; max: number } | null
+  /** The bad rows the server names, the first 100 of `invalid`. */
+  readonly rows: PriceFileRow[]
+  readonly invalid: number
+
+  constructor(problem: ProblemError, body: RefusalBody | null) {
+    super(problem.status, problem.message, problem.code, problem.errors, undefined, {}, undefined, problem.traceId)
+    this.columns = Array.isArray(body?.columns) ? (body.columns as HeaderProblem[]) : []
+    this.bound = typeof body?.limit === 'string' && typeof body.max === 'number' ? { name: body.limit, max: body.max } : null
+    this.rows = Array.isArray(body?.rows) ? (body.rows as PriceFileRow[]) : []
+    const counted = (body?.counts as { invalid?: unknown } | undefined)?.invalid
+    this.invalid = typeof counted === 'number' ? counted : this.rows.length
+  }
+}
+
+/**
+ * Makes one draft from the file and answers its id. There is no client time limit: giving up on a load would not stop it, and
+ * loading again would make a second draft.
+ */
+export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }): Promise<{ id: string }> {
+  const response = await apiFetch('/api/catalog/price-setting/import', {
+    method: 'POST',
+    headers: { 'Content-Type': upload.type },
+    body: upload.bytes,
+  })
+  if (response.ok) return (await response.json()) as { id: string }
+  const body = (await response.clone().json().catch(() => null)) as RefusalBody | null
+  throw new PriceFileRefusal(await readProblem(response), body)
+}

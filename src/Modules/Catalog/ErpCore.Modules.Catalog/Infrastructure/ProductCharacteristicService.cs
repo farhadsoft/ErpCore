@@ -16,10 +16,15 @@ internal sealed class ProductCharacteristicService(
     CatalogDbContext db,
     ITenantContext tenant,
     IClock clock,
-    IEnumerable<ICharacteristicStockQuery> stock)
+    IEnumerable<ICharacteristicStockQuery> stock,
+    IEnumerable<ICharacteristicOrderQuery> orders,
+    ICharacteristicSwitchQuery companySwitch)
     : IProductCharacteristicService, IProductCharacteristics
 {
     private const string ValueIndex = "ux_product_characteristics_product_value";
+
+    /// <summary>How many values or orders a refusal names; the rest show once these are dealt with.</summary>
+    private const int NamedInRefusal = 10;
 
     private static readonly Error TenantRequired = new("catalog.tenant_required", "A product's values are kept inside a company.");
 
@@ -38,6 +43,131 @@ internal sealed class ProductCharacteristicService(
     private static readonly Error InStock = new(
         "catalog.characteristic_in_stock",
         "This value is still in stock or on the way, so it stays active.");
+
+    public async Task<Result<CharacteristicTrackingView>> GetTrackingAsync(Guid productId, CancellationToken cancellationToken)
+    {
+        var id = new ProductId(productId);
+        var tracked = await db.Products
+            .Where(product => product.Id == id)
+            .Select(product => (bool?)product.HasCharacteristics)
+            .FirstOrDefaultAsync(cancellationToken);
+        return tracked is { } marked
+            ? Result.Success(new CharacteristicTrackingView(marked, await companySwitch.IsOnAsync(cancellationToken)))
+            : Result.Failure<CharacteristicTrackingView>(ProductNotFound);
+    }
+
+    public async Task<Result<CharacteristicTrackingView>> SetTrackingAsync(
+        Guid productId,
+        CharacteristicTrackingInput input,
+        CancellationToken cancellationToken)
+    {
+        var id = new ProductId(productId);
+        var product = await db.Products.FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        if (product is null)
+        {
+            return Result.Failure<CharacteristicTrackingView>(ProductNotFound);
+        }
+
+        // A missing flag must not silently mean "no".
+        if (input.IsTracked is not { } tracked)
+        {
+            const string Message = "Say whether the product is kept by its characteristic.";
+            return Result.Failure<CharacteristicTrackingView>(new Error(
+                "catalog.characteristic_invalid",
+                Message,
+                new Dictionary<string, IReadOnlyList<string>> { ["/isTracked"] = [Message] }));
+        }
+
+        var switchedOn = await companySwitch.IsOnAsync(cancellationToken);
+        var changed = product.SetCharacteristicTracking(tracked, clock.UtcNow, tenant.UserId);
+        if (changed.IsFailure)
+        {
+            return Result.Failure<CharacteristicTrackingView>(changed.Error!);
+        }
+
+        if (!changed.Value)
+        {
+            return Result.Success(new CharacteristicTrackingView(tracked, switchedOn));
+        }
+
+        if (tracked && !switchedOn)
+        {
+            return Result.Failure<CharacteristicTrackingView>(new Error(
+                "inventory.characteristics_off", "Characteristics are not switched on for this company."));
+        }
+
+        // Waits for the postings under way and holds back new ones, so the check below still holds when the mark is saved.
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<CharacteristicTrackingView>(TenantRequired);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await CharacteristicMarkLock.HoldAsync(db, tenantId, cancellationToken);
+
+        if (!tracked && await UntrackRefusalAsync(id, cancellationToken) is { } refused)
+        {
+            return Result.Failure<CharacteristicTrackingView>(refused);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return Result.Failure<CharacteristicTrackingView>(new Error(
+                "catalog.write_contended",
+                "Another change to this product happened at the same time; try again."));
+        }
+
+        return Result.Success(new CharacteristicTrackingView(tracked, switchedOn));
+    }
+
+    /// <summary>
+    /// Why the mark stays: stock under one of the product's values would be out of reach, and an order that names one could not be
+    /// finished.
+    /// </summary>
+    private async Task<Error?> UntrackRefusalAsync(ProductId id, CancellationToken cancellationToken)
+    {
+        var values = await db.ProductCharacteristics.AsNoTracking()
+            .Where(value => value.ProductId == id)
+            .OrderBy(value => value.NormalizedValue)
+            .Select(value => new { value.Id, value.Value })
+            .ToListAsync(cancellationToken);
+        var ids = values.ConvertAll(value => value.Id.Value);
+        var held = new HashSet<Guid>();
+        foreach (var holder in stock)
+        {
+            held.UnionWith(await holder.HeldAsync(ids, cancellationToken));
+        }
+
+        if (held.Count > 0)
+        {
+            string[] series = [.. values.Where(value => held.Contains(value.Id.Value)).Take(NamedInRefusal).Select(value => value.Value)];
+            return new Error(
+                "catalog.tracking_in_stock",
+                $"There is stock under these values: {string.Join(", ", series)}. It has to be zero first.",
+                Extensions: new Dictionary<string, object?> { ["values"] = series });
+        }
+
+        foreach (var holder in orders)
+        {
+            // All of them: a caller without sales rights is told how many there are.
+            if (await holder.NamingAsync(id.Value, int.MaxValue, cancellationToken) is { Count: > 0 } all)
+            {
+                var numbers = all.Take(NamedInRefusal).ToList();
+                return new Error(
+                    "catalog.tracking_on_orders",
+                    $"Unfinished orders name a value of this product: {string.Join(", ", numbers)}. Finish or change them first.",
+                    Extensions: new Dictionary<string, object?> { ["orders"] = numbers, ["orderCount"] = all.Count });
+            }
+        }
+
+        return null;
+    }
 
     public async Task<Result<IReadOnlyList<ProductCharacteristicView>>> ListAsync(Guid productId, CancellationToken cancellationToken)
     {
@@ -120,11 +250,20 @@ internal sealed class ProductCharacteristicService(
             return Result.Failure<ProductCharacteristicView>(Stale);
         }
 
-        if (value.IsActive && !isActive)
+        // Deactivating waits for the postings under way and holds back new ones, so no goods arrive under the value after the check.
+        var deactivates = value.IsActive && !isActive;
+        if (deactivates && tenant.Current is null)
         {
+            return Result.Failure<ProductCharacteristicView>(TenantRequired);
+        }
+
+        await using var transaction = deactivates ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (deactivates)
+        {
+            await CharacteristicMarkLock.HoldAsync(db, tenant.Current!.Value, cancellationToken);
             foreach (var holder in stock)
             {
-                if (await holder.IsHeldAsync(id, cancellationToken))
+                if ((await holder.HeldAsync([id], cancellationToken)).Count > 0)
                 {
                     return Result.Failure<ProductCharacteristicView>(InStock);
                 }
@@ -135,6 +274,10 @@ internal sealed class ProductCharacteristicService(
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
         catch (DbUpdateConcurrencyException)
         {

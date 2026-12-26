@@ -4,7 +4,7 @@
 
 Record money the company spends, from a till or from the bank: rent, transport, utilities and so on. See the total of each category, and take back an expense recorded by mistake.
 
-Paying a supplier, moving money between tills and counting a till are not here yet.
+Paying a supplier, moving money between tills and counting a till are not here yet. What each till holds is under [Tills](tills.md).
 
 ## Who sees what
 

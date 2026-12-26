@@ -12,6 +12,7 @@ import { normalizeDecimal } from '../metadata/fields'
 import type { ActionKeys } from '../sales/actionKeys'
 import { createCreditNote, type CreditKind, type CreditNoteInput, type InvoiceDetail } from '../sales/api'
 import { useUnsavedChanges } from '../unsaved'
+import { SeriesText } from '../series/SeriesText'
 import { DecimalInput } from './DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
 import { showTyped } from './draft'
@@ -178,6 +179,7 @@ export function CreditNoteForm({
                   <td data-card="index">{line.lineNo}</td>
                   <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
                     {line.productName}
+                    {line.characteristic && <SeriesText name={line.characteristic} />}
                   </td>
                   <td data-label={intl.formatMessage(message('form.line.unit'))}>
                     {line.unitCode ? unitName(intl, line.unitCode) : ''}

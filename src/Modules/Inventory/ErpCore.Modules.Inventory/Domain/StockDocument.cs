@@ -61,7 +61,7 @@ internal static class StockDocumentSeries
 
 /// <summary>
 /// The header of a receipt, an issue, a transfer or opening stock; its id is the document id its movements carry. Once posted, its number, kind, date,
-/// warehouses, supplier, comment and status cannot change and the row cannot be deleted: the trigger <c>guard_stock_documents</c> refuses it for every role.
+/// warehouses, supplier, comment and status cannot change, its transit state only goes from open to closed, and the row cannot be deleted: the trigger <c>guard_stock_documents</c> refuses it for every role.
 /// A document older than the headers has no number, and the kind <c>legacy</c> when its movements did not tell which one it was.
 /// </summary>
 internal sealed class StockDocument : ITenantOwned
@@ -115,6 +115,14 @@ internal sealed class StockDocument : ITenantOwned
     public Guid? PostedBy { get; private set; }
 
     public DateTimeOffset? PostedAt { get; private set; }
+
+    /// <summary>
+    /// What another module posted a transfer for (<see cref="TransferSourceKinds"/>), with <see cref="SourceId"/>; a transfer of the
+    /// inventory routes and every other document has none. Fixed at posting.
+    /// </summary>
+    public string? SourceKind { get; private set; }
+
+    public Guid? SourceId { get; private set; }
 
     /// <summary>
     /// Set together and only once, and only on an opening document (check <c>ck_stock_documents_cancel</c> and the guard trigger): the
@@ -179,7 +187,8 @@ internal sealed class StockDocument : ITenantOwned
         string? supplierName,
         string? supplierDocumentNumber,
         string? comment,
-        bool onTheWay = false) =>
+        bool onTheWay = false,
+        TransferSource? source = null) =>
         new()
         {
             Id = id,
@@ -201,5 +210,7 @@ internal sealed class StockDocument : ITenantOwned
             SupplierName = supplierName,
             SupplierDocumentNumber = supplierDocumentNumber,
             Comment = comment,
+            SourceKind = source?.Kind,
+            SourceId = source?.Id,
         };
 }

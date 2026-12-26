@@ -21,7 +21,6 @@ internal sealed class CatalogService(
 {
     private const string BarcodeUniqueIndex = "ux_product_barcodes_tenant_code";
 
-    private const string DefaultPriceListIndex = "ux_price_lists_tenant_default";
 
     private const string PriceItemIndex = "ux_price_list_items_list_product_date";
 
@@ -168,7 +167,26 @@ internal sealed class CatalogService(
             return Result.Failure<PriceListView>(Field("catalog.price_list_invalid", "A price list name is 1 to 100 characters.", "/name"));
         }
 
+        // A price file names its columns by the price list, so a name that could mean another column makes the file unreadable.
+        if (PriceFileReader.IsOwnColumn(name))
+        {
+            return Result.Failure<PriceListView>(Field(
+                "catalog.price_list_name_reserved",
+                $"A price list cannot be named {PriceFileReader.CodeColumn} or {PriceFileReader.NameColumn}: a price file has columns of these names.",
+                "/name"));
+        }
+
         var now = clock.UtcNow;
+
+        // The price lock first, so two requests cannot both find the name free. Every list counts, the cost list too.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await PriceLock.TakeAsync(db, tenantId, cancellationToken);
+        var names = await db.PriceLists.AsNoTracking().Select(existing => existing.Name).ToListAsync(cancellationToken);
+        if (names.Any(existing => PriceFileReader.SameColumn(existing, name)))
+        {
+            return Result.Failure<PriceListView>(Field("catalog.price_list_name_taken", "Another price list already has this name.", "/name"));
+        }
+
         if (input.IsDefault)
         {
             await ClearDefaultAsync(now, cancellationToken);
@@ -176,18 +194,8 @@ internal sealed class CatalogService(
 
         var list = PriceList.Create(tenantId, name, input.IsDefault, profile.BaseCurrency.Code, now);
         db.PriceLists.Add(list);
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (UniqueViolation(exception, DefaultPriceListIndex))
-        {
-            // Another list became the default after this request read the current one.
-            db.ChangeTracker.Clear();
-            return Result.Failure<PriceListView>(new Error(
-                "catalog.write_contended",
-                "Another price list became the default at the same time; try again."));
-        }
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return Result.Success(new PriceListView(list.Id.Value, list.Name, list.IsDefault, list.Currency, list.StandardKind));
     }

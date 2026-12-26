@@ -71,6 +71,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 .HasDatabaseName("ix_stock_movements_tenant_warehouse_id");
             movement.HasIndex(entity => new { entity.TenantId, entity.OccurredAt })
                 .HasDatabaseName("ix_stock_movements_tenant_occurred_at");
+
+            // A document's own movements: its page, the journal's line counts and what is left of a transfer.
+            movement.HasIndex(entity => new { entity.TenantId, entity.DocumentId })
+                .HasDatabaseName("ix_stock_movements_tenant_document_id");
         });
 
         modelBuilder.Entity<StockBalance>(balance =>
@@ -114,6 +118,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 table.HasCheckConstraint(
                     "ck_stock_documents_transit",
                     "transit_state IS NULL OR (kind = 'transfer' AND transit_state IN ('open', 'closed'))");
+                table.HasCheckConstraint(
+                    "ck_stock_documents_source",
+                    "(source_kind IS NULL) = (source_id IS NULL) AND (source_kind IS NULL OR kind = 'transfer')");
             });
             document.HasKey(entity => entity.Id);
             document.Property(entity => entity.Kind).HasMaxLength(16).IsRequired();
@@ -127,6 +134,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             document.Property(entity => entity.EmployeeName).HasMaxLength(100);
             document.Property(entity => entity.CancelledEmployeeName).HasMaxLength(100);
             document.Property(entity => entity.TransitState).HasMaxLength(8);
+            document.Property(entity => entity.SourceKind).HasMaxLength(32);
             document.HasIndex(entity => new { entity.TenantId, entity.TransitState, entity.Id })
                 .HasFilter("transit_state IS NOT NULL")
                 .HasDatabaseName("ix_stock_documents_tenant_transit");

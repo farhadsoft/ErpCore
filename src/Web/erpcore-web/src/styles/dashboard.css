@@ -105,6 +105,21 @@
   text-align: end;
 }
 
+/* The part of the stock value that is in no warehouse yet, a line per destination. */
+.dashboard-on-the-way {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-on-the-way li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--rule);
+}
+
 .dashboard-table {
   inline-size: 100%;
   border-collapse: collapse;

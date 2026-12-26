@@ -67,6 +67,11 @@ internal static class LocationScopeTable
         "GET /payments/day-totals",
         "POST /payments/expense-articles",
         "PUT /payments/expense-articles/{id:guid}",
+
+        // What a company starts with is entered by an administrator for all of it.
+        "GET POST /payments/openings",
+        "PUT /payments/openings/start-date",
+        "POST /payments/openings/{id:guid}/reverse",
     ];
 
     /// <summary>Open by a named decision: stock of any warehouse, warehouse names as transfer destinations, and the expense articles.</summary>
@@ -78,6 +83,8 @@ internal static class LocationScopeTable
         "GET /inventory/warehouses/export",
         "GET /payments/expense-articles",
         "GET /payments/shop-expenses/articles",
+        // Deliberate (plan 60, H1r): a warehouse may serve any shop, so every shop's orders, with goods only, no price and no customer.
+        "GET /sales/orders/transferable",
     ];
 
     /// <summary>
@@ -85,8 +92,12 @@ internal static class LocationScopeTable
     /// </summary>
     public static readonly string[] FilteredSales =
     [
+        "POST /payments/advance-applications/{id:guid}/reverse",
+        "POST /payments/advances/{id:guid}/reverse",
         "GET POST /payments/expenses",
         "POST /payments/expenses/{id:guid}/reverse",
+        "GET POST /payments/orders/{orderId:guid}/advances",
+        "POST /payments/orders/{orderId:guid}/advances/refunds",
         "GET POST /payments/payments",
         "GET /payments/payments/export",
         "POST /payments/payments/{id:guid}/reverse",
@@ -94,6 +105,8 @@ internal static class LocationScopeTable
         "POST /payments/refunds",
         "POST /payments/refunds/{id:guid}/reverse",
         "GET POST /payments/shop-expenses",
+        "GET /payments/tills",
+        "GET /payments/tills/today",
         "GET POST /sales/invoices",
         "GET /sales/invoices/export",
         "POST /sales/invoices/preview",
@@ -106,11 +119,14 @@ internal static class LocationScopeTable
         "POST /sales/invoices/{id:guid}/post",
         "POST /sales/invoices/{id:guid}/send",
         "POST /sales/invoices/{id:guid}/unmark-for-deletion",
+        "GET /sales/old-price-sales",
         "GET POST /sales/orders",
         "GET /sales/orders/export",
         "DELETE GET PUT /sales/orders/{id:guid}",
         "POST /sales/orders/{id:guid}/invoice",
         "POST /sales/orders/{id:guid}/mark-for-deletion",
+        // The goods leave a warehouse of the member's own; they go to the order's shop, which need not be one of theirs.
+        "POST /sales/orders/{id:guid}/transfer",
         "POST /sales/orders/{id:guid}/unmark-for-deletion",
         "GET /search/",
     ];
@@ -130,11 +146,17 @@ internal static class LocationScopeTable
         "GET /inventory/documents",
         "GET /inventory/documents/{id:guid}",
         "POST /inventory/documents/{id:guid}/receipts",
+        "POST /inventory/documents/{id:guid}/return-confirmations",
+        "POST /inventory/documents/{id:guid}/returns",
+        "POST /inventory/documents/{id:guid}/write-offs",
+        "GET /inventory/warehouses/{id:guid}/open-transfers",
         "POST /inventory/issues",
         "GET /inventory/movements",
         "GET /inventory/movements/export",
         "POST /inventory/receipts",
         "GET /inventory/stock/characteristics",
+        "GET /inventory/transfer-differences",
+        "GET /inventory/transfer-differences/export",
         "POST /inventory/transfers",
     ];
 
@@ -153,7 +175,9 @@ internal static class LocationScopeTable
         "DELETE GET PUT /catalog/price-setting/documents/{id:guid}",
         "POST /catalog/price-setting/documents/{id:guid}/post",
         "POST /catalog/price-setting/documents/{id:guid}/unpost",
+        "GET /catalog/price-setting/file",
         "GET /catalog/price-setting/fill",
+        "POST /catalog/price-setting/import",
         "GET PUT /catalog/price-settings",
         "GET POST /catalog/product-groups",
         "POST /catalog/product-groups/assign",
@@ -165,6 +189,7 @@ internal static class LocationScopeTable
         "DELETE /catalog/products/{id:guid}/barcodes/{barcodeId:guid}",
         "GET POST /catalog/products/{id:guid}/characteristics",
         "PUT /catalog/products/{id:guid}/characteristics/{valueId:guid}",
+        "GET PUT /catalog/products/{id:guid}/characteristic-tracking",
         "POST /catalog/products/{id:guid}/mark-for-deletion",
         "POST /catalog/products/{id:guid}/unmark-for-deletion",
         "GET PUT /catalog/settings/product-code",

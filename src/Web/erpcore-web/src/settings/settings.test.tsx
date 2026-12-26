@@ -57,7 +57,9 @@ type Server = {
   companies: Record<string, Company>
   formats: Record<string, unknown>
   rates: Rate[]
-  inventory: { allowNegativeStock: boolean }
+  inventory: { allowNegativeStock: boolean; requireTransferReceipt: boolean; useCharacteristics: boolean }
+  /** How many transfers the on-the-way list answers. */
+  onTheWay: number
   /** The session lifetime in hours of each company, and the bounds the server answers (not the ones the real server holds). */
   lifetimes: Record<string, number>
   lifetimeBounds: { minHours: number; maxHours: number }
@@ -154,10 +156,14 @@ function answer(method: string, path: string, body: unknown): Response {
     return noContent()
   }
   if (path === '/api/ledger/posting-failures') return json(server.postingFailures)
+  // The VAT status card above the rates (`vatStatus.test.tsx` covers it): nothing recorded.
+  if (path === '/api/sales/vat-status') return json({ today: '2026-12-23', isVatPayer: true, since: null, nextChange: null })
   if (path === '/api/inventory/settings') {
-    if (method === 'PUT') server.inventory = body as Server['inventory']
+    // As the server does: a field the body does not name stays as it is.
+    if (method === 'PUT') server.inventory = { ...server.inventory, ...(body as Partial<Server['inventory']>) }
     return json(server.inventory)
   }
+  if (path === '/api/inventory/documents') return json({ items: Array.from({ length: server.onTheWay }, () => ({})) })
   return json([])
 }
 
@@ -189,7 +195,8 @@ beforeEach(() => {
     companies: { 't-a': company('Demo MMC'), 't-b': company('Second MMC') },
     formats: {},
     rates: [rate('VAT18', 18, { isDefault: true }), rate('VAT0', 0), rate('EXEMPT', 0, { isEnabled: false })],
-    inventory: { allowNegativeStock: false },
+    inventory: { allowNegativeStock: false, requireTransferReceipt: false, useCharacteristics: true },
+    onTheWay: 0,
     lifetimes: { 't-a': 24, 't-b': 48 },
     lifetimeBounds: { minHours: 2, maxHours: 100 },
     closedUntil: null,
@@ -875,10 +882,31 @@ describe('Warehouse settings tab', () => {
     save()
     await saved()
 
-    expect(server.calls[0].body).toEqual({ allowNegativeStock: true })
+    expect(server.calls[0].body).toEqual({ allowNegativeStock: true, requireTransferReceipt: false })
     await reload('Warehouse settings')
     await loaded['Warehouse settings']()
     expect(box('Allow stock to go below zero').checked).toBe(true)
+  })
+
+  it('turns the second step of a transfer on', async () => {
+    await openSettings('Warehouse settings')
+    await loaded['Warehouse settings']()
+
+    fireEvent.click(box('Receiving must be confirmed'))
+    save()
+    await saved()
+
+    expect(server.calls[0].body).toEqual({ allowNegativeStock: false, requireTransferReceipt: true })
+    expect(screen.queryByText(/Transfers on the way now/)).toBeNull()
+  })
+
+  it('says how many transfers stay on the way when the switch is turned off', async () => {
+    server.onTheWay = 5
+    await openSettings('Warehouse settings')
+
+    expect((await screen.findByText(/Transfers on the way now: 5\./)).textContent).toBe(
+      en['settings.inventory.requireReceipt.open'].replace('{n}', '5'),
+    )
   })
 
   it('shows only the no-permission message when the setting may not be read', async () => {

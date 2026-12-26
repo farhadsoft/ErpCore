@@ -467,6 +467,131 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
         Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
     }
 
+    /// <summary>
+    /// The mark "on the way" of a posted transfer changes one way only, from open to closed (ERPCO-695). A transfer posted in one step
+    /// has none and never gets one.
+    /// </summary>
+    [Theory]
+    [InlineData("transit_state = 'open'")]
+    [InlineData("transit_state = 'closed'")]
+    public async Task The_on_the_way_mark_of_a_one_step_transfer_cannot_be_set_by_hand(string change)
+    {
+        var document = await TransferredAsync(inTwoSteps: false);
+
+        await RefusedByHandAsync(document.Id, change);
+    }
+
+    [Fact]
+    public async Task The_on_the_way_mark_of_a_two_step_transfer_only_closes()
+    {
+        var document = await TransferredAsync(inTwoSteps: true);
+
+        // Open: it cannot be taken away.
+        await RefusedByHandAsync(document.Id, "transit_state = NULL");
+
+        // The receipt of everything closes it.
+        var received = await ReceiveSentAsync(document.Id);
+        Assert.True(received.StatusCode == HttpStatusCode.OK, await received.Content.ReadAsStringAsync(Ct));
+
+        // Closed: it is never open again and never taken away, or the same goods could be received once more.
+        await RefusedByHandAsync(document.Id, "transit_state = 'open'");
+        await RefusedByHandAsync(document.Id, "transit_state = NULL");
+    }
+
+    /// <summary>What a missing rule costs: the goods of a one-step transfer are in the target already, and are never received again.</summary>
+    [Fact]
+    public async Task The_goods_of_a_one_step_transfer_are_never_taken_in_twice()
+    {
+        var document = await TransferredAsync(inTwoSteps: false);
+        await using (var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct))
+        {
+            try
+            {
+                await TestDatabase.ExecuteAsync(app, $"UPDATE inventory.stock_documents SET transit_state = 'open' WHERE id = '{document.Id}'", Ct);
+            }
+            catch (PostgresException refused) when (refused.SqlState == PostgresErrorCodes.RestrictViolation)
+            {
+                // Refused: the receipt below finds a transfer that is not on the way.
+            }
+        }
+
+        var received = await ReceiveSentAsync(document.Id);
+
+        Assert.False(received.IsSuccessStatusCode, await received.Content.ReadAsStringAsync(Ct));
+        await using var owner = await OwnerAsync();
+        Assert.Equal(
+            1L,
+            await TestDatabase.CountAsync(
+                owner,
+                $"SELECT count(*) FROM inventory.stock_balances WHERE warehouse_id = '{document.Target}' AND product_id = '{document.Product}' AND quantity = 2",
+                Ct));
+    }
+
+    /// <summary>
+    /// The guard of posted documents names the columns it keeps, so a column added later is changeable until someone adds it there.
+    /// This reads the table's columns: each one is refused, or is on the short list of allowed changes.
+    /// </summary>
+    [Fact]
+    public async Task Every_column_of_a_posted_document_is_kept_or_on_the_list_of_allowed_changes()
+    {
+        // Allowed on a posted document: the deletion mark; a cancellation, once (so this document is a cancelled one, where its columns
+        // are kept too); transit_state from open to closed (null here, so no change of it is allowed).
+        string[] allowed = ["deletion_marked"];
+        // The row is written by hand: a cancelled opening document, which this company's country cannot post.
+        var warehouse = await _company.CreateWarehouseAsync();
+        var document = Guid.CreateVersion7();
+        await using var owner = await OwnerAsync();
+        await TestDatabase.ExecuteAsync(
+            owner,
+            $"""
+            INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, number, document_date, warehouse_id, deletion_marked, created_at, posted_at, cancelled_at, cancelled_by, reversal_document_id)
+            VALUES ('{document}', '{_company.Tenant.Value}', 'opening', 'posted', 'IQ/{Year}/0001', DATE '{Today}', '{warehouse}', false, now(), now(), now(), '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}')
+            """,
+            Ct);
+
+        var columns = new List<(string Name, string Type)>();
+        await using (var command = owner.CreateCommand())
+        {
+            command.CommandText =
+                "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'inventory' AND table_name = 'stock_documents'";
+            await using var reader = await command.ExecuteReaderAsync(Ct);
+            while (await reader.ReadAsync(Ct))
+            {
+                columns.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        Assert.Contains(columns, column => column.Name == "transit_state");
+
+        // Row-level security keeps the tenant from the application: no other company's id can be written.
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct);
+        var moved = await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(
+            app,
+            $"UPDATE inventory.stock_documents SET tenant_id = '{Guid.CreateVersion7()}' WHERE id = '{document}'",
+            Ct));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, moved.SqlState);
+
+        foreach (var (name, type) in columns.Where(column => column.Name != "tenant_id" && !allowed.Contains(column.Name)))
+        {
+            var other = type switch
+            {
+                "uuid" => $"'{Guid.CreateVersion7()}'",
+                "text" or "character varying" => "'x'",
+                "date" => "DATE '2000-01-01'",
+                "timestamp with time zone" => "TIMESTAMPTZ '2000-01-01 00:00:00+00'",
+                _ => throw new InvalidOperationException($"{name}: add a changed value for the type {type}."),
+            };
+
+            var refused = await Record.ExceptionAsync(() => TestDatabase.ExecuteAsync(
+                app,
+                $"UPDATE inventory.stock_documents SET {name} = {other} WHERE id = '{document}'",
+                Ct));
+            Assert.True(
+                refused is PostgresException { SqlState: PostgresErrorCodes.RestrictViolation },
+                $"{name} of a posted document can be changed: {refused?.Message ?? "no refusal"}");
+        }
+    }
+
     [Fact]
     public async Task Every_non_sales_movement_has_a_header()
     {
@@ -590,6 +715,46 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
         var response = await request;
         Assert.True(response.StatusCode == HttpStatusCode.Created, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
         return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    /// <summary>2 of the 5 received pieces moved from MAIN to SECOND, in one step or sent for the target to confirm.</summary>
+    private async Task<(Guid Id, Guid Target, Guid Product)> TransferredAsync(bool inTwoSteps)
+    {
+        var source = await _company.CreateWarehouseAsync("MAIN");
+        var target = await _company.CreateWarehouseAsync("SECOND");
+        var product = await _company.CreateProductAsync();
+        await PostedAsync(await ReceiveAsync(_company, source, product, 5m, 10.00m));
+        if (inTwoSteps)
+        {
+            // No settings route turns the switch on yet.
+            Assert.Equal(HttpStatusCode.OK, (await _company.PutJsonAsync("/api/inventory/settings", new { allowNegativeStock = false })).StatusCode);
+            await using var owner = await OwnerAsync();
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"UPDATE inventory.settings SET require_transfer_receipt = true WHERE tenant_id = '{_company.Tenant.Value}'",
+                Ct);
+        }
+
+        var moved = await PostedAsync(await TransferAsync(_company, source, target, product, 2m));
+        return (moved.GetProperty("documentId").GetGuid(), target, product);
+    }
+
+    private Task<HttpResponseMessage> ReceiveSentAsync(Guid document) =>
+        SendAsync(
+            _company,
+            $"/api/inventory/documents/{document}/receipts",
+            new { lines = new[] { new { lineNo = 1, good = "2" } } },
+            Guid.NewGuid().ToString());
+
+    private async Task RefusedByHandAsync(Guid document, string change)
+    {
+        // The trigger holds for every role, so the application's role is enough to show it.
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(
+            app,
+            $"UPDATE inventory.stock_documents SET {change} WHERE id = '{document}'",
+            Ct));
+        Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
     }
 
     private Task<NpgsqlConnection> OwnerAsync() => TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);

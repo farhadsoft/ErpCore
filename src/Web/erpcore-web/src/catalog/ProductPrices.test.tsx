@@ -54,3 +54,26 @@ describe('a price on the product card needs catalog.prices.post (GH #775 PR B1)'
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('the note on the product card says what a price means (ERPCO-700)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const answer = (isVatPayer: boolean) =>
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ today: '2026-12-25', isVatPayer, since: null, nextChange: null }))))
+
+  it('is what the buyer pays for a company that is not a VAT payer', async () => {
+    answer(false)
+    show()
+    expect(await screen.findByText('Hər qiymət növü üzrə bu gün qüvvədə olan qiymət. Qiymət alıcının ödədiyi qiymətdir.')).toBeTruthy()
+  })
+
+  it('stays "without VAT" for a payer', async () => {
+    answer(true)
+    show()
+    await screen.findByText(az['product.price.none'])
+    expect(screen.getByText(az['product.price.note'])).toBeTruthy()
+  })
+})

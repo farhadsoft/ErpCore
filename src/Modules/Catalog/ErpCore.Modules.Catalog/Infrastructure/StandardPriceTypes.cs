@@ -46,7 +46,7 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
             }
             catch (DbUpdateException exception) when (attempt < Attempts && DefaultTaken(exception))
             {
-                // Someone created a default list by hand meanwhile (that write takes no lock); read again, and leave theirs alone.
+                // A default list was written meanwhile without this lock; read again, and leave theirs alone.
                 db.ChangeTracker.Clear();
             }
         }

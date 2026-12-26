@@ -41,8 +41,9 @@ internal static class CompanyEndpoints
 
     /// <summary>
     /// The address comes as stored, not from the profile: the profile drops an address without its first line and city, and the
-    /// settings form, which saves back what it reads, would then clear it (GH #284). The base currency is read-only: it is set when
-    /// the company is created, and no request changes it (GH #769).
+    /// settings form, which saves back what it reads, would then clear it (GH #284). The country and the base currency are
+    /// read-only: they are set when the company is created, and no request changes them (GH #769). The web reads the country to
+    /// offer only the print forms the company may use (decision 154); the server refuses the others whatever the web shows.
     /// </summary>
     private static async Task<IResult> GetAsync(
         [FromServices] ITenantProfileQuery profiles,
@@ -72,6 +73,7 @@ internal static class CompanyEndpoints
             legalForm = profile.LegalForm,
             issueEQaime = profile.IssueEQaime,
             baseCurrency = profile.BaseCurrency.Code,
+            countryCode = profile.CountryCode,
         });
     }
 

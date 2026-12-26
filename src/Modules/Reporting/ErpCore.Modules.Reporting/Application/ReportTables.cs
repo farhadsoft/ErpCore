@@ -1,5 +1,6 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Modules.Inventory.Contracts;
 
 namespace ErpCore.Modules.Reporting.Application;
 
@@ -52,6 +53,7 @@ internal static class ReportTables
         var reserved = view.TotalReserved is not null || view.Rows.Any(row => row.Reserved is not null);
         var cost = view.TotalValue is not null;
         var onTheWay = view.Rows.Any(row => row.OnTheWay is not null);
+        var split = view.Rows.Any(row => row.Parts is not null);
         List<ExportColumn> columns = breakdown ? [new ExportColumn("Warehouse", ExportCellKind.Text)] : [];
         columns.Add(new ExportColumn("Product", ExportCellKind.Text));
         if (onTheWay)
@@ -72,7 +74,15 @@ internal static class ReportTables
             columns.Add(new ExportColumn("Free", ExportCellKind.Quantity));
         }
 
-        IReadOnlyList<ExportCell> Row(StockRow row)
+        // The parts of a row have their own column, so adding up Quantity still gives the stock once.
+        if (split)
+        {
+            columns.Add(new ExportColumn("Series", ExportCellKind.Text));
+            columns.Add(new ExportColumn("State", ExportCellKind.Text));
+            columns.Add(new ExportColumn("Of which", ExportCellKind.Quantity));
+        }
+
+        List<ExportCell> Row(StockRow row)
         {
             // Goods on the way are in no warehouse, so the Warehouse column stays empty and summing by it leaves them out.
             List<ExportCell> cells = breakdown ? [ExportCell.Of(row.OnTheWay is null ? row.WarehouseName ?? string.Empty : string.Empty)] : [];
@@ -100,6 +110,31 @@ internal static class ReportTables
                 cells.Add(ExportCell.Quantity(row.Free ?? 0m));
             }
 
+            if (split)
+            {
+                cells.AddRange([ExportCell.Of(string.Empty), ExportCell.Of(string.Empty), Quantity(null)]);
+            }
+
+            return cells;
+        }
+
+        // A line under its row, naming the same warehouse and product, with only the part's quantity.
+        IReadOnlyList<ExportCell> Part(StockRow row, StockPart part)
+        {
+            var cells = Row(row);
+            var quantity = columns.FindIndex(column => column.Header == "Quantity");
+            cells[quantity] = Quantity(null);
+            foreach (var header in (string[])["Value", "Reserved", "Free"])
+            {
+                if (columns.FindIndex(column => column.Header == header) is var at and >= 0)
+                {
+                    cells[at] = Quantity(null);
+                }
+            }
+
+            cells[^3] = ExportCell.Of(part.Characteristic ?? string.Empty);
+            cells[^2] = ExportCell.Of(part.State);
+            cells[^1] = ExportCell.Quantity(part.Quantity);
             return cells;
         }
 
@@ -127,11 +162,16 @@ internal static class ReportTables
             total.Add(Quantity(view.TotalFree));
         }
 
+        if (split)
+        {
+            total.AddRange([ExportCell.Of(string.Empty), ExportCell.Of(string.Empty), Quantity(null)]);
+        }
+
         return new(
             $"Stock on hand {view.AsOf:yyyy-MM-dd}",
             $"stock-{view.AsOf:yyyy-MM-dd}",
             columns,
-            [.. view.Rows.Select(Row)],
+            [.. view.Rows.SelectMany(row => (IEnumerable<IReadOnlyList<ExportCell>>)[Row(row), .. (row.Parts ?? []).Select(part => Part(row, part))])],
             total);
     }
 

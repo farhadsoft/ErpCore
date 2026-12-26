@@ -448,3 +448,29 @@ describe('the price setting screen (GH #775 PR D)', () => {
     await waitFor(() => expect(reads()).toBe(2))
   })
 })
+
+describe('the hint over the price grid says what a price means (ERPCO-700)', () => {
+  afterEach(() => {
+    cleanup()
+    resetUnsavedChanges()
+    vi.unstubAllGlobals()
+  })
+
+  const status = (isVatPayer: boolean) => (sent: Sent) =>
+    sent.path === '/api/sales/vat-status' ? json({ today: TODAY, isVatPayer, since: null, nextChange: null }) : undefined
+
+  it('is what the buyer pays for a company that is not a VAT payer', async () => {
+    stubServer(status(false))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(az['journal.action.create']) }))
+    expect(await screen.findByText(/^Qiymət alıcının ödədiyi qiymətdir, AZN\./)).toBeTruthy()
+    expect(screen.queryByText(/ƏDV-siz/)).toBeNull()
+  })
+
+  it('stays "without VAT" for a payer', async () => {
+    stubServer(status(true))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(az['journal.action.create']) }))
+    expect(await screen.findByText(/^Qiymətlər ƏDV-siz, AZN\./)).toBeTruthy()
+  })
+})

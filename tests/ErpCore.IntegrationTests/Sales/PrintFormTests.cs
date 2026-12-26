@@ -8,8 +8,8 @@ namespace ErpCore.IntegrationTests.Sales;
 
 /// <summary>
 /// The two print forms of a document (decision 101): <c>?form=simple</c> leaves out the tax number of the seller and of the buyer, is
-/// never stored, and only a document of a company that was not a VAT payer has it. The company is Azerbaijani and has a VÖEN, and so
-/// has the buyer. Each test signs up its own.
+/// never stored, and only a document of a company of Azerbaijan that was not a VAT payer has it (decision 154). The company is
+/// Azerbaijani and has a VÖEN, and so has the buyer. Each test signs up its own.
 /// </summary>
 public sealed class PrintFormTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>, IAsyncLifetime
 {
@@ -97,6 +97,30 @@ public sealed class PrintFormTests(PostgresFixture postgres) : IClassFixture<Pos
 
         await RefusedAsync(HttpStatusCode.Conflict, "sales.print_form_not_allowed", await RequestAsync(invoice, "pdf?form=simple"));
         Assert.Equal(HttpStatusCode.OK, (await RequestAsync(invoice, "pdf")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("PL", "PLN", "23")]
+    [InlineData("DE", "EUR", "19")]
+    [InlineData("UA", "UAH", "20")]
+    public async Task A_company_of_another_country_has_the_full_form_only(string country, string currency, string vatRate)
+    {
+        await using var company = SalesHarness.OnHost(_sales.Handler, "print-form-other", country, currency);
+        await company.InitializeAsync();
+        var status = await company.PostJsonAsync("/api/sales/vat-statuses", new { effectiveFrom = "2026-01-01", isVatPayer = false });
+        Assert.True(status.StatusCode == HttpStatusCode.Created, await status.Content.ReadAsStringAsync(Ct));
+        var warehouse = await company.CreateWarehouseAsync("MAIN");
+        var customer = await company.CreateCustomerAsync(taxId: BuyerNumber);
+        var product = await company.CreateProductAsync("P-1", vatRate: vatRate);
+        await company.ReceiveAsync(warehouse, product, 5m, 10.00m);
+        var invoice = await company.DraftAsync(customer, warehouse, product, 2m, 20.00m, IssueDate);
+        Task<HttpResponseMessage> Request(string document) => company.Client.GetAsync($"/api/sales/invoices/{invoice}/{document}", Ct);
+
+        await RefusedAsync(HttpStatusCode.Conflict, "sales.print_form_not_allowed", await Request("pdf-preview?form=simple"));
+        Assert.Equal(HttpStatusCode.OK, (await Request("pdf-preview")).StatusCode);
+        await company.PostAndReadAsync(invoice);
+        await RefusedAsync(HttpStatusCode.Conflict, "sales.print_form_not_allowed", await Request("pdf?form=simple"));
+        Assert.Equal(HttpStatusCode.OK, (await Request("pdf")).StatusCode);
     }
 
     [Theory]

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -234,18 +234,70 @@ describe('Selling limit of a member (ERPCO-687)', () => {
     expect(await within(dialog).findByRole('radio', { name: /^No limit/ })).toBeTruthy()
   })
 
-  it('shows a user who may not manage members the limit, read only', async () => {
-    permissions.current = ['identity.members.read']
-    membersApi({}, {}, { 'm-sales': { priceListId: null, maxDiscountPercent: '5' } })
-    renderMembers()
-    const dialog = await open()
+  /** The cell under the "Selling limit" heading in the row of one member. */
+  async function cellOf(email: string, heading = 'Selling limit') {
+    const row = (await screen.findByText(email)).closest('tr')!
+    const headings = screen.getAllByRole('columnheader').map((header) => header.textContent)
+    return row.cells[headings.indexOf(heading)].textContent
+  }
 
-    expect(radio(dialog, /^Limit this member/).checked).toBe(true)
-    expect(radio(dialog, /^No limit/).disabled).toBe(true)
-    expect(list(dialog).disabled).toBe(true)
-    expect(discount(dialog).disabled).toBe(true)
-    expect(within(dialog).getByText('Only someone who may manage users can change the limit.')).toBeTruthy()
-    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull()
+  it('names each member\'s limit in a column after Warehouses', async () => {
+    membersApi(
+      {},
+      { 'm-expired': { status: 'Disabled' } },
+      {
+        'm-admin': { priceListId: null, maxDiscountPercent: '3.00' },
+        'm-sales': { priceListId: null, maxDiscountPercent: '5.50' },
+        'm-pending': { priceListId: 'pl-wholesale', maxDiscountPercent: '0.00' },
+        'm-expired': { priceListId: 'pl-deleted', maxDiscountPercent: '10.00' },
+      },
+    )
+    renderMembers()
+
+    expect(await cellOf('sales@example.az')).toBe('Satış · discount up to 5.5%')
+    expect(await cellOf('pending@example.az')).toBe('Topdan · no discount')
+    // A disabled member keeps the stored limit; the list it named is gone.
+    expect(await cellOf('expired@example.az')).toBe('Price list not found · discount up to 10%')
+    // A role with every permission is under no limit, whatever is stored.
+    expect(await cellOf('admin@example.az')).toBe('No limit applies')
+    const headings = screen.getAllByRole('columnheader').map((header) => header.textContent)
+    expect(headings.indexOf('Selling limit')).toBe(headings.indexOf('Warehouses') + 1)
+  })
+
+  it('shows the saved limit in the column, and "No limit" once it is removed', async () => {
+    membersApi()
+    renderMembers()
+    expect(await cellOf('sales@example.az')).toBe('No limit')
+
+    const dialog = await open()
+    fireEvent.click(radio(dialog, /^Limit this member/))
+    fireEvent.change(discount(dialog), { target: { value: '7' } })
+    fireEvent.click(save(dialog))
+    await waitFor(async () => expect(await cellOf('sales@example.az')).toBe('Satış · discount up to 7%'))
+
+    const again = await open()
+    fireEvent.click(radio(again, /^No limit/))
+    fireEvent.click(save(again))
+    await waitFor(async () => expect(await cellOf('sales@example.az')).toBe('No limit'))
+  })
+
+  it('shows a user who may only read members the limits, with no button to open one', async () => {
+    permissions.current = ['identity.members.read']
+    const api = membersApi({}, {}, { 'm-sales': { priceListId: null, maxDiscountPercent: '5' } })
+    renderMembers()
+
+    expect(await cellOf('sales@example.az')).toBe('Satış · discount up to 5%')
+    expect(screen.queryByRole('button', { name: /^Selling limit of/ })).toBeNull()
+    expect(sent(api.requests())).toEqual([])
+  })
+
+  it('names the limit in Azerbaijani in the column', async () => {
+    membersApi({}, {}, { 'm-sales': { priceListId: null, maxDiscountPercent: '5' } })
+    renderMembers('az')
+
+    expect(await cellOf('sales@example.az', 'Satış limiti')).toBe('Satış · ən çox 5% endirim')
+    expect(await cellOf('pending@example.az', 'Satış limiti')).toBe('Limit yoxdur')
+    expect(await cellOf('admin@example.az', 'Satış limiti')).toBe('Limit qoyulmur')
   })
 
   it('has no accessibility violation in the dialog, and speaks Azerbaijani', async () => {

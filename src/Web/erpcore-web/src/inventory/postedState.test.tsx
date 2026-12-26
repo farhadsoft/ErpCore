@@ -86,6 +86,8 @@ function stubApi(answers: Record<string, Answer>) {
       if (route === 'GET /api/identity/company') return Promise.resolve(json(200, { baseCurrency: 'AZN' }))
       // Before a count is posted, unposted documents are asked for: none, and not a call of the posting.
       if (route === 'POST /api/inventory/counts/unposted-documents') return Promise.resolve(json(200, { total: 0, documents: [] }))
+      // And the open transfers of the warehouse (decision 57): none.
+      if (route.endsWith('/open-transfers')) return Promise.resolve(json(200, []))
       calls.push(route)
       const answer = answers[route]
       if (!answer) return Promise.resolve(json(404, { title: 'Not stubbed' }))
@@ -100,6 +102,7 @@ function silentUntilAborted(calls: string[]) {
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes('/api/inventory/counts/unposted-documents')) return Promise.resolve(json(200, { total: 0, documents: [] }))
+      if (String(input).includes('/open-transfers')) return Promise.resolve(json(200, []))
       calls.push(`${init?.method ?? 'GET'}`)
       return new Promise<Response>((_resolve, reject) =>
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),

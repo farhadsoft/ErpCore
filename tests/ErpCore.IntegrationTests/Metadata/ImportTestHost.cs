@@ -26,6 +26,9 @@ public sealed class ImportTestHost : IAsyncDisposable
 
     internal Func<JsonObject, Task>? BeforeCreate { get; set; }
 
+    /// <summary>Runs inside a load, after its check and right before the folders of its rows are made.</summary>
+    internal Func<Task>? BeforeFolders { get; set; }
+
     /// <summary>Runs inside the check of a file, right before the records that are there already are looked up.</summary>
     internal Action? BeforeFind { get; set; }
 
@@ -33,6 +36,7 @@ public sealed class ImportTestHost : IAsyncDisposable
     {
         BeforeCreate = null;
         BeforeFind = null;
+        BeforeFolders = null;
         if (Harness is not null)
         {
             return;
@@ -152,6 +156,16 @@ public sealed class ImportTestHost : IAsyncDisposable
         {
             host.BeforeFind?.Invoke();
             return inner.FindExistingAsync(rows, ct);
+        }
+
+        public async Task<RecordFolders> FoldersAsync(IReadOnlyList<string> paths, bool create, CancellationToken ct)
+        {
+            if (create && host.BeforeFolders is { } before)
+            {
+                await before();
+            }
+
+            return await inner.FoldersAsync(paths, create, ct);
         }
 
         public Task<IReadOnlyList<RecordFieldChoice>> ChoicesAsync(string field, CancellationToken ct) => inner.ChoicesAsync(field, ct);

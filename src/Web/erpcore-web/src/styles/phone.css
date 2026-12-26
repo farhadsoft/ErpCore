@@ -179,6 +179,19 @@
     align-items: stretch;
   }
 
+  /* The two papers (decision 101): their names are too long to share a row in Ukrainian. */
+  .confirm.print-form .modal-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .confirm.print-form .modal-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+
   /* The question before posting (GH #968): each line is a small block, and the two answers share the width. */
   .post-lines ol {
     margin: 0;
@@ -651,6 +664,10 @@
   .modal.selection .selection-close {
     width: 44px;
     height: 44px;
+  }
+
+  .import-step .journal-button {
+    min-height: 44px;
   }
 
   .modal.selection.import.wide {
@@ -1377,6 +1394,63 @@
     padding-inline: var(--space-2);
   }
 
+  /* The series on the product card: one small card each, with its two buttons across it. */
+  .product-series .journal .journal-table,
+  .product-series .journal .journal-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .product-series .journal .journal-table thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .product-series .journal .journal-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-2);
+  }
+
+  .product-series .journal .journal-table tbody :is(th, td) {
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .product-series .journal .journal-table tbody th {
+    grid-column: 1 / -1;
+  }
+
+  .product-series .journal .journal-table tbody :is(th, td)[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-weight: 400;
+  }
+
+  .product-series .journal .journal-table tbody td.series-actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .product-series .journal .series-actions .journal-button {
+    justify-content: center;
+    min-height: 44px;
+    margin: 0;
+  }
+
   /* The folded group panel: one row to open it, naming the chosen group (GH #1005). */
   .group-head:last-child {
     margin: 0;
@@ -1421,6 +1495,77 @@
 
   .movements :is(th, td) {
     padding-inline: var(--space-1);
+  }
+
+  /* The money on an order: each entry is a card, so its Reverse button is in sight. The header stays for a screen reader. */
+  .records table.order-money-rows,
+  .records table.order-money-rows tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .records table.order-money-rows thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .records .order-money-rows tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .records .order-money-rows tbody td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+
+  .records .order-money-rows tbody td.what {
+    grid-row: 1;
+    grid-column: 1;
+    font-weight: 600;
+  }
+
+  .records .order-money-rows tbody td.amount {
+    grid-row: 1;
+    grid-column: 2;
+    text-align: end;
+  }
+
+  .records .order-money-rows tbody td.when {
+    grid-row: 2;
+    grid-column: 1;
+    color: var(--ink-3);
+  }
+
+  .records .order-money-rows tbody td.how {
+    grid-row: 2;
+    grid-column: 2;
+    color: var(--ink-3);
+    text-align: end;
+  }
+
+  .records .order-money-rows tbody td.act {
+    grid-row: 3;
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .records .order-money-rows tbody td.act:empty {
+    display: none;
+  }
+
+  .order-money-rows td.act button {
+    min-height: 44px;
   }
 
   /* A document line shows the product's code under its name (GH #967). */
@@ -1633,6 +1778,18 @@
   .report-page .report-parameters > label.account-pick select {
     inline-size: 100%;
     min-inline-size: 0;
+  }
+
+  /* The series of a line: the word above a box of the full width, and a list row a finger can hit (48 px and the
+     padding of an option make 56). */
+  .series-field .picker {
+    flex-basis: 100%;
+  }
+
+  .series-field [role='option'] {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
   }
 }
 

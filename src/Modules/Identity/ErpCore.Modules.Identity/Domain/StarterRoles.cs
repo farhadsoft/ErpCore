@@ -99,6 +99,7 @@ internal static class StarterRoles
                 InventoryPermissions.CostRead,
                 InventoryPermissions.TransferReceive,
                 IdentityPermissions.EmployeesRead,
+                SalesPermissions.OrderTransfer,
             ]),
     ];
 }

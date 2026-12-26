@@ -8,7 +8,8 @@ namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
 /// The balance of one invoice, or of every open invoice at a date. The invoices come from Sales through its query contract
-/// (architecture rule 3: no cross-schema join), the payments and refunds are this module's own rows, and the currency is the invoice's.
+/// (architecture rule 3: no cross-schema join), the payments, refunds and advance money used are this module's own rows, and the
+/// currency is the invoice's.
 /// </summary>
 internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery invoices) : IReceivableQuery
 {
@@ -27,6 +28,13 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
         var lastPayment = await payments
             .Where(payment => payment.ReversesPaymentId == null && !db.Payments.Any(undo => undo.ReversesPaymentId == payment.Id))
             .MaxAsync(payment => (DateOnly?)payment.PaymentDate, cancellationToken);
+
+        // Advance money of the order that the invoice used pays it like a payment does.
+        var applications = db.AdvanceApplications.AsNoTracking().Where(row => row.InvoiceId == invoiceId);
+        received += await applications.SumAsync(row => row.Amount, cancellationToken);
+        var lastApplication = await applications
+            .Where(row => row.ReversesId == null && !db.AdvanceApplications.Any(back => back.ReversesId == row.Id))
+            .MaxAsync(row => (DateOnly?)row.Date, cancellationToken);
         var refunds = db.Refunds.AsNoTracking().Where(refund => refund.InvoiceId == invoiceId);
         var givenBack = await refunds.SumAsync(refund => refund.Amount, cancellationToken);
 
@@ -49,7 +57,7 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             new Money(paid, gross.Currency),
             new Money(outstanding, gross.Currency),
             new Money(refundable, gross.Currency),
-            Later(Later(lastPayment, invoice.LatestCreditNoteDate), lastRefundUndo));
+            Later(Later(Later(lastPayment, lastApplication), invoice.LatestCreditNoteDate), lastRefundUndo));
     }
 
     private static DateOnly? Later(DateOnly? one, DateOnly? other) => one is null || other > one ? other : one;
@@ -73,6 +81,12 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
         var paid = payments
             .GroupBy(payment => payment.InvoiceId)
             .ToDictionary(group => group.Key, group => group.Sum(payment => payment.Amount));
+        var applications = await db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.Date <= asOf)
+            .ToListAsync(cancellationToken);
+        var advanced = applications
+            .GroupBy(row => row.InvoiceId)
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Amount));
         var refunds = await db.Refunds.AsNoTracking()
             .Where(refund => refund.RefundDate <= asOf)
             .ToListAsync(cancellationToken);
@@ -85,7 +99,7 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
         {
             var currency = new Currency(document.Currency);
             var creditedAmount = credited.GetValueOrDefault(document.Id);
-            var paidAmount = paid.GetValueOrDefault(document.Id) - givenBack.GetValueOrDefault(document.Id);
+            var paidAmount = paid.GetValueOrDefault(document.Id) + advanced.GetValueOrDefault(document.Id) - givenBack.GetValueOrDefault(document.Id);
             var outstanding = document.Gross - creditedAmount - paidAmount;
             if (outstanding == 0m)
             {
@@ -109,6 +123,7 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
         return new ReceivablesAsOfReport(
             items,
             [.. payments.Select(payment => new OpenPayment(payment.Id.Value, payment.InvoiceId, payment.Amount))],
-            [.. refunds.Select(refund => new OpenRefund(refund.Id.Value, refund.InvoiceId, refund.Amount))]);
+            [.. refunds.Select(refund => new OpenRefund(refund.Id.Value, refund.InvoiceId, refund.Amount))],
+            [.. applications.Select(row => new OpenApplication(row.Id.Value, row.InvoiceId, row.Amount))]);
     }
 }

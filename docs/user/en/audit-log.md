@@ -20,7 +20,7 @@ Read your company's audit log on screen, filter it and download it (web app: GH 
 
 1. Fill in any of **Record type**, **Record ID**, **User** and **Action**, then press **Apply**. Typed filters do nothing until you press it.
 2. **User** is a list of the company's members, disabled ones included, by email. A pending or revoked invitation is not listed. If the list cannot be loaded, type the full user ID.
-3. **Period** applies at once. The days are your browser's time zone, and the end day is included. A start after the end shows "The start date cannot be after the end date."
+3. **Period** applies at once. The days are those of the company's time zone ([Settings](settings.md)), the one the times in the list are shown in, and the end day is included. A start after the end shows "The start date cannot be after the end date."
 4. **Clear** removes the filters and the period.
 
 ## Download

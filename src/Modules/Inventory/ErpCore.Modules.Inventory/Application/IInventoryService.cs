@@ -29,6 +29,11 @@ internal interface IInventoryService
         int? version,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The open transfers to and from the warehouse, of the named products or of all. A warehouse the company does not have has none.
+    /// </summary>
+    Task<IReadOnlyList<OpenTransferView>> OpenTransfersAsync(Guid warehouseId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken);
+
     /// <summary>Posts one adjustment per counted difference, in one transaction with the count's own status change.</summary>
     Task<Result<StockCountView>> PostCountAsync(Guid id, Guid? employeeId, int? version, CancellationToken cancellationToken);
 
@@ -77,8 +82,17 @@ internal sealed record CharacteristicStockView(
     bool IsActive,
     decimal Quantity);
 
-/// <summary>How much of a product one warehouse holds. It has no cost, so the answer needs no cost permission.</summary>
-internal sealed record StockQuantityView(Guid ProductId, Guid WarehouseId, decimal Quantity)
+/// <summary>
+/// How much of a product one warehouse holds. It has no cost, so the answer needs no cost permission. <see cref="Parts"/> and
+/// <see cref="SellableQuantity"/> are set only when some of it is of a series or not New, and only for a warehouse in the member's
+/// locations.
+/// </summary>
+internal sealed record StockQuantityView(
+    Guid ProductId,
+    Guid WarehouseId,
+    decimal Quantity,
+    IReadOnlyList<StockPart>? Parts = null,
+    decimal? SellableQuantity = null)
 {
     /// <summary>The most different products one request may ask for.</summary>
     public const int MaxProducts = 100;
@@ -93,9 +107,11 @@ internal sealed record WarehouseInput(string? Code, string? Name, bool IsActive,
 internal sealed record WarehouseDto(Guid Id, string Code, string Name, bool IsActive, int Version, string Kind);
 
 /// <summary>The company's inventory settings; a company without a row uses the defaults (negative stock is refused).</summary>
-internal sealed record InventorySettingsDto(bool AllowNegativeStock);
+internal sealed record InventorySettingsDto(bool AllowNegativeStock, bool RequireTransferReceipt, bool UseCharacteristics);
 
-internal sealed record InventorySettingsInput(bool AllowNegativeStock);
+/// <remarks>A switch left out keeps its value.</remarks>
+internal sealed record InventorySettingsInput(
+    bool AllowNegativeStock, bool? RequireTransferReceipt = null, bool? UseCharacteristics = null);
 
 /// <summary>The body of a count creation: <c>{"warehouseId":"…","lines":[{"productId":"…","countedQuantity":7}]}</c>.</summary>
 internal sealed record CountInput(Guid WarehouseId, IReadOnlyList<CountLineInput>? Lines);
@@ -118,7 +134,25 @@ internal sealed record StockCountView(
     IReadOnlyList<CountLineView> Lines,
     Guid? EmployeeId = null,
     string? EmployeeName = null,
-    int Version = 1);
+    int Version = 1,
+    IReadOnlyList<OpenTransferView>? OpenTransfers = null);
+
+/// <summary>
+/// Goods of one product on the way on one transfer, seen from the warehouse asked about: <c>Direction</c> says whether it is the
+/// receiving or the sending side, <c>GoingBack</c> is the part of <c>Quantity</c> the receiving side sent back.
+/// </summary>
+internal sealed record OpenTransferView(
+    Guid DocumentId,
+    string? Number,
+    string Direction,
+    Guid OtherWarehouseId,
+    Guid ProductId,
+    decimal Quantity,
+    decimal GoingBack)
+{
+    public const string ToWarehouse = "to_warehouse";
+    public const string FromWarehouse = "from_warehouse";
+}
 
 /// <summary>
 /// The stock count list filter; <c>Status</c> is <c>draft</c> or <c>posted</c>, and <c>Cursor</c> is the id of the last count of the

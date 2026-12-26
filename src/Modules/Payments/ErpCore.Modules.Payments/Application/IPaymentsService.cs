@@ -3,18 +3,25 @@ using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Payments.Application;
 
-/// <summary>The two kinds of row the payment list holds; a client reads a row without a kind (an old replayed answer) as a payment.</summary>
+/// <summary>
+/// The kinds of row the payment list and its file hold. An undo has a kind of its own, so a reader that keeps one kind never mixes money
+/// that moved with a correction; the net money needs all four. A client reads a row without a kind (an old replayed answer) as a payment.
+/// </summary>
 internal static class PaymentKinds
 {
     public const string Payment = "payment";
 
     public const string Refund = "refund";
+
+    public const string PaymentUndo = "payment_undo";
+
+    public const string RefundUndo = "refund_undo";
 }
 
 /// <summary>
 /// What a payment or a refund looks like to its own endpoints; amounts stay decimal until the wire layer turns them into strings. A
 /// refund carries its refund date in <see cref="PaymentDate"/> and a NEGATIVE amount, so a reader that adds the column gets the net money.
-/// An undone row names its undo in <see cref="ReversedById"/>; the undo keeps the kind, names the row in <see cref="ReversesId"/>, has the
+/// An undone row names its undo in <see cref="ReversedById"/>; the undo has the kind of an undo, names the row in <see cref="ReversesId"/>, has the
 /// opposite sign and says why. The last five are optional because an answer stored before them is still replayed.
 /// </summary>
 internal sealed record PaymentView(

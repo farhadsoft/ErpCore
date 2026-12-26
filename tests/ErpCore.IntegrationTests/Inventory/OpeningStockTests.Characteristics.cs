@@ -109,6 +109,36 @@ public sealed partial class OpeningStockTests
     }
 
     [Fact]
+    public async Task The_check_marks_only_the_rows_for_which_the_load_would_make_a_value()
+    {
+        await _company.CreateWarehouseAsync();
+        var product = await ProductAsync(_company, "P-1");
+        var plain = await ProductAsync(_company, "P-2");
+        await LoadedAsync(await ApplyFileAsync(Header + "MAIN,P-2,5,10\n"));
+        await KeepValuesAsync(product);
+        await KeepValuesAsync(plain);
+        await LoadedAsync(await ApplyFileAsync(ValueHeader + "MAIN,P-1,Ag,5,10\n"));
+
+        // Ag of P-1 is there; Qara is added; Boz has no pieces; P-2 has pieces without a value, so its row is not booked.
+        const string File = ValueHeader + "MAIN,P-1,ag,5,10\nMAIN,P-1,Qara,3,10\nMAIN,P-1,Boz,0,10\nMAIN,P-2,Ag,8,10\n";
+
+        var preview = await LoadedAsync(await CheckFileAsync(File));
+
+        Assert.Equal(["existing", "new", "empty", "no_value"], Texts(preview, "rows", "outcome"));
+        Assert.Equal([false, true, false, false], Marked(preview));
+
+        await LoadedAsync(await ApplyFileAsync(File));
+        var after = await LoadedAsync(await CheckFileAsync(File));
+
+        Assert.Equal(["Ag", "Qara"], await ValuesAsync());
+        Assert.Equal([false, false, false, false], Marked(after));
+
+        static IEnumerable<bool> Marked(JsonElement preview) =>
+            preview.GetProperty("rows").EnumerateArray()
+                .Select(row => row.TryGetProperty("newCharacteristic", out var mark) && mark.GetBoolean());
+    }
+
+    [Fact]
     public async Task The_template_of_a_company_with_values_has_their_column_and_loads()
     {
         await _company.CreateWarehouseAsync();

@@ -29,7 +29,8 @@ public sealed record StockBalanceDto(decimal Quantity, Money AverageCost, Money 
 }
 
 /// <summary>
-/// The stock of a company at one date. <see cref="Value"/> is what the company's goods cost: the sum of the movement costs, which
+/// The stock of a company at one date. <see cref="Parts"/> says how much of <see cref="Rows"/> is of a series or in a state other
+/// than New (plan 58), and is null when none is. <see cref="Value"/> is what the company's goods cost: the sum of the movement costs, which
 /// equals the balance table's total (<c>StockCostingTests</c> pins that invariant), plus the cost of the goods on the way
 /// (<see cref="OnTheWay"/>), which are in no warehouse's <see cref="Rows"/>. <see cref="NotPostedValue"/> is the value of what the
 /// ledger never posts itself — transfers, apart from the goods still on the way — so a report can tell a real difference from a
@@ -38,6 +39,8 @@ public sealed record StockBalanceDto(decimal Quantity, Money AverageCost, Money 
 /// have no entry and never get one, so the report tells them from the ones still in flight by their time.
 /// <see cref="PostableMovements"/> are the movements the ledger's stock rule should have posted (a warehouse receipt or issue that did
 /// not come from a sales document); the reconciliation compares them with what the ledger has.
+/// <see cref="SalesDocuments"/> are the invoices and credit notes whose movements carried a cost: the ledger books that cost with the
+/// document's own entry, so the reconciliation waits for that entry.
 /// </summary>
 public sealed record StockAsOfReport(
     IReadOnlyList<StockAsOfRow> Rows,
@@ -45,7 +48,9 @@ public sealed record StockAsOfReport(
     Money NotPostedValue,
     IReadOnlyList<PostableMovement> PostableMovements,
     IReadOnlyList<CountMovement> CountMovements,
-    IReadOnlyList<StockOnTheWayRow> OnTheWay);
+    IReadOnlyList<StockOnTheWayRow> OnTheWay,
+    IReadOnlyList<Guid> SalesDocuments,
+    IReadOnlyList<StockAsOfPart>? Parts = null);
 
 /// <summary>
 /// What one row of goods on the way is: the warehouse they are going to, the product, and whether they are going back there, to the
@@ -54,7 +59,64 @@ public sealed record StockAsOfReport(
 public sealed record StockOnTheWayKey(Guid DestinationWarehouseId, Guid ProductId, bool GoingBack);
 
 /// <summary>Goods of transfers sent in two steps that had arrived in no warehouse at the date, at the cost they were sent at.</summary>
-public sealed record StockOnTheWayRow(StockOnTheWayKey Key, decimal Quantity, Money Value);
+public sealed record StockOnTheWayRow(
+    StockOnTheWayKey Key,
+    decimal Quantity,
+    Money Value,
+    IReadOnlyList<StockPart>? Parts = null);
+
+/// <summary>
+/// The goods of one series (characteristic) and one state within a holding. A null <see cref="CharacteristicId"/> is goods without a
+/// series; a null <see cref="StateId"/> is New.
+/// </summary>
+public sealed record StockPart(
+    Guid? CharacteristicId,
+    string? Characteristic,
+    Guid? StateId,
+    string State,
+    bool CanBeSold,
+    decimal Quantity);
+
+/// <summary>A part of one warehouse's holding of one product that is of a series or not New.</summary>
+public sealed record StockAsOfPart(Guid WarehouseId, Guid ProductId, StockPart Part);
+
+/// <summary>
+/// How a holding splits by series and state. Only the parts that are of a series or not New are kept apart: the rest of the holding
+/// is New goods without a series.
+/// </summary>
+public static class StockSplit
+{
+    /// <summary>The name of the built-in state, which may be sold.</summary>
+    public const string New = "New";
+
+    /// <summary>
+    /// The whole of a holding of <paramref name="total"/>: what is left after <paramref name="apart"/> as New goods without a series,
+    /// then <paramref name="apart"/> added up by series and state.
+    /// </summary>
+    public static IReadOnlyList<StockPart> Of(decimal total, IEnumerable<StockPart> apart)
+    {
+        var parts = apart
+            .GroupBy(part => (part.CharacteristicId, part.StateId))
+            .Select(group => group.First() with { Quantity = group.Sum(part => part.Quantity) })
+            .Where(part => part.Quantity != 0m)
+            .OrderBy(part => part.CharacteristicId is null ? 0 : 1)
+            .ThenBy(part => part.Characteristic, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(part => part.StateId is null ? 0 : 1)
+            .ThenBy(part => part.State, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var rest = total - parts.Sum(part => part.Quantity);
+        if (rest != 0m)
+        {
+            parts.Insert(0, new StockPart(null, null, null, New, CanBeSold: true, rest));
+        }
+
+        return parts;
+    }
+
+    /// <summary>What of a holding is in states that may be sold. Reservations are not taken off.</summary>
+    public static decimal Sellable(decimal total, IEnumerable<StockPart> apart) =>
+        total - apart.Where(part => !part.CanBeSold).Sum(part => part.Quantity);
+}
 
 /// <summary><see cref="Mismatched"/> counts the products in a warehouse whose parts do not add up to the balance.</summary>
 public sealed record StockPartsCheck(int Mismatched)

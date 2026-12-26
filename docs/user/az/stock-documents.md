@@ -18,7 +18,7 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 - Filtrlər: **Dövr** (sənəd tarixinə görə) və **Anbar**. Yerdəyişmədə anbar hər iki tərəfə uyğun gəlir.
 - Təsdiqlənmiş sənədi açmaq üçün nömrəsinə klikləyin, sətrə iki dəfə basın və ya sətri seçib Enter, yaxud **Aç** basın.
 - **Yarat** (Ins) yeni sənəd açır.
-- Bu jurnallarda **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ** və **Çap** düymələri hələ yoxdur.
+- Bu jurnallarda **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ** və **Çap** düymələri hələ yoxdur (iki addımlı yerdəyişmə sənədinin öz **Çap** düyməsi var).
 - Nömrələmədən əvvəl təsdiqlənmiş sənədin nömrəsi yerində "—" yazılır. Hərəkətlərinin hamısı bir növdən olmayan köhnə sənəd üç jurnalın heç birində yoxdur. **Anbar hərəkətləri**-ndən istifadə edin.
 
 ## Mədaxil, məxaric və yerdəyişmə
@@ -65,7 +65,7 @@ Orta maya dəyəri tarixə yox, təsdiqləmə ardıcıllığına görə hesablan
 - **Təsdiqlə və bağla** və **Təsdiqlə** düymələri yox olur.
 - **Yarat** əsas düymə olur. O, boş sənəd açır.
 - Təsdiqlənmiş sənəd dəyişdirilmir və ləğv edilmir.
-- Mədaxil və məxaric mühasibata arxa planda yazılır ([müxabirləşmələr arayışı](posting-reference.md)). Yerdəyişmə jurnala yazılış yaratmır.
+- Mədaxil və məxaric mühasibata arxa planda yazılır ([müxabirləşmələr arayışı](posting-reference.md)). Yerdəyişmənin təsdiqi jurnala yazılış yaratmır.
 
 ![](../img/stock-documents/03-posted.png)
 
@@ -84,6 +84,44 @@ Server işləyərkən düymələr sırasında "Təsdiqlənir… Gözləyin." yaz
 **Sənəd artıq təsdiqlənib.** Forma yazır: "Bu sənəd artıq təsdiqlənib. Yenidən daxil etməzdən əvvəl «Mədaxil» jurnalını yoxlayın." Təsdiqləmə düymələri yox olur, **Yarat** yeni sənəd açır.
 
 **İstinad nömrəsi.** Server nömrə göndərəndə xətanın altında "İstinad nömrəsi: …" görünür. Onu dəstək xidmətinə verin. Açıq yerdə paylaşmayın.
+
+## Yerdəyişmə iki addımla: göndərmə və qəbul
+
+Adətən yerdəyişmə təsdiqlənən kimi mal o biri anbara daxil olur. Şirkət qəbulu ayrıca təsdiqləməyi tələb edə bilər: **Anbar tənzimləmələri** tabında, **Yerdəyişmələr** başlığı altında **Qəbulu təsdiqləmək tələb olunsun** seçimi (`inventory.settings.manage`; bax: [settings.md](settings.md)). Seçim əvvəlcədən söndürülüdür. Yandırılandan sonra təsdiqlənən yerdəyişmədə mal **yoldadır**: heç bir anbarda deyil və satılmır. Seçimi söndürsəniz, artıq yolda olan yerdəyişmələr yolda qalır və eyni qaydada bağlanır. Yolda yerdəyişməsi olan anbar deaktiv edilmir.
+
+Kim nə edə bilir:
+
+| Əməliyyat | Düymə | Rollar | Hansı anbarın işçisi |
+|---|---|---|---|
+| Qəbul etmək | **Qəbul et** | Administrator, Anbar, Satış, Satıcı-menecer | qəbul edən |
+| Geri qayıdan malı qəbul etmək | **Qayıdanı qəbul et** | Administrator, Anbar, Satış, Satıcı-menecer | göndərən |
+| Çatmayan malı geri götürmək | **Geri qaytar** | Administrator, Anbar | göndərən |
+| Zərər kimi yazmaq | **Zərər kimi yaz** | yalnız Administrator | göndərən |
+
+"Hansı anbarın işçisi" şərti yalnız anbar məhdudiyyəti qoyulmuş üzvlərə aiddir. Məhdudiyyət əvvəlcədən qoyulmur: məhdudiyyəti olmayan üzv rolunun icazə verdiyi hər əməliyyatı bütün anbarlarda edir. Satıcının yalnız öz mağazasının malını qəbul etməsini istəyirsinizsə, ona anbar məhdudiyyəti qoyun ([several-shops.md](several-shops.md)).
+
+Yoldakı mallar **Anbar > Yolda olan mallar** siyahısında görünür.
+
+**Qəbul.** Sənədi açın (lazımdırsa **Qəbul et** basın) və hər sətirdə gələn miqdarı yazın. Fərq varsa, səbəbini seçin:
+
+- **Əskik** — gəlməyən miqdar yolda qalır.
+- **Səhv mal** — gözlənilən mal yolda qalır; gələn başqa malı qeyddə yazın.
+- **Zədəli** — zədəli miqdarı yazın və seçin: anbara götürülsün, yoxsa geri göndərilsin. Geri göndərilən mal göndərən anbar təsdiqləyənədək yoldadır.
+- **Artıq** — göndəriləndən artıq mal qəbul edilmir. Qeyddə yazın, göndərən ikinci yerdəyişmə yazsın.
+
+**Göndərən tərəf.** **Qayıdanı qəbul et** geri göndərilən malı göndərən anbara qaytarır. **Geri qaytar** hələ çatmayan malı geri götürür. **Zərər kimi yaz** itən malı göndərən anbarın xərcinə yazır (Dt 701 / Kt 205). Mal göndərilən maya dəyəri ilə qayıdır və ya yazılır. Bu əməliyyatlar ləğv edilmir. **Qayıdanı qəbul et** formasında bütün sətirlər üçün bir qeyd yazıla bilər. **Geri qaytar** və **Zərər kimi yaz** pəncərələrində qeyd xanası yoxdur.
+
+**Hesabatlar.** Yoldakı mal anbar hesabatında anbarların öz qalığına qatılmır, ayrıca qrupda göstərilir. Anbar süzgəci olmayanda cəmin dəyərinə daxildir; bir anbar seçiləndə cəmdən kənarda göstərilir. Ana səhifədəki **Anbarın dəyəri** kartı yoldakı hissəni ayrıca yazır.
+
+**Çap.** İki addımlı yerdəyişmə sənədində **Çap** düyməsi var. Hələ heç nə qəbul edilməyibsə, vərəqdə göndərilən miqdarlar, boş **Gələn** sütunu və iki imza yeri olur: onu malla birlikdə göndərin. Sonra vərəqdə hər miqdarın hara getdiyi, səbəblər və tarixçə göstərilir. Vərəqdə maya dəyəri yazılmır.
+
+### UI-də necə yoxlamalı
+
+1. Administrator kimi daxil olun, **Anbar tənzimləmələri** tabında **Qəbulu təsdiqləmək tələb olunsun** seçimini yandırıb saxlayın.
+2. **Anbarlar arası yerdəyişmə** > **Yarat**: iki sətirli sənəd təsdiqləyin. **Gözlənilən:** sənəddə **Yolda** nişanı var, mal **Yolda olan mallar** siyahısında görünür.
+3. Sənəddə **Çap** basın. **Gözlənilən:** boş **Gələn** sütunu və imza yerləri, maya dəyəri yoxdur.
+4. **Qəbul et**: bir sətirdə az miqdar yazın, səbəb kimi **Əskik** seçin. **Gözlənilən:** **Fərq var** nişanı.
+5. **Geri qaytar** və ya **Zərər kimi yaz** ilə qalanı bağlayın. **Gözlənilən:** **Bağlanıb** nişanı, tarixçədə hər iki addım.
 
 ## İnventarizasiya
 
@@ -106,7 +144,7 @@ Təsdiqlənmiş sənəd yalnız oxumaq üçün açılır və "Təsdiqlənmiş an
 - Nömrə, tarix, anbar (yerdəyişmədə iki anbar), sətirlər və varsa şərh görünür.
 - Mədaxildə göstərilibsə, təchizatçı (təsdiqləmə anındakı adı ilə) və onun sənəd nömrəsi də görünür. Təchizatçının adını mədaxili aça bilən hər kəs, o cümlədən Satış rolu görür; maya dəyəri üçün ayrıca icazə qalır.
 - Sətirlərin vahid maya dəyəri və **Ümumi maya dəyəri**, aşağıda isə yekun göstərilir. Mədaxildə vahid sütunu **Vahidin maya dəyəri (ƏDV-siz)**, məxaric və yerdəyişmədə isə **Vahidin maya dəyəri** adlanır.
-- **Bağla** jurnala qaytarır. Təsdiqlənmiş anbar sənədində **Çap**, **Əsasında yarat** və **Hərəkətlər** düymələri hələ yoxdur.
+- **Bağla** jurnala qaytarır. Təsdiqlənmiş anbar sənədində **Çap**, **Əsasında yarat** və **Hərəkətlər** düymələri hələ yoxdur (iki addımlı yerdəyişmənin **Çap** düyməsi istisnadır).
 
 Maya dəyərlərini, "maya dəyəri 0" işarəsini və aşağıdakı xəbərdarlıqları yalnız `inventory.cost.read` icazəsi olan üzv görür (Administrator, Mühasib, Anbar). Başqalarında, məsələn Satış rolunda, maya sütunları göstərilmir.
 
@@ -147,7 +185,7 @@ Server təsdiqlənən hər mədaxil, məxaric, yerdəyişmə və inventarizasiya
 
 - Mədaxil, məxaric və yerdəyişmədə saxlanılan qaralama.
 - Yeni yerdəyişmə formasında şərh xanası.
-- Anbar sənədləri üçün **Kopyala**, **Çap**, **Əsasında yarat** və **Silinməyə işarələ**.
+- Anbar sənədləri üçün **Kopyala**, **Əsasında yarat** və **Silinməyə işarələ**; **Çap** yalnız iki addımlı yerdəyişmədə var.
 
 ## Məlum məhdudiyyətlər
 
@@ -159,4 +197,4 @@ Sitat gətirilən yazılar Azərbaycan dilindəki ekrandandır. Serverin bəzi m
 
 ## Əlaqəli səhifələr
 
-- [stocktaking.md](stocktaking.md), [posting-reference.md](posting-reference.md), [not-yet-on-screen.md](not-yet-on-screen.md)
+- [stocktaking.md](stocktaking.md), [posting-reference.md](posting-reference.md), [not-yet-on-screen.md](not-yet-on-screen.md), [series.md](series.md)

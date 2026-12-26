@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Wolverine;
 
 namespace ErpCore.IntegrationTests.Api;
 
@@ -17,6 +18,9 @@ namespace ErpCore.IntegrationTests.Api;
 /// <paramref name="environmentVariables"/> adds or overrides configuration keys of this host only (<c>Section__Key</c> form);
 /// they are cleared once the host has started, so one test's settings never reach another.
 /// <paramref name="configureServices"/> replaces services after the host registered them (a fake mail transport, a fake clock).
+/// Wolverine runs in solo mode: a test that starts a second host on the same database would otherwise make two nodes, and a tracked
+/// session can then wait until it times out for the acknowledgement one node sends the other. <paramref name="balanced"/> keeps the
+/// shipped node coordination, for a test about what a stop, a kill or a replay leaves behind.
 /// </summary>
 internal sealed class ApiFactory(
     PostgresFixture postgres,
@@ -25,7 +29,8 @@ internal sealed class ApiFactory(
     IdentityCertificates? certificates = null,
     IReadOnlyDictionary<string, string?>? environmentVariables = null,
     Action<IServiceCollection>? configureServices = null,
-    bool startHost = true) : WebApplicationFactory<Program>
+    bool startHost = true,
+    bool balanced = false) : WebApplicationFactory<Program>
 {
     public const string DefaultPluginsPathVariable = "Plugins__Path";
 
@@ -100,6 +105,11 @@ internal sealed class ApiFactory(
         }
 
         builder.UseEnvironment(environment);
+        if (!balanced)
+        {
+            builder.ConfigureTestServices(services => services.RunWolverineInSoloMode());
+        }
+
         if (configureServices is not null)
         {
             builder.ConfigureTestServices(configureServices);

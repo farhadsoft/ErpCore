@@ -37,18 +37,39 @@ internal interface IStockDocumentService
     /// </summary>
     Task<Result<StockDocumentDetail>> ReceiveAsync(Guid id, TransferReceiptInput input, Guid? employeeId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The sending warehouse confirms goods the receiving side sent back, in part or all; more than is going back is refused.
+    /// </summary>
+    Task<Result<StockDocumentDetail>> ConfirmReturnAsync(Guid id, TransferReturnInput input, Guid? employeeId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The sending warehouse takes back goods that never arrived, or never left, up to what is on the way and not going back.
+    /// </summary>
+    Task<Result<StockDocumentDetail>> ReturnUnarrivedAsync(Guid id, TransferReturnInput input, Guid? employeeId, CancellationToken cancellationToken);
+
+    /// <summary>Gives up goods on the way as lost: the loss is booked at the cost they were sent at, and no balance changes.</summary>
+    Task<Result<StockDocumentDetail>> WriteOffAsync(Guid id, TransferWriteOffInput input, Guid? employeeId, CancellationToken cancellationToken);
+
     /// <summary>The company's stock documents, latest document date first, in keyset pages.</summary>
     Task<Result<StockDocumentList>> ListAsync(StockDocumentFilter filter, CancellationToken cancellationToken);
 
     /// <summary>One document with its lines, or <c>inventory.not_found</c>.</summary>
     Task<Result<StockDocumentDetail>> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The report of transfer differences and losses (decision 57): the rows of the transfers the member sees, newest difference
+    /// first. It writes nothing. The costs are returned always; the endpoint leaves them out without the right.
+    /// </summary>
+    Task<Result<TransferDifferenceList>> ListDifferencesAsync(TransferDifferenceFilter filter, CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// The journal filter. <c>From</c> and <c>To</c> bound the document date, inclusive; <c>WarehouseId</c> matches either side of a
-/// transfer; <c>Cursor</c> is the id of the last document of the page before.
+/// transfer; <c>Cursor</c> is the id of the last document of the page before; <c>OnTheWay</c> keeps the transfers that still have
+/// goods in no warehouse.
 /// </summary>
-internal sealed record StockDocumentFilter(string? Kind, Guid? WarehouseId, DateOnly? From, DateOnly? To, Guid? Cursor, int? Limit)
+internal sealed record StockDocumentFilter(
+    string? Kind, Guid? WarehouseId, DateOnly? From, DateOnly? To, Guid? Cursor, int? Limit, bool OnTheWay = false)
 {
     public const int PageDefault = 50;
 
@@ -76,20 +97,70 @@ internal sealed record StockDocumentHeader(
     string? SupplierDocumentNumber = null,
     string? TransitState = null);
 
-/// <summary>A journal row. <c>HasZeroCost</c> is true where posting the document warned about a zero cost.</summary>
-internal sealed record StockDocumentRow(StockDocumentHeader Header, int LineCount, bool HasZeroCost);
+/// <summary>
+/// A journal row. <c>HasZeroCost</c> is true where posting the document warned about a zero cost. <c>Transit</c> is set on a
+/// transfer sent in two steps only.
+/// </summary>
+internal sealed record StockDocumentRow(StockDocumentHeader Header, int LineCount, bool HasZeroCost, StockTransitProgress? Transit = null);
+
+/// <summary>
+/// How far a transfer sent in two steps is: <c>Received</c> once the receiving side has recorded anything, <c>Differed</c> once
+/// anything did not simply arrive (short, sent back, returned or written off), and per sent line still open what is on the way and
+/// how much of that is going back.
+/// </summary>
+internal sealed record StockTransitProgress(bool Received, bool Differed, IReadOnlyList<StockOpenLine> Open);
+
+internal sealed record StockOpenLine(Guid ProductId, decimal Quantity, decimal GoingBack);
 
 internal sealed record StockDocumentList(IReadOnlyList<StockDocumentRow> Items, Guid? NextCursor);
 
 /// <summary>
+/// The report's filters. <c>From</c> and <c>To</c> are days, both included, of the action that first recorded the difference.
+/// <c>All</c> asks for every row at once, for a file; otherwise the answer is one page after <c>Cursor</c>.
+/// </summary>
+internal sealed record TransferDifferenceFilter(
+    DateOnly? From,
+    DateOnly? To,
+    Guid? FromWarehouseId,
+    Guid? ToWarehouseId,
+    Guid? ProductId,
+    string? Reason,
+    Guid? Cursor = null,
+    int? Limit = null,
+    bool All = false);
+
+/// <summary>One row of the report with the header of its transfer.</summary>
+internal sealed record TransferDifferenceRow(
+    Guid DocumentId,
+    string Number,
+    DateOnly SentDate,
+    Guid FromWarehouseId,
+    Guid ToWarehouseId,
+    TransferDifference Difference);
+
+/// <summary>A page of the report. The count and the two cost totals are of every row the filters leave, not of the page.</summary>
+internal sealed record TransferDifferenceList(
+    IReadOnlyList<TransferDifferenceRow> Items,
+    Guid? NextCursor,
+    int Count,
+    decimal WrittenOffCost,
+    decimal StillOpenCost,
+    Currency Currency);
+
+/// <summary>
 /// <c>ReversalLines</c> are the movements that took a cancelled opening back, with their signs; empty on any other document.
 /// <c>Receipts</c> are the actions on a transfer sent in two steps, oldest first; empty on any other document.
+/// <c>SalesOrder</c> is the order a transfer was sent for; null on any other document.
 /// </summary>
 internal sealed record StockDocumentDetail(
     StockDocumentHeader Header,
     IReadOnlyList<StockDocumentLineView> Lines,
     IReadOnlyList<StockDocumentLineView> ReversalLines,
-    IReadOnlyList<StockTransferReceiptView> Receipts);
+    IReadOnlyList<StockTransferReceiptView> Receipts,
+    StockDocumentOrder? SalesOrder = null);
+
+/// <summary>The customer order a transfer was sent for. <c>Number</c> is empty for an order that has none.</summary>
+internal sealed record StockDocumentOrder(Guid Id, string? Number);
 
 /// <summary>One action on a transfer: what was done, when, and by whom.</summary>
 internal sealed record StockTransferReceiptView(

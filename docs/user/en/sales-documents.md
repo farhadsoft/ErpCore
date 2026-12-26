@@ -55,6 +55,14 @@ On a posted invoice, **Actions** shows its journal entries and stock movements. 
 
 A posted invoice says under its totals (on a phone, under its status) whether it is **Not paid**, **Partly paid** or **Paid in full**, with the amount still to be paid and any credit notes. If more was paid than is due, it says **To give back to the buyer**; if credit notes cover it all, **Nothing to pay**. The line needs the permission to read payments. The journal does not show it yet.
 
+### A company that is not a VAT payer
+
+When the company is not a VAT payer on the document's date, a draft invoice has no VAT column and one **Total** column, and the form says why above the lines. An order, the question before posting and the posted document show no VAT either, and prices are what the buyer pays. A posted document keeps what it was posted with, whatever the company's status is today.
+
+### Print with or without tax numbers
+
+A company of Azerbaijan that was not a VAT payer has two papers for such an invoice and its credit notes. On **Print**, **Show: Invoice** and **Preview (PDF)** the question **Print form** asks which one: **With tax number** or **Without tax number**, which leaves out the tax number of the seller and of the buyer. Nothing is remembered: the question comes each time. There is no question, and the full paper prints, for a document with VAT, for a company of another country, and where neither the company nor the customer has a tax number (on a posted document: the numbers written on it). On a phone you choose first; **Share**, **Print** and **Download** then use that file.
+
 ## Price list on an order or invoice
 
 Where the company has at least one [price list](set-prices.md#price-lists), a new order and a new invoice show **Price list** in the header, with the default list already chosen. **Not selected** leaves every price to be typed. A credit note has no price list.
@@ -96,6 +104,29 @@ No invoice is made from an order that is not saved or is marked for deletion.
 
 **Low stock warning.** A saved draft invoice that asks for more goods than are free in its warehouse (stock minus what other documents reserve) lists them above the header. It is only a warning and you can still save. Posting is refused if the stock on hand is not enough and the company does not allow negative stock. The warning is hidden while you have unsaved changes, and needs the permission to read stock.
 
+## Money on a customer order
+
+You can take money on an order before the goods are invoiced, give it back, and undo an entry made by mistake. It needs a company that is not a VAT payer, an order that is saved and has a **Warehouse**, and a server that has taking money switched on: it is off by default (`Payments:Advances:Enabled`), and **Payment receipt** is then not offered. When you post the invoice of the order, the money held is used on it by itself, for the ordered goods the invoice sells and at no more than the order's prices; nobody chooses an amount. The rest of the invoice is paid the ordinary way. While money is held, an invoice of the order for another customer or from another warehouse is refused when you post it (`sales.order_advance_customer_mismatch`, `sales.order_advance_other_shop`, 409). The order window does not yet show which invoice used the money, and no screen takes it back from an invoice (`AdvanceApplier.cs`).
+
+| To | You need |
+|---|---|
+| see the money on an order | `payments.read` (without it the order shows nothing about money) |
+| take money | `payments.write` |
+| give money back | `payments.refund` |
+| undo an entry | `payments.reverse` |
+
+1. **Take money.** Open the order in **Sales > Customer orders**, press **Create based on** and choose **Payment receipt** (once the order has money, **Payment receipt** is also in **Money on this order**). Choose **Method** and the till, type **Amount** and press **Save**. **Can take up to** is the value of the goods not yet on a posted invoice, less the money already held. A draft invoice does not stop it, also when it covers the whole order.
+2. **Give money back.** In **Money on this order** press **Give money back**, choose the method and the till, type the amount and the reason. You cannot give back more than is held.
+3. **Undo a wrong entry.** Press **Reverse** on its row and type the reason. It is for money that was entered by mistake; money that really goes back to the customer is given back.
+
+Every entry is dated today: an earlier date, also the date of a bank statement, cannot be chosen.
+
+While money is on an order:
+
+- While some of it is held, the lines cannot be changed and the order cannot be marked for deletion. The date and the comment can.
+- From the first entry on, the customer and the warehouse cannot be changed and the order cannot be deleted, also after all of the money went back.
+- The first money checks the order's prices against your [lowest selling price](api-appendix.md#a-members-lowest-selling-price). An order priced below it needs a member without that limit to take the first money.
+
 ## Record a payment
 
 You need `payments.write` (roles Admin, Accountant, Sales and Shop manager).
@@ -116,6 +147,8 @@ You need `payments.refund` (roles Admin, Accountant, Sales and Shop manager). Mo
 4. Press **Give money back** (Enter). You see "The money returned is recorded."
 
 More than the buyer is owed is refused, and the most you may give is shown under the field. If the invoice has a payment or credit note dated after today, money cannot be given back before that date. ErpCore issues no fiscal receipt.
+
+**Cash is given back up to the cash taken on the invoice.** Give money paid by card or by bank back the same way. The cash of an invoice is its cash payments and the cash it used from its order's money, less the cash already given back on it. While the order still holds money, the order keeps the cash first. Cash already given back on the order or on its other invoices counts too. Giving more in cash also needs the right to reverse (`payments.reverse`, Admin and Accountant); without it nothing is recorded and you are told that no more than the cash taken can be given back in cash (`payments.cash_above_taken`).
 
 ## Day total
 

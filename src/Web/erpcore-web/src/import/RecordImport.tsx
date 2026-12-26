@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { useIntl } from 'react-intl'
-import { ForbiddenError } from '../auth/apiFetch'
+import { ForbiddenError, wasNotSent } from '../auth/apiFetch'
 import { SessionError } from '../auth/sessionHold'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Close, FileIcon, UploadIcon, WarningIcon } from '../components/icons'
@@ -37,7 +37,10 @@ type Step =
 
 /** Whether nothing was written: the server answered so, or the session stopped the load. Anything else may have left rows. */
 const nothingWritten = (cause: unknown) =>
-  cause instanceof ForbiddenError || cause instanceof SessionError || (cause instanceof ProblemError && cause.status < 500)
+  wasNotSent(cause) ||
+  cause instanceof ForbiddenError ||
+  cause instanceof SessionError ||
+  (cause instanceof ProblemError && cause.status < 500)
 
 /** What is wrong with the file or the load, in red with its mark. */
 function Problem({ children }: { children: ReactNode }) {

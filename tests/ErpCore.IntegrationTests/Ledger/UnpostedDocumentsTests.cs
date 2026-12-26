@@ -102,6 +102,54 @@ public sealed class UnpostedDocumentsTests(PostgresFixture postgres, SharedHost 
     }
 
     [Fact]
+    public async Task Money_of_an_order_its_use_and_their_undos_are_warned_about()
+    {
+        await _company.StopVatAsync("2026-01-01");
+        var order = await _company.AdvanceOrderAsync(await _company.CreateCustomerAsync(), _shop, _product, "4", "25.00");
+        // An undo the journal reads before its original is refused there and waits for a retry, so it comes once the money is booked.
+        var taken = Guid.Empty;
+        await _company.TrackedAsync(async () =>
+        {
+            taken = await _company.TakenAsync(order, "60.00");
+            await _company.TakenAsync(order, "5.00", "cash");
+            await _company.GivenBackAsync(order, "5.00");
+        });
+        await _company.TrackedAsync(() => RefundCompany.CreatedAsync(_company.UndoAdvanceAsync(taken)));
+        await _company.TrackedAsync(() => _company.ReceiveAsync(_shop, _product, 4m, 10.00m));
+        await _company.TrackedAsync(() => _company.TakenAsync(order, "100.00"));
+        var (_, application) = await _company.UsedAsync(order, "4");
+        await _company.TrackedAsync(() => RefundCompany.CreatedAsync(_company.TakeBackAsync(application)));
+        _harness.Clock.Advance(TimeSpan.FromMinutes(16));
+        await AssertListedAsync([]);
+
+        await using var owner = await OwnerAsync();
+        var lost = await LoseEntriesAsync(owner, keep: "source_type NOT LIKE 'payments.%'");
+        Assert.Equal(
+            [
+                "payments.advance", "payments.advance", "payments.advance", "payments.advance_application", "payments.advance_refund",
+                "payments.advance_reversal", "payments.advance_unapply",
+            ],
+            lost.Select(entry => entry.Split(' ')[0]).Order(StringComparer.Ordinal));
+        await AssertListedAsync(lost);
+    }
+
+    [Fact]
+    public async Task Opening_money_and_its_undo_are_warned_about_but_not_a_figure_of_zero()
+    {
+        var today = DateOnly.Parse(_company.Today, System.Globalization.CultureInfo.InvariantCulture);
+        await _company.StartedAsync(today);
+        await _company.OpeningUndoneAsync(await _company.OpenedAsync("120.50", shop: _shop, date: today));
+        await _company.OpeningUndoneAsync(await _company.OpenedAsync("0.00", shop: _shop, date: today));
+        _harness.Clock.Advance(TimeSpan.FromMinutes(16));
+        await AssertListedAsync([]);
+
+        await using var owner = await OwnerAsync();
+        var lost = await LoseEntriesAsync(owner);
+        Assert.Equal(["payments.opening", "payments.opening_reversal"], lost.Select(entry => entry.Split(' ')[0]).Order(StringComparer.Ordinal));
+        await AssertListedAsync(lost);
+    }
+
+    [Fact]
     public async Task A_back_dated_opening_and_its_cancellation_are_warned_about_by_when_they_were_recorded()
     {
         await _company.TrackedAsync(async () =>

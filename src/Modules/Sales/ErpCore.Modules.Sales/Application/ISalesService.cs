@@ -22,6 +22,18 @@ internal interface ISalesService
 
     Task<Result<InvoiceView>> InvoiceOrderAsync(Guid id, InvoiceOrderInput input, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Sends goods of a customer order to the order's warehouse by a transfer from <see cref="OrderTransferInput.FromWarehouseId"/>,
+    /// which is one of the caller's locations. At most what is still left to send.
+    /// </summary>
+    Task<Result<OrderSentView>> TransferOrderAsync(Guid id, OrderTransferInput input, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The orders of every shop that still have goods to send, newest first; <paramref name="cursor"/> is the last id of a page. A page
+    /// shorter than <paramref name="limit"/> is the last one.
+    /// </summary>
+    Task<IReadOnlyList<TransferableOrderView>> ListTransferableOrdersAsync(int limit, Guid? cursor, CancellationToken cancellationToken);
+
     /// <summary>Marks (or unmarks) a draft order for deletion; a marked order is not invoiced until it is unmarked.</summary>
     Task<Result<OrderView>> SetOrderDeletionMarkAsync(Guid id, bool marked, CancellationToken cancellationToken);
 
@@ -106,13 +118,23 @@ internal sealed record InvoiceOrderInput(
     IReadOnlyList<SellLineInput>? Lines = null,
     int? Version = null);
 
-/// <summary>One order line to sell: how much of it, and optionally another price or discount than the order's.</summary>
+/// <summary>What to send from an order, and from where. The target is the order's warehouse.</summary>
+internal sealed record OrderTransferInput(Guid FromWarehouseId, IReadOnlyList<SendLineInput> Lines);
+
+/// <summary>One product to send; <paramref name="CharacteristicId"/> names its value when it tracks one.</summary>
+internal sealed record SendLineInput(Guid ProductId, decimal Quantity, Guid? CharacteristicId = null);
+
+/// <summary>
+/// One order line to sell: how much of it, and optionally another price or discount than the order's. <c>UseTodayPrice</c> asks for
+/// today's lower price (decision 85); the server finds the price, the caller never sends it.
+/// </summary>
 internal sealed record SellLineInput(
     Guid OrderLineId,
     decimal Quantity,
     decimal? UnitPrice = null,
     decimal? DiscountPercent = null,
-    Guid? CharacteristicId = null);
+    Guid? CharacteristicId = null,
+    bool UseTodayPrice = false);
 
 internal sealed record InvoiceInput(
     Guid CustomerId,
@@ -175,7 +197,8 @@ internal sealed record OrderFilter(
     string? Query = null,
     Guid? CustomerId = null,
     string? Status = null,
-    int MaxLimit = OrderFilter.PageMax)
+    int MaxLimit = OrderFilter.PageMax,
+    bool WithStates = false)
 {
     /// <summary>The longest page a list route returns; an export raises <c>MaxLimit</c> to its row cap.</summary>
     public const int PageMax = 200;
@@ -198,7 +221,53 @@ internal sealed record OrderView(
     string? PriceListName = null,
     string? Number = null,
     string? InvoiceNumber = null,
-    IReadOnlyList<OrderInvoiceView>? Invoices = null);
+    IReadOnlyList<OrderInvoiceView>? Invoices = null,
+    IReadOnlyList<OrderTransferView>? Transfers = null,
+    string? Sold = null,
+    string? Moved = null,
+    OrderPaidView? Paid = null,
+    IReadOnlyList<TransferableLineView>? ToSend = null);
+
+/// <summary>
+/// What is paid of an order: its state (<c>none</c>, <c>part</c>, <c>full</c>), the amount, and what the order comes to. Money: the wire
+/// carries it only for a caller who may read payments.
+/// </summary>
+internal sealed record OrderPaidView(string State, decimal Amount, decimal Total);
+
+/// <summary>One transfer sent from an order, as the order lists it.</summary>
+internal sealed record OrderTransferView(Guid DocumentId, string Number, DateOnly DocumentDate);
+
+/// <summary>
+/// The answer of a send, the whole of it: the warehouse member who asks sees no price and no customer, so neither is here, in a
+/// replay or in a refusal.
+/// </summary>
+internal sealed record OrderSentView(Guid DocumentId, string Number);
+
+/// <summary>
+/// An order as the warehouse that sends its goods reads it, the whole of it: no price, discount, price list, customer, comment,
+/// invoice, amount or state of payment or sale.
+/// </summary>
+internal sealed record TransferableOrderView(
+    Guid Id,
+    string Number,
+    Guid WarehouseId,
+    DateOnly OrderDate,
+    IReadOnlyList<TransferableLineView> Lines);
+
+/// <summary>One product and characteristic of goods of such an order.</summary>
+/// <param name="Quantity">What was ordered.</param>
+/// <param name="Moved">What the shop has taken in from the order's transfers.</param>
+/// <param name="InTransit">What is on the way.</param>
+/// <param name="LeftToSend">What may still be sent.</param>
+internal sealed record TransferableLineView(
+    Guid ProductId,
+    string ProductName,
+    Guid? CharacteristicId,
+    string? Characteristic,
+    decimal Quantity,
+    decimal Moved,
+    decimal InTransit,
+    decimal LeftToSend);
 
 /// <summary>One invoice made from an order, as the order lists it.</summary>
 internal sealed record OrderInvoiceView(
@@ -248,7 +317,8 @@ internal sealed record OrderLineView(
     string? UnitCode = null,
     decimal? OpenQuantity = null,
     Guid? CharacteristicId = null,
-    string? Characteristic = null);
+    string? Characteristic = null,
+    decimal? TodayPrice = null);
 
 internal sealed record InvoiceView(
     Guid Id,
@@ -289,7 +359,8 @@ internal sealed record InvoiceView(
     Guid? EmployeeId = null,
     string? EmployeeName = null,
     string? OrderNumber = null,
-    bool IsVatPayer = true);
+    bool IsVatPayer = true,
+    decimal? AdvanceToApply = null);
 
 internal sealed record InvoiceLineView(
     Guid Id,

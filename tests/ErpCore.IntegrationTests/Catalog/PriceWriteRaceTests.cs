@@ -13,12 +13,16 @@ public sealed class PriceWriteRaceTests(PostgresFixture postgres, SharedHost hos
 {
     private HttpClient _client = null!;
 
+    private Guid _tenant;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
         await host.EnsureStartedAsync(postgres);
-        _client = (await host.OpenCompanyAsync("prices")).Browser;
+        var company = await host.OpenCompanyAsync("prices");
+        _client = company.Browser;
+        _tenant = company.Tenant.Value;
     }
 
     public ValueTask DisposeAsync()
@@ -28,19 +32,38 @@ public sealed class PriceWriteRaceTests(PostgresFixture postgres, SharedHost hos
     }
 
     [Fact]
-    public async Task Two_default_price_lists_created_at_once_give_one_list_and_one_409()
+    public async Task Two_default_price_lists_created_at_once_take_turns_and_one_stays_default()
     {
-        var responses = await TableLockRace.RunAsync(
-            postgres.MigrationsConnectionString,
-            "catalog.price_lists",
-            Ct,
-            () => BffHarness.PostJsonAsync(_client, "/api/catalog/price-lists", new { name = "Retail", isDefault = true }),
-            () => BffHarness.PostJsonAsync(_client, "/api/catalog/price-lists", new { name = "Wholesale", isDefault = true }));
+        var responses = await BehindThePriceLockAsync(("Retail", true), ("Bulk", true));
 
-        await AssertOneWonAndOneConflictedAsync(responses, HttpStatusCode.Created);
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
         var lists = await _client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
         Assert.Single(lists.EnumerateArray(), list => list.GetProperty("isDefault").GetBoolean());
     }
+
+    [Fact]
+    public async Task Two_price_lists_of_one_name_created_at_once_give_one_list_and_one_name_taken()
+    {
+        var responses = await BehindThePriceLockAsync(("Retail", false), ("retail", false));
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.Conflict],
+            responses.Select(response => response.StatusCode).OrderBy(status => (int)status).ToArray());
+        var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
+        using var problem = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("catalog.price_list_name_taken", problem.RootElement.GetProperty("code").GetString());
+        var lists = await _client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
+        Assert.Single(lists.EnumerateArray(), list => string.Equals(list.GetProperty("name").GetString(), "retail", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Holds the company's price lock until both creates wait for it, so neither has looked at the lists yet.</summary>
+    private Task<HttpResponseMessage[]> BehindThePriceLockAsync((string Name, bool IsDefault) first, (string Name, bool IsDefault) second) =>
+        TableLockRace.RunBehindAsync(
+            postgres.MigrationsConnectionString,
+            $"SELECT pg_advisory_xact_lock(hashtext('catalog.prices:{_tenant}'))",
+            Ct,
+            () => BffHarness.PostJsonAsync(_client, "/api/catalog/price-lists", new { name = first.Name, isDefault = first.IsDefault }),
+            () => BffHarness.PostJsonAsync(_client, "/api/catalog/price-lists", new { name = second.Name, isDefault = second.IsDefault }));
 
     [Fact]
     public async Task Two_first_prices_for_the_same_product_and_date_are_serialised_by_the_price_lock_and_both_answer_200()
@@ -55,16 +78,6 @@ public sealed class PriceWriteRaceTests(PostgresFixture postgres, SharedHost hos
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
         var lists = await _client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
         Assert.Contains(lists.EnumerateArray(), item => item.GetProperty("id").GetGuid() == list);
-    }
-
-    private static async Task AssertOneWonAndOneConflictedAsync(HttpResponseMessage[] responses, HttpStatusCode won)
-    {
-        Assert.Equal(
-            [won, HttpStatusCode.Conflict],
-            responses.Select(response => response.StatusCode).OrderBy(status => (int)status).ToArray());
-        var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
-        using var problem = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync(Ct));
-        Assert.Equal("catalog.write_contended", problem.RootElement.GetProperty("code").GetString());
     }
 
     private async Task<HttpResponseMessage> SetPriceAsync(Guid list, Guid product, string unitPrice)

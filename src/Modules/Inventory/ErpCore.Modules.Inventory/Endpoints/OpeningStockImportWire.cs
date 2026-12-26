@@ -83,7 +83,8 @@ internal static class OpeningStockImportWire
             isChecked ? DecimalText.Format(checkedRow.Book.MovedSince) : null,
             seesCost && checkedRow.CostDiffers ? true : null,
             checkedRow.PriorOpening is { } prior ? new OpeningPriorResponse(prior.Date, prior.DocumentId, prior.Number) : null,
-            row.CharacteristicText);
+            row.CharacteristicText,
+            checkedRow.CreatesCharacteristic ? true : null);
     }
 
     private static string? Total(decimal amount, bool seesCost) => seesCost ? DecimalText.Amount(amount) : null;
@@ -130,7 +131,8 @@ internal sealed record OpeningWarehouseResponse(
 /// <summary>
 /// One row of the file. The document is the one that holds the row already; <c>CostDiffers</c> says that its cost is another one, and
 /// is left out, with the costs, for a caller who may not read them. <c>PriorOpening</c> is only there on a row that will be added to a
-/// product that has opening stock in that warehouse already. <c>Characteristic</c> is the value as the file writes it.
+/// product that has opening stock in that warehouse already. <c>Characteristic</c> is the value as the file writes it, and
+/// <c>NewCharacteristic</c> is only there on a row for which a load would make that value.
 /// </summary>
 internal sealed record OpeningRowResponse(
     int Row,
@@ -150,7 +152,8 @@ internal sealed record OpeningRowResponse(
     string? MovedSince,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CostDiffers,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OpeningPriorResponse? PriorOpening,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Characteristic = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Characteristic = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NewCharacteristic = null);
 
 /// <summary>The latest live opening document that holds the row's product in its warehouse.</summary>
 internal sealed record OpeningPriorResponse(DateOnly Date, Guid DocumentId, string? DocumentNumber);

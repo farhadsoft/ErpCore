@@ -435,6 +435,10 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("price_document_id");
 
+                    b.Property<bool>("PriceHeldByDeposit")
+                        .HasColumnType("boolean")
+                        .HasColumnName("price_held_by_deposit");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
@@ -509,6 +513,124 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_invoice_lines_new_unit_price", "new_unit_price IS NULL OR new_unit_price >= 0");
                         });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Sales.Domain.OldPriceSale", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("Deposit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("deposit");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("discount_percent");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal?>("LowestPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("lowest_price");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("PostedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("posted_by");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<DateOnly>("SoldOn")
+                        .HasColumnType("date")
+                        .HasColumnName("sold_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_old_price_sales");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_old_price_sales_order_id");
+
+                    b.HasIndex("InvoiceId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_old_price_sales_invoice_id_line_no");
+
+                    b.HasIndex("TenantId", "SoldOn")
+                        .HasDatabaseName("ix_old_price_sales_tenant_id_sold_on");
+
+                    b.ToTable("old_price_sales", "sales");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Sales.Domain.OrderTransfer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_order_transfers");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_order_transfers_order_id");
+
+                    b.HasIndex("TenantId", "DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_order_transfers_tenant_document");
+
+                    b.ToTable("order_transfers", "sales");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Sales.Domain.SalesOrder", b =>
@@ -693,6 +815,33 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_lines_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Sales.Domain.OldPriceSale", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Sales.Domain.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_old_price_sales_invoices_invoice_id");
+
+                    b.HasOne("ErpCore.Modules.Sales.Domain.SalesOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_old_price_sales_orders_order_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Sales.Domain.OrderTransfer", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Sales.Domain.SalesOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_transfers_orders_order_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Sales.Domain.SalesOrderLine", b =>

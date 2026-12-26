@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../../auth/AuthProvider'
+import { can } from '../../auth/session'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { ExportLinks } from '../../components/ExportLinks'
 import { useFailureText } from '../../documents/useFailureText'
 import { useDisplayFormat } from '../../i18n/displayFormat'
 import { formatDate } from '../../i18n/format'
@@ -16,6 +19,8 @@ import { seenCount, useJournal } from '../../journal/useJournal'
 import { useMemberNames } from '../../journal/useMemberNames'
 import { usePeriodRange } from '../../today'
 import { deletePriceDocument, listPriceDocuments, type PriceDocumentRow, type PriceDocumentStatus } from './api'
+import { PriceFileLoad } from './PriceFileLoad'
+import { PRICE_FILE } from './priceFileApi'
 
 const THIS_QUARTER: PeriodChoice = { kind: 'preset', preset: 'thisQuarter' }
 
@@ -41,6 +46,10 @@ export function PriceSettingJournal({
   const format = useDisplayFormat()
   const names = useMemberNames(true)
   const failureText = useFailureText()
+  const { user } = useAuth()
+  const mayLoad = can(user, 'catalog.write')
+  const mayDownload = can(user, 'catalog.read') && can(user, 'reporting.export')
+  const [importing, setImporting] = useState(false)
   const [period, setPeriod] = useState<PeriodChoice>(THIS_QUARTER)
   const [status, setStatus] = useState<PriceDocumentStatus | ''>('')
   const [selected, setSelected] = useState<string | null>(null)
@@ -64,6 +73,7 @@ export function PriceSettingJournal({
   const off = { kind: 'off', reason: t('journal.reason.select') } as const
   const actions: JournalActions = {
     create: { kind: 'live', onClick: onCreate },
+    ...(mayLoad && { importFile: { kind: 'live' as const, onClick: () => setImporting(true) } }),
     open: current ? { kind: 'live', onClick: () => onOpen(current.id) } : off,
     copy: current ? { kind: 'live', label: 'priceSetting.copy', onClick: () => onCopy(current.id) } : off,
     markDeleted:
@@ -124,6 +134,14 @@ export function PriceSettingJournal({
             </label>
           </>
         }
+        exports={
+          mayDownload && (
+            <span className="exports" role="group" aria-label={t('priceSetting.file.download')}>
+              <span className="muted">{t('priceSetting.file.download')}</span>
+              <ExportLinks href={(kind) => `${PRICE_FILE}?format=${kind}`} />
+            </span>
+          )
+        }
         columns={columns}
         rows={rows}
         rowKey={(row) => row.id}
@@ -141,6 +159,16 @@ export function PriceSettingJournal({
         }}
         hint="journal.hint.open"
       />
+      {importing && (
+        <PriceFileLoad
+          onClose={(unsure) => {
+            setImporting(false)
+            // A load that got no answer may have left a draft in the list.
+            if (unsure) journal.reload()
+          }}
+          onLoaded={onOpen}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title={t('priceSetting.delete.title')}

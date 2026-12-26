@@ -358,13 +358,14 @@ describe('Members (GH #139)', () => {
     expect(api.puts()).toEqual([{ path: '/api/identity/members/m-store/roles', body: { roles: ['Sales'] } }])
   })
 
-  it('offers a user whose permissions lack identity.members.manage only the selling limit to read, and asks the host nothing to find out', async () => {
+  it('offers a user whose permissions lack identity.members.manage no action and no Actions column, and asks the host nothing to find out', async () => {
     permissions.current = ['identity.members.read']
     const api = membersApi()
     renderMembers()
 
     expect(await row('pending@example.az')).toBeTruthy()
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(Array(3).fill('Selling limit'))
+    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull()
     expect(screen.queryByLabelText('Email address')).toBeNull()
     expect(api.requests().filter((request) => request.startsWith('PUT') || request.startsWith('POST'))).toEqual([])
   })

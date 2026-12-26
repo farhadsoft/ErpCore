@@ -27,10 +27,13 @@ internal sealed class PaymentsService(
     IClosingDateLock closingDate,
     IReceivableQuery receivables,
     TillReader tills,
+    StartDates startDates,
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IDataScope dataScope,
-    IEmployeeDirectory employees) : IPaymentsService
+    IEmployeeDirectory employees,
+    ITenantAccessResolver access,
+    TenantContext caller) : IPaymentsService
 {
     private const int MaxReasonLength = 500;
 
@@ -45,6 +48,14 @@ internal sealed class PaymentsService(
         "Recording a payment needs the user who records it; the event carries that user to the ledger.");
 
     internal static readonly Error DateInvalid = new("payments.date_invalid", "A date is yyyy-MM-dd.");
+
+    private const string CashAboveTakenMessage =
+        "More cash was to be given back than is left of the cash taken on this invoice. Give the rest back the way it was paid, or ask someone who may undo payments.";
+
+    private static readonly Error CashAboveTaken = new("payments.cash_above_taken", CashAboveTakenMessage)
+    {
+        Fields = new Dictionary<string, IReadOnlyList<string>> { ["/amount"] = [CashAboveTakenMessage] },
+    };
 
     internal static readonly Error AmountInvalid = new(
         "payments.amount_invalid",
@@ -65,13 +76,17 @@ internal sealed class PaymentsService(
 
     internal static readonly Error NotReversible = new("payments.not_reversible", "An undo cannot be undone.");
 
-    private static readonly Error UndoRefundFirst = new(
+    internal static readonly Error UndoRefundFirst = new(
         "payments.undo_refund_first",
         "Money was given back on this invoice. Undo that first.");
 
-    private static readonly Error ReasonInvalid = new(
+    internal static readonly Error ReasonInvalid = new(
         "payments.reason_invalid",
         "Give a reason of 1 to 500 characters on one line.");
+
+    internal static readonly Error MethodInvalid = new(
+        "payments.method_invalid",
+        $"The method is one of: {string.Join(", ", PaymentMethods.All)}.");
 
     internal static readonly Error OutOfScope = new(DataScopeMiddleware.OutOfScopeCode, "Outside your locations");
 
@@ -102,6 +117,11 @@ internal sealed class PaymentsService(
         if (ClosedPeriod.Refusal(date, closing, "/paymentDate") is { } closed)
         {
             return Result.Failure<PaymentView>(closed);
+        }
+
+        if (await startDates.RefusalAsync(input.Method, write.Till, date, "/paymentDate", cancellationToken) is { } early)
+        {
+            return Result.Failure<PaymentView>(early);
         }
 
         // Money is recorded when it arrived, not planned.
@@ -171,6 +191,11 @@ internal sealed class PaymentsService(
 
         // The company row first, as for a payment; the date it is checked with is known only after the balance is read.
         var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+
+        // Cash counts the money of the invoice's customer order too, whose lock comes before the invoice's.
+        var orders = input.Method == PaymentMethods.Cash
+            ? await InvoiceCash.LockOrdersAsync(db, input.InvoiceId, cancellationToken)
+            : [];
         await LockAsync(input.InvoiceId, cancellationToken);
 
         // The money and the dates both come from this read. A credit note committed while the lock was awaited would otherwise count in
@@ -193,11 +218,24 @@ internal sealed class PaymentsService(
             return Result.Failure<PaymentView>(closed);
         }
 
+        if (await startDates.RefusalAsync(input.Method, write.Till, date.Value, input.RefundDate is null ? null : "/refundDate", cancellationToken) is { } early)
+        {
+            return Result.Failure<PaymentView>(early);
+        }
+
         if (input.Amount > balance.Refundable.Amount)
         {
             return Result.Failure<PaymentView>(new Error(
                 "payments.exceeds_overpaid",
                 $"At most {balance.Refundable.Amount:0.00} can be given back and the refund is {input.Amount:0.00}."));
+        }
+
+        // Money that came by card or bank and leaves a till as cash needs whoever may undo payments (decision 159).
+        if (input.Method == PaymentMethods.Cash
+            && input.Amount > await InvoiceCash.LeftAsync(db, input.InvoiceId, orders, cancellationToken)
+            && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
+        {
+            return Result.Failure<PaymentView>(CashAboveTaken);
         }
 
         var refund = Refund.Record(
@@ -267,6 +305,12 @@ internal sealed class PaymentsService(
         if (ClosedPeriod.Refusal(undo.Date, closing, "/date") is { } closed)
         {
             return Result.Failure<PaymentView>(closed);
+        }
+
+        // Cash undone here can leave less to give back on another invoice of the same order, so a refund there waits too.
+        if (original.Method == PaymentMethods.Cash)
+        {
+            await InvoiceCash.LockOrdersAsync(db, original.InvoiceId, cancellationToken);
         }
 
         await LockAsync(original.InvoiceId, cancellationToken);
@@ -527,10 +571,16 @@ internal sealed class PaymentsService(
             return Result.Failure<UndoRequest>(DateInvalid);
         }
 
-        var reason = input.Reason?.Trim() ?? string.Empty;
-        return reason.Length is < 1 or > MaxReasonLength || reason.Any(char.IsControl)
-            ? Result.Failure<UndoRequest>(ReasonInvalid)
-            : Result.Success(new UndoRequest(tenantId, actor, date, reason));
+        return Reason(input.Reason) is { } reason
+            ? Result.Success(new UndoRequest(tenantId, actor, date, reason))
+            : Result.Failure<UndoRequest>(ReasonInvalid);
+    }
+
+    /// <summary>The reason a row keeps, trimmed, or null when it is not 1 to 500 characters on one line.</summary>
+    internal static string? Reason(string? text)
+    {
+        var reason = text?.Trim() ?? string.Empty;
+        return reason.Length is < 1 or > MaxReasonLength || reason.Any(char.IsControl) ? null : reason;
     }
 
     /// <summary>Why an undo may not carry its date, or null; "today" is the company's. The closed period is checked under its lock.</summary>
@@ -581,9 +631,7 @@ internal sealed class PaymentsService(
 
         if (!PaymentMethods.All.Contains(method))
         {
-            return Result.Failure<MoneyWrite>(new Error(
-                "payments.method_invalid",
-                $"The method is one of: {string.Join(", ", PaymentMethods.All)}."));
+            return Result.Failure<MoneyWrite>(MethodInvalid);
         }
 
         // Another shop's invoice does not exist to a member limited to some locations: the same answer as no invoice (GH #620).
@@ -681,10 +729,10 @@ internal sealed class PaymentsService(
     }
 
     /// <summary>
-    /// Whether the money given back is still money the buyer paid and was owed once a payment is gone. It compares totals, not dates.
-    /// Bounded by the payments as well, should the credited total ever exceed the invoice.
+    /// Whether the money given back is still money the buyer paid and was owed once a payment, or an advance used on the invoice, is
+    /// gone. It compares totals, not dates. Bounded by the payments as well, should the credited total ever exceed the invoice.
     /// </summary>
-    private static bool RefundsStayCovered(decimal givenBack, decimal otherPayments, decimal credited, decimal gross) =>
+    internal static bool RefundsStayCovered(decimal givenBack, decimal otherPayments, decimal credited, decimal gross) =>
         givenBack <= Math.Max(0m, Math.Min(otherPayments, otherPayments + credited - gross));
 
     internal static bool TryParseDate(string? text, out DateOnly date) =>
@@ -736,7 +784,7 @@ internal sealed class PaymentsService(
         payment.Currency,
         payment.CreatedAt,
         payment.CreatedBy,
-        PaymentKinds.Payment,
+        payment.ReversesPaymentId is null ? PaymentKinds.Payment : PaymentKinds.PaymentUndo,
         payment.WarehouseId,
         payment.ReversesPaymentId?.Value,
         Reason: payment.Reason,
@@ -752,7 +800,7 @@ internal sealed class PaymentsService(
         refund.Currency,
         refund.CreatedAt,
         refund.CreatedBy,
-        PaymentKinds.Refund,
+        refund.ReversesRefundId is null ? PaymentKinds.Refund : PaymentKinds.RefundUndo,
         refund.WarehouseId,
         refund.ReversesRefundId?.Value,
         Reason: refund.Reason,

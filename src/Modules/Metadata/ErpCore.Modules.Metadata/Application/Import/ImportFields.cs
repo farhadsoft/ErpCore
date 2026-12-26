@@ -95,7 +95,7 @@ internal sealed class ImportFields
 
     private static bool Supported(JsonObject field, ImportProfile profile) =>
         field["type"]!.GetValue<string>() != "reference"
-        && field["hidden"]?.GetValue<bool>() != true
+        && (field["hidden"]?.GetValue<bool>() != true || NameOf(field) == profile.Folder)
         && !profile.Unsupported.Contains(NameOf(field));
 }
 

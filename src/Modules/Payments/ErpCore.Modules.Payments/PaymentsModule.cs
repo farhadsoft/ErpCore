@@ -25,12 +25,21 @@ public sealed class PaymentsModule : IModule
         services.AddPermissions(PaymentsPermissions.All);
         services.AddScoped<TillReader>();
         services.AddScoped<IPaymentsService, PaymentsService>();
+        services.AddScoped<OrderMoneyQuery>();
+        services.AddScoped<IOrderMoneyQuery>(provider => provider.GetRequiredService<OrderMoneyQuery>());
+        services.AddScoped<IAdvanceApplier, AdvanceApplier>();
+        services.AddOptions<AdvanceOptions>().Bind(config.GetSection(AdvanceOptions.Section));
+        services.AddScoped<IAdvanceService, AdvanceService>();
         services.AddScoped<IExpenseService, ExpenseService>();
         services.AddScoped<ExpenseArticleService>();
         services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
         services.AddScoped<IReceivableQuery, ReceivableQuery>();
+        services.AddScoped<IMoneyStartQuery, MoneyStartQuery>();
+        services.AddScoped<StartDates>();
+        services.AddScoped<IOpeningService, OpeningService>();
+        services.AddScoped<ITillService, TillService>();
         services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills();
 }

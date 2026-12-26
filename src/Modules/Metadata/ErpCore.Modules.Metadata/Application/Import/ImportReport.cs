@@ -2,8 +2,10 @@ using ErpCore.Infrastructure.Records;
 
 namespace ErpCore.Modules.Metadata.Application.Import;
 
-/// <summary>What a file would do, or did: every row with its outcome.</summary>
-internal sealed record ImportReport(bool Applied, IReadOnlyList<ImportRowReport> Rows)
+/// <summary>
+/// What a file would do, or did: every row with its outcome, and the paths of the folders the load would make, or made.
+/// </summary>
+internal sealed record ImportReport(bool Applied, IReadOnlyList<ImportRowReport> Rows, IReadOnlyList<string> NewGroups)
 {
     /// <summary>How many rows had each outcome; the outcomes of a preview and of an apply differ.</summary>
     public IReadOnlyDictionary<string, int> Counts { get; } = CountsOf(

@@ -1,6 +1,7 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Modules.Audit.Contracts;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Reporting.Contracts;
@@ -215,6 +216,60 @@ internal static class InventoryExportEndpoints
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock counts, newest first, as CSV or XLSX")
             .WithDescription("The count list's filters: status (draft or posted), warehouseId, and from/to (inclusive): the document date of a posted count, or the company's day the count was started when it has no document date.");
+
+        group.MapGet("/transfer-differences/export", async (
+                DateOnly? from,
+                DateOnly? to,
+                Guid? fromWarehouseId,
+                Guid? toWarehouseId,
+                Guid? productId,
+                string? reason,
+                string? format,
+                string? csv,
+                IStockDocumentService documents,
+                IInventoryService inventory,
+                IProductQuery products,
+                ICostAccess costs,
+                IAuditTrail audit,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.ListDifferencesAsync(
+                    new TransferDifferenceFilter(from, to, fromWarehouseId, toWarehouseId, productId, reason, All: true),
+                    cancellationToken);
+                if (result.IsFailure)
+                {
+                    return InventoryProblems.Failure(result.Error!);
+                }
+
+                var warehouses = await inventory.ListWarehousesAsync(cancellationToken);
+                if (warehouses.IsFailure)
+                {
+                    return InventoryProblems.Failure(warehouses.Error!);
+                }
+
+                var list = result.Value;
+                var table = TransferDifferenceTable.Of(
+                    list,
+                    warehouses.Value.ToDictionary(warehouse => warehouse.Id, warehouse => warehouse.Name),
+                    await products.GetLabelsAsync(
+                        [.. list.Items.Select(row => row.Difference.ProductId).Distinct()], cancellationToken),
+                    await costs.CanReadAsync(cancellationToken));
+                return await ListExport.FileAsync(
+                    "inventory.transfer_differences",
+                    table,
+                    list.Count,
+                    format,
+                    csv,
+                    new { from, to, fromWarehouseId, toWarehouseId, productId, reason },
+                    audit.RecordAsync,
+                    cancellationToken);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .RequirePermission(ReportingPermissions.Export)
+            .WithSummary("Downloads the differences and losses of transfers, newest first, as CSV or XLSX")
+            .WithDescription("The report's filters, without paging: more than 100 000 rows is 413 reporting.export_too_large. The "
+                + "cost columns are left out without inventory.cost.read.");
 
         return group;
     }

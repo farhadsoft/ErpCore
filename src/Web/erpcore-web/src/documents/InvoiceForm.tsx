@@ -28,7 +28,9 @@ import {
   type WarehouseName,
 } from '../sales/api'
 import { ActionKeys } from '../sales/actionKeys'
+import { useVatPayerToday } from '../sales/useVatPayerToday'
 import { useUnsavedChanges } from '../unsaved'
+import { useSeries } from '../series/useSeries'
 import { AvailabilityWarning } from './AvailabilityWarning'
 import { CommentField } from './CommentField'
 import { ConfirmDialog, type ConfirmDetail } from '../components/ConfirmDialog'
@@ -73,6 +75,7 @@ import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { usePreview } from './usePreview'
 import { WarehouseSelect } from './WarehouseSelect'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
+import { usePrintForm, type Paper } from './usePrintForm'
 
 type Tab = 'products' | 'extra'
 type Confirm = null | 'leave' | 'openOrder' | 'mark' | 'post' | 'postClose'
@@ -90,10 +93,12 @@ type Props = {
   onClose: () => void
   /** Shows the order this invoice was made from. */
   onOpenOrder?: (id: string) => void
+  /** Shows the company's tax settings, from the note that says why there is no VAT. */
+  onOpenVatSettings?: () => void
 }
 
 /** Loads the document, then hands it to the editor; a new draft needs no load. */
-export function InvoiceForm({ id, copyOf = null, startPanel, onClose, onOpenOrder }: Props) {
+export function InvoiceForm({ id, copyOf = null, startPanel, onClose, onOpenOrder, onOpenVatSettings }: Props) {
   const intl = useIntl()
   // A credit note made from this invoice opens in its place.
   const [opened, setOpened] = useState<string | null>(null)
@@ -152,6 +157,7 @@ export function InvoiceForm({ id, copyOf = null, startPanel, onClose, onOpenOrde
       onClose={onClose}
       onOpen={setOpened}
       onOpenOrder={onOpenOrder}
+      onOpenVatSettings={onOpenVatSettings}
     />
   )
 }
@@ -163,6 +169,7 @@ function InvoiceEditor({
   onClose,
   onOpen,
   onOpenOrder,
+  onOpenVatSettings,
 }: {
   initial: InvoiceDetail | null
   copyOf: InvoiceDetail | null
@@ -171,6 +178,7 @@ function InvoiceEditor({
   /** Shows another stored document in this one's place. */
   onOpen: (id: string) => void
   onOpenOrder?: (id: string) => void
+  onOpenVatSettings?: () => void
 }) {
   const intl = useIntl()
   const tabIds = useId()
@@ -209,7 +217,8 @@ function InvoiceEditor({
     startPanel ?? null,
   )
   /** The PDF a phone has open over the form (GH #895): the posted document's, or the draft's preview. */
-  const [showing, setShowing] = useState<null | 'posted' | 'draft'>(null)
+  const [showing, setShowing] = useState<null | { what: 'posted' | 'draft'; paper: Paper }>(null)
+  const printForm = usePrintForm()
   const phone = usePhone()
 
   // A posted document and a credit note are closed to edits for everyone.
@@ -217,6 +226,7 @@ function InvoiceEditor({
   // Without sales.write the server refuses a save and a mark: a draft opens locked too (GH #1178).
   const mayWrite = can(user, 'sales.write')
   const readOnly = closed || !mayWrite
+  const { book } = useSeries(readOnly ? [] : draft.lines.map((line) => line.productId))
   const changed = snapshot(draft) !== saved
   useUnsavedChanges(changed && !readOnly)
   // A credit note corrects its invoice's prices and has no list of its own.
@@ -263,6 +273,12 @@ function InvoiceEditor({
   // A stored, unchanged document shows its own amounts; anything typed since is priced by the server.
   const live = !readOnly && (detail === null || changed)
   const preview = usePreview(draft, live)
+  // A stored document says itself whether it carries VAT. A new one follows today's status until its lines are priced for its date.
+  const payerToday = useVatPayerToday(initial === null)
+  const vatFree = !((live ? (preview.payer ?? detail?.isVatPayer) : detail?.isVatPayer) ?? payerToday ?? true)
+  const noVat = vatFree
+    ? intl.formatMessage(message(closed ? 'form.noVat.total.closed' : 'form.noVat.total'))
+    : undefined
 
   useEffect(() => {
     const abort = new AbortController()
@@ -301,7 +317,7 @@ function InvoiceEditor({
 
   /** Names what is missing before anything is sent; true when the draft can be saved. */
   function complete(): boolean {
-    const gaps = missingFields(draft)
+    const gaps = missingFields(draft, book)
     if (gaps.length === 0) return true
     const fields = gaps.map((gap) => {
       const field = intl.formatMessage(message(FIELD_LABELS[gap.field]))
@@ -321,7 +337,7 @@ function InvoiceEditor({
 
   /** Writes the form: a create (POST) for a new draft, an update (PUT with the version) for a stored one. */
   async function save(): Promise<{ next: InvoiceDetail; shown: Draft }> {
-    const input = inputOf(draft, detail?.version)
+    const input = inputOf(draft, detail?.version, book)
     const next = detail
       ? await updateInvoice(detail.id, input)
       : await keys.run(`create:${JSON.stringify(input)}`, (key) => createInvoice(input, key))
@@ -427,15 +443,17 @@ function InvoiceEditor({
 
   async function onPrint() {
     if (!detail) return
+    const paper = await printForm.choose(detail)
+    if (!paper) return
     if (phone) {
       setError(null)
-      setShowing('posted')
+      setShowing({ what: 'posted', paper })
       return
     }
     setBusy(true)
     setError(null)
     try {
-      const pdf = await downloadInvoicePdf(detail)
+      const pdf = await downloadInvoicePdf(detail, undefined, paper.form)
       saveBlob(pdf.blob, pdf.fileName)
     } catch (cause) {
       setError(inSentence(reason(cause), (said) => intl.formatMessage(message('sales.pdf.failed'), { number: detail.number ?? missing, reason: said })))
@@ -446,15 +464,17 @@ function InvoiceEditor({
 
   async function onPreview() {
     if (!detail) return
+    const paper = await printForm.choose(detail)
+    if (!paper) return
     if (phone) {
       setError(null)
-      setShowing('draft')
+      setShowing({ what: 'draft', paper })
       return
     }
     setBusy(true)
     setError(null)
     try {
-      const pdf = await downloadDraftPreview(detail)
+      const pdf = await downloadDraftPreview(detail, undefined, paper.form)
       saveBlob(pdf.blob, pdf.fileName)
     } catch (cause) {
       setError(inSentence(reason(cause), (said) => intl.formatMessage(message('form.previewError'), { reason: said })))
@@ -508,11 +528,12 @@ function InvoiceEditor({
         name: line.productLabel,
         code: null,
         unit: unitOfLine(line),
+        series: line.series?.name || null,
         quantity: normalizeDecimal(line.quantity.trim()),
         newPrice: line.server?.newUnitPrice ?? undefined,
         amount: amounts(line)?.gross ?? null,
       })),
-    sale: { currency, total: totals?.gross ?? null, priceChange },
+    sale: { currency, total: totals?.gross ?? null, priceChange, vatFree },
   })
   const markedReason = intl.formatMessage(message('journal.reason.markedNoPost'))
   const status = posted ? 'posted' : marked ? 'marked' : 'draft'
@@ -625,12 +646,14 @@ function InvoiceEditor({
       {showing && detail && (
         <PdfScreen
           title={title}
-          sendable={showing === 'posted'}
-          load={(signal) => (showing === 'posted' ? downloadInvoicePdf(detail, signal) : downloadDraftPreview(detail, signal))}
+          sendable={showing.what === 'posted'}
+          load={(signal) =>
+            (showing.what === 'posted' ? downloadInvoicePdf : downloadDraftPreview)(detail, signal, showing.paper.form)
+          }
           failureText={(cause) => (
             <ProblemText
               said={inSentence(reason(cause), (said) =>
-                showing === 'posted'
+                showing.what === 'posted'
                   ? intl.formatMessage(message('sales.pdf.failed'), { number: detail.number ?? missing, reason: said })
                   : intl.formatMessage(message('form.previewError'), { reason: said }),
               )}
@@ -639,11 +662,13 @@ function InvoiceEditor({
           onClose={() => setShowing(null)}
         />
       )}
+      {printForm.question}
       {confirm === 'mark' && <MarkConfirm details={facts} onConfirm={() => void onMark(true)} onCancel={() => setConfirm(null)} />}
       {(confirm === 'post' || confirm === 'postClose') && (
         <PostConfirm
           details={postFacts}
           lines={postLines()}
+          notice={noVat && <p className="muted">{noVat}</p>}
           // Nothing is made from a credit note, so its question promises no correction.
           consequence={detail?.kind === 'credit_note' ? 'journal.post.confirm.creditNote' : 'journal.post.confirm'}
           onConfirm={() => void onPost(confirm === 'postClose')}
@@ -855,6 +880,20 @@ function InvoiceEditor({
       <fieldset className="form-body" disabled={busy}>
         {tab === 'products' && (
           <div role="tabpanel" id={`${tabIds}panel-products`} aria-labelledby={`${tabIds}tab-products`}>
+            {vatFree && !closed && (
+              <p className="state-locked">
+                <strong>{intl.formatMessage(message('form.noVat.lead'))}</strong> {intl.formatMessage(message('form.noVat.why'))}
+                {onOpenVatSettings && can(user, 'identity.company.manage') && (
+                  <>
+                    {' '}
+                    {intl.formatMessage(message('form.noVat.change'))}{' '}
+                    <button type="button" className="link-button" onClick={onOpenVatSettings}>
+                      {`${intl.formatMessage(message('nav.item.company'))} → ${intl.formatMessage(message('settings.tab.tax'))}`}
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
             <DocumentLines
               lines={draft.lines}
               amounts={amounts}
@@ -862,9 +901,11 @@ function InvoiceEditor({
               currency={currency}
               readOnly={readOnly}
               refused={refused}
+              vatFree={vatFree}
               onChange={(lines) => edit({ lines })}
               onProduct={prices.productChosen}
               priceHint={prices.hint}
+              series={{ book, warehouseId: draft.warehouseId }}
             />
           </div>
         )}
@@ -895,7 +936,7 @@ function InvoiceEditor({
             <CommentField value={draft.comment} disabled={readOnly} onChange={(comment) => edit({ comment })} />
           </fieldset>
         )}
-        <DocumentTotals totals={totals} currency={currency} vatPercent={sharedPercent(draft.lines, amounts)}>
+        <DocumentTotals totals={totals} currency={currency} vatPercent={sharedPercent(draft.lines, amounts)} noVat={noVat}>
           {paymentState && (
             <>
               <dt className="paid-term">{intl.formatMessage(message('payment.state.label'))}</dt>

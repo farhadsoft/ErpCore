@@ -47,6 +47,7 @@ const member = (id: string, email: string, status: Member['status'], expiresAt: 
   expiresAt,
   restrictLocations: false,
   warehouseIds: [],
+  sellingLimit: null,
 })
 
 export const SHOPS = [
@@ -69,9 +70,16 @@ export function membersApi(
     member('m-expired', 'expired@example.az', 'Invited', '2000-06-15T12:00:00Z', ['Sales']),
   ].map((m) => ({ ...m, ...patch[m.membershipId] }))
 
+  /** A member as the list answers: with the stored limit and the name of its list, the default one for a null id. */
+  const listed = (m: Member): Member => {
+    const limit = stored.get(m.membershipId)
+    const list = PRICE_LISTS.find((l) => (limit?.priceListId ? l.id === limit.priceListId : l.isDefault))
+    return { ...m, sellingLimit: limit && !m.roles.includes('Admin') ? { ...limit, priceListName: list?.name ?? null } : null }
+  }
+
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), window.location.origin).pathname
-    if (path === '/api/identity/members') return answers.list?.() ?? json(200, members)
+    if (path === '/api/identity/members') return answers.list?.() ?? json(200, members.map(listed))
     if (path === '/api/identity/roles') {
       return answers.roles?.() ?? json(200, ROLES)
     }

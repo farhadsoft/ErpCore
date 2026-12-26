@@ -35,6 +35,11 @@ internal static class PostingTexts
     public static string AdvanceRefund(string language, string method) =>
         Settlement(language, Az(language) ? "Avansın qaytarılması" : "Advance given back", method, invoiceNumber: null);
 
+    /// <summary>The money a company starts with: a till's cash or the bank's balance.</summary>
+    public static string OpeningMoney(string language, string method) => method == PaymentMethods.Cash
+        ? Az(language) ? "Kassanın ilkin qalığı" : "Opening cash"
+        : Az(language) ? "Bankın ilkin qalığı" : "Opening bank balance";
+
     /// <summary>An invoice paid from an advance; it names its invoice the way a payment does, and no method, because no money moves.</summary>
     public static string AdvanceApplied(string language, string? invoiceNumber)
     {

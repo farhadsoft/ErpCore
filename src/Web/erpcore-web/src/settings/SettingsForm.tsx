@@ -9,7 +9,16 @@ import { useFormValidation } from '../components/formValidation'
 const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 /** What every settings tab shares: loading and failures, the no-permission states, Save (Ctrl+S), Discard and the unsaved note. */
-export function SettingsForm<T>({ form, children }: { form: SettingsFormState<T>; children: (draft: T) => ReactNode }) {
+export function SettingsForm<T>({
+  form,
+  refused,
+  children,
+}: {
+  form: SettingsFormState<T>
+  /** The tab's own words for a refused save it knows; null leaves the general sentence around the server's. */
+  refused?: (cause: unknown) => string | null
+  children: (draft: T) => ReactNode
+}) {
   const intl = useIntl()
   const validation = useFormValidation()
   const t = (id: Parameters<typeof message>[0], values?: Record<string, string>) =>
@@ -86,7 +95,7 @@ export function SettingsForm<T>({ form, children }: { form: SettingsFormState<T>
       )}
       {form.saveFailure && (
         <p role="alert" className="error">
-          {t('settings.saveError', { reason: reasonOf(form.saveFailure.cause) })}
+          {refused?.(form.saveFailure.cause) ?? t('settings.saveError', { reason: reasonOf(form.saveFailure.cause) })}
         </p>
       )}
       <fieldset className="settings-fields" disabled={form.denied || form.saving}>

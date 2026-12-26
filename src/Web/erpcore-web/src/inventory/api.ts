@@ -27,6 +27,8 @@ export type CountSummary = {
 
 export type CountLine = {
   productId: string
+  /** The series counted, for a product kept by series; none for its stock without one. */
+  characteristicId?: string | null
   countedQuantity: string
   /** Both are written when the count is posted. */
   expectedQuantity: string | null
@@ -47,7 +49,14 @@ export type Count = {
 }
 
 /** `recounted` makes the server read the book quantity of this line again; it is sent once, never kept in the draft. */
-export type CountLineInput = { productId: string; countedQuantity: string; recounted?: boolean }
+export type CountLineInput = {
+  productId: string
+  characteristicId?: string
+  /** A new series, by name; the answer gives its id. */
+  characteristic?: string
+  countedQuantity: string
+  recounted?: boolean
+}
 
 /** One page of counts, newest first; the start of the next page comes in the `Next-Cursor` header. */
 export async function listCounts(
@@ -259,7 +268,38 @@ export type StockDocumentHeader = {
   employeeName?: string | null
 }
 
-export type StockDocumentRow = StockDocumentHeader & { lineCount: number; hasZeroCost?: boolean }
+/** A transfer sent and then received (decision 55): `open` while something is on the way. Other documents have none. */
+export type TransitState = 'open' | 'closed'
+
+export type StockDocumentRow = StockDocumentHeader & {
+  lineCount: number
+  hasZeroCost?: boolean
+  transitState?: TransitState
+  /** A receipt was recorded, and one of its quantities differed from what was sent. */
+  received?: boolean
+  differed?: boolean
+  /** What is still on the way, per sent line; `goingBack` is the part the receiving side sent back. */
+  open?: { productId: string; quantity: string; goingBack: string }[]
+}
+
+/** One action on a transfer whose goods were on the way, with what it did to each quantity. */
+export type TransferReceipt = {
+  id: string
+  kind: 'received' | 'returned' | 'written_off'
+  date: string
+  recordedAt: string
+  employeeName: string
+  note?: string | null
+  lines: {
+    lineNo?: number | null
+    productId: string
+    outcome: string
+    quantity: string
+    cost?: { amount: string; currency: string } | null
+    reason?: string | null
+    note?: string | null
+  }[]
+}
 
 /** The costs are left out when the server does not show them to this user; the screen then has no cost columns. */
 export type StockDocumentLine = {
@@ -268,9 +308,15 @@ export type StockDocumentLine = {
   quantity: string
   unitCost?: string | null
   totalCost?: { amount: string; currency: string } | null
+  characteristicId?: string | null
+  /** A transfer on the way only: what is not closed yet, and the part of it going back. */
+  open?: string
+  goingBack?: string
 }
 
 export type StockDocument = StockDocumentHeader & {
+  transitState?: TransitState
+  receipts?: TransferReceipt[]
   /** A receipt's supplier, by name only, and the number on the supplier's paper. */
   supplierName?: string | null
   supplierDocumentNumber?: string | null

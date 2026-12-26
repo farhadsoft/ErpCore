@@ -1,7 +1,7 @@
 import { ProblemError } from '../metadata/api'
 import { isBlankLine, type Draft } from './draft'
 
-export type RefusedField = 'productId' | 'quantity' | 'unitPrice' | 'discountPercent'
+export type RefusedField = 'productId' | 'quantity' | 'unitPrice' | 'discountPercent' | 'characteristicId'
 
 /** What a refusal points at on screen: the document's date, or one field of a line with the number the table shows for it. */
 export type Refused = { field: 'date' } | { field: RefusedField; key: string; line: number }
@@ -15,7 +15,7 @@ export function refusedAt(cause: unknown, sent: Draft): Refused | null {
   const lines = sent.lines.filter((line) => !isBlankLine(line))
   for (const pointer of Object.keys(cause.errors)) {
     if (pointer === '/orderDate' || pointer === '/issueDate') return { field: 'date' }
-    const match = /^\/lines\/(\d+)\/(productId|quantity|unitPrice|discountPercent)$/.exec(pointer)
+    const match = /^\/lines\/(\d+)\/(productId|quantity|unitPrice|discountPercent|characteristicId)$/.exec(pointer)
     const line = match && lines[Number(match[1])]
     if (line) return { field: match[2] as RefusedField, key: line.key, line: sent.lines.indexOf(line) + 1 }
   }

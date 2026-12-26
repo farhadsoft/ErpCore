@@ -2,7 +2,7 @@
 
 ## What it is for
 
-The Payments module (`src/Modules/Payments/`) records payments against posted sales invoices and money given back to buyers, undoes a payment or a refund recorded by mistake, lists them, adds up the money of one day, records what the company spends (expenses, API only), and computes per-invoice receivable balances (`gross`, `credited`, `paid`, `outstanding`, `refundable`). Payment, refund and expense rows are append-only, and every amount on the wire is a decimal string (`PaymentsEndpoints.cs`, `PaymentAppendOnlyTests.cs`).
+The Payments module (`src/Modules/Payments/`) records payments against posted sales invoices and money given back to buyers, undoes a payment or a refund recorded by mistake, lists them, adds up the money of one day, records what the company spends (expenses), keeps the cash of each shop's till with the company's start date and opening money, takes money in advance on a customer order, and computes per-invoice receivable balances (`gross`, `credited`, `paid`, `outstanding`, `refundable`). Payment, refund and expense rows are append-only, and every amount on the wire is a decimal string (`PaymentsEndpoints.cs`, `PaymentAppendOnlyTests.cs`).
 
 ## Feature status
 
@@ -14,9 +14,12 @@ The Payments module (`src/Modules/Payments/`) records payments against posted sa
 | Undo a payment recorded by mistake (`POST /api/payments/payments/{id}/reverse`) | DONE; screen: **Reverse** in **Sales > Payment receipts** (`journal/ReverseDialog.tsx`, `ReverseDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223190000_AddPaymentReversal.cs`; `PaymentUndoTests.cs`, `PaymentUndoDatabaseTests.cs`, `PaymentUndoMigrationTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.reverse` |
 | Undo a refund recorded by mistake (`POST /api/payments/refunds/{id}/reverse`) | DONE; screen: **Reverse** in **Sales > Payment receipts** (`journal/ReverseDialog.tsx`, `ReverseDialog.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.cs`, `Migrations/20261223233000_AddRefundReversal.cs`; `RefundUndoTests.cs`, `RefundUndoDatabaseTests.cs`, `RefundUndoMigrationTests.cs`, `RefundLedgerTests.cs` (GH #95), needs `payments.reverse` |
 | Read the money of one day, by method, person and till (`GET /api/payments/day-totals`) | DONE; screen: **Day total** in **Sales > Payment receipts** (`journal/DayTotal.tsx`, `DayTotal.test.tsx`) | `PaymentsEndpoints.cs`, `PaymentsService.DayTotalsAsync`, `Application/DayTotals.cs`; `DayTotalsTests.cs` (GH #95), needs `payments.read` |
-| Record an expense, undo a wrong one and list them (`POST /api/payments/expenses`, `POST /api/payments/expenses/{id}/reverse`, `GET /api/payments/expenses`) | PARTIAL: API only, no screen yet | `ExpenseEndpoints.cs`, `ExpenseService.cs`, `Migrations/20261224190000_AddMoneyOut.cs`; `ExpenseTests.cs`, `ExpenseLedgerTests.cs`, `MoneyOutDatabaseTests.cs`, `MoneyOutMigrationTests.cs` (GH #81), needs `payments.out`, the undo `payments.reverse` |
-| Keep the company's own list of what an expense is for (`GET/POST /api/payments/expense-articles`, `PUT /api/payments/expense-articles/{id}`) | PARTIAL: API only, no screen yet | `ExpenseArticleEndpoints.cs`, `ExpenseArticleService.cs`, `Migrations/20261224230000_AddExpenseArticles.cs`; `ExpenseArticleTests.cs` (GH #81), needs `payments.articles` (`Admin`) to change, `payments.out` or `payments.articles` to read |
-| Record what the own shop spent today, as a shop manager (`POST/GET /api/payments/shop-expenses`, `GET /api/payments/shop-expenses/articles`) | PARTIAL: API only, no screen yet | `ExpenseEndpoints.cs`, `ExpenseService.cs`; `ShopExpenseTests.cs` (GH #81), needs `payments.shop_expense` |
+| Record an expense, undo a wrong one and list them (`POST /api/payments/expenses`, `POST /api/payments/expenses/{id}/reverse`, `GET /api/payments/expenses`) | DONE; screen: **Cash and bank > Expenses** (`expenses/ExpensesJournal.tsx`, `ExpenseDialog.tsx`, `ReverseExpense.tsx`, `ExpensesJournal.test.tsx`; PR #1219) | `ExpenseEndpoints.cs`, `ExpenseService.cs`, `Migrations/20261224190000_AddMoneyOut.cs`; `ExpenseTests.cs`, `ExpenseLedgerTests.cs`, `MoneyOutDatabaseTests.cs`, `MoneyOutMigrationTests.cs` (GH #81), needs `payments.out`, the undo `payments.reverse` |
+| Keep the company's own list of what an expense is for (`GET/POST /api/payments/expense-articles`, `PUT /api/payments/expense-articles/{id}`) | DONE; screen: **Cash and bank > Expense articles** (`expenses/ExpenseArticles.tsx`, `ExpenseArticles.test.tsx`) | `ExpenseArticleEndpoints.cs`, `ExpenseArticleService.cs`, `Migrations/20261224230000_AddExpenseArticles.cs`; `ExpenseArticleTests.cs` (GH #81), needs `payments.articles` (`Admin`) to change, `payments.out` or `payments.articles` to read |
+| See the cash in each till and its day (`GET /api/payments/tills`, `GET /api/payments/tills/today`) | DONE (not checked in a browser); screen: **Cash and bank > Tills** (`tills/Tills.tsx`, `Tills.test.tsx`) | `TillEndpoints.cs`, `TillService.cs`, `MoneyRows.cs`; `TillBalanceTests.cs` (GH #81), needs `payments.out` |
+| Set the company's start date, enter the opening cash and bank money, take a wrong figure back (`PUT /api/payments/openings/start-date`, `GET/POST /api/payments/openings`, `POST /api/payments/openings/{id}/reverse`) | DONE (not checked in a browser); screen: **Cash and bank > Opening money** (`tills/OpeningMoney.tsx`, `OpeningMoney.test.tsx`) | `TillEndpoints.cs`, `OpeningService.cs`, `StartDates.cs`, `Migrations/20261225154953_AddMoneyOpenings.cs`; `OpeningMoneyTests.cs`, `MoneyOpeningMigrationTests.cs`, `ClosingDateLockTests.cs` (GH #81), needs `payments.opening` (`Admin`), `payments.out` to read |
+| Record what the own shop spent today, as a shop manager (`POST/GET /api/payments/shop-expenses`, `GET /api/payments/shop-expenses/articles`) | DONE; screen: **Cash and bank > Expenses**, the shop's own list (`expenses/ShopExpenses.tsx`, `ShopExpenses.test.tsx`) | `ExpenseEndpoints.cs`, `ExpenseService.cs`; `ShopExpenseTests.cs` (GH #81), needs `payments.shop_expense` |
+| Take money in advance on a customer order, give it back, undo a wrong row, use it when the order's invoice is posted, take that back and read what is held (`GET/POST /api/payments/orders/{orderId}/advances`, `POST …/advances/refunds`, `POST /api/payments/advances/{id}/reverse`, `POST /api/payments/advance-applications/{id}/reverse`) | PARTIAL: taking, giving back and undoing are on screen (**Money on this order** on a customer order, PR #1267; not checked in a browser); posting the invoice uses the money by itself; taking it back from the invoice is API only; off unless the server setting `Payments:Advances:Enabled` is on | `OrderForm.tsx`, `OrderMoneyPanel.tsx`, `OrderMoneyDialog.tsx`, `OrderMoney.test.tsx`; `AdvanceEndpoints.cs`, `AdvanceService.cs`, `AdvanceApplier.cs`, `OrderPart.cs`, `Migrations/20261225120348_AddOrderAdvances.cs`; `OrderAdvanceTests.cs`, `OrderAdvanceInvoiceTests.cs`, `OrderAdvanceDatabaseTests.cs`, `OrderAdvanceMigrationTests.cs` (GH #72), needs `payments.write`, `payments.refund`, `payments.reverse`, `payments.read` |
 | Name the employee who took or gave the money (`employeeId` on payments, refunds and expenses) | PARTIAL: API only; without it the user's own employee is stored | `PaymentsService.cs`, `ExpenseService.cs`; `ExpenseTests.cs` (GH #81) |
 | List payments and read invoice receivable balance (`GET /api/payments/payments`, `GET /api/payments/receivables/{invoiceId}`) | PARTIAL | `PaymentsEndpoints.cs` (`PaymentsFlowTests.cs`); **Sales > Payment receipts** lists payments and money given back and undoes a wrong one, aged receivables are in **Reports**, and the payment window shows the open amount |
 
@@ -34,7 +37,7 @@ Role needed: `payments.read` (`Admin`, `Accountant`, or `Sales`) to read; `payme
 4. The ledger side follows asynchronously from the published `PaymentRecorded`: `PostingRules` debits the account behind the payment's `method` role (`cash`, or `bank` for a card and a bank payment) and credits the account behind the chart's `receivables` role — both resolved from the company's own chart, never hardcoded (`src/Modules/Ledger/ErpCore.Modules.Ledger/Application/PostingRules.cs`). For a company created from `templates/charts-of-accounts/az.json` those roles are `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** (since PR #178) with `receivables` = `211`, so a cash payment debits `221` and a bank payment debits `223`, each crediting `211` (`tests/ErpCore.IntegrationTests/Ledger/LedgerChartTemplateTests.cs`). The other templates map the same roles to their own codes: `pl.json` `100` / `120` / `200`, `de-skr03.json` `1000` / `1200` / `1400`, `ua.json` `301` / `311` / `361`.
 5. Repeating the same `POST /api/payments/payments` with the same `Idempotency-Key` within 24 hours returns the original `201 Created` body with `Idempotent-Replay: true` without recording a second payment — even if the server crashed immediately after the transaction committed (`IdempotencyTests.cs`, `IdempotencyRouteTests.cs`). The stored answer is only for the user who sent the request: another user with the same key gets `409 idempotency.key_used`.
 6. An overlapping retry sent while the first request still holds the session advisory lock receives `409 Conflict` (`idempotency.in_progress`); a key longer than 200 characters receives `400 Bad Request` (`idempotency.key_invalid`).
-7. Call `GET /api/payments/payments?invoiceId=<guid>` (`payments.read`) to list recorded payments and refunds. Each row has `kind` (`payment` or `refund`), `createdBy` and `warehouseId`; a refund's `amount` is negative. An undo is a row of the same `kind` as the row it takes back, with the opposite `amount` (negative for a payment, positive for a refund), `reversesId` and `reason`; the row it takes back shows `reversedById`.
+7. Call `GET /api/payments/payments?invoiceId=<guid>` (`payments.read`) to list recorded payments and refunds. Each row has `kind` (`payment` or `refund`, and `payment_undo` or `refund_undo` for an undo), `createdBy` and `warehouseId`; a refund's `amount` is negative. An undo is a row of its own with the opposite `amount` of the row it takes back (negative for a payment, positive for a refund), `reversesId` and `reason`; the row it takes back shows `reversedById`.
 
 ### 2. Give money back to the buyer
 
@@ -87,11 +90,15 @@ By the API:
 4. `rows` are the payments, refunds and undos of the date. `otherDate` are those entered during that day but dated another day; they are in no total here, but in the total of their own date.
 5. Add `warehouseId` to see one till. It goes by the till that took or gave the money, not by the invoice's warehouse. Rows without a till show only when you leave `warehouseId` out.
 
-This is what was recorded for the date, not the cash in the drawer: it has no opening balance and leaves expenses out.
+This is what was recorded for the date, not the cash in the drawer: it has no opening balance and leaves expenses out. The cash in a till is under **Cash and bank > Tills** (section 9).
 
-### 6. Record an expense and undo a wrong one (API)
+### 6. Record an expense and undo a wrong one
 
-Role needed: `payments.out` (`Admin` or `Accountant`) to record and list; `payments.out` and `payments.reverse` together (`Admin` or `Accountant`) to undo. In a company created before this version, `Accountant` does not have `payments.out`: only `Admin` does. There is no screen yet.
+Role needed: `payments.out` (`Admin` or `Accountant`) to record and list; `payments.out` and `payments.reverse` together (`Admin` or `Accountant`) to undo. In a company created before this version, `Accountant` does not have `payments.out`: only `Admin` does.
+
+On screen (end-user steps: [expenses](../user/en/expenses.md)): **Cash and bank > Expenses**, **+ Record expense**; **Reverse** on the row takes a wrong one back. The articles are under **Cash and bank > Expense articles**.
+
+By the API:
 
 1. Call `POST /api/payments/expenses` with `{ "date": "yyyy-MM-dd", "category": "transport", "method": "cash", "amount": "12.50", "warehouseId": "<guid>", "comment": "Taxi to the market" }` and an `Idempotency-Key` header; without the header the answer is `400 payments.key_required`. `category` is the code of an active article: `rent`, `salary`, `transport`, `utilities`, `other` or one the company added (`400 payments.category_invalid`, `409 payments.article_retired`); `method` is `cash` or `bank`.
 2. Cash leaves the till of one shop: `warehouseId` names it, and may be left out when the company has one active warehouse or none (`400 payments.till_required`, `400 payments.till_invalid`). Money from the bank has no shop, so `warehouseId` is refused with `bank`. A member limited to some shops can use only the tills of those shops, not the bank.
@@ -110,14 +117,47 @@ The articles are the company's own list:
 - An expense keeps the name its article had that day. The totals show the name of now.
 - The ledger posts an article the company added to the account of `expense_other`.
 
-### 7. Record what the shop spent today, as a shop manager (API)
+### 7. Record what the shop spent today, as a shop manager
 
-Role needed: `payments.shop_expense` (`Admin` or `Shop manager`; an ordinary `Sales` member does not have it). There is no screen yet. `Shop manager` is everything `Sales` may do plus this right. An `Admin` gives it in **Settings > Users and roles**, also as a second role.
+Role needed: `payments.shop_expense` (`Admin` or `Shop manager`; an ordinary `Sales` member does not have it). On screen the shop manager opens **Cash and bank > Expenses** and sees only today's cash expenses of the own shop; there is no undo there (`navigation.ts`, `expenses/ShopExpenses.tsx`). `Shop manager` is everything `Sales` may do plus this right. An `Admin` gives it in **Settings > Users and roles**, also as a second role.
 
 1. An `Admin` opens articles for the shops: `forShops` `true` on the article. `salary` cannot be opened (`400 payments.article_not_for_shops`). Until then a shop manager has no article to choose.
 2. The shop manager reads them with `GET /api/payments/shop-expenses/articles` and calls `POST /api/payments/shop-expenses` with `{ "category": "utilities", "amount": "12.50", "comment": "Light bulb" }` and an `Idempotency-Key` header. The date is today and the money is the till's cash; neither can be chosen. Any other article is `400 payments.category_invalid`.
 3. The till is that of the member's own shop: the one the member is limited to, or the only active one of the company. A member limited to several names one in `warehouseId`. In a company with several shops, a member who is not limited has no own shop (`409 payments.own_shop_unknown`). An `Admin` limits a member with **Warehouses** on the row in **Settings > Users and roles**.
 4. `GET /api/payments/shop-expenses` shows today's cash expenses of that shop on the open articles, whoever recorded them, and their undos. What the member recorded stays there with its undo, also when the article is closed or retired later that day. The undo of an earlier day's expense is not shown there, so it does not lower today's total. The full list and the undo stay with `Admin` and `Accountant`.
+
+### 8. Money in advance on a customer order
+
+It is off by default (`Payments:Advances:Enabled`); leave it off for now (`docs/self-hosting.md`). It works only for a company that is not a VAT payer, and only when the chart has an account for the role `customer_advances`. Of the chart templates only `templates/charts-of-accounts/az.json` names one (543).
+
+On screen (end-user steps: [money on a customer order](../user/en/sales-documents.md#money-on-a-customer-order)):
+
+1. Open a saved customer order with a warehouse. **Create based on > Payment receipt** takes money (`payments.write` and `payments.read`). The button is offered while the server says more can be taken (`OrderForm.tsx`). It is not offered while the setting is off (`AdvanceService.cs`). It can still be offered for a VAT payer, or when the chart has no account for advances; **Save** is then refused.
+2. **Money on this order** (`payments.read`) lists what was taken, given back and undone. **Give money back** needs `payments.refund`, **Reverse** needs `payments.reverse`.
+3. Make the invoice from the order and post it (`sales.post`). Posting uses the held money by itself, for the ordered goods the invoice sells, at no more than the order's prices (`AdvanceApplier.cs`, `OrderPart.cs`, `OrderAdvanceInvoiceTests.cs`). Nobody chooses an amount. The rest is owed and is paid the ordinary way.
+4. While money is held, posting an invoice of the order for another customer or from another warehouse is refused (`409 sales.order_advance_customer_mismatch`, `409 sales.order_advance_other_shop`).
+5. While money is on the order, it keeps its prices for members with a selling limit. The first money checks them against whoever takes it. See [Sales, an order with money keeps its prices](sales.md#17-an-order-with-money-keeps-its-prices-pr-1289).
+
+API only:
+
+- A draft invoice made from an order returns `advanceToApply` and `toPay` to a caller with `payments.read`. No screen shows them.
+- `POST /api/payments/advance-applications/{id}/reverse` (`payments.reverse`, `{reason}`, `Idempotency-Key`) takes a used amount back to the order, once. It is refused while money given back on the invoice rests on it, and for an order marked for deletion.
+
+### 9. Start with the money you have, and read the tills
+
+Role needed: `payments.opening` (`Admin`) to set the date and the figures and to take one back; `payments.out` (`Admin`, and `Accountant` in a company created after that right came) to read. A member limited to some shops gets `403 access.out_of_scope` on every `/openings` route, reading too (`TillEndpoints.cs`). The steps on screen are in the [guide](../user/en/tills.md): **Cash and bank > Opening money** and **Cash and bank > Tills**.
+
+By the API:
+
+1. `PUT /api/payments/openings/start-date` with `{ "date": "yyyy-MM-dd" }`: the company keeps its bank and card money, its cash of no shop and its goods receipts here from the start of that day. The date is not after today. It is refused while one of them is dated earlier (`409 payments.start_has_earlier_rows`, with `earliest`), and it cannot be moved while an opening figure relies on it (`409 payments.start_date_in_use`).
+2. `POST /api/payments/openings` with `{ "method": "cash", "amount": "150.00", "warehouseId": "<guid>", "date": "yyyy-MM-dd" }` and an `Idempotency-Key` header: the cash of that till at the start of the day. `method` is `cash` or `bank`; the amount is zero or more. The start date comes first (`409 payments.start_date_missing`). A till may start later than the company, not earlier. The bank takes no shop and the company's date. A second figure for the same till or for the bank is `409 payments.opening_exists`.
+3. A figure above zero is booked against the account of the role `opening_balance`: debit cash or bank, credit that account (`PostingRules.cs`, `ChartProvisioner.cs`). It is `000` in the Azerbaijani and Ukrainian templates. The Polish and German templates have no account for this role (`templates/charts-of-accounts/`). There the figure shows **Posting failed** and cannot be reversed yet. Map the role to an active account with `PUT /api/ledger/roles/opening_balance` `{ "accountCode": "…" }` (add the account first if none fits), then call `POST /api/ledger/posting-failures/retry`. Both need `ledger.manage`. A figure of zero books nothing.
+4. A wrong figure: `POST /api/payments/openings/{id}/reverse` with `{ "reason": "Counted wrong" }` and an `Idempotency-Key` header. There is no date: the opposite row takes the figure's own date. A figure above zero is refused until it is in the journal (`409 payments.original_not_booked`); a figure of zero can be reversed at once. The reversal is also refused while its date is in a closed period (`400 identity.period_closed`). Then enter the figure again.
+5. From then on a write dated before the start is `400 payments.before_start_date`. Cash of a till follows that till's own start day (`StartDates.cs`). A till without an opening figure has no start day yet, so its cash is not refused, even if dated before the company's start date. A posted goods receipt dated before the company's start date is refused with the same code (`StockPostingService.cs`). A company without a start date works as before.
+6. `GET /api/payments/tills`: one row per till with its balance: the opening cash plus cash payments and advances, less money given back and expenses, with every undo. `total` equals `bookBalance`, the cash account of the ledger, once every row is posted and nobody posted to that account by hand. A member limited to some shops gets their own tills and `null` for both.
+7. `GET /api/payments/tills/today?warehouseId=<guid>` (or `noShop=true` for cash without a shop): today's `start`, `sales`, `returned`, `advancesIn`, `advancesBack`, `expenses`, `now`, and what is still `waiting` for the journal (`TillEndpoints.cs`).
+
+A till below zero is shown with a warning; nothing is blocked (`Tills.tsx`).
 
 ### Permanent project rule — no riba (no interest of any kind)
 
@@ -161,6 +201,32 @@ ErpCore contains no riba (no interest of any kind):
    ```
 3. **Expected result:** both responses return `201` with the same payment `id`, `r2` carries `Idempotent-Replay: "true"`, and `paid` increases by `1.00` once (not `2.00`).
 
+## How to test it in the UI (tills and opening money, PR #1295)
+
+On a local test copy: `scripts/local-up.sh --reset --seed --locale az` (this drops the local database). Use `--locale az`: the default Polish company has no account for opening money. Sign in as `admin@demo.example.com` / `Demo!Passw0rd#1` and choose **EN** in the top bar.
+
+1. **Cash and bank > Opening money**. Choose today as the **Start date** and press **Save**. **Expected:** it is refused, because the demo has earlier bank payments, and the message names a day. Choose that day and press **Save**. **Expected:** the start date is shown, with a field for each till and one for the bank.
+2. In the row of the second warehouse, **Nümayiş salonu** (it has no demo cash), keep the date, type `100` and press **Save**. **Expected:** the figure with its date. **Reverse** appears once the figure is in the journal.
+3. **Cash and bank > Tills**, choose that warehouse. **Expected:** under **Till today**, **Start of the day** is 100.00.
+4. Note the amount under **In the till**. Press **+ Record expense**, choose what it was spent on, type `10`, leave it paid from the till, and press **Save**. **Expected:** **In the till** is 10.00 less, and the expense is under **Cash expenses of this till this month**.
+5. **Reports > Account card**, account 000, with a period that begins on the start date. **Expected:** the opening cash of 100.00.
+
+Written from the code. These steps were not clicked through.
+
+## How to test it in the UI (money in advance, PRs #1267 and #1272)
+
+On a test copy only. The local stack does not pass the setting, so add `Payments__Advances__Enabled: "true"` under `environment` of `erpcore-app` in `deploy/docker-compose.local.yml`. Do not commit that line. Then run `scripts/local-up.sh --reset --seed --locale az` (this drops the local database) and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
+
+1. **Settings > Company**, tab **Tax**, card **VAT registration**, **Change status**: **Not a VAT payer**, from today.
+2. **Sales > Customer orders** > **Create**. Choose a customer, a warehouse and a product with a price, total above 100. **Save**.
+3. **Create based on** > **Payment receipt**. Enter `100.00` and press **Save**. **Expected:** **Money on this order** shows 100.00 held and one row.
+4. **Create based on** > **Sales invoice**, then **Post**. **Expected:** the invoice is posted. A warehouse without enough stock refuses it, and the money stays on the order.
+5. On the posted invoice choose **Create based on** > **Payment receipt**. **Expected:** the amount still to be paid is the invoice total less 100.00. Close without saving.
+6. Open the order again. **Expected:** nothing is held. No row says which invoice used the money (known gap).
+7. **Reports > Account card**, account 543. **Expected:** 100.00 received and 100.00 used.
+
+Written from the code. These steps were not clicked through.
+
 ## Filter the payment list (API)
 
 Merged in PR #235.
@@ -179,6 +245,8 @@ On screen: the **CSV** and **XLSX** buttons of **Payment receipts** (period) (`c
 
 ## Limits and known gaps
 
-- **Payment on screen is per invoice:** record it with **Create based on > Payment receipt** on a posted invoice (PR #260); **Sales > Payment receipts** cannot create one. There is no **Cash and bank** section until it has a screen (`navigation.ts`).
-- **Unallocated payments / advances, and no per-company account choice:** payments currently apply to a single posted `invoiceId` (advances are GH #72). The account a payment lands in is not chosen on the payment: it comes from the company's chart roles, which for an Azerbaijani company created from `templates/charts-of-accounts/az.json` have been `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** since PR #178 (GH #175, closed). Letting a company pick its own bank or cash account is still GH #95, and that template is still marked `draft – needs accountant review` (GH #41).
+- **Payment on screen is per invoice:** record it with **Create based on > Payment receipt** on a posted invoice (PR #260); **Sales > Payment receipts** cannot create one.
+- **Cash and bank is not complete:** it has **Tills**, **Expenses**, **Opening money** and **Expense articles**. Cash receipts and payments, bank statements, cash desks, bank accounts and cash flow have no screen, so they are not in the menu (`navigation.ts`). Moving money between tills, the owner's own money and paying a supplier are not built.
+- **A till with cash from before the company's start date:** its opening figure is refused (`409 payments.till_earlier_than_company`). Undo that cash with a date before the day the till starts. If it was already undone with a later date, start the till on a day after that date: today at the latest, so after an undo dated today, from tomorrow (`MoneyRows.StandingBefore`, `OpeningService.cs`).
+- **Advances only on an order, and no per-company account choice:** a payment applies to a single posted `invoiceId`. Money taken before the invoice belongs to one customer order, only in a company that is not a VAT payer. Posting an invoice of that order uses it, for the ordered goods and at no more than the order's prices (GH #72). The order window does not show which invoice used the money (`OrderMoneyPanel.tsx` lists only `rows`, not `applications`), and no screen takes it back from an invoice. The account a payment lands in is not chosen on the payment: it comes from the company's chart roles, which for an Azerbaijani company created from `templates/charts-of-accounts/az.json` have been `cash` = **221 Kassa** and `bank` = **223 Bank hesablaşma hesabları** since PR #178 (GH #175, closed). Letting a company pick its own bank or cash account is still GH #95, and that template is still marked `draft – needs accountant review` (GH #41).
 - **Idempotency follow-ups:** payload fingerprinting on reused keys, transient refusal replay, and path case normalisation are tracked in GH #147; PostgreSQL TCP keepalives in deploy are tracked in GH #148. Legacy rows in `payments.idempotency_keys` with `body IS NULL` remain `409 idempotency.in_progress` until cleared by an operator (`IdempotencyStore.cs`).

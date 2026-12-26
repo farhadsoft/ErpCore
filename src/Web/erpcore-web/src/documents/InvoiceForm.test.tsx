@@ -228,6 +228,19 @@ describe('InvoiceForm', () => {
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   })
 
+  it.each(['sales.order_advance_customer_mismatch', 'sales.order_advance_other_shop'] as const)('says in the app language why the order’s money stops the posting: %s', async (code) => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'POST /api/sales/invoices/i-1/post': () => json(409, { title: 'Refused.', code }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    await waitFor(() => expect(document.body.textContent).toContain(az[`refusal.${code}`]))
+    expect(document.body.textContent).not.toContain('Refused.')
+  })
+
   it('says why the mark cannot be taken off an invoice of an order when its price is now under the limit', async () => {
     stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, stored({ markedForDeletion: true })),

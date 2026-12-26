@@ -155,11 +155,13 @@ internal sealed class RefundCompany : IAsyncDisposable
         return new PostedInvoice(draft, posted.GetProperty("lines")[0].GetProperty("id").GetGuid());
     }
 
-    /// <summary>An invoice of 100.00, paid by bank and returned in full, both five days ago: the company owes the buyer 100.00.</summary>
-    public async Task<PostedInvoice> OwedInvoiceAsync(Guid? shop = null)
+    /// <summary>
+    /// An invoice of 100.00, paid (by bank unless named) and returned in full, both five days ago: the company owes the buyer 100.00.
+    /// </summary>
+    public async Task<PostedInvoice> OwedInvoiceAsync(Guid? shop = null, string paidBy = "bank")
     {
         var invoice = await InvoiceAsync(shop);
-        await CreatedAsync(PayAsync(invoice, "100.00", "bank", Today.AddDays(-5)));
+        await CreatedAsync(PayAsync(invoice, "100.00", paidBy, Today.AddDays(-5)));
         await CreditAsync(invoice, 4, Today.AddDays(-5));
         return invoice;
     }
@@ -268,8 +270,9 @@ internal sealed class RefundCompany : IAsyncDisposable
     public async Task<List<JsonElement>> RowsAsync(string query = "") =>
         [.. (await ReadAsync($"/api/payments/payments{query}")).EnumerateArray()];
 
+    /// <summary>The refunds of the invoice and their undos.</summary>
     public async Task<int> RefundCountAsync(PostedInvoice invoice) =>
-        (await RowsAsync($"?invoiceId={invoice.Id}")).Count(row => row.GetProperty("kind").GetString() == "refund");
+        (await RowsAsync($"?invoiceId={invoice.Id}")).Count(row => row.GetProperty("kind").GetString() is "refund" or "refund_undo");
 
     public async Task<JsonElement> ReadAsync(string path)
     {

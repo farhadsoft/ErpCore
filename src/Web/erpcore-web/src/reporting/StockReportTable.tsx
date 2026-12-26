@@ -3,9 +3,10 @@ import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
-import { amount, type StockReport, type StockRow } from './api'
+import { amount, type StockReport, type StockRow, type WayDirection } from './api'
 import { quantityText } from './quantityText'
 import type { StockSettings } from './stockSettings'
+import { WAY_TITLE } from './wayTitle'
 
 const FOLD = { open: '▾', closed: '▸' }
 
@@ -27,10 +28,17 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
     showQuantity && (report.totalReserved != null || report.rows.some((row) => row.reserved != null))
   const warehouseName = (id: string | null, name: string) => (id === null ? t('reports.stock.noWarehouse') : name)
 
+  // Goods on the way are in no warehouse: they make groups of their own, never part of a warehouse's or a product's.
+  const wayGroups = report.onTheWayGroups ?? []
+  const wayApart = report.onTheWayInTotal === false && wayGroups.length > 0
+  const wayKey = (warehouseId: string | null, direction: WayDirection) => `way.${warehouseId}.${direction}`
+
   const rows = new Map<string, StockRow[]>()
   for (const row of report.rows) {
     // Only the "no warehouse" line has no id.
-    const id = (byWarehouse ? row.warehouseId : row.productId) ?? ''
+    const id = row.onTheWay
+      ? wayKey(row.warehouseId, row.onTheWay)
+      : ((byWarehouse ? row.warehouseId : row.productId) ?? '')
     const held = rows.get(id)
     if (held) held.push(row)
     else rows.set(id, [row])
@@ -77,65 +85,114 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
     </>
   )
 
-  return (
-    <table className="stock-report" role="table" data-cards>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th role="columnheader" data-card="title">
-            {t(byWarehouse ? 'reports.stock.column.warehouseProduct' : 'reports.stock.column.productWarehouse')}
+  const head = (
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" data-card="title">
+          {t(byWarehouse ? 'reports.stock.column.warehouseProduct' : 'reports.stock.column.productWarehouse')}
+        </th>
+        {showQuantity && <th role="columnheader">{t('reports.column.quantity')}</th>}
+        {reservations && (
+          <>
+            <th role="columnheader">{t('reports.column.reserved')}</th>
+            <th role="columnheader">{t('reports.column.free')}</th>
+          </>
+        )}
+        {showValue && (
+          <th role="columnheader" data-card="aside">
+            {t('reports.column.value')}
           </th>
-          {showQuantity && <th role="columnheader">{t('reports.column.quantity')}</th>}
-          {reservations && (
-            <>
-              <th role="columnheader">{t('reports.column.reserved')}</th>
-              <th role="columnheader">{t('reports.column.free')}</th>
-            </>
-          )}
-          {showValue && (
-            <th role="columnheader" data-card="aside">
-              {t('reports.column.value')}
-            </th>
-          )}
+        )}
+      </tr>
+    </thead>
+  )
+
+  const group = (id: string, name: string, line: ReactNode, detail: (row: StockRow) => ReactNode) => {
+    const open = !closed.has(id)
+    return (
+      <tbody key={id} role="rowgroup">
+        <tr role="row" className="group">
+          <th role="rowheader" scope="row" data-card="title">
+            {settings.detailRows ? (
+              <button type="button" aria-expanded={open} onClick={() => toggle(id)}>
+                <span aria-hidden="true">{open ? FOLD.open : FOLD.closed}</span> {name}
+              </button>
+            ) : (
+              name
+            )}
+          </th>
+          {line}
         </tr>
-      </thead>
-      {report.groups.map((group) => {
-        const id = group.id ?? ''
-        const name = byWarehouse ? warehouseName(group.id, group.name) : group.name
-        const open = !closed.has(id)
-        return (
-          <tbody key={id} role="rowgroup">
-            <tr role="row" className="group">
-              <th role="rowheader" scope="row" data-card="title">
-                {settings.detailRows ? (
-                  <button type="button" aria-expanded={open} onClick={() => toggle(id)}>
-                    <span aria-hidden="true">{open ? FOLD.open : FOLD.closed}</span> {name}
-                  </button>
-                ) : (
-                  name
-                )}
-              </th>
-              {figures(group, group.value)}
+        {settings.detailRows && open && rows.get(id)?.map(detail)}
+      </tbody>
+    )
+  }
+
+  // Nothing is reserved out of goods on the way, so their lines leave those two columns empty.
+  const wayFigures = (line: { quantity: string | null; unit: string | null; value: string | null }) => (
+    <>
+      {showQuantity &&
+        (line.quantity === null ? (
+          <td role="cell" />
+        ) : (
+          count(line.quantity, line.unit, quantityLabel(line.quantity, line.unit))
+        ))}
+      {reservations && (
+        <>
+          <td role="cell" />
+          <td role="cell" />
+        </>
+      )}
+      {showValue && line.value != null && figure(line.value, amount(line.value, format), { 'data-card': 'aside' })}
+    </>
+  )
+
+  const way = wayGroups.map((total) => {
+    const direction = total.onTheWay ?? 'to'
+    const title = intl.formatMessage(message(WAY_TITLE[direction]), { name: total.warehouseName ?? '' })
+    return group(wayKey(total.warehouseId, direction), title, wayFigures(total), (row) => (
+      <tr key={`${row.productId}.${direction}`} role="row" className="detail">
+        <td role="cell" data-card="title">
+          {row.productName}
+        </td>
+        {wayFigures(row)}
+      </tr>
+    ))
+  })
+
+  const totalRow = (label: MessageKey, line: ReactNode) => (
+    <tfoot role="rowgroup">
+      <tr role="row" className="total">
+        <td role="cell" data-card="title">
+          {t(label)}
+        </td>
+        {line}
+      </tr>
+    </tfoot>
+  )
+  const wayValue = report.onTheWayTotal?.value
+
+  return (
+    <>
+      <table className="stock-report" role="table" data-cards>
+        {head}
+        {report.groups.map((total) => {
+          const id = total.id ?? ''
+          const name = byWarehouse ? warehouseName(total.id, total.name) : total.name
+          return group(id, name, figures(total, total.value), (row) => (
+            <tr key={`${row.warehouseId}.${row.productId}`} role="row" className="detail">
+              <td role="cell" data-card="title">
+                {byWarehouse ? row.productName : warehouseName(row.warehouseId, row.warehouseName)}
+              </td>
+              {figures(row, row.value)}
             </tr>
-            {settings.detailRows &&
-              open &&
-              rows.get(id)?.map((row) => (
-                <tr key={`${row.warehouseId}.${row.productId}`} role="row" className="detail">
-                  <td role="cell" data-card="title">
-                    {byWarehouse ? row.productName : warehouseName(row.warehouseId, row.warehouseName)}
-                  </td>
-                  {figures(row, row.value)}
-                </tr>
-              ))}
-          </tbody>
-        )
-      })}
-      {settings.grandTotals && (
-        <tfoot role="rowgroup">
-          <tr role="row" className="total">
-            <td role="cell" data-card="title">
-              {t('reports.total')}
-            </td>
-            {figures(
+          ))
+        })}
+        {!wayApart && way}
+        {settings.grandTotals &&
+          totalRow(
+            'reports.total',
+            figures(
               {
                 quantity: report.totalQuantity,
                 unit: report.totalUnit,
@@ -143,10 +200,28 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
                 free: report.totalFree,
               },
               report.totalValue,
-            )}
-          </tr>
-        </tfoot>
+            ),
+          )}
+      </table>
+      {!wayApart && wayGroups.length > 0 && settings.grandTotals && showValue && wayValue != null && (
+        <p className="stock-report-way-note">
+          {intl.formatMessage(message('reports.stock.way.included'), {
+            value: amount(wayValue, format, report.currency),
+          })}
+        </p>
       )}
-    </table>
+      {wayApart && (
+        <>
+          <h2 className="stock-report-way-title">{t('reports.stock.way.apart')}</h2>
+          <table className="stock-report" role="table" data-cards aria-label={t('reports.stock.way.apart')}>
+            {head}
+            {way}
+            {settings.grandTotals &&
+              report.onTheWayTotal &&
+              totalRow('reports.stock.way.total', wayFigures(report.onTheWayTotal))}
+          </table>
+        </>
+      )}
+    </>
   )
 }

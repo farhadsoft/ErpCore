@@ -17,6 +17,8 @@ The append-only double-entry journal and its reports (`src/Modules/Ledger/`).
 | Reversal and retrying a single posting failure on screen | NOT STARTED | API only |
 | Chart of accounts screen | DONE (list, add, rename, deactivate) | **Settings > Chart of accounts** (`src/Web/erpcore-web/src/ledger/ChartOfAccounts.tsx`, `chartOfAccounts.test.tsx`, PR #308); `GET`/`POST /api/ledger/accounts`, `PUT /api/ledger/accounts/{code}` |
 
+Opening cash and bank money posts to the journal too, against the account of the role `opening_balance` (`000` in the Azerbaijani and Ukrainian charts; the Polish and German charts have none until the role is mapped); see [payments.md](payments.md), workflow 9. Such an entry is not reversed in the journal (`409 ledger.reverse_payment_instead`, `LedgerService.cs`), and a figure not yet posted counts as a document without a journal entry (`PaymentsJournalDue.cs`).
+
 ## User workflow: trial balance
 
 Role needed: `ledger.read` (`Admin`, `Accountant`).
@@ -48,6 +50,7 @@ A count made after the update that stays in the "not in the journal" figure, wit
 2. Open **Reports > Trial balance**. Expected: after the posting reaches the ledger, total debit equals total credit.
 3. Choose a period with no entries. Expected: "No journal entries in the chosen period."
 4. Set the start date after the end date. Expected: "The start date cannot be after the end date."
+5. Open **Reports > Posting failures** (`ledger.read`). Expected: below the failures, a second list headed **Documents without a journal entry**. When nothing is missing it says "Every document is in the journal or among the posting failures." A filled list cannot be made from the screens (`ledger/unpostedDocuments.test.tsx` covers it).
 
 ## How to test the chart of accounts in the UI (PR #308)
 

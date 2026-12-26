@@ -14,6 +14,7 @@ import { amount } from '../reporting/api'
 import { readProductPrices, setPrice, type ProductPrices as Prices } from './prices'
 import { useFormValidation } from '../components/formValidation'
 import { useCompanyDate } from '../today'
+import { useVatPayerToday } from '../sales/useVatPayerToday'
 
 const PRICE = { name: 'unitPrice', type: 'number', label: { en: 'Price' }, precision: 4 } as const
 
@@ -26,6 +27,7 @@ export function ProductPrices({ productId }: { productId: string }) {
   const refusal = useRecordRefusal()
   const { visit } = useWindowState()
   const mayWrite = can(useAuth().user, 'catalog.prices.post')
+  const payer = useVatPayerToday()
   const [data, setData] = useState<Prices | null>(null)
   const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
   const [adding, setAdding] = useState(false)
@@ -108,7 +110,7 @@ export function ProductPrices({ productId }: { productId: string }) {
             <kbd aria-hidden="true">Ins</kbd>
           </button>
         )}
-        <span className="muted">{t('product.price.note')}</span>
+        <span className="muted">{t(payer === false ? 'product.price.note.noVat' : 'product.price.note')}</span>
       </div>
       {failure && (
         <p role="alert" className="error">

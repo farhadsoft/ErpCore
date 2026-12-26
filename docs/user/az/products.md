@@ -39,7 +39,7 @@ Kartda əvvəlcə ad və kodlar, sonra növ, vahid, ƏDV dərəcəsi və **Aktiv
 - **Kopyala** (F9, saxlanmış məhsulda): bu məhsuldan doldurulmuş, kodu boş yeni kart.
 - **Bağla** (Esc): siyahıya qayıdır; nəsə yazılıbsa, əvvəlcə soruşur.
 
-**Qiymətlər** hər qiymət siyahısı üzrə bu gün qüvvədə olan qiyməti (ƏDV-siz), valyutasını və başlanma tarixini göstərir. **Qiymət əlavə et** (Ins) qiymət siyahısını, qiyməti (ən çox 4 onluq rəqəm) və qüvvəyə minmə tarixini soruşur. Bunun üçün `catalog.prices.post`, saxlanmış məhsul və ən azı bir qiymət siyahısı lazımdır.
+**Qiymətlər** hər qiymət siyahısı üzrə bu gün qüvvədə olan qiyməti (ƏDV-siz), valyutasını və başlanma tarixini göstərir. Şirkət bu gün ƏDV ödəyicisi deyilsə, ekran bunun əvəzinə qiymətin alıcının ödədiyi qiymət olduğunu yazır. **Qiymət əlavə et** (Ins) qiymət siyahısını, qiyməti (ən çox 4 onluq rəqəm) və qüvvəyə minmə tarixini soruşur. Bunun üçün `catalog.prices.post`, saxlanmış məhsul və ən azı bir qiymət siyahısı lazımdır.
 
 ## Məhsul qrupları
 
@@ -55,6 +55,8 @@ Panelin yuxarısındakı düymələr işarə şəklindədir; adını görmək ü
 Bu düymələr üçün `catalog.write` icazəsi lazımdır.
 
 Məhsulu qrupa daxil etmək üçün onu açın, **Qrup** seçin və **Yadda saxla** basın; **Qrupsuz** seçimi onu qrupdan çıxarır. Yeni məhsul baxdığınız qrupda yaradılır.
+
+Məhsullar fayldan yüklənəndə **Qrup** sütunu hər yeni məhsulun qrupunu göstərir: ad və ya adların arasında ` / ` yazılmaqla bütün yol (`Kabellər / Mis`). Olmayan qrup yaradılır; şirkətdə artıq olan məhsul yerində qalır. Siyahıdan yüklənən faylda yalnız qrupun öz adı yazılır, ona görə belə faylı başqa şirkətə yükləməzdən əvvəl yolu bərpa edin.
 
 Sənəddə məhsul seçiləndə sahənin yanındakı düymə ilə açılan seçim pəncərəsində də eyni ağac görünür: qrupu basın, sonra onun daxilində axtarın. Qaimə və ya sifariş sətrində yazarkən xananın altındakı qısa siyahıda kod, ad və vahid görünür. Yazılan məhsul yalnız adı və ya kodu tam olanda seçilir.
 
@@ -78,7 +80,7 @@ Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır
 2. **Nümunə (XLSX)** basın. Sütun adları və icazə verilən dəyərlər nümunənin içindədir; şirkətinizin əlavə etdiyi hər sahə üçün də sütun var.
 3. Doldurun: hər sətirdə bir məhsul, hər sətirdə **Kod**. `.xlsx` (birinci vərəq) və ya UTF-8 `.csv` faylı qəbul olunur, ən çox 2 MB və 2 000 sətir.
 4. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
-5. Nəticəni oxuyun. Saylar və cədvəl hər sətri **Səhv**, **Yeni** və ya **Artıq var** kimi göstərir; səhv sətirlər səbəbi ilə birlikdə əvvəldə durur.
+5. Nəticəni oxuyun. Saylar və cədvəl hər sətri **Səhv**, **Yeni** və ya **Artıq var** kimi göstərir; səhv sətirlər səbəbi ilə birlikdə əvvəldə durur. Faylda şirkətdə olmayan qrup varsa, onlar **Yaradılacaq qruplar** (yükləmədən sonra **Yaradılan qruplar**) siyahısında göstərilir; qaydası **Qruplar** bölməsindədir.
 6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur. Səbəb düymənin yanında yazılır.
 7. **Yüklə (n)** basın və **Bəli** cavabı verin. Yüklənərkən pəncərəni bağlamayın. Nəticədə hər sətir **Yaradıldı**, **Keçildi** və ya **Alınmadı** kimi göstərilir.
 

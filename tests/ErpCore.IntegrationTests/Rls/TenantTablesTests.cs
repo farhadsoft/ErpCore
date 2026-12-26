@@ -40,9 +40,12 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["numbering.series_formats.digits"] = (short)5,
         ["numbering.series_formats.year_part"] = (short)0,
         ["payments.expense_articles.code"] = "other",
+        ["payments.money_openings.method"] = "cash",
         ["payments.money_out.category"] = "other",
         ["payments.money_out.kind"] = "expense",
         ["payments.money_out.method"] = "cash",
+        ["payments.order_advances.kind"] = "received",
+        ["payments.order_advances.method"] = "cash",
         ["payments.refunds.method"] = "cash",
     };
 

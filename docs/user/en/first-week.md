@@ -126,14 +126,14 @@ The steps here do not give the 10.00 back. How to do it: [Give money back](sales
 
    ![step 4](../img/first-week/0213-04-qaliqlar.png)
 
-The money of one day is under [Day total](sales-documents.md#day-total). The cash screens are not in the program yet.
+The money of one day is under [Day total](sales-documents.md#day-total). What is in each till: [tills](tills.md).
 
 ## Days without a screen yet
 
 These days have no screens yet, so skip them in the trial:
 
 - **11 February, paying the supplier:** the screens for what we owe and for paying a supplier.
-- **12 February, expense:** recorded under **Cash and bank > Expenses** ([expenses](expenses.md)). The cash desk screens are not built.
+- **12 February, expense:** recorded under **Cash and bank > Expenses** ([expenses](expenses.md)). What is in each till: [tills](tills.md).
 - **14 February, reports:** stock at a chosen price.
 
 The list of functions without a screen: [Not yet on screen](not-yet-on-screen.md).

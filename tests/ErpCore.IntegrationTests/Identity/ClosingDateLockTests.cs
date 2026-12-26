@@ -27,6 +27,8 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
 
     private const string Movements = "inventory.stock_movements";
 
+    private const string Openings = "payments.money_openings";
+
     // A real 1×1 PNG: the file is checked before the company is locked.
     private const string OnePixelPng =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -35,7 +37,8 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     private static readonly string[] Watched =
     [
         "sales.orders", "sales.invoices", "sales.invoice_lines",
-        "payments.payments", "payments.refunds", "payments.money_out",
+        "payments.payments", "payments.refunds", "payments.money_out", "payments.order_advances", "payments.advance_applications",
+        "payments.money_openings", "payments.money_starts",
         "ledger.journal_entries",
         "inventory.stock_documents", "inventory.stock_movements", "inventory.stock_balances", "inventory.stock_counts",
         "numbering.number_series",
@@ -55,7 +58,9 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     public static TheoryData<string> Writers =>
     [
         "invoice", "credit note", "order to invoice", "invoice draft", "invoice edit", "credit note draft", "payment", "ledger reversal",
-        "refund", "payment undo", "refund undo", "expense", "expense undo",
+        "refund", "payment undo", "refund undo", "expense", "expense undo", "advance", "advance refund", "advance undo",
+        "opening money", "opening money undo",
+        "advance take-back",
         "receipt", "issue", "transfer", "opening", "opening file", "stock posting", "stock posting on the caller", "count", "opening cancel",
     ];
 
@@ -203,6 +208,64 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     }
 
     /// <summary>
+    /// The start date looks for earlier rows, and a writer looks for the start date: under a shared lock both would find nothing and
+    /// a payment would stand before the day the company's figures begin.
+    /// </summary>
+    [Fact]
+    public async Task A_start_date_set_during_a_payment_waits_for_it_and_finds_it()
+    {
+        var writer = await ArrangeAsync("payment");
+        await using var gate = await OwnerAsync();
+        await using var held = await gate.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(gate, $"LOCK TABLE {writer.Writes} IN SHARE MODE", Ct);
+        var written = writer.Run();
+        var writerPid = await BlockedByAsync(gate.ProcessID, written, "the payment");
+
+        var set = _company.StartAsync(Day(Dated).AddDays(1));
+        await BlockedByAsync(writerPid, set, "the start date");
+        await held.RollbackAsync(Ct);
+
+        Assert.Null(await Bounded(written));
+        Assert.Equal("payments.start_has_earlier_rows", await RefusalAsync(await Bounded(set)));
+    }
+
+    /// <summary>The second one reads after the first has committed. No unique index stands behind this: only the lock does.</summary>
+    [Fact]
+    public async Task Two_opening_figures_at_once_leave_one()
+    {
+        var writer = await ArrangeAsync("opening money");
+        await using var gate = await OwnerAsync();
+        await using var held = await gate.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(gate, $"LOCK TABLE {writer.Writes} IN SHARE MODE", Ct);
+        var first = writer.Run();
+        var firstPid = await BlockedByAsync(gate.ProcessID, first, "the first figure");
+        var second = writer.Run();
+        await BlockedByAsync(firstPid, second, "the second figure");
+        await held.RollbackAsync(Ct);
+
+        Assert.Null(await Bounded(first));
+        Assert.Equal("payments.opening_exists", await Bounded(second));
+    }
+
+    /// <summary>Without the exclusive lock the second one would fall on the unique index, which answers no refusal.</summary>
+    [Fact]
+    public async Task Two_undos_of_one_opening_figure_at_once_leave_one()
+    {
+        var writer = await ArrangeAsync("opening money undo");
+        await using var gate = await OwnerAsync();
+        await using var held = await gate.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(gate, $"LOCK TABLE {writer.Writes} IN SHARE MODE", Ct);
+        var first = writer.Run();
+        var firstPid = await BlockedByAsync(gate.ProcessID, first, "the first undo");
+        var second = writer.Run();
+        await BlockedByAsync(firstPid, second, "the second undo");
+        await held.RollbackAsync(Ct);
+
+        Assert.Null(await Bounded(first));
+        Assert.Equal("payments.already_reversed", await Bounded(second));
+    }
+
+    /// <summary>
     /// One writer, ready to run. <paramref name="Run"/> answers the refusal's code, or null when the document was written;
     /// <paramref name="Writes"/> is a table it writes after its locks.
     /// </summary>
@@ -258,6 +321,13 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
             case "expense undo":
                 var expense = await _company.SpentAsync(Dated);
                 return Sends($"/api/payments/expenses/{expense}/reverse", new { date = Dated, reason = "Typed twice" }, "payments.money_out");
+            case "opening money":
+                await _company.StartedAsync(Day(Dated));
+                return Sends(TillCalls.Openings, new { method = "bank", amount = "1.00" }, Openings);
+            case "opening money undo":
+                await _company.StartedAsync(Day(Dated));
+                var entered = await _company.OpenedAsync("1.00", "bank");
+                return Sends($"{TillCalls.Openings}/{entered}/reverse", new { reason = "Typed wrong" }, Openings);
             case "stock posting":
                 return new Writer(() => PostStockAsync(warehouse, goods, onCaller: false), Movements);
             case "stock posting on the caller":
@@ -290,6 +360,11 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         {
             var order = await IdAsync("/api/sales/orders", new { customerId = customer, orderDate = Dated, draft.lines });
             return Sends($"/api/sales/orders/{order}/invoice", new { issueDate = Dated, warehouseId = warehouse }, Invoices, ("sales.orders", order));
+        }
+
+        if (name.StartsWith("advance", StringComparison.Ordinal))
+        {
+            return await ArrangeAdvanceAsync(name, await IdAsync("/api/sales/orders", new { customerId = customer, orderDate = Dated, warehouseId = warehouse, draft.lines }));
         }
 
         var invoice = await IdAsync("/api/sales/invoices", draft);
@@ -351,6 +426,31 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
             default:
                 throw new ArgumentOutOfRangeException(nameof(name), name, "No such writer.");
         }
+    }
+
+    /// <summary>Money on an order names no date, so the server's today is what a closing refuses.</summary>
+    private async Task<Writer> ArrangeAdvanceAsync(string name, Guid order)
+    {
+        const string Advances = "payments.order_advances";
+        await _company.StopVatAsync(_company.Today);
+        var path = $"/api/payments/orders/{order}/advances";
+        var money = new { method = "cash", amount = "1.00", reason = "Order cancelled" };
+        if (name == "advance")
+        {
+            return Sends(path, money, Advances);
+        }
+
+        var taken = Guid.Empty;
+        await _company.TrackedAsync(async () => taken = await _company.TakenAsync(order, "1.00"));
+        if (name == "advance take-back")
+        {
+            var (_, application) = await _company.UsedAsync(order, "1");
+            return Sends($"/api/payments/advance-applications/{application}/reverse", new { reason = "Typed twice" }, "payments.advance_applications");
+        }
+
+        return name == "advance undo"
+            ? Sends($"/api/payments/advances/{taken}/reverse", new { reason = "Typed twice" }, Advances)
+            : Sends($"{path}/refunds", money, Advances);
     }
 
     private async Task<Guid> PaidAsync(Guid invoice, string amount)
@@ -443,7 +543,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
             TargetWarehouseId: null,
             [new StockPostingLine(product, 1m, 10m)],
             SourceKey: null,
-            DateOnly.ParseExact(Dated, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            Day(Dated));
         if (!onCaller)
         {
             return (await stock.PostAsync(posting, transaction: null, Ct)).Error?.Code;
@@ -455,6 +555,8 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         await transaction.CommitAsync(Ct);
         return posted.Error?.Code;
     }
+
+    private static DateOnly Day(string date) => DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private Task<HttpResponseMessage> PostAsync(string path, object body) =>
         BffHarness.PostJsonAsync(_company.Client, path, body, new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });

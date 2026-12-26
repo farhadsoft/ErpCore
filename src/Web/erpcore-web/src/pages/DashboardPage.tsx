@@ -7,6 +7,7 @@ import { formatAmount, formatDate, formatDateTime, formatMoney, formatQuantity }
 import { message, type MessageKey } from '../i18n/locale'
 import { listPostingFailures } from '../ledger/api'
 import { getDashboard, getSalesByCustomer, type Dashboard, type SalesReport } from '../reporting/api'
+import { WAY_TITLE } from '../reporting/wayTitle'
 import { INVOICE_PAGE_SIZE, listInvoices } from '../sales/api'
 
 /** How many months the period box offers, and how many customers the top list names. */
@@ -177,6 +178,19 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
             <p className="muted" title={text('dashboard.outOfStock.note')}>
               {text('dashboard.outOfStock', { count: data.stock.outOfStockProducts ?? 0 })}
             </p>
+            {data.stock.onTheWay && data.stock.onTheWay.length > 0 && (
+              <>
+                <p className="muted">{text('dashboard.stockValue.included')}</p>
+                <ul className="dashboard-on-the-way">
+                  {data.stock.onTheWay.map((row) => (
+                    <li key={`${row.warehouseId}.${row.onTheWay}`}>
+                      <span>{text(WAY_TITLE[row.onTheWay ?? 'to'], { name: row.warehouseName ?? '' })}</span>
+                      <strong>{formatAmount(row.value ?? '0', format)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {link('reports', 'reports.stock', text('nav.item.stockBalances'))}
           </article>
         )}

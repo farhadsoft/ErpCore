@@ -7,6 +7,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
 import type { UnpostedSales } from './api'
+import type { TransferCheck } from './CountTransfers'
 import type { UnpostedCheck } from './useUnpostedCheck'
 
 /** A counted product as its line on screen names it. */
@@ -118,17 +119,31 @@ export function CountUnpostedBox({ check, counted, onOpen }: BoxProps) {
   )
 }
 
-/** The line about the same documents in the question before posting: how many, never the list. */
-export function CountUnpostedAsk({ check }: { check: UnpostedCheck }) {
+/**
+ * What the question before posting says of the same: how many invoices and which transfers, never the lists, and one
+ * "post anyway?" for both.
+ */
+export function CountAsk({ unposted, transfers }: { unposted: UnpostedCheck; transfers: TransferCheck }) {
   const say = useSay()
-  if (!check.on) return null
-  if (check.fresh === undefined) return <p className="muted">{say('count.unposted.checking')}</p>
-  if (check.fresh?.total === 0) return null
+  if (unposted.on && unposted.fresh === undefined) return <p className="muted">{say('count.unposted.checking')}</p>
+  if (transfers.on && transfers.fresh === undefined) return <p className="muted">{say('count.transit.checking')}</p>
+
+  const said: string[] = []
+  if (unposted.on) {
+    if (!unposted.fresh) said.push(say('count.unposted.notChecked'))
+    else if (unposted.fresh.total > 0) said.push(say('count.unposted.sentence', { count: unposted.fresh.total }))
+  }
+  if (transfers.on) {
+    if (!transfers.fresh) said.push(say('count.transit.notChecked'))
+    else if (transfers.fresh.length > 0) {
+      const numbers = new Set(transfers.fresh.map((row) => row.number ?? say('sales.missing')))
+      said.push(say('count.transit.sentence', { list: [...numbers].join(', ') }))
+    }
+  }
+  if (said.length === 0) return null
   return (
     <p role="alert" className="count-ask">
-      {check.fresh
-        ? say('count.unposted.question', { count: check.fresh.total })
-        : say('count.unposted.questionFailed')}
+      {[...said, say('count.postAnyway')].join(' ')}
     </p>
   )
 }

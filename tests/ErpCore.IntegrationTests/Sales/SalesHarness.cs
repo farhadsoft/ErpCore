@@ -229,7 +229,9 @@ internal sealed class SalesHarness : IAsyncDisposable
     public async Task<JsonElement> PostAndReadAsync(Guid invoiceId)
     {
         var response = await PostAsync(invoiceId);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"the posting was refused: {await response.Content.ReadAsStringAsync(Ct)}");
         return await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
     }
 

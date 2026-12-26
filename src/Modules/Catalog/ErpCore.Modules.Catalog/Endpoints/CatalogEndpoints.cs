@@ -116,7 +116,7 @@ internal static class CatalogEndpoints
             })
             .RequirePermission(CatalogPermissions.PricesPost)
             .WithSummary("Creates a price list in the company's base currency")
-            .WithDescription("A list made the default clears the previous default; there is at most one per company.");
+            .WithDescription("A list made the default clears the previous default; there is at most one per company. A name another list has, without regard to case, is `409` `catalog.price_list_name_taken`; `Kod` and `Ad`, the price file's own columns, are `400` `catalog.price_list_name_reserved`.");
 
         group.MapPut("/price-lists/{id:guid}/items", async (
                 Guid id,

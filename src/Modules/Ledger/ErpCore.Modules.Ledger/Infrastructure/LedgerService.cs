@@ -359,7 +359,7 @@ internal sealed partial class LedgerService(
             // Reversing the entry alone would leave the money counted on the invoice and gone from the cash account.
             return Result.Failure<EntryView>(new Error(
                 "ledger.reverse_payment_instead",
-                "This entry belongs to a payment, a refund, an expense or an old debt. Undo it in the list it was recorded in."));
+                "This entry belongs to a payment, a refund, an expense, opening money or an old debt. Undo it in the list it was recorded in."));
         }
 
         // Its document is cancelled instead: that takes the quantity back together with the value.
@@ -489,6 +489,8 @@ internal sealed partial class LedgerService(
             PostingRules.RefundReversal => await RetryRefundReversalAsync(failure.Payload, currency, cancellationToken),
             PostingRules.Expense => await RetryExpenseAsync(failure.Payload, currency, cancellationToken),
             PostingRules.ExpenseReversal => await RetryExpenseReversalAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.Opening => await RetryOpeningAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.OpeningReversal => await RetryOpeningReversalAsync(failure.Payload, currency, cancellationToken),
             PostingRules.Advance => await RetryAdvanceAsync(failure.Payload, currency, cancellationToken),
             PostingRules.AdvanceRefund => await RetryAdvanceRefundAsync(failure.Payload, currency, cancellationToken),
             PostingRules.AdvanceReversal => await RetryAdvanceReversalAsync(failure.Payload, currency, cancellationToken),
@@ -652,6 +654,20 @@ internal sealed partial class LedgerService(
         var message = LedgerPayload.Deserialize<ExpenseRecorded>(payload, currency)
             ?? throw new InvalidOperationException("A stored expense payload is not readable.");
         return await posting.PostAsync(message, PostingRules.Expense, message.ExpenseId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryOpeningAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<OpeningMoneyRecorded>(payload, currency)
+            ?? throw new InvalidOperationException("A stored opening money payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.Opening, message.OpeningId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryOpeningReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<OpeningMoneyReversed>(payload, currency)
+            ?? throw new InvalidOperationException("A stored opening money reversal payload is not readable.");
+        return await posting.PostOpeningReversalAsync(message, cancellationToken);
     }
 
     private async Task<Result> RetryExpenseReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)

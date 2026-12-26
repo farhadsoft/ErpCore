@@ -48,6 +48,7 @@ export function ImportTable({
   const name = { field: 'name', of: 'name' as const, className: 'import-name' }
   // A product is found by its code, a customer by the name.
   const columns = entity === 'product' ? [key, name] : [name, key]
+  const groups = report.newGroups ?? []
 
   return (
     <>
@@ -65,6 +66,16 @@ export function ImportTable({
         })}
       </ul>
       {children}
+      {groups.length > 0 && (
+        <div className="import-groups">
+          <p>{text(loaded ? 'import.groups.made' : 'import.groups.new')}</p>
+          <ul aria-label={text(loaded ? 'import.groups.made' : 'import.groups.new')} tabIndex={0}>
+            {groups.map((group) => (
+              <li key={group}>{group}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {rows.length > 0 && (
         <div className="import-rows">
           <table aria-label={text('import.rows')}>

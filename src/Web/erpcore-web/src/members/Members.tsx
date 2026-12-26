@@ -7,7 +7,7 @@ import { moveRow } from '../components/arrowKeys'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useShellKey } from '../components/shellKeys'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDateTime } from '../i18n/format'
+import { formatDateTime, formatPercent, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import { ActionKeys } from '../sales/actionKeys'
@@ -250,6 +250,19 @@ export function Members({ userId }: { userId?: string }) {
       .join(', ')
   }
 
+  /** What the column says of one member's selling limit; the words for none are muted. */
+  function limitOf(member: Member) {
+    if (seesEverything(data?.roles ?? null, member.roles))
+      return <span className="muted">{text('members.limit.notApplied')}</span>
+    const limit = member.sellingLimit
+    if (!limit) return <span className="muted">{text('members.limit.none')}</span>
+    const list = limit.priceListName ?? text('members.limit.priceList.missing')
+    const percent = trimZeros(limit.maxDiscountPercent)
+    return percent === '0'
+      ? text('members.limit.value.zero', { list })
+      : text('members.limit.value', { list, percent: formatPercent(percent, format) })
+  }
+
   // The server refuses both a warehouse choice and a selling limit on your own membership and on a role that sees everything.
   const mayScope = (member: Member) =>
     (member.status === 'Invited' || (member.status === 'Active' && member.userId !== userId)) &&
@@ -427,9 +440,10 @@ export function Members({ userId }: { userId?: string }) {
                 <th>{text('members.column.email')}</th>
                 <th>{text('members.column.roles')}</th>
                 <th>{text('members.scope.title')}</th>
+                <th>{text('members.limit.title')}</th>
                 <th>{text('members.column.status')}</th>
                 <th>{text('members.column.expires')}</th>
-                <th>{text('members.column.actions')}</th>
+                {manage && <th>{text('members.column.actions')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -445,53 +459,51 @@ export function Members({ userId }: { userId?: string }) {
                   <td data-card="title">{member.email}</td>
                   <td data-label={text('members.column.roles')}>{member.roles.map((role) => roleName(intl, role)).join(', ')}</td>
                   <td data-label={text('members.scope.title')}>{warehousesOf(member)}</td>
+                  <td data-label={text('members.limit.title')}>{limitOf(member)}</td>
                   <td data-card="aside">
                     <MemberStatusMark status={statusOf(member, data.at)} />
                   </td>
                   <td className="date" data-label={text('members.column.expires')} data-empty={!member.expiresAt || undefined}>{member.expiresAt ? formatDateTime(member.expiresAt, format) : ''}</td>
-                  <td className="member-actions">
-                    {manage && data.warehouses && mayScope(member) && (
-                      <>
-                        {rowButton('members.scope.title', 'members.scope.choose.label', member.email, () => setScoping(member))}{' '}
-                      </>
-                    )}
-                    {/* Who may only read members opens it to read: the list does not carry the limit. */}
-                    {mayScope(member) && (
-                      <>
-                        {rowButton('members.limit.title', 'members.limit.choose.label', member.email, () => setLimiting(member))}{' '}
-                      </>
-                    )}
-                    {manage && (
-                      <>
-                        {member.status === 'Invited' && (
-                          <>
-                            {rowButton('members.resend', 'members.resend.label', member.email, () => void resend(member))}{' '}
-                            {rowButton('members.revoke', 'members.revoke.label', member.email, () => setRevoking(member))}
-                          </>
-                        )}
-                        {member.status === 'Active' && member.userId === userId && (
-                          <span className="muted">{text('members.self')}</span>
-                        )}
-                        {mayChange(member) && (
-                          <>
-                            {data.roles && (
-                              <button
-                                type="button"
-                                className="journal-button"
-                                disabled={busy}
-                                aria-keyshortcuts="F2"
-                                aria-label={text('members.roles.change.label', { email: member.email })}
-                                onClick={() => setChanging(member)}
-                              >
-                                {text('members.roles.change')}
-                              </button>
-                            )}{' '}
-                            {rowButton('members.disable', 'members.disable.label', member.email, () => setDisabling(member))}
-                          </>
-                        )}
-                      </>
-                    )}
-                  </td>
+                  {manage && (
+                    <td className="member-actions">
+                      {data.warehouses && mayScope(member) && (
+                        <>
+                          {rowButton('members.scope.title', 'members.scope.choose.label', member.email, () => setScoping(member))}{' '}
+                        </>
+                      )}
+                      {mayScope(member) && (
+                        <>
+                          {rowButton('members.limit.title', 'members.limit.choose.label', member.email, () => setLimiting(member))}{' '}
+                        </>
+                      )}
+                      {member.status === 'Invited' && (
+                        <>
+                          {rowButton('members.resend', 'members.resend.label', member.email, () => void resend(member))}{' '}
+                          {rowButton('members.revoke', 'members.revoke.label', member.email, () => setRevoking(member))}
+                        </>
+                      )}
+                      {member.status === 'Active' && member.userId === userId && (
+                        <span className="muted">{text('members.self')}</span>
+                      )}
+                      {mayChange(member) && (
+                        <>
+                          {data.roles && (
+                            <button
+                              type="button"
+                              className="journal-button"
+                              disabled={busy}
+                              aria-keyshortcuts="F2"
+                              aria-label={text('members.roles.change.label', { email: member.email })}
+                              onClick={() => setChanging(member)}
+                            >
+                              {text('members.roles.change')}
+                            </button>
+                          )}{' '}
+                          {rowButton('members.disable', 'members.disable.label', member.email, () => setDisabling(member))}
+                        </>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -542,7 +554,6 @@ export function Members({ userId }: { userId?: string }) {
         <SellingLimitDialog
           member={limiting}
           overrides={overrides(limiting)}
-          readOnly={!manage}
           onClose={() => setLimiting(null)}
           onSave={(limit) => changeLimit(limiting, limit)}
         />

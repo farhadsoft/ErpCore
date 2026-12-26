@@ -57,7 +57,7 @@ const DAY = {
   rows: [
     row('p-1'),
     row('p-2', { amount: '450.00', createdBy: 'u-other', warehouseId: 'w-2' }),
-    row('p-3', { amount: '-450.00', createdBy: 'u-other', warehouseId: 'w-2', reversesId: 'p-2' }),
+    row('p-3', { kind: 'payment_undo', amount: '-450.00', createdBy: 'u-other', warehouseId: 'w-2', reversesId: 'p-2' }),
     row('r-1', { kind: 'refund', amount: '-59.00', createdBy: null, warehouseId: null }),
   ],
   otherDate: [row('p-9', { date: '2026-12-19', method: 'bank', amount: '236.00' })],

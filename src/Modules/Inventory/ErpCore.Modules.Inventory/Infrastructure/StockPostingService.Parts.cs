@@ -1,3 +1,4 @@
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.SharedKernel;
@@ -22,15 +23,22 @@ internal sealed partial class StockPostingService
         public bool TracksParts => UseStates || UseCharacteristics || HoldsParts;
     }
 
-    private async Task<StockRules> RulesAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-        await db.Settings
+    /// <summary>
+    /// Read under the shared <see cref="CharacteristicLock"/>, held until the posting's transaction ends: the switch and the marks
+    /// stay as read while the goods are written.
+    /// </summary>
+    private async Task<StockRules> RulesAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        await CharacteristicPostingLock.HoldForPostingAsync(db, tenantId, cancellationToken);
+        return await db.Settings
             .Where(settings => settings.TenantId == tenantId)
             .Select(settings => new StockRules(
                 settings.AllowNegativeStock, settings.RequireTransferReceipt, settings.UseStates, settings.UseCharacteristics,
                 db.BalanceParts.Any()))
             .FirstOrDefaultAsync(cancellationToken)
-        ?? new StockRules(
-            AllowNegative: false, RequireTransferReceipt: false, UseStates: false, UseCharacteristics: false, HoldsParts: false);
+            ?? new StockRules(
+                AllowNegative: false, RequireTransferReceipt: false, UseStates: false, UseCharacteristics: false, HoldsParts: false);
+    }
 
     /// <summary>
     /// Why a state named on a line cannot be taken: the company has not switched states on, the posting is one that is always New, or

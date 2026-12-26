@@ -1,3 +1,5 @@
+using System.Data;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
@@ -10,7 +12,8 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 /// The balances readers ask for. <see cref="GetBalanceAsync"/> is the current balance row; <see cref="AsOfAsync"/> is the report's:
 /// the movements up to a date, summed, which is the same number by the costing invariant and correct for a past date.
 /// </summary>
-internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery profiles) : IStockQuery
+internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery profiles, IProductCharacteristics characteristics)
+    : IStockQuery
 {
     public async Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken)
     {
@@ -33,6 +36,12 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
         // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
         var currency = await BaseCurrencyAsync(cancellationToken);
+
+        // The reads below are one picture: at read committed, a receipt committed between the movement sums and the goods on the
+        // way would be in one and not the other, and the company's value would be short or counted twice.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
 
         // A movement belongs to its stored date, the company's, which is the date the ledger posts it on. One recorded before the
         // date was stored belongs to the UTC day of occurred_at, as its ledger entry does.
@@ -73,6 +82,14 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             .Select(movement => new { movement.Id, movement.TotalCost })
             .ToListAsync(cancellationToken);
 
+        // The sales documents whose movements carried a cost: the ledger books it with the document's own entry.
+        var sold = await movements
+            .Where(movement => movement.SourceKey != null && movement.SourceKey.StartsWith("sales:"))
+            .GroupBy(movement => movement.SourceKey!)
+            .Where(group => group.Sum(movement => movement.TotalCost) != 0m)
+            .Select(group => group.Key)
+            .ToListAsync(cancellationToken);
+
         // Counts are listed apart from the postable movements: one recorded before counts were posted has no entry and never will.
         var counts = await movements
             .Where(movement => movement.Kind == StockMovementKinds.CountAdjustment && movement.TotalCost != 0m)
@@ -81,8 +98,41 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
 
         // Sent and not yet arrived: in no warehouse's rows, still the company's. The sent movement took the cost out and nothing has
         // put it back, so it is added to the value and no longer counts among what the ledger never posts.
-        var onTheWay = await OnTheWayAsync(asOf, currency, cancellationToken);
+        var (onTheWay, onTheWayApart) = await OnTheWayAsync(asOf, currency, cancellationToken);
         var onTheWayValue = onTheWay.Sum(row => row.Value.Amount);
+
+        // What of the rows is of a series or not New: every writer puts on the movement what it puts on the part of the balance, so
+        // the movements up to the date split a past date as well. New is stored as no state on a movement.
+        var apart = await movements
+            .Where(movement => movement.StateId != null || movement.CharacteristicId != null)
+            .GroupBy(movement => new { movement.WarehouseId, movement.ProductId, movement.CharacteristicId, movement.StateId })
+            .Select(group => new
+            {
+                group.Key.WarehouseId,
+                group.Key.ProductId,
+                group.Key.CharacteristicId,
+                group.Key.StateId,
+                Quantity = group.Sum(movement => movement.Quantity),
+            })
+            .ToListAsync(cancellationToken);
+        var name = await StockPartNames.LoadAsync(
+            db,
+            characteristics,
+            [.. apart.Select(part => (part.CharacteristicId, part.StateId))
+                .Concat(onTheWayApart.Select(part => (part.CharacteristicId, part.StateId)))],
+            cancellationToken);
+        var parts = apart
+            .Where(part => part.Quantity != 0m)
+            .Select(part => new StockAsOfPart(
+                part.WarehouseId.Value, part.ProductId, name(part.CharacteristicId, part.StateId, part.Quantity)))
+            .ToList();
+        var onTheWayParts = onTheWayApart.ToLookup(part => part.Key);
+        onTheWay =
+        [
+            .. onTheWay.Select(row => onTheWayParts[row.Key].Any()
+                ? row with { Parts = [.. onTheWayParts[row.Key].Select(part => name(part.CharacteristicId, part.StateId, part.Quantity))] }
+                : row),
+        ];
 
         return new StockAsOfReport(
             rows,
@@ -90,14 +140,18 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             new Money(notPosted + onTheWayValue, currency),
             [.. postable.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))],
             [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))],
-            onTheWay);
+            onTheWay,
+            // sales:invoice:{id} and sales:credit:{id}. A key typed by hand, before such keys were refused, may name no document.
+            [.. sold.Select(key => Guid.TryParse(key.AsSpan(key.LastIndexOf(':') + 1), out var id) ? id : (Guid?) null).OfType<Guid>()],
+            parts.Count == 0 ? null : parts);
     }
 
     /// <summary>
     /// The goods on the way at the end of <paramref name="asOf"/>: of each transfer sent by then, what the actions dated by then had
     /// not closed. Only documents that are open today, or were closed or changed later than the date, can have any.
     /// </summary>
-    private async Task<List<StockOnTheWayRow>> OnTheWayAsync(DateOnly asOf, Currency currency, CancellationToken cancellationToken)
+    private async Task<(List<StockOnTheWayRow> Rows, List<SentPart> Apart)> OnTheWayAsync(
+        DateOnly asOf, Currency currency, CancellationToken cancellationToken)
     {
         var documents = await db.Documents.AsNoTracking()
             .Where(document => document.TransitState != null
@@ -108,7 +162,7 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             .ToListAsync(cancellationToken);
         if (documents.Count == 0)
         {
-            return [];
+            return ([], []);
         }
 
         var ids = documents.Select(document => document.Id).ToList();
@@ -130,6 +184,15 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             document => (Source: document.WarehouseId.Value, Target: document.TargetWarehouseId!.Value.Value));
 
         var parts = new List<(StockOnTheWayKey Key, decimal Quantity, decimal Cost)>();
+        var apart = new List<SentPart>();
+        void Apart(StockOnTheWayKey key, StockMovement movement, decimal quantity)
+        {
+            if (movement.StateId != null || movement.CharacteristicId != null)
+            {
+                apart.Add(new SentPart(key, movement.CharacteristicId, movement.StateId, quantity));
+            }
+        }
+
         foreach (var movement in sent)
         {
             var quantity = -movement.Quantity;
@@ -147,27 +210,32 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             var (source, target) = ends[movement.DocumentId];
             if (progress.GoingBack > 0m)
             {
-                parts.Add((new StockOnTheWayKey(source, movement.ProductId, GoingBack: true), progress.GoingBack, backCost));
+                var back = new StockOnTheWayKey(source, movement.ProductId, GoingBack: true);
+                parts.Add((back, progress.GoingBack, backCost));
+                Apart(back, movement, progress.GoingBack);
             }
 
             if (open > progress.GoingBack)
             {
-                parts.Add((
-                    new StockOnTheWayKey(target, movement.ProductId, GoingBack: false),
-                    open - progress.GoingBack,
-                    cost - closedCost - backCost));
+                var to = new StockOnTheWayKey(target, movement.ProductId, GoingBack: false);
+                parts.Add((to, open - progress.GoingBack, cost - closedCost - backCost));
+                Apart(to, movement, open - progress.GoingBack);
             }
         }
 
-        return
+        return (
         [
             .. parts.GroupBy(part => part.Key)
                 .Select(group => new StockOnTheWayRow(
                     group.Key,
                     group.Sum(part => part.Quantity),
                     new Money(group.Sum(part => part.Cost), currency))),
-        ];
+        ],
+        apart);
     }
+
+    /// <summary>Goods of a series or not New on a line of a transfer that is still on the way.</summary>
+    private sealed record SentPart(StockOnTheWayKey Key, Guid? CharacteristicId, StockStateId? StateId, decimal Quantity);
 
     public async Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken)
     {

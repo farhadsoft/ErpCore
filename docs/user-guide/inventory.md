@@ -16,6 +16,8 @@ The Inventory module (`src/Modules/Inventory/`) manages warehouses, append-only 
 | Stock counts (`POST /api/inventory/counts`, `PUT /api/inventory/counts/{id}/lines`, `POST /api/inventory/counts/{id}/post`) | DONE | `InventoryEndpoints.cs` (`CountPostingTests.cs`); screen: **Warehouse > Stocktaking** (`inventory/CountForm.tsx`; PR #274). Count differences post to the ledger (GH #42). Before posting, the screen names unposted invoices and returns that hold a counted product (`POST /api/inventory/counts/unposted-documents`, `CountUnpostedTests.cs`) |
 | Stock count list and read (`GET /api/inventory/counts`, `GET /api/inventory/counts/{id}`) | DONE | `InventoryEndpoints.cs`, `InventoryService.cs`, `CountReadTests.cs` (PR #252); screen: `journal/CountsJournal.tsx` (PR #274) |
 | Inventory settings (`GET/PUT /api/inventory/settings`) | DONE | UI: **Settings > Warehouse settings** (`settings/InventoryTab.tsx`, PR #285); API in `InventoryEndpoints.cs` (`InventoryPermissions.SettingsManage`) |
+| Transfers sent and then received (goods on the way) | DONE | UI: the switch in **Settings > Warehouse settings** (`settings/InventoryTab.tsx`); **Warehouse > Goods on the way** (`inventory/GoodsOnTheWay.tsx`), `TransferView.tsx`, `TransferReceive.tsx`, `TransferQuestions.tsx`, `TransferConfirmReturn.tsx`, `TransferPrint.tsx`, `CountTransfers.tsx`; tests `transferScreens.test.tsx`, `transferActions.test.tsx`, `settings.test.tsx`, `TransferReceiptTests.cs`; API in `InventoryEndpoints.cs` (PR #1274, PR #1282) |
+| Stock by series (series, shade, size) | DONE (no stock report by series) | UI: the switch in **Settings > Company > Warehouse settings** (`settings/InventoryTab.tsx`); **Kept by series** and the series list on the product card (`series/CardSeries.tsx`); the **Series** field on document lines (`series/SeriesField.tsx`, `documents/DocumentLines.tsx`, `documents/InvoiceFromOrderDialog.tsx`, `inventory/StockPostingForm.tsx`, `inventory/CountForm.tsx`); tests `seriesSwitch.test.tsx`, `productCard.test.tsx`, `receiptSeries.test.tsx`, `countSeries.test.tsx`, `saleSeries.test.tsx`, `postedSeries.test.tsx`. Server: `StockPostingService.Characteristics.cs`, `InventoryService.cs`, `ProductCharacteristicEndpoints.cs`, `OpeningStockTemplate.cs`; `CharacteristicSwitchTests.cs`, `StockCharacteristicTests.cs`, `StockCountCharacteristicTests.cs` (PR #1275, PR #1294) |
 
 ## User workflows
 
@@ -80,6 +82,39 @@ Role needed: `inventory.write` and `inventory.read` (`Admin` or `Warehouse`). Th
 4. Press **Post** and confirm. There is no draft, and a posted document cannot be changed or cancelled.
 5. Result: "Posted", with the document's number and date; it is listed in its own journal (**Goods receipt**, **Goods issue** or **Warehouse transfer**). Stock changes at once; see **Warehouse > Stock movements**. A receipt or issue then reaches the ledger in the background (receipt: debit inventory, credit goods received not invoiced; issue: debit cost of goods sold, credit inventory). A posted stock count books each difference (surplus: debit inventory, credit `stock_count_gain`; shortage: debit `stock_count_loss`, credit inventory). A transfer does not post to the ledger (`PostingRules.For(StockMoved)`).
 6. **Create** starts the next document. If the server gives no clear answer, press **Post** again: the form cannot post the same document twice.
+
+### 6. Receive a transfer that was sent (UI)
+
+The goods are on the way only while **Receiving must be confirmed** is on ([two steps](#transfers-in-two-steps-send-then-receive)). Role needed: `inventory.read` to see, `inventory.transfer.receive` to receive (`Admin`, `Warehouse`, `Sales`, `Shop manager`, `StarterRoles.cs`).
+
+1. Open **Warehouse > Goods on the way** (`navigation.ts`, `GoodsOnTheWay.tsx`). Result: transfers sent and not closed; a number beside the menu item (`OnTheWayCount.tsx`).
+2. Open a transfer. Press **Receive** if the form is not there yet (`TransferView.tsx`).
+3. Check **Arrived** on each line. For a line that differs, choose a reason (`TransferReceive.tsx`, `receiveForm.ts`).
+4. Press **Receive** or **Receive with difference** (`POST /api/inventory/documents/{id}/receipts`). Result: what arrived comes into the target warehouse; the rest stays on the way or goes back.
+
+The sender's steps are on the same document: **Receive returned goods** (`inventory.transfer.receive`), **Return to sender** (`inventory.write`: `Admin`, `Warehouse`) and **Write off** (`inventory.transfer.writeoff`: `Admin`), for the sending warehouse (`TransferView.tsx`, `TransferQuestions.tsx`, `TransferConfirmReturn.tsx`). A write-off books Dr 701 / Cr 205 (`PostingRules.cs`). User page: [goods on the way](../user/en/goods-on-the-way.md).
+
+### 7. Keep stock by series
+
+Role needed: the switch on screen is for `Admin` (`inventory.settings.manage`; `Accountant` has the permission but no menu item opens the page, [settings](../user/en/settings.md)). Marking a product needs `catalog.write` (`Admin`, `Accountant`, `Warehouse` in `StarterRoles.cs`). Each document needs its usual permission.
+
+1. Open **Settings > Company > Warehouse settings**. Under **Series** tick **Stock by series** and press **Save** (`settings/InventoryTab.tsx`). Result: goods product cards offer **Kept by series**.
+2. Save other changes to the product card first. Then tick **Kept by series**. It is saved at once (`series/CardSeries.tsx`). Result: the card lists the product's series and what each holds. Services are refused.
+3. On a **Goods receipt** or opening stock line, choose a series in the **Series** field, or type a new name (`inventory/StockPostingForm.tsx`, `series/SeriesField.tsx`).
+4. On a goods issue, warehouse transfer, customer order or sales invoice line, choose a series that has stock in the warehouse. A credit note keeps the series of its invoice line.
+5. In **Stocktaking**, count each series on its own line (`inventory/CountForm.tsx`).
+
+By API: `useCharacteristics` in `PUT /api/inventory/settings`; `PUT /api/catalog/products/{id}/characteristic-tracking`; lines take `characteristicId`, and a receipt or opening stock also takes a new name in `characteristic`; `GET /api/inventory/stock/characteristics` reads stock per series (`inventory.read`).
+
+Switching off, or unmarking a product, is refused while a series is in stock or on the way, or an unfinished order still has something to sell of one (`CharacteristicSwitchTests.cs`). Stock held before marking has no series; a count can only lower it, or move it into a series on the same count (`StockPostingService.cs`, `StockCountCharacteristicTests.cs`). Stock from an opening document can also be cancelled (`POST /api/inventory/opening-stock/{id}/cancel`, `inventory.opening`) and loaded again with series, while none of its products has been moved or counted since and its date is not in a closed period (`StockPostingService.ReverseOpeningAsync`, `OpeningStockImportService.cs`). User page: [stock by series](../user/en/series.md).
+
+#### How to test it in the UI (stock by series, PR #1294)
+
+1. As Admin, tick **Stock by series** in the warehouse settings and press **Save**.
+2. Open a goods product and tick **Kept by series**. **Expected:** the card shows **Series**.
+3. Post a **Goods receipt** with two lines of that product: 5 of series `A` and 3 of series `B`. **Expected:** the card lists `A` with 5 and `B` with 3.
+4. Start a **Goods issue** from the same warehouse, choose the product and open **Series**. **Expected:** `A` and `B` with their quantities. Issue 2 of `A`. **Expected:** the card shows 3 for `A`.
+5. Try to untick **Kept by series**. **Expected:** refused, with the series that still have stock.
 
 ## How to test it in the UI (receipt, issue, transfer, PR #338)
 
@@ -176,8 +211,37 @@ This receipt changes the demo stock and the average cost.
    ```
 3. **Expected:** `201`, a `number` like `MD/2026/0001` (the next free one), today's `documentDate` by the company's time zone, `status: "posted"`, `warnings: ["unit_cost_zero"]`. This receipt changes the demo stock and the average cost.
 
+## Transfers in two steps: send, then receive
+
+A company can require that a transfer is received: **Settings > Warehouse settings**, **Transfers**, **Receiving must be confirmed** (`inventory.settings.manage`). It is off by default. While it is on, a posted transfer is **on the way**: it is in no warehouse and cannot be sold. Turning it off leaves the transfers already on the way as they are. A warehouse with a transfer on the way cannot be deactivated.
+
+| Action | Button | Roles | Warehouse of a limited member |
+|---|---|---|---|
+| Receive | **Receive** | Admin, Warehouse, Sales, Shop manager | receiving |
+| Receive what was sent back | **Receive returned goods** | Admin, Warehouse, Sales, Shop manager | sending |
+| Take back what never arrived | **Return to sender** | Admin, Warehouse | sending |
+| Write off | **Write off** | Admin | sending |
+
+Warehouse limits are opt-in: a member with no limit does everything their role allows in every warehouse. To let a seller receive only for their own shop, limit that seller to it.
+
+- **Receiving:** enter what arrived on each line. A short or wrong quantity stays on the way. Damaged goods are taken into stock or sent back. Goods over what was sent are not received: note them, and the sender posts a second transfer.
+- **Sending side:** goods come back, or are written off, at the cost they were sent with. These actions cannot be undone. Only **Receive returned goods** has a note field on screen (`TransferConfirmReturn.tsx`); **Return to sender** and **Write off** have none (`TransferQuestions.tsx`).
+- **Reports:** goods on the way are not part of a warehouse's own quantity. The stock report shows them in their own groups: inside the total value without a warehouse filter, apart from it with one. The **Stock value** card on the home page names the part on the way.
+- **Print:** a two-step transfer has a **Print** button. Before anything is recorded the sheet has an **Arrived** column to fill in and two signature lines; afterwards it says where each quantity went. It shows no cost.
+
+### How to test it in the UI
+
+1. As Admin, turn on **Receiving must be confirmed** and save.
+2. Post a transfer with two lines. **Expected:** it is marked **On the way** and listed under **Warehouse > Goods on the way**.
+3. Press **Print** on it. **Expected:** an empty **Arrived** column, signature lines, no cost.
+4. **Receive** with one line short and the reason **Short**. **Expected:** the mark **Difference**.
+5. Close the rest with **Return to sender** or **Write off**. **Expected:** **Closed**, and both steps in the history.
+
 ## Limits and known gaps
 
+- A goods receipt dated before the company's start date is refused (`400 payments.before_start_date`, `StockPostingService.cs`). The start date is set under **Cash and bank > Opening money** ([payments.md](payments.md), workflow 9); a company without one is not affected.
+- **Series:** no screen shows stock by series for each warehouse. The product card adds up each series over the warehouses the member reads, and a document line shows what its warehouse has (`series/CardSeries.tsx`, `series/SeriesField.tsx`). A series is switched off, not deleted.
+
 - **Receipts, issues and transfers on screen:** no saved drafts, no comment field on the new form, and no copy, print or deletion mark. Closing a document resets the journal's filters and page (GH #863). Inventory settings are on **Settings > Warehouse settings** ([identity.md](identity.md), PR #285). The count form refuses a negative counted quantity, but the server accepts one (GH #273).
-- **Ledger posting:** transfers are not posted, on purpose: they net to zero inside the one inventory account. Count differences are posted; counts posted before that are never booked (GH #42). Service products accepted in stock counts is GH #44.
+- **Ledger posting:** transfers are not posted, on purpose: they net to zero inside the one inventory account. The one exception is a write-off of goods on the way (Dr 701 / Cr 205, `PostingRules.cs`). Count differences are posted; counts posted before that are never booked (GH #42). Service products accepted in stock counts is GH #44.
 - **Idempotency follow-ups:** payload fingerprinting, transient refusal replay, and endpoint path normalisation are tracked in GH #147; PostgreSQL TCP keepalives in deploy are tracked in GH #148.

@@ -27,6 +27,7 @@ internal sealed class ExpenseService(
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
     TillReader tills,
+    StartDates startDates,
     IEmployeeDirectory employees,
     INumberSeriesService numbers,
     ILedgerBalanceQuery ledger,
@@ -134,6 +135,11 @@ internal sealed class ExpenseService(
         if (ClosedPeriod.Refusal(date, closing, "/date") is { } closed)
         {
             return Result.Failure<ExpenseView>(closed);
+        }
+
+        if (await startDates.RefusalAsync(method, shop.Value?.Id, date, "/date", cancellationToken) is { } early)
+        {
+            return Result.Failure<ExpenseView>(early);
         }
 
         var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);

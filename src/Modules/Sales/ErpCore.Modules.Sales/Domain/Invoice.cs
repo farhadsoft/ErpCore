@@ -516,6 +516,7 @@ internal sealed class InvoiceLine : ITenantOwned
             CorrectsLineId = draft.CorrectsLineId,
             NewUnitPrice = draft.NewUnitPrice,
             PriceDocumentId = draft.PriceDocumentId,
+            PriceHeldByDeposit = draft.PriceHeldByDeposit,
         };
 
     /// <summary>
@@ -523,6 +524,12 @@ internal sealed class InvoiceLine : ITenantOwned
     /// equals, and cleared at posting when that document is no longer posted. Server-only; no view or body carries it.
     /// </summary>
     public Guid? PriceDocumentId { get; private set; }
+
+    /// <summary>
+    /// Only the money taken on the order let its member save this line at the order's price (decision 85): it was below their lowest price.
+    /// Posting asks the price again when that money was given back since. Server-only; no view or body carries it.
+    /// </summary>
+    public bool PriceHeldByDeposit { get; private set; }
 
     /// <summary>Forgets the mark: the line keeps its price, and nothing depends on the document any more.</summary>
     public void ClearPriceDocument() => PriceDocumentId = null;
@@ -558,4 +565,5 @@ internal sealed record LineDraft(
     decimal? NewUnitPrice = null,
     Guid? PriceDocumentId = null,
     Guid? CharacteristicId = null,
-    string? CharacteristicText = null);
+    string? CharacteristicText = null,
+    bool PriceHeldByDeposit = false);

@@ -21,6 +21,8 @@ internal static class JournalMessages
         [typeof(RefundReversed)] = [PostingRules.RefundReversal],
         [typeof(ExpenseRecorded)] = [PostingRules.Expense],
         [typeof(ExpenseReversed)] = [PostingRules.ExpenseReversal],
+        [typeof(OpeningMoneyRecorded)] = [PostingRules.Opening],
+        [typeof(OpeningMoneyReversed)] = [PostingRules.OpeningReversal],
         [typeof(AdvanceReceived)] = [PostingRules.Advance],
         [typeof(AdvanceRefunded)] = [PostingRules.AdvanceRefund],
         [typeof(AdvanceReversed)] = [PostingRules.AdvanceReversal],

@@ -17,8 +17,11 @@ internal sealed record SoldPiece(
     decimal DiscountPercent,
     Guid? CharacteristicId = null);
 
+/// <summary>A quantity of one invoice line, by its index in the invoice, that sells one order line.</summary>
+internal sealed record MatchedPiece(int Index, OrderedPiece Line, decimal Quantity);
+
 /// <summary>
-/// How much of each order line is still to be sold. No sold quantity is stored: it is worked out from the order's live invoices
+/// Which order lines the order's invoices sell. No sold quantity is stored: it is worked out from the order's live invoices
 /// (those not marked for deletion), so an edited, marked or unmarked invoice changes the answer by itself.
 /// </summary>
 internal static class OrderMatching
@@ -37,29 +40,50 @@ internal static class OrderMatching
         var open = lines.ToDictionary(line => line.LineId, line => line.Quantity);
         foreach (var invoice in invoices)
         {
-            var left = invoice.Select(piece => piece.Quantity).ToArray();
-            foreach (var (sameValueOnly, samePriceOnly) in ((bool, bool)[])[(true, true), (false, true), (true, false), (false, false)])
-            {
-                for (var index = 0; index < invoice.Count; index++)
-                {
-                    var piece = invoice[index];
-                    foreach (var line in lines)
-                    {
-                        if (line.ProductId != piece.ProductId
-                            || (sameValueOnly && line.CharacteristicId != piece.CharacteristicId)
-                            || (samePriceOnly && (line.UnitPrice != piece.UnitPrice || line.DiscountPercent != piece.DiscountPercent)))
-                        {
-                            continue;
-                        }
+            _ = Fill(lines, open, invoice);
+        }
 
-                        var taken = Math.Min(left[index], open[line.LineId]);
-                        open[line.LineId] -= taken;
-                        left[index] -= taken;
+        return open;
+    }
+
+    /// <summary>What <paramref name="invoice"/> sells of the order after <paramref name="earlier"/> took theirs, by the same rule.</summary>
+    public static IReadOnlyList<MatchedPiece> Match(
+        IReadOnlyList<OrderedPiece> lines,
+        IEnumerable<IReadOnlyList<SoldPiece>> earlier,
+        IReadOnlyList<SoldPiece> invoice) =>
+        Fill(lines, Open(lines, earlier), invoice);
+
+    private static List<MatchedPiece> Fill(IReadOnlyList<OrderedPiece> lines, Dictionary<Guid, decimal> open, IReadOnlyList<SoldPiece> invoice)
+    {
+        var matched = new List<MatchedPiece>();
+        var left = invoice.Select(piece => piece.Quantity).ToArray();
+        foreach (var (sameValueOnly, samePriceOnly) in ((bool, bool)[])[(true, true), (false, true), (true, false), (false, false)])
+        {
+            for (var index = 0; index < invoice.Count; index++)
+            {
+                var piece = invoice[index];
+                foreach (var line in lines)
+                {
+                    if (line.ProductId != piece.ProductId
+                        || (sameValueOnly && line.CharacteristicId != piece.CharacteristicId)
+                        || (samePriceOnly && (line.UnitPrice != piece.UnitPrice || line.DiscountPercent != piece.DiscountPercent)))
+                    {
+                        continue;
                     }
+
+                    var taken = Math.Min(left[index], open[line.LineId]);
+                    if (taken <= 0m)
+                    {
+                        continue;
+                    }
+
+                    open[line.LineId] -= taken;
+                    left[index] -= taken;
+                    matched.Add(new MatchedPiece(index, line, taken));
                 }
             }
         }
 
-        return open;
+        return matched;
     }
 }

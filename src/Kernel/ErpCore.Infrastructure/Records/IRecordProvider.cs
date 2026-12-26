@@ -79,6 +79,15 @@ public interface IRecordProvider
         throw new NotSupportedException($"'{Entity}' cannot be imported from a file.");
 
     /// <summary>
+    /// The folders that <paramref name="paths"/> name, such as product groups; a path is the folder names from the top down, as a file
+    /// writes them. Answers, for each path in order, its folder or what is wrong with it, and the folders the company does not have.
+    /// With <paramref name="create"/> those are made, all or none; without it nothing is written, and the id of a folder that is not
+    /// there yet names nothing. Only an entity whose file has a folder column implements this.
+    /// </summary>
+    Task<RecordFolders> FoldersAsync(IReadOnlyList<string> paths, bool create, CancellationToken ct) =>
+        throw new NotSupportedException($"'{Entity}' has no folders.");
+
+    /// <summary>
     /// The values a new row may carry in a field whose choices depend on the company, such as its VAT rates; empty, the default, means
     /// the definition says all there is to say.
     /// </summary>
@@ -121,3 +130,9 @@ public sealed record RecordSnapshot(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool MarkedForDeletion = false);
+
+/// <summary>The answer for the paths of a file: one folder per path, and the paths of the folders that were not there, parents first.</summary>
+public sealed record RecordFolders(IReadOnlyList<RecordFolder> Folders, IReadOnlyList<string> Missing);
+
+/// <summary>The folder of one path as the text a record stores, or what is wrong with the path; exactly one of the two is null.</summary>
+public sealed record RecordFolder(string? Id, Error? Problem);

@@ -145,7 +145,12 @@ internal static class InventoryWire
             row.LineCount,
             seesCost ? row.HasZeroCost : null,
             row.Header.EmployeeId,
-            row.Header.EmployeeName);
+            row.Header.EmployeeName,
+            row.Header.TransitState,
+            row.Transit?.Received,
+            row.Transit?.Differed,
+            row.Transit is null ? null : [.. row.Transit.Open.Select(line => new OpenLineResponse(
+                line.ProductId, DecimalText.Format(line.Quantity), DecimalText.Format(line.GoingBack)))]);
 
     public static DocumentResponse Document(StockDocumentDetail document, bool seesCost) =>
         new(
@@ -169,7 +174,8 @@ internal static class InventoryWire
             document.Header.SupplierName,
             document.Header.SupplierDocumentNumber,
             document.Header.TransitState,
-            document.Header.TransitState is null ? null : [.. document.Receipts.Select(receipt => Receipt(receipt, seesCost))]);
+            document.Header.TransitState is null ? null : [.. document.Receipts.Select(receipt => Receipt(receipt, seesCost))],
+            document.SalesOrder is { } order ? new DocumentOrderResponse(order.Id, order.Number) : null);
 
     private static DocumentLineResponse DocumentLine(StockDocumentLineView line, bool seesCost)
     {
@@ -184,6 +190,56 @@ internal static class InventoryWire
             line.Open is { } open ? DecimalText.Format(open) : null,
             line.GoingBack is { } goingBack ? DecimalText.Format(goingBack) : null,
             line.CharacteristicId);
+    }
+
+    /// <summary>A page of the report. Without the cost right no cost, total or currency is written at all.</summary>
+    public static TransferDifferencesResponse Differences(TransferDifferenceList list, bool seesCost)
+    {
+        MoneyResponse? Cost(decimal? amount) =>
+            seesCost && amount is { } value ? new MoneyResponse(DecimalText.Amount(value), list.Currency.Code) : null;
+
+        static string? Quantity(decimal? quantity) => quantity is { } value ? DecimalText.Format(value) : null;
+
+        static DifferenceActionResponse Action(TransferDifferenceAction action) =>
+            new(action.Action, action.Date, action.At, action.By);
+
+        return new TransferDifferencesResponse(
+            [.. list.Items.Select(row =>
+            {
+                var difference = row.Difference;
+                var figures = difference.Figures;
+                return new TransferDifferenceResponse(
+                    difference.RowId,
+                    row.DocumentId,
+                    row.Number,
+                    row.SentDate,
+                    row.FromWarehouseId,
+                    row.ToWarehouseId,
+                    difference.LineNo,
+                    difference.ProductId,
+                    difference.Reasons,
+                    difference.Note,
+                    Quantity(figures?.Short),
+                    Quantity(figures?.Damaged),
+                    Quantity(figures?.TakenIn),
+                    Quantity(figures?.SentBack),
+                    Quantity(figures?.NeverArrived),
+                    Quantity(figures?.WrittenOff),
+                    difference.WrittenOffOn,
+                    Quantity(figures?.StillOpen),
+                    Quantity(figures?.GoingBack),
+                    Cost(figures?.TakenInCost),
+                    Cost(figures?.SentBackCost),
+                    Cost(figures?.WrittenOffCost),
+                    Cost(figures?.StillOpenCost),
+                    Action(difference.Recorded),
+                    difference.Last is { } last ? Action(last) : null);
+            })],
+            list.NextCursor,
+            list.Count,
+            seesCost ? list.Currency.Code : null,
+            Cost(list.WrittenOffCost),
+            Cost(list.StillOpenCost));
     }
 
     private static TransferReceiptResponse Receipt(StockTransferReceiptView receipt, bool seesCost) =>
@@ -205,6 +261,57 @@ internal static class InventoryWire
                 line.Reason,
                 line.Note))]);
 
+    /// <summary>What came back, or never arrived. Every listed line names its quantity.</summary>
+    public static Result<TransferReturnInput> ToReturn(TransferReturnBody body)
+    {
+        var lines = new List<TransferReturnLineInput>();
+        foreach (var (index, line) in (body.Lines ?? []).Index())
+        {
+            if (line is null)
+            {
+                return Result.Failure<TransferReturnInput>(NoEntry($"/lines/{index}"));
+            }
+
+            if (Parse(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } invalid)
+            {
+                return Result.Failure<TransferReturnInput>(invalid);
+            }
+
+            lines.Add(new TransferReturnLineInput(line.LineNo, quantity));
+        }
+
+        return Result.Success(new TransferReturnInput(lines, body.Note));
+    }
+
+    /// <summary>What is written off. A quantity left out is 0, so nothing is written off that was not entered.</summary>
+    public static Result<TransferWriteOffInput> ToWriteOff(TransferWriteOffBody body)
+    {
+        var lines = new List<TransferWriteOffLineInput>();
+        foreach (var (index, line) in (body.Lines ?? []).Index())
+        {
+            if (line is null)
+            {
+                return Result.Failure<TransferWriteOffInput>(NoEntry($"/lines/{index}"));
+            }
+
+            var neverArrived = 0m;
+            if (line.NeverArrived is not null && Parse(line.NeverArrived, "quantity", $"/lines/{index}/neverArrived", out neverArrived) is { } invalidNever)
+            {
+                return Result.Failure<TransferWriteOffInput>(invalidNever);
+            }
+
+            var goingBack = 0m;
+            if (line.GoingBack is not null && Parse(line.GoingBack, "quantity", $"/lines/{index}/goingBack", out goingBack) is { } invalidBack)
+            {
+                return Result.Failure<TransferWriteOffInput>(invalidBack);
+            }
+
+            lines.Add(new TransferWriteOffLineInput(line.LineNo, neverArrived, goingBack));
+        }
+
+        return Result.Success(new TransferWriteOffInput(lines, body.Note));
+    }
+
     /// <summary>
     /// What arrived of a transfer. The good quantity of every line must be written, 0 included: left out, a line would be recorded
     /// as not arrived. The other quantities are 0 when left out.
@@ -217,6 +324,16 @@ internal static class InventoryWire
             if (line is null)
             {
                 return Result.Failure<TransferReceiptInput>(NoEntry($"/lines/{index}"));
+            }
+
+            // What arrives is what was sent: the series is the sent line's.
+            if (line.CharacteristicId is not null)
+            {
+                const string message = "A transfer receipt takes the series from the sent line; it names none.";
+                return Result.Failure<TransferReceiptInput>(new Error(
+                    "inventory.request_invalid",
+                    message,
+                    new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/characteristicId"] = [message] }));
             }
 
             if (Parse(line.Good, "good quantity", $"/lines/{index}/good", out var good) is { } invalidGood)
@@ -298,7 +415,15 @@ internal static class InventoryWire
             balance.TotalCost.Currency.Code);
 
     public static StockQuantityResponse StockQuantity(StockQuantityView stock) =>
-        new(stock.ProductId, stock.WarehouseId, DecimalText.Format(stock.Quantity));
+        new(
+            stock.ProductId,
+            stock.WarehouseId,
+            DecimalText.Format(stock.Quantity),
+            stock.Parts is null ? null : [.. stock.Parts.Select(StockPart)],
+            stock.SellableQuantity is { } sellable ? DecimalText.Format(sellable) : null);
+
+    private static StockPartResponse StockPart(StockPart part) =>
+        new(part.CharacteristicId, part.Characteristic, part.StateId, part.State, part.CanBeSold, DecimalText.Format(part.Quantity));
 
     public static CharacteristicStockResponse CharacteristicStock(CharacteristicStockView stock) =>
         new(
@@ -326,7 +451,18 @@ internal static class InventoryWire
                 line.CharacteristicId))],
             count.EmployeeId,
             count.EmployeeName,
-            count.Version);
+            count.Version,
+            count.OpenTransfers is { } open ? [.. open.Select(OpenTransfer)] : null);
+
+    public static OpenTransferResponse OpenTransfer(OpenTransferView row) =>
+        new(
+            row.DocumentId,
+            row.Number,
+            row.Direction,
+            row.OtherWarehouseId,
+            row.ProductId,
+            DecimalText.Format(row.Quantity),
+            DecimalText.Format(row.GoingBack));
 
     public static UnpostedSalesResponse UnpostedSales(UnpostedSalesInfo unposted) =>
         new(
@@ -415,9 +551,23 @@ internal sealed record TransferReceiptLineBody(
     string? DamagedBack = null,
     string? Extra = null,
     string? Reason = null,
-    string? Note = null);
+    string? Note = null,
+    Guid? CharacteristicId = null);
 
 internal sealed record TransferWrongItemBody(Guid ProductId, string? Quantity, string? Note = null);
+
+/// <summary>
+/// The lines of a transfer that came back, or never arrived, each by its <c>lineNo</c>. The employee is optional; without one, the
+/// signed-in user's own.
+/// </summary>
+internal sealed record TransferReturnBody(IReadOnlyList<TransferReturnLineBody>? Lines, string? Note = null, Guid? EmployeeId = null);
+
+internal sealed record TransferReturnLineBody(int LineNo, string? Quantity);
+
+/// <summary>What of a transfer is written off: per line what never arrived and what is going back.</summary>
+internal sealed record TransferWriteOffBody(IReadOnlyList<TransferWriteOffLineBody>? Lines, string? Note = null, Guid? EmployeeId = null);
+
+internal sealed record TransferWriteOffLineBody(int LineNo, string? NeverArrived = null, string? GoingBack = null);
 
 /// <summary>The body of a count creation: <c>{"warehouseId":"…","lines":[{"productId":"…","countedQuantity":"7"}]}</c>.</summary>
 internal sealed record CountBody(Guid WarehouseId, IReadOnlyList<CountLineBody>? Lines);
@@ -468,7 +618,14 @@ internal sealed record DocumentRowResponse(
     int LineCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasZeroCost,
     Guid? EmployeeId = null,
-    string? EmployeeName = null);
+    string? EmployeeName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransitState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Received = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Differed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenLineResponse>? Open = null);
+
+/// <summary>A sent line of a journal row that is still open: what is on the way, and how much of it is going back.</summary>
+internal sealed record OpenLineResponse(Guid ProductId, string Quantity, string GoingBack);
 
 /// <summary>
 /// One stock document. A receipt names its supplier to everyone who may read it (decision 51), by name only: the id would lead to the
@@ -495,7 +652,10 @@ internal sealed record DocumentResponse(
     string? SupplierName = null,
     string? SupplierDocumentNumber = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransitState = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TransferReceiptResponse>? Receipts = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TransferReceiptResponse>? Receipts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentOrderResponse? SalesOrder = null);
+
+internal sealed record DocumentOrderResponse(Guid Id, string? Number);
 
 internal sealed record TransferReceiptResponse(
     Guid Id,
@@ -538,7 +698,20 @@ internal sealed record BalanceResponse(
     string Currency);
 
 /// <summary>One product's quantity in one warehouse; every member with inventory.read sees it, so it never carries a cost.</summary>
-internal sealed record StockQuantityResponse(Guid ProductId, Guid WarehouseId, string Quantity);
+internal sealed record StockQuantityResponse(
+    Guid ProductId,
+    Guid WarehouseId,
+    string Quantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StockPartResponse>? Parts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SellableQuantity);
+
+internal sealed record StockPartResponse(
+    Guid? CharacteristicId,
+    string? Characteristic,
+    Guid? StateId,
+    string State,
+    bool CanBeSold,
+    string Quantity);
 
 internal sealed record CharacteristicStockResponse(
     Guid ProductId,
@@ -558,7 +731,57 @@ internal sealed record CountResponse(
     IReadOnlyList<CountLineResponse> Lines,
     Guid? EmployeeId = null,
     string? EmployeeName = null,
-    int Version = 1);
+    int Version = 1,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenTransferResponse>? OpenTransfers = null);
+
+/// <summary>Goods of one product on the way on one transfer; see the open transfers route.</summary>
+internal sealed record OpenTransferResponse(
+    Guid DocumentId,
+    string? Number,
+    string Direction,
+    Guid OtherWarehouseId,
+    Guid ProductId,
+    string Quantity,
+    string GoingBack);
+
+/// <summary><c>Count</c> and the two totals are of every row the filters leave, not of this page.</summary>
+internal sealed record TransferDifferencesResponse(
+    IReadOnlyList<TransferDifferenceResponse> Items,
+    Guid? NextCursor,
+    int Count,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Currency,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? WrittenOffCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? StillOpenCost);
+
+/// <summary>One row of the report. A row of goods noted as extra has no quantities.</summary>
+internal sealed record TransferDifferenceResponse(
+    Guid Id,
+    Guid DocumentId,
+    string Number,
+    DateOnly SentDate,
+    Guid FromWarehouseId,
+    Guid ToWarehouseId,
+    int? LineNo,
+    Guid ProductId,
+    IReadOnlyList<string> Reasons,
+    string? Note,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Short,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Damaged,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TakenIn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SentBack,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NeverArrived,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WrittenOff,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? WrittenOffOn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StillOpen,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GoingBack,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TakenInCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? SentBackCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? WrittenOffCost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? StillOpenCost,
+    DifferenceActionResponse Recorded,
+    DifferenceActionResponse? Last);
+
+internal sealed record DifferenceActionResponse(string Action, DateOnly Date, DateTimeOffset At, string By);
 
 /// <summary>One counted line. The expected quantity and the difference (counted minus expected) are shown once the count is posted.</summary>
 internal sealed record CountLineResponse(

@@ -22,6 +22,22 @@ export class ForbiddenError extends Error {
 }
 
 /**
+ * Asks who is signed in for a request that has written nothing: one not sent yet, or refused for its antiforgery token. A check
+ * that fails is marked, not replaced, because a `TypeError` reads as "no answer" elsewhere and may then mean a lost save.
+ */
+async function assertBeforeWrite(): Promise<void> {
+  try {
+    await assertSession()
+  } catch (cause) {
+    if (cause instanceof Error) Object.assign(cause, { notSent: true })
+    throw cause
+  }
+}
+
+/** Whether the request failed on the session check, so nothing was written. */
+export const wasNotSent = (cause: unknown) => cause instanceof Error && 'notSent' in cause
+
+/**
  * `fetch` for the API: same-origin credentials, the antiforgery header on anything that changes data, and a login redirect when the
  * session is gone (held back over unsaved work). Nothing that changes data leaves for another company or user than the
  * page's. A caller only has to handle its own failures.
@@ -32,7 +48,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
   const write = !SAFE_METHODS.has(method)
   // `/bff/` is how a session is changed or ended, so it is never held back. A write asks who is signed in first; a read only while
   // the page is held, so that it still leaves in the caller's own tick. Read the cookie only after: the check renews it.
-  if (!input.startsWith('/bff/') && (sessionHeld() || (write && sessionOwner()))) await assertSession()
+  if (!input.startsWith('/bff/') && (sessionHeld() || (write && sessionOwner()))) await assertBeforeWrite()
   if (write) {
     const token = readCookie('XSRF-TOKEN')
     if (token) headers.set('X-XSRF-TOKEN', token)
@@ -59,7 +75,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
     const problem = (await response.clone().json().catch(() => null)) as { code?: string } | null
     if (problem?.code === 'bff.antiforgery') {
       holdSession()
-      await assertSession()
+      await assertBeforeWrite()
     }
   }
 

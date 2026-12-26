@@ -151,6 +151,32 @@ internal sealed class Product : ITenantOwned, ICustomFields
         return Result.Success();
     }
 
+    /// <summary>
+    /// Sets or removes the mark "kept by characteristic"; false when it already is what was asked. A service has no stock, so it
+    /// never takes the mark.
+    /// </summary>
+    public Result<bool> SetCharacteristicTracking(bool tracked, DateTimeOffset now, Guid? userId)
+    {
+        if (HasCharacteristics == tracked)
+        {
+            return Result.Success(false);
+        }
+
+        if (tracked && Kind == ProductKind.Service)
+        {
+            return Result.Failure<bool>(Error(
+                "catalog.kind_tracks_characteristic",
+                "A service has no stock, so it is not kept by a characteristic.",
+                "/isTracked"));
+        }
+
+        HasCharacteristics = tracked;
+        Version++;
+        UpdatedAt = now;
+        UpdatedBy = userId;
+        return Result.Success(true);
+    }
+
     /// <summary>Moves the product to another VAT rate and nothing else; the caller has checked the rate against the country.</summary>
     public void ChangeVatRate(string vatRateCode, DateTimeOffset now, Guid? userId)
     {

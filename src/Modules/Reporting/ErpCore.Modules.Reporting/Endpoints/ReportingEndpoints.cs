@@ -88,6 +88,9 @@ internal static class ReportingEndpoints
                 string? groupBy,
                 Guid? warehouseId,
                 string? product,
+                bool? split,
+                HttpContext context,
+                IAuthorizationService authorization,
                 int? limit,
                 string? cursor,
                 ITenantProfileQuery profiles,
@@ -96,7 +99,8 @@ internal static class ReportingEndpoints
                 ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken));
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken),
+                    await SplitAsync(split, context, authorization));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -106,13 +110,17 @@ internal static class ReportingEndpoints
                 return result.IsSuccess ? Results.Ok(ReportingWire.Stock(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
             .RequirePermission(ReportingPermissions.StockReport)
-            .WithSummary("Stock on hand at a date, with its reconciliation to the ledger");
+            .WithSummary("Stock on hand at a date, with its reconciliation to the ledger")
+            .WithDescription("With `split=true` and inventory.read, a row of which some is of a series or not New also has `parts` (characteristic, state, canBeSold and quantity, adding up to the row) and `sellableQuantity`, the quantity in states that may be sold, reservations not taken off. Totals are unchanged.");
 
         group.MapGet("/stock/export", async (
                 string? asOf,
                 string? groupBy,
                 Guid? warehouseId,
                 string? product,
+                bool? split,
+                HttpContext context,
+                IAuthorizationService authorization,
                 string? format,
                 string? csv,
                 ITenantProfileQuery profiles,
@@ -122,7 +130,8 @@ internal static class ReportingEndpoints
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken));
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingLimits.ExportRows, null, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken),
+                    await SplitAsync(split, context, authorization));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -143,13 +152,15 @@ internal static class ReportingEndpoints
                             groupBy,
                             warehouseId = query.Value.WarehouseId,
                             product = query.Value.ProductContains,
+                            split = query.Value.WithParts,
                         },
                         audit,
                         cancellationToken);
             })
             .RequirePermission(ReportingPermissions.StockReport)
             .RequirePermission(ReportingPermissions.Export)
-            .WithSummary("Downloads the stock report as CSV or XLSX");
+            .WithSummary("Downloads the stock report as CSV or XLSX")
+            .WithDescription("With `split=true` and inventory.read, each row that has a split by series or state is followed by one line per part, its quantity under `Of which`.");
 
         group.MapGet("/receivables", async (
                 string? asOf,
@@ -269,7 +280,8 @@ internal static class ReportingEndpoints
         int limit,
         string? cursor,
         DateOnly today,
-        bool withCost)
+        bool withCost,
+        bool withParts)
     {
         var grouping = ReportingWire.StockGrouping(groupBy);
         if (grouping.IsFailure)
@@ -289,8 +301,13 @@ internal static class ReportingEndpoints
                 string.IsNullOrWhiteSpace(product) ? null : product.Trim(),
                 // Reservations are today's state only: a past date shows neither Reserved nor Free.
                 WithReserved: date.Value >= today,
-                WithCost: withCost));
+                WithCost: withCost,
+                WithParts: withParts));
     }
+
+    // The split by series and state is stock detail: asked for, and only for a caller who may read stock, silently left out otherwise.
+    private static async Task<bool> SplitAsync(bool? split, HttpContext context, IAuthorizationService authorization) =>
+        split == true && await authorization.HasPermissionAsync(context.User, InventoryPermissions.Read);
 
     private static Result<ReceivablesReportQuery> ReceivablesQuery(string? asOf, Guid? customerId, int limit, string? cursor, DateOnly today)
     {

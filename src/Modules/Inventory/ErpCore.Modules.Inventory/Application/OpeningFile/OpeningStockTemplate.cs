@@ -97,13 +97,13 @@ internal sealed record OpeningTemplateWords
         Sheet = "Opening stock",
         Warehouse = "The code of a warehouse you already have.",
         Product = "The code of a product you already have.",
-        Characteristic = "Only for a product that tracks a characteristic: its value. Leave it empty for other products.",
+        Characteristic = "Only for a product kept by series: the series. Leave it empty for other products.",
         Decimals = "It is rounded to 4 decimals.",
         NoStock = "A row with 0 or nothing is skipped.",
         Cost = "What one unit cost you, without VAT; more than zero.",
         Name = "For your own reading; it is not loaded.",
         Once = "Write a product once for each warehouse. The date is chosen on the screen and is the same for the whole file.",
-        OncePerValue = "Write a product once for each warehouse and value of its characteristic. The date is chosen on the screen and is the same for the whole file.",
+        OncePerValue = "Write a product once for each warehouse and series. The date is chosen on the screen and is the same for the whole file.",
         Again = "The same file can be loaded again: only what a row has more than the book is added. A row with less than the book is not loaded: count it.",
     };
 
@@ -127,13 +127,13 @@ internal sealed record OpeningTemplateWords
         Sheet = "Початкові залишки",
         Warehouse = "Код складу, який уже є в компанії.",
         Product = "Код товару, який уже є в компанії.",
-        Characteristic = "Лише для товару, у якого ведеться характеристика: її значення. Для інших товарів залиште порожнім.",
+        Characteristic = "Лише для товару, який обліковується за серіями: серія. Для інших товарів залиште порожнім.",
         Decimals = "Округлюється до 4 знаків після коми.",
         NoStock = "Рядок із 0 або порожньою клітинкою пропускається.",
         Cost = "Скільки коштувала вам одна одиниця, без ПДВ; більше нуля.",
         Name = "Лише для вас, не завантажується.",
         Once = "Пишіть товар один раз для кожного складу. Дата вибирається на екрані й однакова для всього файлу.",
-        OncePerValue = "Пишіть товар один раз для кожного складу й значення характеристики. Дата вибирається на екрані й однакова для всього файлу.",
+        OncePerValue = "Пишіть товар один раз для кожного складу й серії. Дата вибирається на екрані й однакова для всього файлу.",
         Again = "Той самий файл можна завантажити ще раз: додається лише те, чого в рядку більше, ніж в обліку. Рядок, де менше, ніж в обліку, не завантажується: порахуйте товар.",
     };
 
@@ -142,13 +142,13 @@ internal sealed record OpeningTemplateWords
         Sheet = "Stany początkowe",
         Warehouse = "Kod magazynu, który firma już ma.",
         Product = "Kod produktu, który firma już ma.",
-        Characteristic = "Tylko dla produktu z cechą: jej wartość. Dla innych produktów zostaw puste.",
+        Characteristic = "Tylko dla produktu prowadzonego według serii: seria. Dla innych produktów zostaw puste.",
         Decimals = "Zaokrąglana do 4 miejsc po przecinku.",
         NoStock = "Wiersz z 0 lub pustą komórką jest pomijany.",
         Cost = "Ile kosztowała jedna jednostka, bez VAT; więcej niż zero.",
         Name = "Tylko dla Ciebie, nie jest wczytywana.",
         Once = "Wpisz produkt raz dla każdego magazynu. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",
-        OncePerValue = "Wpisz produkt raz dla każdego magazynu i wartości cechy. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",
+        OncePerValue = "Wpisz produkt raz dla każdego magazynu i serii. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",
         Again = "Ten sam plik można wczytać ponownie: dodawane jest tylko to, czego w wierszu jest więcej niż w ewidencji. Wiersz z mniejszą ilością nie jest wczytywany: policz towar.",
     };
 

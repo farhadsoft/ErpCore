@@ -16,8 +16,10 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     private const string OriginalRow = " IS NULL AND amount > 0 AND reason IS NULL";
 
     // The control characters are written out because the answer of [[:cntrl:]] for U+0080 to U+009F depends on the database's locale.
-    private const string UndoRow =
-        @" IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\x01-\x1f\x7f-\x9f]'";
+    private const string ReasonLine =
+        @"reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\x01-\x1f\x7f-\x9f]'";
+
+    private const string UndoRow = " IS NOT NULL AND amount < 0 AND " + ReasonLine;
 
     /// <summary>A payment row is negative exactly when it takes another one back, and then it says why on one line.</summary>
     internal const string ReversalCheck = "(reverses_payment_id" + OriginalRow + ") OR (reverses_payment_id" + UndoRow + ")";
@@ -27,6 +29,24 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
 
     /// <summary>The same rule for a row of money paid out.</summary>
     internal const string MoneyOutReversalCheck = "(reverses_id" + OriginalRow + ") OR (reverses_id" + UndoRow + ")";
+
+    /// <summary>Money taken on an order says no reason, money given back does, and an undo of either is negative and does.</summary>
+    internal const string AdvanceReversalCheck =
+        "(reverses_id IS NULL AND amount > 0 AND ((kind = '" + AdvanceKinds.Received + "' AND reason IS NULL) OR (kind = '" + AdvanceKinds.Refund
+        + "' AND " + ReasonLine + "))) OR (reverses_id" + UndoRow + ")";
+
+    /// <summary>The rule of a payment row, for advance money used on an invoice.</summary>
+    internal const string ApplicationReversalCheck = "(reverses_id" + OriginalRow + ") OR (reverses_id" + UndoRow + ")";
+
+    /// <summary>An opening figure may be zero, and so may the row that takes it back.</summary>
+    internal const string OpeningReversalCheck =
+        "(reverses_id IS NULL AND amount >= 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount <= 0 AND " + ReasonLine + ")";
+
+    /// <summary>The bank belongs to no shop; a till's shop is stored with its name.</summary>
+    internal const string OpeningShopCheck =
+        "(warehouse_id IS NULL) = (warehouse_name IS NULL) AND (method = '" + PaymentMethods.Cash + "' OR warehouse_id IS NULL)";
+
+    internal const string AdvanceKindCheck = "kind IN ('" + AdvanceKinds.Received + "', '" + AdvanceKinds.Refund + "')";
 
     /// <summary>The expense rule as <c>AddMoneyOut</c> wrote it. Only that migration, and the way back to it, read this text: never edit it.</summary>
     internal const string ExpenseCheck =
@@ -71,6 +91,14 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     public DbSet<Refund> Refunds => Set<Refund>();
 
     public DbSet<MoneyOut> MoneyOut => Set<MoneyOut>();
+
+    public DbSet<OrderAdvance> OrderAdvances => Set<OrderAdvance>();
+
+    public DbSet<AdvanceApplication> AdvanceApplications => Set<AdvanceApplication>();
+
+    public DbSet<MoneyOpening> MoneyOpenings => Set<MoneyOpening>();
+
+    public DbSet<CompanyMoneyStart> MoneyStarts => Set<CompanyMoneyStart>();
 
     public DbSet<ExpenseArticle> ExpenseArticles => Set<ExpenseArticle>();
 
@@ -189,6 +217,80 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             article.Ignore(entity => entity.IsBuiltIn);
             article.Property(entity => entity.Code).HasMaxLength(16).IsRequired();
             article.Property(entity => entity.Name).HasMaxLength(100);
+        });
+        modelBuilder.Entity<OrderAdvance>(advance =>
+        {
+            advance.ToTable("order_advances", table =>
+            {
+                table.HasCheckConstraint("ck_order_advances_kind", AdvanceKindCheck);
+                table.HasCheckConstraint("ck_order_advances_method", MethodCheck(PaymentMethods.All));
+                table.HasCheckConstraint("ck_order_advances_reversal", AdvanceReversalCheck);
+            });
+            advance.HasKey(entity => entity.Id);
+            advance.Property(entity => entity.Kind).HasMaxLength(8).IsRequired();
+            advance.Property(entity => entity.Method).HasMaxLength(8).IsRequired();
+            advance.Property(entity => entity.Amount).HasPrecision(18, 2);
+            advance.Property(entity => entity.Currency).HasColumnType("character(3)");
+            advance.Property(entity => entity.Reason).HasMaxLength(500);
+            advance.Property(entity => entity.EmployeeName).HasMaxLength(100).IsRequired();
+            advance.HasIndex(entity => new { entity.TenantId, entity.OrderId })
+                .HasDatabaseName("ix_order_advances_tenant_order");
+            advance.HasIndex(entity => new { entity.TenantId, entity.Date })
+                .HasDatabaseName("ix_order_advances_tenant_date");
+            advance.HasIndex(entity => new { entity.TenantId, entity.Id, entity.OrderId, entity.Kind, entity.Currency, entity.Method, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_order_advances_link");
+            advance.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
+                .IsUnique()
+                .HasDatabaseName("ux_order_advances_one_reversal");
+        });
+        modelBuilder.Entity<AdvanceApplication>(application =>
+        {
+            application.ToTable("advance_applications", table =>
+                table.HasCheckConstraint("ck_advance_applications_reversal", ApplicationReversalCheck));
+            application.HasKey(entity => entity.Id);
+            application.Property(entity => entity.Amount).HasPrecision(18, 2);
+            application.Property(entity => entity.Currency).HasColumnType("character(3)");
+            application.Property(entity => entity.Reason).HasMaxLength(500);
+            application.HasIndex(entity => new { entity.TenantId, entity.OrderId })
+                .HasDatabaseName("ix_advance_applications_tenant_order");
+            application.HasIndex(entity => new { entity.TenantId, entity.InvoiceId })
+                .IsUnique()
+                .HasFilter("reverses_id IS NULL")
+                .HasDatabaseName("ux_advance_applications_invoice");
+            application.HasIndex(entity => new { entity.TenantId, entity.Id, entity.OrderId, entity.InvoiceId, entity.Currency, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_advance_applications_link");
+            application.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
+                .IsUnique()
+                .HasDatabaseName("ux_advance_applications_one_reversal");
+        });
+        modelBuilder.Entity<MoneyOpening>(opening =>
+        {
+            opening.ToTable("money_openings", table =>
+            {
+                table.HasCheckConstraint("ck_money_openings_method", MethodCheck(PaymentMethods.OfOpenings));
+                table.HasCheckConstraint("ck_money_openings_reversal", OpeningReversalCheck);
+                table.HasCheckConstraint("ck_money_openings_shop", OpeningShopCheck);
+            });
+            opening.HasKey(entity => entity.Id);
+            opening.Property(entity => entity.Method).HasMaxLength(8).IsRequired();
+            opening.Property(entity => entity.WarehouseName).HasMaxLength(200);
+            opening.Property(entity => entity.Amount).HasPrecision(18, 2);
+            opening.Property(entity => entity.Currency).HasColumnType("character(3)");
+            opening.Property(entity => entity.Reason).HasMaxLength(500);
+            opening.HasIndex(entity => new { entity.TenantId, entity.Id, entity.Method, entity.Date, entity.Currency, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_money_openings_link");
+            opening.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
+                .IsUnique()
+                .HasDatabaseName("ux_money_openings_one_reversal");
+        });
+        modelBuilder.Entity<CompanyMoneyStart>(start =>
+        {
+            start.ToTable("money_starts");
+            start.HasKey(entity => entity.Id);
+            start.HasIndex(entity => entity.TenantId).IsUnique().HasDatabaseName("ux_money_starts_tenant");
         });
         modelBuilder.MapIdempotencyKeys("idempotency_keys");
     }

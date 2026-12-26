@@ -4,6 +4,10 @@ import { unitName } from '../catalog/unitName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatPercent, formatQuantity, formatTrimmedQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
+import { NO_SERIES } from '../series/series'
+import { SeriesField } from '../series/SeriesField'
+import { SeriesText } from '../series/SeriesText'
+import type { SeriesBook } from '../series/useSeries'
 import { DecimalInput } from './DecimalInput'
 import { blankLine, showTyped, unitOfLine, type LineDraft } from './draft'
 import { LineToolbar, useLineTable } from './LineTable'
@@ -24,6 +28,8 @@ type Props = {
   readOnly: boolean
   /** What the last refusal pointed at: its row and field are marked. */
   refused?: Refused | null
+  /** The company is not a VAT payer: no amount without VAT and no VAT column, one total per line. */
+  vatFree?: boolean
   /** Quantities and discounts without their idle zeros (the order's, GH #813). */
   trimmed?: boolean
   onChange: (lines: LineDraft[]) => void
@@ -33,11 +39,13 @@ type Props = {
   priceHint?: (line: LineDraft) => string | null
   /** How much of the line at this index is sold and still open: two more columns, for an order something is sold from. */
   progress?: (index: number) => { sold: string; open: string } | null
+  /** The series of the products on the lines, and the warehouse whose stock they are chosen from. */
+  series?: { book: SeriesBook; warehouseId: string }
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, trimmed, onChange, onProduct, priceHint, progress } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, trimmed, onChange, onProduct, priceHint, progress, series } = props
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
@@ -54,6 +62,9 @@ export function DocumentLines(props: Props) {
     percent === null
       ? intl.formatMessage(message('form.line.vat'))
       : intl.formatMessage(message('form.line.vatPercent'), { percent: formatPercent(percent, format) })
+
+  // With no VAT there is one amount, and it is not "the total with VAT".
+  const totalHeader = intl.formatMessage(message(vatFree ? 'form.line.total' : 'form.line.gross'))
 
   const table = useLineTable({
     keys: lines.map((line) => line.key),
@@ -91,9 +102,9 @@ export function DocumentLines(props: Props) {
             <th>{intl.formatMessage(message('form.line.unit'))}</th>
             <th className="amount">{intl.formatMessage(message('form.line.price'))}</th>
             <th className="amount">{intl.formatMessage(message('form.line.discount'))}</th>
-            <th className="amount">{intl.formatMessage(message('form.line.net'))}</th>
-            <th className="amount">{vatHeader}</th>
-            <th className="amount">{intl.formatMessage(message('form.line.gross'))}</th>
+            {!vatFree && <th className="amount">{intl.formatMessage(message('form.line.net'))}</th>}
+            {!vatFree && <th className="amount">{vatHeader}</th>}
+            <th className="amount">{totalHeader}</th>
           </tr>
         </thead>
         <tbody>
@@ -104,6 +115,7 @@ export function DocumentLines(props: Props) {
             const invalid = (field: RefusedField) => marked === field || undefined
             const note = priceHint?.(line)
             const done = progress?.(index)
+            const kept = series?.book.get(line.productId)
             return (
               <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked ?? undefined}>
                 <td data-card="index">{index + 1}</td>
@@ -121,12 +133,31 @@ export function DocumentLines(props: Props) {
                       editLine(line.key, {
                         productId,
                         productLabel,
+                        // A series belongs to its product.
+                        ...(productId !== line.productId ? { series: undefined } : {}),
                         ...(unit ? { stored: { productId, unitCode: unit } } : {}),
                         ...onProduct?.(line, productId),
                       })
                       if (row && !left) focusQuantity(line.key)
                     }}
                   />
+                  {readOnly
+                    ? line.series?.name && <SeriesText name={line.series.name} />
+                    : series && kept && (
+                        <SeriesField
+                          series={kept}
+                          mode="pick"
+                          warehouseId={series.warehouseId}
+                          unit={unit ?? undefined}
+                          value={line.series ?? NO_SERIES}
+                          ariaLabel={intl.formatMessage(message('form.required.line'), {
+                            field: intl.formatMessage(message('series.label')),
+                            line: index + 1,
+                          })}
+                          invalid={marked === 'characteristicId'}
+                          onChange={(value) => editLine(line.key, { series: value })}
+                        />
+                      )}
                 </td>
                 <td className="amount" data-quantity={line.key} data-label={intl.formatMessage(message('form.line.quantity'))}>
                   <DecimalInput
@@ -171,9 +202,9 @@ export function DocumentLines(props: Props) {
                     onChange={(discountPercent) => editLine(line.key, { discountPercent })}
                   />
                 </td>
-                <td className="amount" data-label={intl.formatMessage(message('form.line.net'))}>{money(priced?.net)}</td>
-                <td className="amount" data-label={vatHeader}>{money(priced?.vat)}</td>
-                <td className="amount" data-card="total" data-label={intl.formatMessage(message('form.line.gross'))}>{money(priced?.gross)}</td>
+                {!vatFree && <td className="amount" data-label={intl.formatMessage(message('form.line.net'))}>{money(priced?.net)}</td>}
+                {!vatFree && <td className="amount" data-label={vatHeader}>{money(priced?.vat)}</td>}
+                <td className="amount" data-card="total" data-label={totalHeader}>{money(priced?.gross)}</td>
               </tr>
             )
           })}
@@ -183,8 +214,8 @@ export function DocumentLines(props: Props) {
             <td />
             <th scope="row">{intl.formatMessage(message('form.line.total'))}</th>
             <td colSpan={progress ? 6 : 4} />
-            <td className="amount">{money(totals?.net)}</td>
-            <td className="amount">{money(totals?.vat)}</td>
+            {!vatFree && <td className="amount">{money(totals?.net)}</td>}
+            {!vatFree && <td className="amount">{money(totals?.vat)}</td>}
             <td className="amount">{money(totals?.gross)}</td>
           </tr>
         </tfoot>
@@ -193,17 +224,23 @@ export function DocumentLines(props: Props) {
   )
 }
 
-/** The net amount, the VAT and the total with VAT under the lines; "—" while the server has not priced what is on screen. */
+/**
+ * The net amount, the VAT and the total with VAT under the lines; one total and the reason when there is no VAT. "—" while the
+ * server has not priced what is on screen.
+ */
 export function DocumentTotals({
   totals,
   currency,
   vatPercent,
+  noVat,
   children,
 }: {
   totals: Totals | null
   currency: string | null
   /** The one VAT rate of every line, when there is one, so the label can name it. */
   vatPercent: string | null
+  /** Why the document carries no VAT, for a company that is not a payer. */
+  noVat?: string
   /** What follows the gross: the payment state of a posted invoice. */
   children?: ReactNode
 }) {
@@ -215,16 +252,26 @@ export function DocumentTotals({
 
   return (
     <dl className="document-totals">
-      <dt>{intl.formatMessage(message('form.totals.net'))}</dt>
-      <dd>{money(totals?.net)}</dd>
-      <dt>
-        {vatPercent === null
-          ? intl.formatMessage(message('form.totals.vat'))
-          : intl.formatMessage(message('form.line.vatPercent'), { percent: formatPercent(vatPercent, format) })}
-      </dt>
-      <dd>{money(totals?.vat)}</dd>
-      <dt>{intl.formatMessage(message('form.totals.gross'))}</dt>
-      <dd>{money(totals?.gross)}</dd>
+      {noVat ? (
+        <>
+          <dt>{intl.formatMessage(message('form.line.total'))}</dt>
+          <dd>{money(totals?.gross)}</dd>
+          <dd className="totals-note">{noVat}</dd>
+        </>
+      ) : (
+        <>
+          <dt>{intl.formatMessage(message('form.totals.net'))}</dt>
+          <dd>{money(totals?.net)}</dd>
+          <dt>
+            {vatPercent === null
+              ? intl.formatMessage(message('form.totals.vat'))
+              : intl.formatMessage(message('form.line.vatPercent'), { percent: formatPercent(vatPercent, format) })}
+          </dt>
+          <dd>{money(totals?.vat)}</dd>
+          <dt>{intl.formatMessage(message('form.totals.gross'))}</dt>
+          <dd>{money(totals?.gross)}</dd>
+        </>
+      )}
       {children}
     </dl>
   )

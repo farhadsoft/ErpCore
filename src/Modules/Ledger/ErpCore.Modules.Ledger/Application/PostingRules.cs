@@ -72,12 +72,16 @@ internal static class PostingRules
 
     public const string Expense = LedgerSourceTypes.Expense;
 
-    // The three reversals have no rule below: each mirrors the lines stored for its original, whatever the chart maps today.
+    public const string Opening = LedgerSourceTypes.Opening;
+
+    // The reversals have no rule below: each mirrors the lines stored for its original, whatever the chart maps today.
     public const string PaymentReversal = LedgerSourceTypes.PaymentReversal;
 
     public const string RefundReversal = LedgerSourceTypes.RefundReversal;
 
     public const string ExpenseReversal = LedgerSourceTypes.ExpenseReversal;
+
+    public const string OpeningReversal = LedgerSourceTypes.OpeningReversal;
 
     /// <summary>The role an expense is booked to: transport has an account of its own, every other category shares one.</summary>
     public static string ExpenseRole(string category) =>
@@ -101,6 +105,9 @@ internal static class PostingRules
 
     /// <summary>The role of what the company owes customers who paid before their invoice.</summary>
     public const string CustomerAdvances = "customer_advances";
+
+    /// <summary>The role of the account every opening figure is booked against.</summary>
+    public const string OpeningBalance = "opening_balance";
 
     public const string Receivables = "receivables";
 
@@ -282,6 +289,20 @@ internal static class PostingRules
             baseCurrency,
             CustomerAdvances,
             moneyIn: false);
+
+    /// <summary>What a till or the bank held on the day the company started here, against the opening balances.</summary>
+    public static Result<JournalPosting> For(OpeningMoneyRecorded posted, Chart chart, Currency baseCurrency) =>
+        Settlement(
+            Opening,
+            posted.OpeningId,
+            PostingTexts.OpeningMoney(chart.Language, posted.Method),
+            posted.OpeningDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            OpeningBalance,
+            moneyIn: true);
 
     /// <summary>An invoice paid from an advance: the debt to the customer and the customer's debt go down together; no money moves.</summary>
     public static Result<JournalPosting> For(AdvanceApplied posted, Chart chart, Currency baseCurrency, string? invoiceNumber = null)

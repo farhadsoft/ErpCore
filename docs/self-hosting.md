@@ -404,6 +404,15 @@ hint with the `GRANT` above. Each migration runs in its own transaction, so the 
 leaves nothing behind: grant as the hint says and migrate again; the run continues from the failed migration. The app does not
 start while a migration fails.
 
+## Money in advance on customer orders
+
+`Payments:Advances:Enabled` (default `false`) lets companies take money on a customer order before its invoice. Leave it off for now: the
+printed receipt is not ready yet, and taking money back from an invoice has no screen. Money on orders is also in no payment list, CSV or XLSX file of
+that list, or day total, so checks 5 and 6 of [month end](user/en/month-end.md) come out wrong by it. And no list, report or comparison
+shows which orders hold money: the trial balance shows only the total of account 543, and each order shows its own.
+While it is off, taking money answers `409` `payments.advances_off`; giving back, undoing and reading stay open. The
+setting goes away once the feature is complete.
+
 ## Sending documents and managed PostgreSQL
 
 `Sales:Send:PerTenantPerHour` (default 20) and `Sales:Send:GlobalDailyCap` (default 500) cap invoice email. The per-tenant cap is

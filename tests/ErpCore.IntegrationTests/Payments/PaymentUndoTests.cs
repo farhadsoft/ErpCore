@@ -43,7 +43,7 @@ public sealed class PaymentUndoTests(PostgresFixture postgres, RefundHost host) 
         Assert.Equal("-100.00", undo.GetProperty("amount").GetString());
         Assert.Equal(Id(payment), undo.GetProperty("reversesId").GetGuid());
         Assert.Equal("Typed twice", undo.GetProperty("reason").GetString());
-        Assert.Equal("payment", undo.GetProperty("kind").GetString());
+        Assert.Equal("payment_undo", undo.GetProperty("kind").GetString());
         Assert.Equal(invoice.Id, undo.GetProperty("invoiceId").GetGuid());
         Assert.Equal("card", undo.GetProperty("method").GetString());
         Assert.Equal(payment.GetProperty("currency").GetString(), undo.GetProperty("currency").GetString());
@@ -297,6 +297,7 @@ public sealed class PaymentUndoTests(PostgresFixture postgres, RefundHost host) 
         var rows = await RowsAsync(invoice);
         Assert.Equal([undo, payment], rows.Select(Id));
         Assert.Equal(["-100.00", "100.00"], rows.Select(row => row.GetProperty("amount").GetString()));
+        Assert.Equal(["payment_undo", "payment"], rows.Select(row => row.GetProperty("kind").GetString()));
         Assert.Equal(payment, rows[0].GetProperty("reversesId").GetGuid());
         Assert.Equal("=1+1", rows[0].GetProperty("reason").GetString());
         Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("reversedById").ValueKind);
@@ -312,6 +313,8 @@ public sealed class PaymentUndoTests(PostgresFixture postgres, RefundHost host) 
         Assert.EndsWith(",Reverses id,Reason", file[0], StringComparison.Ordinal);
         Assert.Contains(",-100.00,", file[1], StringComparison.Ordinal);
         Assert.EndsWith($",{payment},'=1+1", file[1], StringComparison.Ordinal);
+        Assert.StartsWith($"{undo},payment_undo,", file[1], StringComparison.Ordinal);
+        Assert.StartsWith($"{payment},payment,", file[2], StringComparison.Ordinal);
         Assert.EndsWith(",,", file[2], StringComparison.Ordinal);
     }
 

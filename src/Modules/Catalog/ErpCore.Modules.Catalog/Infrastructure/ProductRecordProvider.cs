@@ -25,7 +25,8 @@ internal sealed class ProductRecordProvider(
     ITenantProfileQuery profiles,
     IProductCodes codes,
     IVatStatusQuery vatStatus,
-    IEnumerable<IProductUsageQuery> usage) : IRecordProvider
+    IEnumerable<IProductUsageQuery> usage,
+    ProductGroupService groups) : IRecordProvider
 {
     /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
     private static readonly HashSet<string> BaseFields =
@@ -578,6 +579,9 @@ internal sealed class ProductRecordProvider(
 
         return new RecordCheck(row, problems);
     }
+
+    public Task<RecordFolders> FoldersAsync(IReadOnlyList<string> paths, bool create, CancellationToken ct) =>
+        groups.FoldersAsync(paths, create, ct);
 
     /// <summary>A product is its code, compared as the unique index does: trimmed, and with letter case kept.</summary>
     public async Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)

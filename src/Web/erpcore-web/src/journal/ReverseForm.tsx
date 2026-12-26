@@ -24,17 +24,23 @@ const STALE = [
   'payments.payment_not_found',
   'payments.refund_not_found',
   'payments.expense_not_found',
+  'payments.opening_not_found',
+  'payments.advance_not_found',
 ]
 
 type Props<Undo> = {
   title: MessageKey
   /** The row being taken back: its id and its own date. */
   record: { id: string; date: string }
+  /** The server dates this undo today and takes no date: it is shown, not asked for. */
+  fixedDate?: boolean
   /** What the row says, above the fields. */
   children: ReactNode
   /** The notes under the fields. */
   hint: MessageKey
   personalHint: MessageKey
+  /** The undo takes the row's own date: none is asked for, `send` gets an empty one, and `closed` says what a closed period then means. */
+  undated?: { closed: MessageKey }
   /** Said when the row is from an earlier year. */
   earlierYear?: MessageKey
   send: (input: { date: string; reason: string }, idempotencyKey: string) => Promise<Undo>
@@ -50,9 +56,11 @@ type Errors = { date?: Said; reason?: Said; other?: Said }
 export function ReverseForm<Undo>({
   title,
   record,
+  fixedDate = false,
   children,
   hint,
   personalHint,
+  undated,
   earlierYear,
   send,
   keys,
@@ -64,8 +72,8 @@ export function ReverseForm<Undo>({
   const [date, setDate] = useState('')
   // The company's today, or the record's own date when that is later: the server takes nothing after the later of the two.
   const today = useCompanyToday((day) => {
-    if (day) setDate((typed) => typed || (day > record.date ? day : record.date))
-  })
+    if (day) setDate((typed) => typed || (fixedDate || day > record.date ? day : record.date))
+  }, !undated)
   // A member limited to shops undoes on that same day only.
   const ownDay = useOwnDayOnly(today && (today > record.date ? today : record.date))
   const [reason, setReason] = useState('')
@@ -80,7 +88,7 @@ export function ReverseForm<Undo>({
     if (busy || stale) return
     const input = { date, reason: reason.trim() }
     const missing: Errors = {
-      date: input.date ? undefined : { text: label('refusal.payments.date_invalid') },
+      date: input.date || undated || fixedDate ? undefined : { text: label('refusal.payments.date_invalid') },
       reason: input.reason ? undefined : { text: label('refusal.payments.reason_invalid') },
     }
     setErrors(missing)
@@ -90,8 +98,8 @@ export function ReverseForm<Undo>({
       onReversed(await keys.run(`reverse:${record.id}:${JSON.stringify(input)}`, (key) => send(input, key)))
     } catch (cause) {
       const code = (cause instanceof ProblemError && cause.code) || ''
-      const text = failure(cause)
-      setErrors(ON_DATE.includes(code) ? { date: text } : code === 'payments.reason_invalid' ? { reason: text } : { other: text })
+      const text = undated && code === 'identity.period_closed' ? { text: label(undated.closed) } : failure(cause)
+      setErrors(ON_DATE.includes(code) && !undated ? { date: text } : code === 'payments.reason_invalid' ? { reason: text } : { other: text })
       setStale(STALE.includes(code))
       setBusy(false)
     }
@@ -104,23 +112,26 @@ export function ReverseForm<Undo>({
       <form noValidate onSubmit={(event) => void save(event)}>
         {children}
         <div className="dialog-fields">
-          <div className="field">
-            <label htmlFor="reverse-date">{label('journal.reverse.date')}</label>
-            <input
-              id="reverse-date"
-              type="date"
-              {...ownDay}
-              value={date}
-              aria-invalid={errors.date ? true : undefined}
-              aria-describedby={errors.date ? 'reverse-date-error' : undefined}
-              onChange={(event) => setDate(event.target.value)}
-            />
-            {errors.date && (
-              <p id="reverse-date-error" role="alert" className="field-error">
-                <ProblemText said={errors.date} />
-              </p>
-            )}
-          </div>
+          {!undated && (
+            <div className="field">
+              <label htmlFor="reverse-date">{label('journal.reverse.date')}</label>
+              <input
+                id="reverse-date"
+                type="date"
+                {...ownDay}
+                readOnly={fixedDate}
+                value={date}
+                aria-invalid={errors.date ? true : undefined}
+                aria-describedby={errors.date ? 'reverse-date-error' : undefined}
+                onChange={(event) => setDate(event.target.value)}
+              />
+              {errors.date && (
+                <p id="reverse-date-error" role="alert" className="field-error">
+                  <ProblemText said={errors.date} />
+                </p>
+              )}
+            </div>
+          )}
           <div className="field">
             <label htmlFor="reverse-reason">{label('journal.reverse.reason')}</label>
             <input

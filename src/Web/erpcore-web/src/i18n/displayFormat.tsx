@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
-import { formatMoneyParts, type DisplayFormat } from './format'
+import { formatMoneyParts, type DisplayFormat, type ShownFormat } from './format'
 import { message } from './locale'
 import { presetOf } from './presets'
 
@@ -9,6 +9,9 @@ import { presetOf } from './presets'
  * language. `companyFormat.tsx` loads it from `GET /company/display-format`.
  */
 const CompanyFormatContext = createContext<DisplayFormat | null>(null)
+
+/** The company's time zone; `undefined` until it is read, and screens then print the browser's clock. */
+export const CompanyZoneContext = createContext<string | undefined>(undefined)
 
 type DisplayFormatProviderProps = {
   companyFormat: DisplayFormat | null
@@ -23,11 +26,13 @@ export function DisplayFormatProvider({ companyFormat, children }: DisplayFormat
 /**
  * The format a screen prints in: the company's saved setting, else the preset of the current UI language. A screen never picks a
  * layout itself; it passes this to the functions of `format.ts`. Without a provider (a test rendering one page) it is the preset.
+ * The company's time zone comes with it, for the instants.
  */
-export function useDisplayFormat(): DisplayFormat {
+export function useDisplayFormat(): ShownFormat {
   const company = useContext(CompanyFormatContext)
+  const timeZone = useContext(CompanyZoneContext)
   const { locale } = useIntl()
-  return useMemo(() => company ?? presetOf(locale), [company, locale])
+  return useMemo(() => ({ ...(company ?? presetOf(locale)), timeZone }), [company, locale, timeZone])
 }
 
 /** Visually hidden, still read by a screen reader. */

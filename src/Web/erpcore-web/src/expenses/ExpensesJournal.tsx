@@ -3,24 +3,23 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { LoadError } from '../components/states'
-import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate } from '../i18n/format'
+import { useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
 import { PAGE_SIZE } from '../journal/api'
 import { PeriodPopover } from '../journal/JournalFilters'
 import { JournalView } from '../journal/JournalView'
 import { ALL_TIME, periodRange, THIS_MONTH, type PeriodChoice } from '../journal/period'
-import { ReverseForm } from '../journal/ReverseForm'
 import { useJournal, useReason } from '../journal/useJournal'
 import { useMemberNames } from '../journal/useMemberNames'
 import { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { useCompanyDate } from '../today'
-import { listArticles, listExpenses, reverseExpense, type Article, type Expense, type ExpenseFilter, type ExpenseList } from './api'
+import { listArticles, listExpenses, type Article, type Expense, type ExpenseFilter, type ExpenseList } from './api'
 import { ExpenseDialog } from './ExpenseDialog'
 import { expenseColumns } from './expenseColumns'
 import { articleName, PAID_FROM } from './expenseText'
 import { ExpenseTotals } from './ExpenseTotals'
+import { ReverseExpense } from './ReverseExpense'
 
 const NO_FILTER: ExpenseFilter = { warehouseId: '', category: '', method: '' }
 
@@ -282,12 +281,8 @@ function Entries({ userId, members, canReverse, today, period, onPeriod }: Entri
         />
       )}
       {reversing && (
-        <ReverseForm
-          title="expense.reverse.title"
-          record={reversing}
-          hint="expense.reverse.hint"
-          personalHint="journal.reverse.hintPersonal"
-          send={(input, key) => reverseExpense(reversing.id, input, key)}
+        <ReverseExpense
+          expense={reversing}
           keys={keys}
           onReversed={(undo) => {
             setReversing(null)
@@ -300,32 +295,7 @@ function Entries({ userId, members, canReverse, today, period, onPeriod }: Entri
             setReversing(null)
             if (stale) journal.reload()
           }}
-        >
-          <dl className="dialog-summary">
-            <div>
-              <dt>{label('expense.column.number')}</dt>
-              <dd>{reversing.number}</dd>
-            </div>
-            <div>
-              <dt>{label('expense.column.category')}</dt>
-              <dd>{articleName(intl, reversing.category, reversing.categoryName)}</dd>
-            </div>
-            <div>
-              <dt>{label('payment.date')}</dt>
-              <dd>{formatDate(reversing.date, format)}</dd>
-            </div>
-            <div>
-              <dt>{label('expense.from')}</dt>
-              <dd>{[label(PAID_FROM[reversing.method]), reversing.warehouseName].filter(Boolean).join(' · ')}</dd>
-            </div>
-            <div className="dialog-summary-total">
-              <dt>{label('payment.amount')}</dt>
-              <dd>
-                <MoneyText amount={reversing.amount} currency={reversing.currency} />
-              </dd>
-            </div>
-          </dl>
-        </ReverseForm>
+        />
       )}
     </>
   )

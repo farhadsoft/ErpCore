@@ -8,7 +8,8 @@ namespace ErpCore.Modules.Metadata.Application.Import;
 /// <see cref="Defaulted"/> ones are required of a record but not of a row, because the module fills them in; a
 /// <see cref="TextOnly"/> value loses its leading zeros in a number cell, so it is refused there. <see cref="Key"/> is the field a
 /// person finds the record by. A <see cref="Needed"/> field must be in every row although a record may be saved without it: a product's
-/// code can come from the company's rule, but a file loaded twice finds its products by the code.
+/// code can come from the company's rule, but a file loaded twice finds its products by the code. A <see cref="Folder"/> field holds
+/// the path of a folder in a file and the folder's id in a record; the definition hides it from the form, and a file carries it.
 /// </summary>
 internal sealed record ImportProfile(
     string Entity,
@@ -16,7 +17,8 @@ internal sealed record ImportProfile(
     IReadOnlySet<string> Unsupported,
     IReadOnlySet<string> Defaulted,
     IReadOnlySet<string> TextOnly,
-    IReadOnlySet<string> Needed)
+    IReadOnlySet<string> Needed,
+    string? Folder = null)
 {
     /// <summary>The largest upload; <see cref="Limits"/> bounds what it unpacks to.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
@@ -31,10 +33,11 @@ internal sealed record ImportProfile(
     private static readonly ImportProfile Product = new(
         "product",
         "code",
-        new HashSet<string>(StringComparer.Ordinal) { "group", "isActive" },
+        new HashSet<string>(StringComparer.Ordinal) { "isActive" },
         new HashSet<string>(StringComparer.Ordinal) { "unit", "kind", "vatRate" },
         new HashSet<string>(StringComparer.Ordinal) { "code" },
-        new HashSet<string>(StringComparer.Ordinal) { "code" });
+        new HashSet<string>(StringComparer.Ordinal) { "code" },
+        Folder: "group");
 
     private static readonly ImportProfile Customer = new(
         "customer",

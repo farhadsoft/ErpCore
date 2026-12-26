@@ -4,6 +4,8 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { listStockDocuments, type DocumentKind, type StockDocumentRow } from '../inventory/api'
+import { rowMarks } from '../inventory/transit'
+import { TransitMarks } from '../inventory/TransitMark'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { CommentText } from './CommentText'
 import { PeriodPopover, WarehouseSelect } from './JournalFilters'
@@ -62,6 +64,8 @@ export function StockDocumentsJournal({
       : { kind: 'off', reason: intl.formatMessage(message('journal.reason.select')) },
   }
 
+  // Only where goods are received by the other side (decision 55): elsewhere every transfer is simply posted.
+  const transit = journal.rows.some((row) => row.transitState)
   const columns: JournalColumn<StockDocumentRow>[] = [
     {
       label: 'journal.column.number',
@@ -85,6 +89,7 @@ export function StockDocumentsJournal({
       ),
     },
     { label: 'journal.column.date', cell: (row) => formatDate(row.documentDate, format) },
+    ...(transit ? [{ label: 'journal.column.status' as const, cell: (row: StockDocumentRow) => <TransitMarks marks={rowMarks(row)} /> }] : []),
     ...(kind === 'transfer'
       ? [
           { label: 'posting.from' as const, cell: (row: StockDocumentRow) => warehouseName(row.warehouseId) },
@@ -121,10 +126,15 @@ export function StockDocumentsJournal({
       columns={columns}
       rows={journal.rows}
       rowKey={(row) => row.id}
-      state={{
-        of: (row) => (row.cancelledAt ? 'cancelled' : row.status),
-        legend: kind === 'opening' ? ['posted', 'cancelled'] : ['posted'],
-      }}
+      // Where a transfer has its own marks, they say the state in place of "posted".
+      state={
+        transit
+          ? undefined
+          : {
+              of: (row) => (row.cancelledAt ? 'cancelled' : row.status),
+              legend: kind === 'opening' ? ['posted', 'cancelled'] : ['posted'],
+            }
+      }
       empty={kind === 'opening' ? { none: 'openingStock.empty', filtered: 'journal.empty.rowsFiltered' } : undefined}
       selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
       loading={journal.loading}

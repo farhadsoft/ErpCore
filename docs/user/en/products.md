@@ -39,7 +39,7 @@ The card shows names and codes, then kind, unit, VAT rate and **Active**, then t
 - **Copy** (F9, a saved product): a new card filled from this one, with an empty code.
 - **Close** (Esc): returns to the list, asking first if anything was typed.
 
-**Prices** lists the price in force today in each price list, without VAT, with its currency and start date. **Add price** (Ins) asks for the price list, the price (up to 4 decimals) and the date it applies from. It needs `catalog.prices.post`, a saved product and at least one price list.
+**Prices** lists the price in force today in each price list, without VAT, with its currency and start date. For a company that is not a VAT payer today the screen says instead that the price is what the buyer pays. **Add price** (Ins) asks for the price list, the price (up to 4 decimals) and the date it applies from. It needs `catalog.prices.post`, a saved product and at least one price list.
 
 ## Product groups
 
@@ -55,6 +55,8 @@ The buttons at the top of the panel are icons; point at one to see its name.
 These buttons need the `catalog.write` permission.
 
 To put a product into a group, open it, choose **Group** and press **Save**; **No group** takes it out. A new product starts in the group being browsed.
+
+When products are loaded from a file, the **Group** column names each new product's group: a name, or the whole path with ` / ` between the names (`Cables / Copper`). A group that is not there is created; a product the company already has stays where it is. The list download writes only the group's own name, so put the path back before loading such a file into another company.
 
 Where a document asks for a product, the selection window (opened by the button beside the field) shows the same tree: press a group, then search inside it. On an invoice or order line, while you type, the short list under the field shows code, name and unit. A typed product is chosen only when it is the whole name or code.
 
@@ -78,7 +80,7 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 2. Press **Template (XLSX)**. The column names and allowed values are inside; a column is added for each field your company added.
 3. Fill it in: one product in each row, **Code** in every row. An `.xlsx` file (the first sheet) or a UTF-8 `.csv` file is accepted, at most 2 MB and 2,000 rows.
 4. Press **Choose file**. The file is checked at once and **nothing is written**.
-5. Read the result. The counts and the table mark every row **Bad**, **New** or **Already exists**; bad rows stand first, with the reason.
+5. Read the result. The counts and the table mark every row **Bad**, **New** or **Already exists**; bad rows stand first, with the reason. If the file names product groups the company does not have, they are listed under **Groups that will be created** (after the load, **Groups created**); see [Product groups](#product-groups).
 6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row. The reason is written beside the button.
 7. Press **Load (n)** and answer **Yes**. Do not close the window while it loads. The result shows each row as **Created**, **Skipped** or **Failed**.
 

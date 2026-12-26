@@ -39,6 +39,57 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
             openOrders = openOrders.Where(order => order.WarehouseId == orderWarehouse);
         }
 
+        var orderRows = (await OpenLinesAsync(db, openOrders, cancellationToken))
+            .Select(row => row.Held)
+            .Where(row => row.Quantity != 0m)
+            .ToList();
+
+        // An invoice line knows its product kind (snapshotted when it was priced); an order line does not, so Catalog says which are goods.
+        var invoiced = from line in db.InvoiceLines.AsNoTracking()
+                       join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
+                       where invoice.Kind == InvoiceKind.Invoice
+                           && invoice.Status == InvoiceStatus.Draft
+                           && invoice.OrderId != null
+                           && !invoice.DeletionMarked
+                           && line.ProductKind == ProductKinds.Goods
+                       select new { invoice.Id, invoice.WarehouseId, line.ProductId, line.CharacteristicId, line.Quantity };
+        if (exceptInvoice is { } except)
+        {
+            invoiced = invoiced.Where(row => row.Id != except);
+        }
+
+        if (warehouseId is { } invoiceWarehouse)
+        {
+            invoiced = invoiced.Where(row => row.WarehouseId == invoiceWarehouse);
+        }
+
+        var invoiceRows = await invoiced
+            .GroupBy(row => new { row.WarehouseId, row.ProductId, row.CharacteristicId })
+            .Select(group => new { group.Key.WarehouseId, group.Key.ProductId, group.Key.CharacteristicId, Quantity = group.Sum(row => row.Quantity) })
+            .ToListAsync(cancellationToken);
+
+        var kinds = await products.GetKindsAsync([.. orderRows.Select(row => row.ProductId).Distinct()], cancellationToken);
+        return
+        [
+            .. orderRows
+                .Where(row => kinds.GetValueOrDefault(row.ProductId) == ProductKinds.Goods)
+                .Concat(invoiceRows.Select(row => new HeldQuantity(row.WarehouseId, row.ProductId, row.CharacteristicId, row.Quantity)))
+                .GroupBy(row => (row.WarehouseId, row.ProductId, row.CharacteristicId))
+                .Select(group => new HeldQuantity(
+                    group.Key.WarehouseId, group.Key.ProductId, group.Key.CharacteristicId, group.Sum(row => row.Quantity)))
+                .Where(row => row.Quantity != 0m),
+        ];
+    }
+
+    /// <summary>
+    /// Every line of <paramref name="openOrders"/>, in line order, with what is still to be sold of it, which may be nothing. The one
+    /// place that says what is open on many orders at once.
+    /// </summary>
+    internal static async Task<IReadOnlyList<(SalesOrderId OrderId, HeldQuantity Held)>> OpenLinesAsync(
+        SalesDbContext db,
+        IQueryable<SalesOrder> openOrders,
+        CancellationToken cancellationToken)
+    {
         var ordered = await (from line in db.OrderLines.AsNoTracking()
                              join order in openOrders on line.OrderId equals order.Id
                              orderby line.LineNo
@@ -81,7 +132,7 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
         // What is left is matched exactly as the order screen matches it, invoice after invoice, so what is reserved of a value is
         // what the screen shows open for it. A line never goes below zero: an invoice may hold more than its order asked for, and
         // that frees nothing of another order.
-        var orderRows = ordered
+        return ordered
             .GroupBy(row => row.OrderId)
             .SelectMany(order =>
             {
@@ -96,46 +147,10 @@ internal sealed class ReservationQuery(SalesDbContext db, IProductQuery products
                         .Select(invoice => (IReadOnlyList<SoldPiece>)[.. invoice.Select(row =>
                             new SoldPiece(
                             row.ProductId, row.Quantity, row.UnitPrice, row.DiscountPercent, row.CharacteristicId))]));
-                return order.Select(row => new HeldQuantity(row.WarehouseId, row.ProductId, row.CharacteristicId, open[row.Id.Value]));
+                return order.Select(row =>
+                    (order.Key, new HeldQuantity(row.WarehouseId, row.ProductId, row.CharacteristicId, open[row.Id.Value])));
             })
-            .Where(row => row.Quantity != 0m)
             .ToList();
-
-        // An invoice line knows its product kind (snapshotted when it was priced); an order line does not, so Catalog says which are goods.
-        var invoiced = from line in db.InvoiceLines.AsNoTracking()
-                       join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
-                       where invoice.Kind == InvoiceKind.Invoice
-                           && invoice.Status == InvoiceStatus.Draft
-                           && invoice.OrderId != null
-                           && !invoice.DeletionMarked
-                           && line.ProductKind == ProductKinds.Goods
-                       select new { invoice.Id, invoice.WarehouseId, line.ProductId, line.CharacteristicId, line.Quantity };
-        if (exceptInvoice is { } except)
-        {
-            invoiced = invoiced.Where(row => row.Id != except);
-        }
-
-        if (warehouseId is { } invoiceWarehouse)
-        {
-            invoiced = invoiced.Where(row => row.WarehouseId == invoiceWarehouse);
-        }
-
-        var invoiceRows = await invoiced
-            .GroupBy(row => new { row.WarehouseId, row.ProductId, row.CharacteristicId })
-            .Select(group => new { group.Key.WarehouseId, group.Key.ProductId, group.Key.CharacteristicId, Quantity = group.Sum(row => row.Quantity) })
-            .ToListAsync(cancellationToken);
-
-        var kinds = await products.GetKindsAsync([.. orderRows.Select(row => row.ProductId).Distinct()], cancellationToken);
-        return
-        [
-            .. orderRows
-                .Where(row => kinds.GetValueOrDefault(row.ProductId) == ProductKinds.Goods)
-                .Concat(invoiceRows.Select(row => new HeldQuantity(row.WarehouseId, row.ProductId, row.CharacteristicId, row.Quantity)))
-                .GroupBy(row => (row.WarehouseId, row.ProductId, row.CharacteristicId))
-                .Select(group => new HeldQuantity(
-                    group.Key.WarehouseId, group.Key.ProductId, group.Key.CharacteristicId, group.Sum(row => row.Quantity)))
-                .Where(row => row.Quantity != 0m),
-        ];
     }
 }
 

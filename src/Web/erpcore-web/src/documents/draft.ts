@@ -1,4 +1,6 @@
 import type { InvoiceDetail, InvoiceInput, InvoiceLine } from '../sales/api'
+import type { SeriesValue } from '../series/series'
+import type { SeriesBook } from '../series/useSeries'
 import { formatAmount, formatQuantity, type DisplayFormat } from '../i18n/format'
 import { normalizeDecimal } from '../metadata/fields'
 
@@ -24,6 +26,8 @@ export type LineDraft = {
   lastProductId?: string
   /** The list, date and product the price list was last asked about here and had no price for. */
   unlisted?: string
+  /** The series of a product kept by series. */
+  series?: SeriesValue
 }
 
 export type Draft = {
@@ -90,6 +94,7 @@ export function draftOf(detail: InvoiceDetail, keepServer = true): Draft {
       unitPrice: line.unitPrice,
       discountPercent: line.discountPercent,
       server: keepServer ? line : null,
+      ...seriesOfLine(line),
       // A copy forgets the line but not its unit, so the form and the question can still say it.
       ...(!keepServer && line.unitCode ? { stored: { productId: line.productId, unitCode: line.unitCode } } : {}),
     })),
@@ -99,6 +104,10 @@ export function draftOf(detail: InvoiceDetail, keepServer = true): Draft {
 /** The unit of the saved line or of the pick, and only while the line still names that product. */
 export const unitOfLine = (line: LineDraft): string | null =>
   [line.server, line.stored].find((known) => known?.productId === line.productId)?.unitCode ?? null
+
+/** A stored line's series; nothing for a line without one. */
+export const seriesOfLine = (line: { characteristicId?: string | null; characteristic?: string | null }): { series?: SeriesValue } =>
+  line.characteristicId ? { series: { id: line.characteristicId, name: line.characteristic ?? '' } } : {}
 
 /** A line nobody has touched: it is not saved and not asked for. */
 export function isBlankLine(line: LineDraft): boolean {
@@ -112,11 +121,11 @@ export function isBlankLine(line: LineDraft): boolean {
 
 /** A required value the draft lacks; `line` is the number the table shows. */
 export type Missing = {
-  field: 'customer' | 'warehouse' | 'issueDate' | 'saleDate' | 'lines' | 'product' | 'quantity' | 'price'
+  field: 'customer' | 'warehouse' | 'issueDate' | 'saleDate' | 'lines' | 'product' | 'quantity' | 'price' | 'series'
   line?: number
 }
 
-export function missingFields(draft: Draft): Missing[] {
+export function missingFields(draft: Draft, book?: SeriesBook): Missing[] {
   const missing: Missing[] = []
   if (!draft.customerId) missing.push({ field: 'customer' })
   if (!draft.warehouseId) missing.push({ field: 'warehouse' })
@@ -126,6 +135,7 @@ export function missingFields(draft: Draft): Missing[] {
   draft.lines.forEach((line, index) => {
     if (isBlankLine(line)) return
     if (!line.productId) missing.push({ field: 'product', line: index + 1 })
+    if (book?.get(line.productId) && !line.series?.id) missing.push({ field: 'series', line: index + 1 })
     if (!line.quantity.trim()) missing.push({ field: 'quantity', line: index + 1 })
     if (!line.unitPrice.trim()) missing.push({ field: 'price', line: index + 1 })
   })
@@ -133,7 +143,7 @@ export function missingFields(draft: Draft): Missing[] {
 }
 
 /** What the form saves: decimals as strings with a dot ("12,5" becomes "12.5"), blank lines dropped, never a JSON number. */
-export function inputOf(draft: Draft, version?: number): InvoiceInput {
+export function inputOf(draft: Draft, version?: number, book?: SeriesBook): InvoiceInput {
   const lines = draft.lines
     .filter((line) => !isBlankLine(line))
     .map((line) => ({
@@ -141,6 +151,8 @@ export function inputOf(draft: Draft, version?: number): InvoiceInput {
       quantity: normalizeDecimal(line.quantity.trim()),
       unitPrice: normalizeDecimal(line.unitPrice.trim()),
       discountPercent: normalizeDecimal(line.discountPercent.trim() || '0'),
+      // A product known to be kept by no series sends none, so a mark taken off since does not block the save.
+      ...(line.series?.id && book?.get(line.productId) !== null ? { characteristicId: line.series.id } : {}),
     }))
   return {
     customerId: draft.customerId,

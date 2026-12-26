@@ -98,6 +98,44 @@ public sealed partial class LocationScopeTests
 
         const string OutOfScope = DataScopeMiddleware.OutOfScopeCode;
 
+        // What closes goods on the way is the sending warehouse's: not the target's, and not a third one's.
+        async Task SenderOnlyAsync(string action, object body)
+        {
+            async Task ActsAsync(string what, Guid document, HttpStatusCode status, string? code = null) =>
+                await AnswersAsync(
+                    $"{action} {what}",
+                    await BffHarness.PostJsonAsync(member, $"/api/inventory/documents/{document}/{action}", body, Key()),
+                    status,
+                    code);
+
+            await ActsAsync("between two other warehouses", goingC, HttpStatusCode.NotFound, NotFound);
+            await ActsAsync("sent to the member's own", comingA, HttpStatusCode.Forbidden, OutOfScope);
+            await ActsAsync("sent from the member's own", goingB, HttpStatusCode.OK);
+        }
+
+        // For the report of differences: a piece written off from a transfer of A's, from one sent to A, and from one between two others.
+        var d = Guid.Empty;
+        var lostFromA = Guid.Empty;
+        var lostComingToA = Guid.Empty;
+        var lostElsewhere = Guid.Empty;
+
+        async Task LostOnTheWayAsync()
+        {
+            d = await company.CreateWarehouseAsync("FAR");
+            lostFromA = await PostedAsync(company, "transfers", Transfer(a, c, product, "1"));
+            lostComingToA = await PostedAsync(company, "transfers", Transfer(c, a, product, "1"));
+            lostElsewhere = await PostedAsync(company, "transfers", Transfer(c, d, product, "1"));
+            foreach (var document in new[] { lostFromA, lostComingToA, lostElsewhere })
+            {
+                using var written = await BffHarness.PostJsonAsync(
+                    company.Client,
+                    $"/api/inventory/documents/{document}/write-offs",
+                    new { lines = new[] { new { lineNo = 1, neverArrived = "1" } } },
+                    Key());
+                await AnswersAsync("write off", written, HttpStatusCode.OK);
+            }
+        }
+
         // Reads first, then writes: the lists are compared with the documents made above.
         var checks = new Dictionary<string, Func<Task>>(StringComparer.Ordinal)
         {
@@ -131,6 +169,19 @@ public sealed partial class LocationScopeTests
                 {
                     await GetsAsync($"/api/inventory/documents/{id}", HttpStatusCode.NotFound, NotFound);
                 }
+            },
+            ["GET /inventory/warehouses/{id:guid}/open-transfers"] = async () =>
+            {
+                async Task<IEnumerable<Guid>> OnTheWayAsync(Guid warehouse) =>
+                    (await member.GetFromJsonAsync<JsonElement>($"/api/inventory/warehouses/{warehouse}/open-transfers", Ct))
+                        .EnumerateArray()
+                        .Select(row => row.GetProperty("documentId").GetGuid())
+                        .Order();
+
+                // B's to C is none of the member's: only what touches their own warehouse is listed.
+                Same("on the way at A", await OnTheWayAsync(a), [.. new[] { comingA, goingB }.Order()]);
+                Same("on the way at B", await OnTheWayAsync(b), [.. new[] { comingA, goingB }.Order()]);
+                Same("on the way at C", await OnTheWayAsync(c));
             },
             ["GET /inventory/movements"] = async () =>
             {
@@ -212,6 +263,21 @@ public sealed partial class LocationScopeTests
                 await ReceivesAsync("a receipt, not a transfer", receiptA, "1", HttpStatusCode.Conflict, "inventory.transfer_not_on_the_way");
                 await ReceivesAsync("sent to the member's own", comingA, "3", HttpStatusCode.OK);
             },
+            ["POST /inventory/documents/{id:guid}/return-confirmations"] = async () =>
+            {
+                // The target sends one unit of the member's transfer back.
+                using var back = await BffHarness.PostJsonAsync(
+                    company.Client,
+                    $"/api/inventory/documents/{goingB}/receipts",
+                    new { lines = new[] { new { lineNo = 1, good = "0", damagedBack = "1" } } },
+                    Key());
+                await AnswersAsync("send back", back, HttpStatusCode.OK);
+                await SenderOnlyAsync("return-confirmations", new { lines = new[] { new { lineNo = 1, quantity = "1" } } });
+            },
+            ["POST /inventory/documents/{id:guid}/returns"] = () =>
+                SenderOnlyAsync("returns", new { lines = new[] { new { lineNo = 1, quantity = "1" } } }),
+            ["POST /inventory/documents/{id:guid}/write-offs"] = () =>
+                SenderOnlyAsync("write-offs", new { lines = new[] { new { lineNo = 1, neverArrived = "1" } } }),
             // The rows a member sees of a product kept by series are in SeriesSaleTests; here the named warehouse is refused.
             ["GET /inventory/stock/characteristics"] = async () =>
             {
@@ -235,6 +301,34 @@ public sealed partial class LocationScopeTests
             {
                 await PostsAsync("to any warehouse", "/api/inventory/transfers", Transfer(a, c, product, "1"), HttpStatusCode.Created);
                 await PostsAsync("out of the other", "/api/inventory/transfers", Transfer(b, a, product, "1"), HttpStatusCode.Forbidden, OutOfScope);
+            },
+            // Last, so their transfers change no list above; neither touches B.
+            ["GET /inventory/transfer-differences"] = async () =>
+            {
+                await LostOnTheWayAsync();
+                var rows = (await member.GetFromJsonAsync<JsonElement>("/api/inventory/transfer-differences?limit=200", Ct))
+                    .GetProperty("items")
+                    .EnumerateArray()
+                    .ToList();
+                var documents = rows.Select(row => row.GetProperty("documentId").GetGuid()).ToList();
+                if (!documents.Contains(lostFromA) || !documents.Contains(lostComingToA) || documents.Contains(lostElsewhere)
+                    || rows.Any(row => row.GetProperty("fromWarehouseId").GetGuid() != a && row.GetProperty("toWarehouseId").GetGuid() != a))
+                {
+                    wrong.Add($"differences: {string.Join(",", documents)}, expected only those from or to A");
+                }
+
+                var elsewhere = await member.GetFromJsonAsync<JsonElement>($"/api/inventory/transfer-differences?toWarehouseId={d}", Ct);
+                Same("differences to D", elsewhere.GetProperty("items").EnumerateArray().Select(row => row.GetProperty("id").GetGuid()));
+            },
+            ["GET /inventory/transfer-differences/export"] = async () =>
+            {
+                using var response = await member.GetAsync("/api/inventory/transfer-differences/export?format=csv", Ct);
+                var file = await response.Content.ReadAsStringAsync(Ct);
+                if (response.StatusCode != HttpStatusCode.OK || !file.Contains("SHOPA", StringComparison.Ordinal)
+                    || file.Contains("Warehouse FAR", StringComparison.Ordinal))
+                {
+                    wrong.Add($"GET /inventory/transfer-differences/export: {(int)response.StatusCode}, not exactly the member's rows");
+                }
             },
         };
 
@@ -264,6 +358,7 @@ public sealed partial class LocationScopeTests
         await AssertProblemAsync(HttpStatusCode.NotFound, NotFound, await idle.Browser.GetAsync($"/api/inventory/counts/{secondA}", Ct));
         await AssertProblemAsync(
             HttpStatusCode.NotFound, NotFound, await BffHarness.PostJsonAsync(idle.Browser, $"/api/inventory/documents/{goingB}/receipts", Arrived("4"), Key()));
+        Assert.Equal("[]", await idle.Browser.GetStringAsync($"/api/inventory/warehouses/{a}/open-transfers", Ct));
         await AssertProblemAsync(
             HttpStatusCode.Forbidden, OutOfScope, await BffHarness.PostJsonAsync(idle.Browser, "/api/inventory/receipts", Receipt(a, product, "1")));
         await AssertProblemAsync(

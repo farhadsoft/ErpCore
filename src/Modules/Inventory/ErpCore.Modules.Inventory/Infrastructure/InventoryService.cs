@@ -1,3 +1,4 @@
+using System.Data;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
@@ -31,7 +32,9 @@ internal sealed class InventoryService(
     IWarehouseCodes codes,
     IDataScope dataScope,
     IProductCharacteristics characteristics,
-    IUnpostedSalesQuery unpostedSales) : IInventoryService
+    IUnpostedSalesQuery unpostedSales,
+    StockCharacteristicUsage characteristicUsage,
+    IEnumerable<ICharacteristicOrderQuery> characteristicOrders) : IInventoryService
 {
     private const string WarehouseCodeIndex = "ux_warehouses_tenant_code";
 
@@ -186,8 +189,20 @@ internal sealed class InventoryService(
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<Result<InventorySettingsDto>> GetSettingsAsync(CancellationToken cancellationToken) =>
-        Result.Success(new InventorySettingsDto(await AllowNegativeStockAsync(cancellationToken)));
+    public async Task<Result<InventorySettingsDto>> GetSettingsAsync(CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<InventorySettingsDto>(TenantRequired);
+        }
+
+        var settings = await db.Settings.AsNoTracking()
+            .FirstOrDefaultAsync(entity => entity.TenantId == tenantId, cancellationToken);
+        return Result.Success(new InventorySettingsDto(
+            settings?.AllowNegativeStock ?? false,
+            settings?.RequireTransferReceipt ?? false,
+            await characteristicUsage.IsOnAsync(cancellationToken)));
+    }
 
     public async Task<Result<InventorySettingsDto>> SetSettingsAsync(
         InventorySettingsInput input,
@@ -198,7 +213,22 @@ internal sealed class InventoryService(
             return Result.Failure<InventorySettingsDto>(TenantRequired);
         }
 
+        // Changing the company switch waits for the postings under way and holds back new ones until it is saved.
+        await using var transaction = input.UseCharacteristics is null
+            ? null
+            : await db.Database.BeginTransactionAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await CharacteristicPostingLock.HoldForSwitchAsync(db, tenantId, cancellationToken);
+        }
+
         var settings = await db.Settings.FirstOrDefaultAsync(entity => entity.TenantId == tenantId, cancellationToken);
+        if (input.UseCharacteristics == false && settings is { UseCharacteristics: true }
+            && await SwitchOffRefusalAsync(cancellationToken) is { } refused)
+        {
+            return Result.Failure<InventorySettingsDto>(refused);
+        }
+
         if (settings is null)
         {
             settings = InventorySettings.Create(tenantId, input.AllowNegativeStock);
@@ -207,6 +237,17 @@ internal sealed class InventoryService(
         else
         {
             settings.Set(input.AllowNegativeStock);
+        }
+
+        if (input.RequireTransferReceipt is { } requireReceipt)
+        {
+            settings.SetTransferReceipt(requireReceipt);
+        }
+
+        // Left out, a switch stays as it is: a screen sends only what it changes.
+        if (input.UseCharacteristics is { } useCharacteristics)
+        {
+            settings.SetCharacteristics(useCharacteristics);
         }
 
         try
@@ -225,7 +266,43 @@ internal sealed class InventoryService(
                 "inventory.write_contended",
                 "The inventory settings were saved by another request at the same time; try again."));
         }
-        return Result.Success(new InventorySettingsDto(settings.AllowNegativeStock));
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return Result.Success(new InventorySettingsDto(
+            settings.AllowNegativeStock, settings.RequireTransferReceipt, settings.UseCharacteristics));
+    }
+
+    /// <summary>
+    /// Why the company keeps its characteristics: stock under a value could not be named any more, and an order that names one could
+    /// not be finished.
+    /// </summary>
+    private async Task<Error?> SwitchOffRefusalAsync(CancellationToken cancellationToken)
+    {
+        var products = await characteristicUsage.ProductsHeldAsync(cancellationToken);
+        if (products > 0)
+        {
+            return new Error(
+                "inventory.characteristics_in_stock",
+                $"There is stock under values of a characteristic (products: {products}). It has to be zero first.",
+                Extensions: new Dictionary<string, object?> { ["products"] = products });
+        }
+
+        foreach (var holder in characteristicOrders)
+        {
+            if (await holder.NamingAsync(productId: null, take: 10, cancellationToken) is { Count: > 0 } numbers)
+            {
+                return new Error(
+                    "inventory.characteristics_on_orders",
+                    $"Unfinished orders name a value of a characteristic: {string.Join(", ", numbers)}. Finish or change them first.",
+                    Extensions: new Dictionary<string, object?> { ["orders"] = numbers });
+            }
+        }
+
+        return null;
     }
 
     public async Task<Result<StockCountView>> CreateCountAsync(CountInput input, CancellationToken cancellationToken)
@@ -544,8 +621,18 @@ internal sealed class InventoryService(
             throw;
         }
 
-        return Result.Success(await ViewAsync(count.Id, cancellationToken));
+        // Read after the commit: a warning about what was counted, which the count did not wait for and does not depend on.
+        var view = await ViewAsync(count.Id, cancellationToken);
+        return Result.Success(view with
+        {
+            OpenTransfers = await db.OpenTransfersOfAsync(
+                scope, view.WarehouseId, [.. view.Lines.Select(line => line.ProductId).Distinct()], cancellationToken),
+        });
     }
+
+    public async Task<IReadOnlyList<OpenTransferView>> OpenTransfersAsync(
+        Guid warehouseId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken) =>
+        await db.OpenTransfersOfAsync(await dataScope.GetAsync(cancellationToken), warehouseId, productIds, cancellationToken);
 
     public async Task<Result<IReadOnlyList<StockQuantityView>>> StockQuantitiesAsync(
         IReadOnlyCollection<Guid> productIds,
@@ -564,12 +651,76 @@ internal sealed class InventoryService(
             balances = balances.Where(balance => balance.WarehouseId == new WarehouseId(warehouse));
         }
 
+        // One picture: a posting committed between the balances and their parts would make the split disagree with the quantity.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
         var rows = await balances
             .OrderBy(balance => balance.ProductId)
             .ThenBy(balance => balance.WarehouseId)
             .Select(balance => new StockQuantityView(balance.ProductId, balance.WarehouseId.Value, balance.Quantity))
             .ToListAsync(cancellationToken);
-        return Result.Success<IReadOnlyList<StockQuantityView>>(rows);
+        return Result.Success(await WithPartsAsync(rows, wanted, warehouseId, cancellationToken));
+    }
+
+    /// <summary>
+    /// Adds the split by series and state to the rows that have one. The quantity of any warehouse is every reader's (decision 4);
+    /// the split is given only for the member's own warehouses.
+    /// </summary>
+    private async Task<IReadOnlyList<StockQuantityView>> WithPartsAsync(
+        List<StockQuantityView> rows,
+        Guid[] wanted,
+        Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0 || tenant.Current is not { } tenantId)
+        {
+            return rows;
+        }
+
+        var newState = StockStateId.BuiltInNew(tenantId);
+        var apart = db.BalanceParts.AsNoTracking().Where(part =>
+            wanted.Contains(part.ProductId) && part.Quantity != 0 && (part.StateId != newState || part.CharacteristicId != null));
+        if (warehouseId is { } warehouse)
+        {
+            apart = apart.Where(part => part.WarehouseId == new WarehouseId(warehouse));
+        }
+
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var own = scope.Warehouses();
+            apart = apart.Where(part => own.Contains(part.WarehouseId));
+        }
+
+        var found = await apart
+            .Select(part => new { part.ProductId, part.WarehouseId, part.CharacteristicId, part.StateId, part.Quantity })
+            .ToListAsync(cancellationToken);
+        if (found.Count == 0)
+        {
+            return rows;
+        }
+
+        StockStateId? Named(StockStateId state) => state == newState ? null : state;
+        var name = await StockPartNames.LoadAsync(
+            db, characteristics, [.. found.Select(part => (part.CharacteristicId, Named(part.StateId)))], cancellationToken);
+        var split = found.ToLookup(
+            part => (part.ProductId, WarehouseId: part.WarehouseId.Value),
+            part => name(part.CharacteristicId, Named(part.StateId), part.Quantity));
+        return
+        [
+            .. rows.Select(row =>
+            {
+                var parts = split[(row.ProductId, row.WarehouseId)].ToList();
+                return parts.Count == 0
+                    ? row
+                    : row with
+                    {
+                        Parts = StockSplit.Of(row.Quantity, parts),
+                        SellableQuantity = StockSplit.Sellable(row.Quantity, parts),
+                    };
+            }),
+        ];
     }
 
     public async Task<Result<IReadOnlyList<CharacteristicStockView>>> CharacteristicStockAsync(

@@ -15,6 +15,9 @@ public static class PaymentMethods
     /// <summary>The methods of an expense.</summary>
     public static IReadOnlyList<string> OfExpenses { get; } = [Cash, Bank];
 
+    /// <summary>Where opening money lies: in a till or in the bank. A card has no balance of its own.</summary>
+    public static IReadOnlyList<string> OfOpenings { get; } = [Cash, Bank];
+
     /// <summary>True when the money goes through a shop's till; the bank belongs to the whole company.</summary>
     public static bool HasTill(string method) => method != Bank;
 }

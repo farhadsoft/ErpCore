@@ -38,10 +38,13 @@ export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; 
     <ul>
       {found.map((line) => {
         const figure = (quantity: string) => quantityText(intl, format, quantity, unitOf(line.productId))
+        const product = line.characteristic
+          ? intl.formatMessage(message('series.ofProduct'), { product: line.productName, series: line.characteristic })
+          : line.productName
         return (
-          <li key={line.productId}>
+          <li key={`${line.productId}:${line.characteristicId ?? ''}`}>
             {intl.formatMessage(message(key), {
-              product: line.productName,
+              product,
               onHand: figure(line.onHand),
               requested: figure(line.requested),
               reserved: figure(line.reservedByOthers),
@@ -58,7 +61,8 @@ export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; 
           <p className="warning-title">{text('form.availability.short.title')}</p>
           {items('form.availability.short.line', short)}
           <p>
-            {text('form.availability.short.outcome')} {text(shortStockAdvice(can(user, 'inventory.write')))}
+            {text('form.availability.short.outcome')}{' '}
+            {text(short.every((line) => line.characteristicId) ? 'series.shortAdvice' : shortStockAdvice(can(user, 'inventory.write')))}
           </p>
         </div>
       )}

@@ -11,4 +11,5 @@ export const FIELD_LABELS: Record<Missing['field'], MessageKey> = {
   product: 'form.line.product',
   quantity: 'form.line.quantity',
   price: 'form.line.price',
+  series: 'series.label',
 }

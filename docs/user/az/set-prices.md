@@ -22,7 +22,7 @@ Məhsulun qiyməti harada daxil edilir və satış hansı qiyməti götürür.
 
    ![](../img/set-prices/03-price-lists.png)
 
-Qiymət növü şirkətin əsas valyutasındadır, qiymətləri ƏDV-sizdir.
+Qiymət növü şirkətin əsas valyutasındadır, qiymətləri ƏDV-sizdir. ƏDV ödəyicisi olmayan şirkətdə üstünə ƏDV gəlmir: qiymət alıcının ödədiyi qiymətdir.
 
 Hər şirkətin üç standart qiymət növü var. Adlar ekranın dilindən asılı olaraq dəyişmir. Azərbaycandakı şirkət aşağıdakı adları alır. Başqa ölkədəki şirkət **Cost**, **Sales** və **Wholesale** adlarını alır; bu dəyişiklikdən əvvəl yaradılıbsa, mövcud adları qalır.
 
@@ -41,6 +41,8 @@ Hər şirkətin üç standart qiymət növü var. Adlar ekranın dilindən asıl
 `catalog.prices.post` lazımdır (ilkin rollardan Administrator); bu icazə olmadan ekran siyahıları yalnız göstərir.
 
 **Yarat** (Ins) basın, adı yazın (ən çox 100 simvol), **Qiymət əlavə et** əvvəlcə onu seçməlidirsə **Əsas növ** nişanını qoyun, sonra **Yadda saxla** basın.
+
+Hər növün öz adı olmalıdır; yalnız böyük-kiçik hərf fərqi kifayət etmir. **Kod** və **Ad** adlarına icazə verilmir, çünki qiymət faylında bu adda sütunlar var.
 
 Qiymət növünün adını dəyişmək və onu silmək olmur.
 
@@ -133,6 +135,29 @@ Susmaya görə qiymət bu gündən əvvəl başlaya bilməz (gün UTC ilə hesab
 - Qiymət sənədi jurnala heç nə yazmır, ona görə **Dövr bu tarixədək bağlıdır** onu dayandırmır: keçmiş tarixlərə icazə verilibsə, sənəd bağlı ayın tarixi ilə ola bilər və həmin qiymət növü ilə müqayisədə **Məhsul üzrə gəlir** həmin tarixdən növbəti qiymətə qədərki satışlar üzrə dəyişir.
 - Maya dəyərini görmək icazəsi olmayan üzv **Maya** sütununu görmür. Saxlayanda oradakı qiymətlər qalır. Belə üzv həmin sütunu olan sənədi təsdiqləyə və ya təsdiqini ləğv edə bilməz. Belə üzvün köçürdüyü qaralamada **Maya** sütunu olmur.
 - Qaralama sizdə açıq olarkən başqası onu dəyişibsə, təsdiqlənmir. Son halını yoxlayıb yenidən təsdiqləyin.
+
+## Qiymət faylı
+
+Bugünkü qiymətləri fayl kimi çıxarmaq, yeni qiymətləri doldurmaq və faylı bir qaralama [Qiymət təyini](#qiymət-təyini-sənədi) sənədi kimi geri yükləmək olar. Hər ikisi qiymət təyini sənədlərinin siyahısı ekranındadır:
+
+1. **Bugünkü qiymətlər** yazısının yanında **XLSX** və ya **CSV** düyməsini basıb faylı yükləyib götürün.
+2. Faylda yeni qiymətləri doldurun.
+3. **Fayldan yüklə** düyməsini basın, faylı seçin və **Yüklə** düyməsini basın.
+4. Qaralama açılır. Onu yoxlayın, sonra təsdiqləyin.
+
+Eyni işi API ilə də görmək olar ([API əlavəsi](api-appendix.md#qiymət-faylı)).
+
+- **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Admin və Accountant). Faylı yükləmək üçün `catalog.write` lazımdır (Admin, Accountant, Warehouse).
+- **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. Başqa hər hansı sütun bütün faylı rədd edir.
+- **Yüklənən faylda** silinməyə işarələnməmiş bütün məhsullar bu gün qüvvədə olan qiyməti ilə olur. Boş xana o deməkdir ki, məhsulun həmin növ üzrə qiyməti yoxdur. **Maya** sütunu yalnız `inventory.cost.read` icazəsi olan üzvlər üçün olur.
+- **Yeni qiymətlər** ƏDV-sizdir, 4-ə qədər onluq işarə ilə, nöqtə və ya vergüllə yazılır. Daha çox onluq işarə yuvarlaqlaşdırılmır, rədd edilir. `1,200` kimi dəyər də rədd edilir, çünki həm 1200, həm də 1.2 demək ola bilər: `1200` və ya `1,20` yazın. XLSX-də rəqəm xanası saxladığı rəqəm kimi oxunur. Boş xana heç nəyi dəyişmir, qiyməti olmayan sətir nəzərə alınmır.
+- **Ya hamısı, ya heç nə:** naməlum kod, silinməyə işarələnmiş məhsul, iki sətirdə eyni məhsul və ya səhv qiymət olduqda heç nə saxlanılmır. Ekranda səhv sətirlər hər birinin səbəbi ilə göstərilir (ilk 100-ü).
+- **Qaralamanın** tarixi bu gündür. `catalog.prices.post` icazəsi olan üzv onu təsdiqləyənə qədər heç bir qiymət dəyişmir. **Sıfır qiymətləri yazma** seçimi işarəli olduqda (əvvəldən işarəlidir) fayldakı 0 yazılmır.
+- **Eyni faylı iki dəfə yükləmək iki qaralama yaradır.** Artıq olanı silin. Yükləməyə serverdən cavab gəlməsə, yenidən yükləməzdən əvvəl siyahıya baxın: qaralama artıq orada ola bilər.
+- **Elektron cədvəldə XLSX faylı ilə işləyin.** Orada açılıb saxlanan CSV faylında kodun əvvəlindəki sıfırlar itə bilər.
+- **Limitlər:** bir faylda 2 MB, 5 000 məhsul, 20 000 qiymət və qiyməti olan 20 qiymət növü.
+- Başqa şirkət də faylı yükləyə bilər, əgər onda eyni məhsul kodları və eyni adlı qiymət növləri varsa.
+- **Qiymət növlərinin adları:** eyni adlı iki qiymət növü fayldan yüklənə bilməz. Onların sütunlarını yüklədiyiniz fayldan silin və həmin qiymətləri ekranda təyin edin. Adı məhz `Kod` olan qiymət növü hər faylın rədd edilməsinə səbəb olur, adı məhz `Ad` olan isə faylda `Ad` sütunu olduqda.
 
 ## Satış hansı qiyməti götürür
 

@@ -9,6 +9,7 @@ using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Numbering.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -41,6 +42,7 @@ internal sealed partial class StockPostingService(
     IProductCharacteristics characteristics,
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
+    IMoneyStartQuery moneyStart,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     INumberSeriesService numbers) : IStockService
@@ -236,7 +238,7 @@ internal sealed partial class StockPostingService(
             savepointCreated = true;
 
             var onCaller = new StockPostingService(
-                joined, options, tenant, clock, products, characteristics, profiles, closingDate, outbox, idempotency, numbers);
+                joined, options, tenant, clock, products, characteristics, profiles, closingDate, moneyStart, outbox, idempotency, numbers);
             var posted = await onCaller.ValidateAsync(posting, cancellationToken) is { } invalid
                 ? Result.Failure<PostedStock>(invalid)
                 : await onCaller.ExecuteAsync(posting, count: null, numbering, asOf, tenantId, currency, timeZone, closing, cancellationToken);
@@ -360,6 +362,9 @@ internal sealed partial class StockPostingService(
         var warehouse = document.WarehouseId;
         var asked = originals.Select(movement => movement.ProductId).ToList();
 
+        // Before the balances, as every posting takes it: a switch that waits would otherwise stand between two of them.
+        await CharacteristicPostingLock.HoldForPostingAsync(db, tenantId, cancellationToken);
+
         // The same order as every posting takes them (Touched); once per product, which a document may hold under two characteristics.
         var balances = await LockAsync(
             [.. asked.Distinct().Order().Select(product => (warehouse.Value, product))],
@@ -481,6 +486,7 @@ internal sealed partial class StockPostingService(
             return Result.Failure<PostedStock>(wrongState);
         }
 
+        posting = await AsKeptNowAsync(posting, rules.UseCharacteristics, cancellationToken);
         if (await CharacteristicRefusalAsync(posting, rules.UseCharacteristics, cancellationToken) is { } wrongValue)
         {
             return Result.Failure<PostedStock>(wrongValue);
@@ -559,6 +565,21 @@ internal sealed partial class StockPostingService(
         if (ClosedPeriod.Refusal(documentDate, closing, field) is { } closed)
         {
             return Result.Failure<PostedStock>(closed);
+        }
+
+        // A numbered receipt is what a supplier is owed for, so none is dated before the company's debts start. The return of sold goods
+        // has no number and is not one.
+        if (numbering is not null
+            && posting.Kind == StockMovementKinds.Receipt
+            && await moneyStart.CompanyStartAsync(cancellationToken) is { } start
+            && documentDate < start)
+        {
+            var message = $"The company's records start on {start:yyyy-MM-dd}: choose that day or a later one.";
+            return Result.Failure<PostedStock>(new Error(
+                MoneyStart.Code,
+                message,
+                field is null ? null : new Dictionary<string, IReadOnlyList<string>> { [field] = [message] },
+                new Dictionary<string, object?> { ["startDate"] = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }));
         }
 
         // The number comes after the balance locks, and its series row stays locked until the transaction ends. Every refusal below
@@ -960,7 +981,7 @@ internal sealed partial class StockPostingService(
             }
 
             // Goods without a value, held from before the product was marked, are only counted down, or up to nothing from below
-            // zero: nothing new comes in without a value, and nothing drives that part below zero.
+            // zero: a count brings nothing new in without a value (a return of an older sale does), and drives that part no lower.
             if (takes && line.CharacteristicId is null && (expected == 0 || line.CountedQuantity > Math.Max(expected, 0)))
             {
                 return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(

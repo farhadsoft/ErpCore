@@ -235,7 +235,7 @@ internal static class TransferReceiving
         return null;
     }
 
-    private static Error? Quantity(decimal quantity, string field)
+    internal static Error? Quantity(decimal quantity, string field)
     {
         if (!StockLimits.InRange(quantity))
         {
@@ -253,13 +253,13 @@ internal static class TransferReceiving
     }
 
     /// <summary>A note a receipt cannot keep: too long, or with a control or invisible character. A receipt is never changed.</summary>
-    private static Error? NoteRefusal(string? note, string field) => Clean(note) switch
+    internal static Error? NoteRefusal(string? note, string field) => Clean(note) switch
     {
         { Length: > NoteLength } => Invalid($"A note is at most {NoteLength} characters.", field),
         { } text when StockText.HasHidden(text) => Invalid("A note cannot hold control or invisible characters.", field),
         _ => null,
     };
 
-    private static Error Invalid(string message, string field) =>
+    internal static Error Invalid(string message, string field) =>
         new("inventory.request_invalid", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
 }

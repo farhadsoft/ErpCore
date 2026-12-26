@@ -1,4 +1,5 @@
 import { useIntl } from 'react-intl'
+import { OnTheWayCount } from '../inventory/OnTheWayCount'
 import { message } from '../i18n/locale'
 import type { NavItem } from '../navigation'
 import { useNavigation } from '../useNavigation'
@@ -42,6 +43,7 @@ export function SideNav({ sectionId, itemId, onNavigate }: SideNavProps) {
                     onClick={() => onNavigate(item)}
                   >
                     {intl.formatMessage(message(item.label))}
+                    {item.dest?.view === 'goodsOnTheWay' && <OnTheWayCount itemId={itemId} />}
                   </button>
                 </li>
               ))}

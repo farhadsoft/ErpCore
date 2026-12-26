@@ -36,6 +36,7 @@ function requestOf(draft: Draft): { body: InvoiceInput; keys: string[] } | null 
 export type LinePrice = InvoicePreview['lines'][number]
 
 export type Priced = {
+  isVatPayer?: boolean
   currency: string
   net: string
   vat: string
@@ -47,7 +48,7 @@ export type Priced = {
  * The server's price of the form as it stands (the SPA never computes an amount). An answer is shown only while the form still
  * holds what it was asked about, so an edited line never stands beside an older amount.
  */
-export function usePreview(draft: Draft, on: boolean): { priced: Priced | null; failure: Said | null } {
+export function usePreview(draft: Draft, on: boolean): { priced: Priced | null; payer: boolean | null; failure: Said | null } {
   const reason = useFailureText()
   const request = on ? requestOf(draft) : null
   // The object is new on every render, so the effect follows the body and the line keys as text.
@@ -81,5 +82,6 @@ export function usePreview(draft: Draft, on: boolean): { priced: Priced | null; 
   }, [asked])
 
   const current = answer && answer.asked === asked ? answer : null
-  return { priced: current?.priced ?? null, failure: current?.failure ?? null }
+  // The payer flag of the last answer stays while the next one is on its way, so the VAT columns do not blink as a line is typed.
+  return { priced: current?.priced ?? null, payer: answer?.priced?.isVatPayer ?? null, failure: current?.failure ?? null }
 }

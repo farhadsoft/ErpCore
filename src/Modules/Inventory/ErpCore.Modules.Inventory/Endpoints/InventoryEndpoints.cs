@@ -58,6 +58,28 @@ internal static class InventoryEndpoints
             .WithSummary("Changes a warehouse")
             .WithDescription("A warehouse is deactivated with isActive:false, never deleted. `kind` (warehouse or shop) only labels it; left out, it stays as it is.");
 
+        group.MapGet("/warehouses/{id:guid}/open-transfers", async (
+                Guid id,
+                Guid[] productId,
+                IInventoryService inventory,
+                CancellationToken cancellationToken) =>
+            {
+                if (productId.Length > StockQuantityView.MaxProducts)
+                {
+                    return InventoryProblems.Failure(new Error(
+                        "inventory.stock_too_many_products",
+                        $"Ask for at most {StockQuantityView.MaxProducts} products at a time."));
+                }
+
+                var rows = await inventory.OpenTransfersAsync(id, productId, cancellationToken);
+                return Results.Ok(rows.Select(InventoryWire.OpenTransfer));
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("The goods on the way to and from one warehouse, per transfer and product")
+            .WithDescription("For whoever counts the warehouse: these goods are in no warehouse's quantity. `direction` is to_warehouse (coming here) or from_warehouse (sent from here), `otherWarehouseId` is the other end, `quantity` is what is still on the way and `goingBack` the part of it the receiving side sent back. "
+                + "Repeat `productId` to keep to some products (at most 100); without one, all are listed. A member limited to locations sees the transfers that touch their own. No cost is in the answer. The answer to a count posting carries the same rows for the counted products.");
+
         MapPosting(group, "/receipts", StockMovementKinds.Receipt, "Receives stock at a unit cost");
         MapPosting(group, "/issues", StockMovementKinds.Issue, "Issues stock at the moving average cost");
         MapPosting(group, "/transfers", StockMovementKinds.Transfer, "Moves stock between two warehouses at the issue's cost");
@@ -111,11 +133,13 @@ internal static class InventoryEndpoints
                 Guid? warehouseId,
                 Guid? cursor,
                 int? limit,
+                bool? onTheWay,
                 IStockDocumentService documents,
                 ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
-                var result = await documents.ListAsync(new StockDocumentFilter(kind, warehouseId, from, to, cursor, limit), cancellationToken);
+                var result = await documents.ListAsync(
+                    new StockDocumentFilter(kind, warehouseId, from, to, cursor, limit, onTheWay ?? false), cancellationToken);
                 if (result.IsFailure)
                 {
                     return InventoryProblems.Failure(result.Error!);
@@ -131,9 +155,40 @@ internal static class InventoryEndpoints
             .RequirePermission(InventoryPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists receipts, issues, transfers and opening stock, latest document date first, in keyset pages")
-            .WithDescription("Filters: `kind` (receipt, issue, transfer, opening or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer). A member limited to locations sees their own documents and the transfers from or to them. "
+            .WithDescription("Filters: `kind` (receipt, issue, transfer, opening or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer); `onTheWay=true` keeps the transfers that still have goods on the way. A row of a transfer sent in two steps also has transitState, received, differed and open: per line still open, productId, quantity and goingBack. A member limited to locations sees their own documents and the transfers from or to them. "
                 + "Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default). `number` is null on a document older than the numbering. "
                 + "`hasZeroCost` marks a received line at cost 0, or an issued or moved line that cost 0; it is left out without inventory.cost.read. Stock counts have their own list, `/counts`.");
+
+        group.MapGet("/transfer-differences", async (
+                DateOnly? from,
+                DateOnly? to,
+                Guid? fromWarehouseId,
+                Guid? toWarehouseId,
+                Guid? productId,
+                string? reason,
+                Guid? cursor,
+                int? limit,
+                IStockDocumentService documents,
+                ICostAccess costs,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.ListDifferencesAsync(
+                    new TransferDifferenceFilter(from, to, fromWarehouseId, toWarehouseId, productId, reason, cursor, limit),
+                    cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(InventoryWire.Differences(result.Value, await costs.CanReadAsync(cancellationToken)))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Lists the differences and losses of transfers, newest first, in keyset pages")
+            .WithDescription("One row per sent line that was short or damaged at its first receipt, or was taken back or written off "
+                + "with no receipt; goods noted as extra are rows of their own with no quantities. Always short + damaged = takenIn + "
+                + "sentBack + writtenOff + stillOpen; neverArrived is the part of sentBack that the sender took back unconfirmed, and "
+                + "goingBack the part of stillOpen. Filters: from and to (yyyy-MM-dd, inclusive, the day the difference was first "
+                + "recorded), fromWarehouseId, toWarehouseId, productId and reason (short, damaged, wrong_goods, extra). count, "
+                + "writtenOffCost and stillOpenCost are of every filtered row. Costs and the currency are left out without "
+                + "inventory.cost.read. A member limited to locations sees the transfers from or to them.");
 
         group.MapGet("/documents/{id:guid}", async (
                 Guid id,
@@ -157,24 +212,10 @@ internal static class InventoryEndpoints
                 HttpRequest request,
                 IStockDocumentService documents,
                 CancellationToken cancellationToken) =>
-            {
-                // Required here, unlike on a posting: without it a plain retry of "5 arrived" would take in 10.
-                if (string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header]))
-                {
-                    return InventoryProblems.Failure(new Error(
-                        "inventory.idempotency_key_required",
-                        "A receipt needs an Idempotency-Key header, one for each press and the same on a retry of it."));
-                }
-
-                var input = InventoryWire.ToReceipt(body);
-                if (input.IsFailure)
-                {
-                    return InventoryProblems.Failure(input.Error!);
-                }
-
-                var result = await documents.ReceiveAsync(id, input.Value, body.EmployeeId, cancellationToken);
-                return result.IsSuccess ? Received(result.Value) : InventoryProblems.Failure(result.Error!);
-            })
+                await ActOnTransferAsync(
+                    request,
+                    InventoryWire.ToReceipt(body),
+                    input => documents.ReceiveAsync(id, input, body.EmployeeId, cancellationToken)))
             .RequirePermission(InventoryPermissions.TransferReceive)
             .ScopeFiltered()
             .Idempotent<StockDocumentDetail>("inventory", Received)
@@ -182,6 +223,59 @@ internal static class InventoryEndpoints
             .WithDescription("The body is { lines: [{ lineNo, good, damagedIn, damagedBack, extra, reason, note }], wrongItems: [{ productId, quantity, note }], note, employeeId }; quantities are decimal strings. "
                 + "Every line of the document is listed once by its lineNo, good included even when it is 0; good and damagedIn are taken into the target warehouse at the cost the goods were sent at, damagedBack stays on the way as going back, and what does not arrive is short (reason short or wrong_goods). More than is still expected is inventory.transfer_more_than_open; extra and wrongItems are noted only and never become stock. "
                 + "The receipt is dated the company's today and refused in the closed period. A member limited to locations receives only at their own: at another target it is 403 access.out_of_scope. An Idempotency-Key header is required (inventory.idempotency_key_required). Refused on a transfer that was not sent in two steps (inventory.transfer_not_on_the_way) or has nothing left on the way (inventory.transfer_closed). The answer is the document with its receipts.");
+
+        group.MapPost("/documents/{id:guid}/return-confirmations", async (
+                Guid id,
+                TransferReturnBody body,
+                HttpRequest request,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+                await ActOnTransferAsync(
+                    request,
+                    InventoryWire.ToReturn(body),
+                    input => documents.ConfirmReturnAsync(id, input, body.EmployeeId, cancellationToken)))
+            .RequirePermission(InventoryPermissions.TransferReceive)
+            .ScopeFiltered()
+            .Idempotent<StockDocumentDetail>("inventory", Received)
+            .WithSummary("Confirms that goods sent back by the receiving side are in the sending warehouse again")
+            .WithDescription("The body is { lines: [{ lineNo, quantity }], note, employeeId }; quantities are decimal strings and only the lines that came back are listed. "
+                + "Each takes at most what is going back (more is inventory.transfer_more_than_open) and goes into the sending warehouse at the cost it was sent at; the rest stays going back. "
+                + "A member limited to locations confirms only at their own: for another source it is 403 access.out_of_scope. The other rules are those of a receipt: an Idempotency-Key header is required, it is dated the company's today and refused in the closed period, and refused on a transfer not sent in two steps or with nothing left on the way. The answer is the document with its receipts.");
+
+        group.MapPost("/documents/{id:guid}/returns", async (
+                Guid id,
+                TransferReturnBody body,
+                HttpRequest request,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+                await ActOnTransferAsync(
+                    request,
+                    InventoryWire.ToReturn(body),
+                    input => documents.ReturnUnarrivedAsync(id, input, body.EmployeeId, cancellationToken)))
+            .RequirePermission(InventoryPermissions.Write)
+            .ScopeFiltered()
+            .Idempotent<StockDocumentDetail>("inventory", Received)
+            .WithSummary("Takes back into the sending warehouse goods of a transfer that never arrived")
+            .WithDescription("The body is { lines: [{ lineNo, quantity }], note, employeeId }. Each takes at most what is on the way and not going back (more is inventory.transfer_more_than_open), at the cost it was sent at. It is also how a transfer that never left is closed. "
+                + "A member limited to locations acts only at their own: for another source it is 403 access.out_of_scope. An Idempotency-Key header is required, it is dated the company's today and refused in the closed period. The answer is the document with its receipts.");
+
+        group.MapPost("/documents/{id:guid}/write-offs", async (
+                Guid id,
+                TransferWriteOffBody body,
+                HttpRequest request,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+                await ActOnTransferAsync(
+                    request,
+                    InventoryWire.ToWriteOff(body),
+                    input => documents.WriteOffAsync(id, input, body.EmployeeId, cancellationToken)))
+            .RequirePermission(InventoryPermissions.TransferWriteOff)
+            .ScopeFiltered()
+            .Idempotent<StockDocumentDetail>("inventory", Received)
+            .WithSummary("Writes off goods of a transfer as lost")
+            .WithDescription("The body is { lines: [{ lineNo, neverArrived, goingBack }], note, employeeId }; neverArrived takes at most what is on the way and not going back, goingBack at most what is going back, and either may be left out. "
+                + "The loss is booked at the cost the goods were sent at, at the sending warehouse, whose balance and average cost do not change. There is no undo. The right inventory.transfer.writeoff is held by Admin and by whom the Admin gives it to. "
+                + "An Idempotency-Key header is required, it is dated the company's today and refused in the closed period. The answer is the document with its receipts.");
 
         group.MapGet("/balances", async (
                 Guid warehouseId,
@@ -215,9 +309,9 @@ internal static class InventoryEndpoints
                     : InventoryProblems.Failure(result.Error!);
             })
             .RequirePermission(InventoryPermissions.Read)
-            .ScopeOpen("decision 4: the quantity of any warehouse; the answer holds no cost")
+            .ScopeOpen("decision 4: the quantity of any warehouse, the split by series and state only for the member's own; no cost")
             .WithSummary("The quantity on hand of up to 100 products, per warehouse")
-            .WithDescription("Repeat `productId` for each product, 1 to 100 different ids; `warehouseId` keeps one warehouse. Only quantities that are not zero are listed, reserved goods included, as decimal strings; an unknown product gives no row. No cost is in the answer.");
+            .WithDescription("Repeat `productId` for each product, 1 to 100 different ids; `warehouseId` keeps one warehouse. Only quantities that are not zero are listed, reserved goods included, as decimal strings; an unknown product gives no row. A row of which some is of a series or not New also has `parts` (characteristic, state, canBeSold and quantity, adding up to the row) and `sellableQuantity`, the quantity in states that may be sold, reservations not taken off; for a member limited to locations, only rows of their own warehouses have them. No cost is in the answer.");
 
         group.MapGet("/stock/characteristics", async (
                 Guid[] productId,
@@ -298,7 +392,8 @@ internal static class InventoryEndpoints
             })
             .RequirePermission(InventoryPermissions.SettingsManage)
             .ScopeRefused()
-            .WithSummary("Changes whether stock may go negative");
+            .WithSummary("Changes whether stock may go negative, whether a transfer is received in a second step and whether the company keeps series")
+            .WithDescription("`requireTransferReceipt` and `useCharacteristics` are optional; left out, a switch stays as it is. Turning `requireTransferReceipt` off leaves the transfers already on the way as they are: they are received, returned or written off as before. Switching `useCharacteristics` off is refused while there is stock under a value of a characteristic (409 inventory.characteristics_in_stock, with `products`) or an unfinished order still has something to sell on a line naming one (409 inventory.characteristics_on_orders, with `orders`), and nothing in the request is saved then.");
 
         group.MapGet("/counts", async (
                 string? status,
@@ -426,7 +521,8 @@ internal static class InventoryEndpoints
             .WithSummary("Posts the count: one count_adjustment per non-zero difference")
             .WithDescription(
                 "Each difference is measured against the book quantity kept when the line was counted. When a balance is no longer that, the post "
-                + "is refused with inventory.count_moved and names the products. The count takes the next IV number, even when nothing differs.");
+                + "is refused with inventory.count_moved and names the products. The count takes the next IV number, even when nothing differs. "
+                + "openTransfers lists the goods on the way to and from the warehouse for the counted products; it warns and blocks nothing.");
 
         return group;
     }
@@ -497,6 +593,29 @@ internal static class InventoryEndpoints
         new CostAwareResult(
             StatusCodes.Status200OK,
             seesCost => Results.Ok(InventoryWire.Document(document, seesCost)));
+
+    /// <summary>
+    /// One action on a transfer on the way. The Idempotency-Key is required here, unlike on a posting: without it a plain retry of
+    /// "5 arrived" would take in 10, and of a write-off would book the loss twice.
+    /// </summary>
+    private static async Task<IResult> ActOnTransferAsync<TInput>(
+        HttpRequest request, Result<TInput> input, Func<TInput, Task<Result<StockDocumentDetail>>> act)
+    {
+        if (string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header]))
+        {
+            return InventoryProblems.Failure(new Error(
+                "inventory.idempotency_key_required",
+                "This action needs an Idempotency-Key header, one for each press and the same on a retry of it."));
+        }
+
+        if (input.IsFailure)
+        {
+            return InventoryProblems.Failure(input.Error!);
+        }
+
+        var result = await act(input.Value);
+        return result.IsSuccess ? Received(result.Value) : InventoryProblems.Failure(result.Error!);
+    }
 
     /// <summary>The answer to a posting; the posting records exactly this into its key row, inside its own transaction.</summary>
     private static IResult Posted(StockDocumentView posted) =>

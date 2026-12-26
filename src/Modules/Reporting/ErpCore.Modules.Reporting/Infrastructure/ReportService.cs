@@ -137,7 +137,73 @@ internal sealed class ReportService(
             view = view with { PartsCheck = await stock.CheckPartsAsync(cancellationToken) };
         }
 
+        if (apart.Count > 0)
+        {
+            var rows = apart.Select(item => item.Row).ToList();
+            view = view with
+            {
+                OnTheWayGroups = OnTheWayGroups(rows),
+                OnTheWayTotal = OnTheWaySum(null, null, null, rows),
+                OnTheWayInTotal = query.WarehouseId is null,
+            };
+        }
+
+        if (query.WithParts)
+        {
+            view = WithParts(view, query.WarehouseId, report);
+        }
+
         return Result.Success(query.WithCost ? view : view.WithoutCost());
+    }
+
+    /// <summary>
+    /// The rows of the page with their split by series and state. A row none of which is of a series or not New stays as it is, and
+    /// so do the totals and subtotals.
+    /// </summary>
+    private static StockReportView WithParts(StockReportView view, Guid? warehouseFilter, StockAsOfReport report)
+    {
+        var inStock = report.Parts ?? [];
+        var byWarehouse = inStock.ToLookup(part => (part.WarehouseId, part.ProductId), part => part.Part);
+        var byProduct = inStock
+            .Where(part => warehouseFilter is not { } warehouse || part.WarehouseId == warehouse)
+            .ToLookup(part => part.ProductId, part => part.Part);
+        var onTheWay = report.OnTheWay.ToDictionary(
+            row => (row.Key.DestinationWarehouseId, row.Key.ProductId, Kind: row.Key.GoingBack ? "back" : "to"),
+            row => row.Parts);
+
+        IReadOnlyList<StockPart> Apart(StockRow row)
+        {
+            if (row.OnTheWay is { } kind)
+            {
+                return onTheWay.GetValueOrDefault((row.WarehouseId!.Value, row.ProductId, kind)) ?? [];
+            }
+
+            // Without a grouping a row is the product in every warehouse; with one, a row of no warehouse holds only reservations.
+            if (view.Grouping is null)
+            {
+                return [.. byProduct[row.ProductId]];
+            }
+
+            return row.WarehouseId is { } warehouse ? [.. byWarehouse[(warehouse, row.ProductId)]] : [];
+        }
+
+        return view with
+        {
+            Rows =
+            [
+                .. view.Rows.Select(row =>
+                {
+                    var apart = Apart(row);
+                    return apart.Count == 0
+                        ? row
+                        : row with
+                        {
+                            Parts = StockSplit.Of(row.Quantity, apart),
+                            SellableQuantity = StockSplit.Sellable(row.Quantity, apart),
+                        };
+                }),
+            ],
+        };
     }
 
     /// <summary>
@@ -179,6 +245,28 @@ internal sealed class ReportService(
                 })
                 .OrderBy(row => row.Key, StringComparer.Ordinal),
         ];
+    }
+
+    /// <summary>One subtotal per destination and direction: the goods still going to a receiver first, then those going back.</summary>
+    private static List<StockOnTheWayTotal> OnTheWayGroups(IReadOnlyList<StockRow> rows) =>
+    [
+        .. rows
+            .GroupBy(row => (Back: row.OnTheWay == "back", row.WarehouseId))
+            .OrderBy(group => group.Key.Back)
+            .ThenBy(group => group.Key.WarehouseId?.ToString("N"), StringComparer.Ordinal)
+            .Select(group => OnTheWaySum(group.Key.WarehouseId, group.First().WarehouseName, group.First().OnTheWay, [.. group])),
+    ];
+
+    private static StockOnTheWayTotal OnTheWaySum(Guid? warehouseId, string? warehouseName, string? kind, IReadOnlyList<StockRow> rows)
+    {
+        var (unit, shared) = SharedUnit(rows.Select(row => row.Unit));
+        return new StockOnTheWayTotal(
+            warehouseId,
+            warehouseName,
+            kind,
+            shared ? rows.Sum(row => row.Quantity) : null,
+            rows.Sum(row => row.Value),
+            unit);
     }
 
     private static StockReportView ByProductOnly(
@@ -345,7 +433,7 @@ internal sealed class ReportService(
             rows.Sum(row => row.CreditBalance),
             rows.Sum(row => row.Total));
 
-        var reconciliation = await ReceivablesReconciliationAsync(query.AsOf, documents, report.Payments, report.Refunds, currency, cancellationToken);
+        var reconciliation = await ReceivablesReconciliationAsync(query.AsOf, documents, report.Payments, report.Refunds, report.Applications, currency, cancellationToken);
         var page = Page(rows, query.Limit, query.Cursor, row => row.CustomerId.ToString("N"));
         return Result.Success(new ReceivablesReportView(
             query.AsOf,
@@ -366,6 +454,7 @@ internal sealed class ReportService(
         decimal? overdue = null;
         decimal? stockValue = null;
         int? outOfStock = null;
+        List<StockOnTheWayTotal>? stockOnTheWay = null;
 
         var monthStart = new DateOnly(query.Today.Year, query.Today.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
@@ -406,11 +495,35 @@ internal sealed class ReportService(
         {
             var report = await stock.AsOfAsync(query.Today, cancellationToken);
             stockValue = query.IncludeStockValue ? report.Value.Amount : null;
+            // The part of that value that is in no warehouse yet, one line per destination and direction.
+            if (query.IncludeStockValue && report.OnTheWay.Count > 0)
+            {
+                var names = await warehouses.GetNamesAsync(
+                    [.. report.OnTheWay.Select(row => row.Key.DestinationWarehouseId).Distinct()],
+                    cancellationToken);
+                stockOnTheWay =
+                [
+                    .. report.OnTheWay
+                        .GroupBy(row => (row.Key.GoingBack, row.Key.DestinationWarehouseId))
+                        .OrderBy(group => group.Key.GoingBack)
+                        .ThenBy(group => group.Key.DestinationWarehouseId.ToString("N"), StringComparer.Ordinal)
+                        .Select(group => new StockOnTheWayTotal(
+                            group.Key.DestinationWarehouseId,
+                            names.GetValueOrDefault(group.Key.DestinationWarehouseId, group.Key.DestinationWarehouseId.ToString()),
+                            group.Key.GoingBack ? "back" : "to",
+                            null,
+                            group.Sum(row => row.Value.Amount))),
+                ];
+            }
 
-            // "Low stock" without a reorder level in v0.1: a product that ever moved and now holds nothing.
+            // "Low stock" without a reorder level in v0.1: a product that ever moved and now holds nothing that may be sold.
+            var notSellable = (report.Parts ?? [])
+                .Where(part => !part.Part.CanBeSold)
+                .GroupBy(part => part.ProductId)
+                .ToDictionary(group => group.Key, group => group.Sum(part => part.Part.Quantity));
             outOfStock = report.Rows
                 .GroupBy(row => row.ProductId)
-                .Count(group => group.Sum(row => row.Quantity) <= 0m);
+                .Count(group => group.Sum(row => row.Quantity) - notSellable.GetValueOrDefault(group.Key) <= 0m);
         }
 
         return Result.Success(new DashboardView(
@@ -422,7 +535,8 @@ internal sealed class ReportService(
             open,
             overdue,
             stockValue,
-            outOfStock));
+            outOfStock,
+            stockOnTheWay));
     }
 
     internal static decimal Signed(PostedLineInfo line, decimal amount) =>
@@ -617,6 +731,13 @@ internal sealed class ReportService(
             .ToHashSet();
         var pending = report.PostableMovements.Count(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id));
 
+        // A sale's cost is in its document's entry. Booked at any date counts: an entry dated after the report is not on its way.
+        var booked = await PostedIdsAsync(LedgerSourceTypes.SalesInvoice, null, null, cancellationToken);
+        booked.UnionWith(await PostedIdsAsync(LedgerSourceTypes.SalesCreditNote, null, null, cancellationToken));
+        booked.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, cancellationToken));
+        booked.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, cancellationToken));
+        pending += report.SalesDocuments.Count(document => !booked.Contains(document));
+
         // Counts have their own rule, because one from before counts were posted must not read as in flight forever. A refused one
         // is neither: the failures banner shows it.
         var unbooked = report.CountMovements
@@ -649,33 +770,39 @@ internal sealed class ReportService(
         IReadOnlyList<PostedDocumentInfo> documents,
         IReadOnlyList<OpenPayment> payments,
         IReadOnlyList<OpenRefund> refunds,
+        IReadOnlyList<OpenApplication> applications,
         Currency currency,
         CancellationToken cancellationToken)
     {
         var postedInvoices = await PostedIdsAsync(LedgerSourceTypes.SalesInvoice, null, asOf, cancellationToken);
         var postedNotes = await PostedIdsAsync(LedgerSourceTypes.SalesCreditNote, null, asOf, cancellationToken);
-        // A payment or refund taken back is a row of its own with a negative amount, booked under a source type of its own.
+        // A payment, refund or use of advance money taken back is a row of its own with a negative amount, booked under a source type of its own.
         var postedPayments = await PostedIdsAsync(LedgerSourceTypes.Payment, null, asOf, cancellationToken);
         postedPayments.UnionWith(await PostedIdsAsync(LedgerSourceTypes.PaymentReversal, null, asOf, cancellationToken));
         var postedRefunds = await PostedIdsAsync(LedgerSourceTypes.Refund, null, asOf, cancellationToken);
         postedRefunds.UnionWith(await PostedIdsAsync(LedgerSourceTypes.RefundReversal, null, asOf, cancellationToken));
+        var postedApplications = await PostedIdsAsync(LedgerSourceTypes.AdvanceApplication, null, asOf, cancellationToken);
+        postedApplications.UnionWith(await PostedIdsAsync(LedgerSourceTypes.AdvanceUnapply, null, asOf, cancellationToken));
         var failed = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, cancellationToken));
         failed.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, cancellationToken));
         var failedPayments = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Payment, cancellationToken));
         failedPayments.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.PaymentReversal, cancellationToken));
         var failedRefunds = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Refund, cancellationToken));
         failedRefunds.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.RefundReversal, cancellationToken));
+        var failedApplications = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.AdvanceApplication, cancellationToken));
+        failedApplications.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.AdvanceUnapply, cancellationToken));
 
         var invoices = documents.Where(document => document.Kind == SalesDocumentKinds.Invoice).ToList();
         var notes = documents.Where(document => document.Kind == SalesDocumentKinds.CreditNote).ToList();
         // A document whose posting is empty — a zero-value service invoice, a transfer — writes no journal entry
         // (LedgerPostingService.cs:90), so the ledger rightly has no entry for it: it is neither pending nor a difference.
         // A zero-value goods invoice still posts its cost leg, so it is posted either way.
-        // (Payments and refunds cannot be zero: PaymentsService refuses a non-positive amount.)
+        // (Payments, refunds and advances used cannot be zero: Payments records only positive amounts.)
         var pending = invoices.Count(document => document.Gross != 0m && !postedInvoices.Contains(document.Id) && !failed.Contains(document.Id))
             + notes.Count(document => document.Gross != 0m && !postedNotes.Contains(document.Id) && !failed.Contains(document.Id))
             + payments.Count(payment => !postedPayments.Contains(payment.Id) && !failedPayments.Contains(payment.Id))
-            + refunds.Count(refund => !postedRefunds.Contains(refund.Id) && !failedRefunds.Contains(refund.Id));
+            + refunds.Count(refund => !postedRefunds.Contains(refund.Id) && !failedRefunds.Contains(refund.Id))
+            + applications.Count(use => !postedApplications.Contains(use.Id) && !failedApplications.Contains(use.Id));
 
         // The table's own Total, less what the ledger has not booked yet. The table's rows are invoices up to the date, so a credit
         // note or money whose invoice is dated later stands in no row, and account 211 holding it must read as a difference.
@@ -686,6 +813,7 @@ internal sealed class ReportService(
                     && document.CorrectsInvoiceId is { } corrected && listed.Contains(corrected))
                 .Sum(document => document.Gross)
             - payments.Where(payment => postedPayments.Contains(payment.Id) && listed.Contains(payment.InvoiceId)).Sum(payment => payment.Amount)
+            - applications.Where(use => postedApplications.Contains(use.Id) && listed.Contains(use.InvoiceId)).Sum(use => use.Amount)
             + refunds.Where(refund => postedRefunds.Contains(refund.Id) && listed.Contains(refund.InvoiceId)).Sum(refund => refund.Amount);
 
         var turnover = await ledger.TurnoverAsync("receivables", null, asOf, cancellationToken);

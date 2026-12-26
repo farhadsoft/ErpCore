@@ -41,6 +41,8 @@ export type OpeningRow = {
   warehouseCode?: string | null
   productCode?: string | null
   productName?: string | null
+  /** The series as the file writes it. */
+  characteristic?: string | null
   quantity?: string | null
   unitCost?: string
   totalCost?: string
@@ -83,7 +85,13 @@ export type OpeningWarehouseTotals = {
 }
 
 /** A product the book holds in a warehouse of the file at the date, and the file does not name. */
-export type OpeningUnnamed = { warehouseCode: string; productCode?: string | null; productName?: string | null; quantity: string }
+export type OpeningUnnamed = {
+  warehouseCode: string
+  productCode?: string | null
+  productName?: string | null
+  characteristic?: string | null
+  quantity: string
+}
 
 export type OpeningPreview = {
   asOf: string

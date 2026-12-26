@@ -97,6 +97,9 @@ internal sealed record OpeningCheckedRow(OpeningFileRow Row, string Outcome, Ope
 
     public decimal AddedCost => StockCosting.Round(Added * Row.UnitCost, StockCosting.TotalDecimals);
 
+    /// <summary>The load makes this row's value: it adds the row, and the product does not have the value yet.</summary>
+    public bool CreatesCharacteristic => Outcome == OpeningOutcomes.New && Row.IsNewValue;
+
     /// <summary>The opening document that holds a row that is loaded already.</summary>
     public LiveOpening? Existing => Outcome == OpeningOutcomes.Existing ? Book.Opening : null;
 

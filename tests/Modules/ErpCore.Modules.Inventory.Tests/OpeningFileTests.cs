@@ -27,6 +27,24 @@ public sealed class OpeningFileTests
         Assert.Equal((5m, 10.5m, 52.5m), (row.Quantity, row.UnitCost, row.TotalCost));
     }
 
+    [Theory]
+    [InlineData("en", "Series")]
+    [InlineData("az", "Seriya")]
+    [InlineData("uk", "Серія")]
+    [InlineData("pl", "Seria")]
+    public void The_template_calls_the_column_series_and_the_file_is_read_by_that_name(string language, string header)
+    {
+        Assert.Equal(header, OpeningFileReader.Columns.Single(column => column.Name == OpeningFileReader.Characteristic).Label(language));
+        Assert.Equal("Ag", Assert.Single(Rows($"warehouse,code,{header},quantity,unitCost\nMAIN,P-1,Ag,5,10")).CharacteristicText);
+    }
+
+    [Theory]
+    [InlineData("Characteristic")]
+    [InlineData("Характеристика")]
+    [InlineData("Cecha")]
+    public void A_file_made_from_an_earlier_template_is_still_read(string header) =>
+        Assert.Equal("Ag", Assert.Single(Rows($"warehouse,code,{header},quantity,unitCost\nMAIN,P-1,Ag,5,10")).CharacteristicText);
+
     [Fact]
     public void Every_wrong_header_is_named_at_once()
     {

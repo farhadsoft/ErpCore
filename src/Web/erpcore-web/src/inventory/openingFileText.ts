@@ -14,6 +14,7 @@ const COLUMNS: Record<string, MessageKey> = {
   quantity: 'openingFile.column.quantity',
   unitCost: 'openingFile.column.unitCost',
   name: 'openingFile.column.name',
+  characteristic: 'series.label',
 }
 
 const ROW_ERRORS: Record<string, MessageKey> = {
@@ -25,6 +26,9 @@ const ROW_ERRORS: Record<string, MessageKey> = {
   'inventory.opening_row_negative': 'openingFile.error.negative',
   'inventory.opening_row_range': 'openingFile.error.range',
   'inventory.opening_row_cost': 'openingFile.error.cost',
+  'inventory.opening_row_characteristic_required': 'openingFile.error.seriesRequired',
+  'inventory.opening_row_characteristic_off': 'openingFile.error.seriesOff',
+  'inventory.opening_row_characteristic_not_tracked': 'openingFile.error.seriesNotTracked',
   'metadata.import_duplicate_row': 'openingFile.error.duplicate',
   'metadata.import_cell_not_text': 'openingFile.error.notText',
   'metadata.import_cell_without_header': 'openingFile.error.noHeader',

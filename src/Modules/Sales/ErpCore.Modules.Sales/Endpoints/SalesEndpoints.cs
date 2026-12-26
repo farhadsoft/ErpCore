@@ -37,25 +37,37 @@ internal static class SalesEndpoints
                 CancellationToken cancellationToken) =>
             {
                 var result = await sales.ListOrdersAsync(
-                    new OrderFilter(limit ?? 50, cursor, from, to, q, customerId, status),
+                    new OrderFilter(limit ?? 50, cursor, from, to, q, customerId, status, WithStates: true),
                     cancellationToken);
                 return result.IsSuccess
-                    ? Results.Ok(result.Value.Select(SalesWire.Response))
-                    : SalesProblems.Failure(result.Error!);
+                    ? OrderList(result.Value)
+                    : (IResult)SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the sales orders of the company, newest first")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the order date; `q` matches the customer name; `status` is `draft` (not marked for deletion), `invoiced` or `marked`; pass the last id of a page as `cursor`.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the order date; `q` matches the customer name; `status` is `draft` (not marked for deletion), `invoiced` or `marked`; pass the last id of a page as `cursor`. Each order says what is `sold`, `moved` and, with `payments.read`, `paid`, as the read of one order does.");
+
+        group.MapGet("/orders/transferable", async (int? limit, Guid? cursor, ISalesService sales, CancellationToken cancellationToken) =>
+                Results.Ok((await sales.ListTransferableOrdersAsync(limit ?? 50, cursor, cancellationToken)).Select(SalesWire.Response)))
+            .RequirePermission(SalesPermissions.OrderTransfer)
+            .ScopeOpen("a warehouse may serve any shop, so its keeper reads what every shop's orders wait for, with no price and no customer")
+            .WithSummary("Lists the orders that have goods to send to their shop, newest first")
+            .WithDescription(
+                "Orders of every warehouse that are not marked for deletion, name a warehouse and have goods left to send. Each has its "
+                + "`id`, `number`, `warehouseId`, `orderDate` and, per product and characteristic of goods, `quantity` ordered, `moved` "
+                + "(taken in by the shop), `inTransit` and `leftToSend`. No price, customer, comment or invoice is in the answer. "
+                + "Pass the last id of a page as `cursor`.");
 
         group.MapGet("/orders/{id:guid}", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
             {
                 var result = await sales.GetOrderAsync(id, cancellationToken);
-                return result.IsSuccess ? Results.Ok(SalesWire.Response(result.Value)) : SalesProblems.Failure(result.Error!);
+                return result.IsSuccess ? OrderOk(result.Value) : SalesProblems.Failure(result.Error!);
             })
             .RequirePermission(SalesPermissions.Read)
             .ScopeFiltered()
-            .WithSummary("Reads one sales order");
+            .WithSummary("Reads one sales order")
+            .WithDescription("`sold` and `moved` are `none`, `part` or `full`; `moved` is left out for an order without goods and for one sold in full that nothing was sent for. `paid` (`state`, `amount`, `total`) needs `payments.read` and is left out otherwise. `toSend` is the order's goods by product and characteristic: ordered, moved, on the way and left to send. A line's `todayPrice` is set only while money taken in advance on the order is not all given back and today's price is lower than the order's after its discount: the price in the order's list, or in the default one, raised to the reader's own lowest price.");
 
         group.MapPost("/orders", async (OrderBody body, ISalesService sales, CancellationToken cancellationToken) =>
             {
@@ -162,9 +174,47 @@ internal static class SalesEndpoints
             .WithDescription(
                 "`lines` names order lines and quantities, each at most what is open; without it everything still open is sold. "
                 + "A line may carry `unitPrice` and `discountPercent`, else it takes the order's. "
+                + "`useTodayPrice: true` instead sells it at the order line's `todayPrice` without a discount; `409` `sales.today_price_not_lower` when it is no longer offered. "
                 + "With the order's `version` in the body, an order changed since that version answers 409 sales.stale_version. "
                 + "An `Idempotency-Key` header makes the sale repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. "
                 + "A member limited to some warehouses issues it today (`409` `sales.date_not_today`).");
+
+        group.MapPost("/orders/{id:guid}/transfer", async (
+                Guid id,
+                OrderTransferBody body,
+                HttpRequest request,
+                ISalesService sales,
+                CancellationToken cancellationToken) =>
+            {
+                if (string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header]))
+                {
+                    return SalesProblems.Failure(new Error("sales.idempotency_key_required", "Sending goods needs an Idempotency-Key header."));
+                }
+
+                var lines = SendLines(body.Lines);
+                if (lines.IsFailure)
+                {
+                    return SalesProblems.Failure(lines.Error!);
+                }
+
+                var result = await sales.TransferOrderAsync(
+                    id,
+                    new OrderTransferInput(body.FromWarehouseId, lines.Value),
+                    cancellationToken);
+                return result.IsSuccess
+                    ? OrderSent(result.Value)
+                    : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.OrderTransfer)
+            .ScopeFiltered()
+            .Idempotent<OrderSentView>("sales", OrderSent)
+            .WithSummary("Sends goods of an order to the order's warehouse as a transfer")
+            .WithDescription(
+                "`fromWarehouseId` is one of the caller's warehouses; the target is the order's warehouse. "
+                + "`lines` names products of the order (`productId`, `quantity`, `characteristicId` for a series), each at most what is left to send: "
+                + "ordered, less the larger of what was taken in and what posted invoices sold, less what is on the way. "
+                + "The transfer is dated the company's today. The answer is the transfer's `documentId` and `number`. "
+                + "An `Idempotency-Key` header is required: a repeat replays the first answer with Idempotent-Replay: true for 24 hours.");
 
         group.MapGet("/invoices", async (
                 string? kind,
@@ -199,7 +249,8 @@ internal static class SalesEndpoints
             })
             .RequirePermission(SalesPermissions.Read)
             .ScopeFiltered()
-            .WithSummary("Reads one invoice or credit note");
+            .WithSummary("Reads one invoice or credit note")
+            .WithDescription("On a draft invoice made from an order, `advanceToApply` is what posting will use now of the money taken in advance on the order (`0.00` when it holds none) and `toPay` is the rest. Both need `payments.read` and are left out otherwise, and where posting would refuse the money.");
 
         group.MapGet("/invoices/{id:guid}/availability", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
             {
@@ -242,7 +293,7 @@ internal static class SalesEndpoints
             .ScopeFiltered()
             .WithSummary("Downloads the PDF of a posted invoice or credit note")
             .WithDescription("The first download stores the rendered document and its SHA-256; every later download serves those bytes after verifying the hash. "
-                + "`form=simple` leaves out the tax number of the seller and of the buyer: it is rendered on each request, never stored, and only a document of a company that was not a VAT payer has it (409 sales.print_form_not_allowed). Another value: 400 sales.print_form_unknown.");
+                + "`form=simple` leaves out the tax number of the seller and of the buyer: it is rendered on each request, never stored, and only a document of a company of Azerbaijan that was not a VAT payer has it (409 sales.print_form_not_allowed). Another value: 400 sales.print_form_unknown.");
 
         group.MapGet("/invoices/{id:guid}/pdf-preview", async (
                 Guid id,
@@ -440,7 +491,7 @@ internal static class SalesEndpoints
             .Idempotent<InvoiceView>("sales", InvoiceOk)
             .BodyMayBeMissing()
             .WithSummary("Posts a draft invoice or credit note")
-            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version. A member limited to some warehouses posts only a document dated today (409 sales.date_not_today).");
+            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version. A member limited to some warehouses posts only a document dated today (409 sales.date_not_today). An invoice made from an order first uses the money held on the order, for the ordered goods it sells and at no more than the order's prices; the rest is owed.");
 
         group.MapGet("/price-lists", async (ISalesService sales, CancellationToken cancellationToken) =>
                 Results.Ok((await sales.ListPriceListsAsync(cancellationToken)).Select(SalesWire.Response)))
@@ -496,14 +547,23 @@ internal static class SalesEndpoints
     private static IResult OrderCreated(OrderView order) =>
         Results.Created($"/api/sales/orders/{order.Id}", SalesWire.Response(order));
 
-    // Every answer that holds an invoice goes through one of these three, so its costs are asked about when it is written.
+    private static IResult OrderSent(OrderSentView sent) =>
+        Results.Created($"/api/inventory/documents/{sent.DocumentId}", sent);
+
+    // Every answer that holds an invoice goes through one of these three, so what the caller may see is asked when it is written.
     private static IResult InvoiceCreated(InvoiceView invoice) =>
-        new CostAwareResult(
+        new CallerAwareResult(
             StatusCodes.Status201Created,
-            withCost => Results.Created($"/api/sales/invoices/{invoice.Id}", SalesWire.Response(invoice, withCost)));
+            sees => Results.Created($"/api/sales/invoices/{invoice.Id}", SalesWire.Response(invoice, sees)));
+
+    private static CallerAwareResult OrderOk(OrderView order) =>
+        new(StatusCodes.Status200OK, sees => Results.Ok(SalesWire.Response(order, sees)));
+
+    private static CallerAwareResult OrderList(IReadOnlyList<OrderView> orders) =>
+        new(StatusCodes.Status200OK, sees => Results.Ok(orders.Select(order => SalesWire.Response(order, sees)).ToList()));
 
     private static IResult InvoiceOk(InvoiceView invoice) =>
-        new CostAwareResult(StatusCodes.Status200OK, withCost => Results.Ok(SalesWire.Response(invoice, withCost)));
+        new CallerAwareResult(StatusCodes.Status200OK, sees => Results.Ok(SalesWire.Response(invoice, sees)));
 
     /// <summary>The <c>form</c> query value of the two PDF routes; null when it is neither absent nor "simple".</summary>
     private static InvoicePrintForm? PrintForm(string? form) => form switch
@@ -513,10 +573,10 @@ internal static class SalesEndpoints
         _ => null,
     };
 
-    private static CostAwareResult InvoiceList(IReadOnlyList<InvoiceView> invoices) =>
-        new CostAwareResult(
+    private static CallerAwareResult InvoiceList(IReadOnlyList<InvoiceView> invoices) =>
+        new CallerAwareResult(
             StatusCodes.Status200OK,
-            withCost => Results.Ok(invoices.Select(invoice => SalesWire.Response(invoice, withCost)).ToList()));
+            sees => Results.Ok(invoices.Select(invoice => SalesWire.Response(invoice, sees)).ToList()));
 
     private static Result<OrderInput> Parse(OrderBody body)
     {
@@ -659,6 +719,13 @@ internal static class SalesEndpoints
         for (var index = 0; index < (body.Lines?.Count ?? 0); index++)
         {
             var line = body.Lines![index];
+            if (line.CharacteristicId is not null)
+            {
+                return Result.Failure<CreditNoteInput>(Field(
+                    "A credit note takes the series from the invoice line; it names none.",
+                    $"/lines/{index}/characteristicId"));
+            }
+
             if (kind == CreditKind.Price)
             {
                 // A price change covers everything still on the line, so the service supplies the quantity; a client cannot shrink it.
@@ -694,6 +761,27 @@ internal static class SalesEndpoints
         }
 
         return Result.Success(new CreditNoteInput(issueDate, lines, kind));
+    }
+
+    private static Result<IReadOnlyList<SendLineInput>> SendLines(IReadOnlyList<SendLineBody?>? body)
+    {
+        var lines = new List<SendLineInput>(body?.Count ?? 0);
+        foreach (var (index, line) in (body ?? []).Index())
+        {
+            if (line is null)
+            {
+                return Result.Failure<IReadOnlyList<SendLineInput>>(Field("A line names a product and a quantity.", $"/lines/{index}"));
+            }
+
+            if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } error)
+            {
+                return Result.Failure<IReadOnlyList<SendLineInput>>(error);
+            }
+
+            lines.Add(new SendLineInput(line.ProductId, quantity, line.CharacteristicId));
+        }
+
+        return Result.Success<IReadOnlyList<SendLineInput>>(lines);
     }
 
     private static Result<IReadOnlyList<SellLineInput>?> SellLines(IReadOnlyList<SellLineBody>? body)
@@ -738,7 +826,14 @@ internal static class SalesEndpoints
                 discount = parsed;
             }
 
-            lines.Add(new SellLineInput(line.OrderLineId, quantity, unitPrice, discount, line.CharacteristicId));
+            var useTodayPrice = line.UseTodayPrice == true;
+            if (useTodayPrice && (unitPrice is not null || discount is not null))
+            {
+                return Result.Failure<IReadOnlyList<SellLineInput>?>(Field(
+                    "A line at today's price names no price or discount: the server finds it.", $"/lines/{index}/useTodayPrice"));
+            }
+
+            lines.Add(new SellLineInput(line.OrderLineId, quantity, unitPrice, discount, line.CharacteristicId, useTodayPrice));
         }
 
         return Result.Success<IReadOnlyList<SellLineInput>?>(lines);

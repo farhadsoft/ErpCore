@@ -245,6 +245,25 @@ public sealed class VatCalculatorTests
         Assert.Equal(before.Value.Lines.Select(line => line.Vat), after.Value.Lines.Select(line => line.Vat));
     }
 
+    [Theory]
+    [InlineData("4", "25.00", "0", "100.00")]
+    [InlineData("3", "0.335", "0", "1.01")]
+    [InlineData("1.5", "10.01", "10", "13.51")]
+    [InlineData("0", "25.00", "0", "0")]
+    public void One_line_is_worth_what_it_adds_to_a_documents_net(string quantity, string unitPrice, string discount, string net)
+    {
+        var (pieces, price, percent) = (Number(quantity), Number(unitPrice), Number(discount));
+
+        Assert.Equal(Number(net), VatCalculator.LineNet(pieces, price, percent, VatGenerators.Pl()));
+        if (pieces > 0m)
+        {
+            var totals = VatCalculator.Calculate([new LineInput(pieces, price, percent, "23")], VatGenerators.Pl(), VatGenerators.Currency());
+            Assert.Equal(Number(net), totals.Value.Net);
+        }
+
+        static decimal Number(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     [Fact]
     public void An_unknown_rate_is_refused()
     {

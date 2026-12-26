@@ -11,28 +11,56 @@ internal sealed partial class StockPostingService
     /// <summary>
     /// Why the values named or left out on the lines cannot be taken. With the company's switch off no line names one and Catalog is not
     /// asked. With it on, a line of a product that tracks a characteristic names one of that product's values, and no other line does.
-    /// A deactivated value is received no more, and still leaves the warehouses it is in. A sales return may leave it out: it carries
-    /// none until the screen that asks for it (plan 58, PR C4b). A count's own lines are checked where they are posted
-    /// (<see cref="AdjustAsync"/>).
+    /// A deactivated value is received no more, and still leaves the warehouses it is in. A sales return takes back what its invoice
+    /// line sold (plan 58, PR C4b): a value deactivated since then comes back, and a line that named none, sold before the product was
+    /// kept by one, returns with none. A count's own lines are checked where they are posted (<see cref="AdjustAsync"/>).
     /// </summary>
     private async Task<Error?> CharacteristicRefusalAsync(
         StockPosting posting,
         bool useCharacteristics,
         CancellationToken cancellationToken)
     {
-        var mayLeaveOut = posting.Kind == StockMovementKinds.Receipt
-            && posting.SourceKey?.StartsWith(MovementSources.SalesReturnKeyPrefix, StringComparison.Ordinal) == true;
+        var salesReturn = IsSalesReturn(posting);
         return await CharacteristicRules.RefusalAsync(
             characteristics,
             useCharacteristics,
             [.. posting.Lines.Select(line => new NamedLine(
                 line.ProductId,
                 line.CharacteristicId,
-                posting.Kind is StockMovementKinds.Receipt or StockMovementKinds.Opening
+                (!salesReturn && posting.Kind is StockMovementKinds.Receipt or StockMovementKinds.Opening)
                     || (posting.Kind == StockMovementKinds.CountAdjustment && line.Quantity > 0),
-                mayLeaveOut))],
+                salesReturn))],
             cancellationToken);
     }
+
+    /// <summary>
+    /// A sales return names what its invoice line named. Where the company keeps that no longer, because the switch is off or the
+    /// product tracks no characteristic now, the goods come back with none: the return could not be posted otherwise, as its lines are
+    /// copied from the invoice and nothing in them can be changed.
+    /// </summary>
+    private async Task<StockPosting> AsKeptNowAsync(
+        StockPosting posting,
+        bool useCharacteristics,
+        CancellationToken cancellationToken)
+    {
+        if (!IsSalesReturn(posting) || posting.Lines.All(line => line.CharacteristicId is null))
+        {
+            return posting;
+        }
+
+        IReadOnlySet<Guid> tracked = useCharacteristics
+            ? await characteristics.TrackedAsync([.. posting.Lines.Select(line => line.ProductId)], cancellationToken)
+            : new HashSet<Guid>();
+        return posting with
+        {
+            Lines = [.. posting.Lines.Select(line => tracked.Contains(line.ProductId) ? line : line with { CharacteristicId = null })],
+        };
+    }
+
+    /// <summary>Only Sales can use this key: the public routes refuse 'sales:'.</summary>
+    private static bool IsSalesReturn(StockPosting posting) =>
+        posting.Kind == StockMovementKinds.Receipt
+        && posting.SourceKey?.StartsWith(MovementSources.SalesReturnKeyPrefix, StringComparison.Ordinal) == true;
 }
 
 /// <summary>One line to be checked: whether goods come in by it, and whether it may name no value although its product tracks one.</summary>

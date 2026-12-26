@@ -28,6 +28,8 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 
     private const string BeforeCountValues = "20261225020124_AddStockCharacteristic";
 
+    private const string BeforeTransitGuard = "20261225065032_AddIdempotencyKeyUser";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -175,6 +177,45 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
 
             await MigrateAsync(database, target: null, role);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Reverting_the_transit_guard_puts_the_earlier_guard_back()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"""
+                INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, number, document_date, warehouse_id, target_warehouse_id, deletion_marked, created_at, posted_at)
+                VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'transfer', 'posted', 'YR/2026/0001', DATE '2026-12-25', '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', false, now(), now())
+                """,
+                Ct);
+
+            await MigrateAsync(database, BeforeTransitGuard, role);
+
+            // The earlier guard: the mark is free, the number is not.
+            await TestDatabase.ExecuteAsync(owner, "UPDATE inventory.stock_documents SET transit_state = 'open'", Ct);
+            var number = await Assert.ThrowsAsync<PostgresException>(
+                () => TestDatabase.ExecuteAsync(owner, "UPDATE inventory.stock_documents SET number = 'YR/2026/0002'", Ct));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, number.SqlState);
+
+            await MigrateAsync(database, target: null, role);
+
+            var mark = await Assert.ThrowsAsync<PostgresException>(
+                () => TestDatabase.ExecuteAsync(owner, "UPDATE inventory.stock_documents SET transit_state = NULL", Ct));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, mark.SqlState);
         }
         finally
         {

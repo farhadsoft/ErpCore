@@ -33,5 +33,7 @@ export function postRefusal(
     intl.formatMessage(message(line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
   )
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
-  return { said: lacking ? { ...failed, next: intl.formatMessage(message(shortStockAdvice(mayReceive))) } : failed, refused }
+  // Another series of the same goods may have enough, so the advice for a short series is another line, not a receipt.
+  const advice = cause instanceof ProblemError && cause.shortage?.characteristicId ? 'series.shortAdvice' : shortStockAdvice(mayReceive)
+  return { said: lacking ? { ...failed, next: intl.formatMessage(message(advice)) } : failed, refused }
 }

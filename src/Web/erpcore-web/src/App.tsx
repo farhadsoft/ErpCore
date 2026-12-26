@@ -38,6 +38,8 @@ import { MovementsJournal, PaymentsJournal } from './journal/RegisterJournals'
 import { SalesDocuments } from './documents/SalesDocuments'
 import { SalesOrders } from './documents/SalesOrders'
 import { StockLookup } from './inventory/StockLookup'
+import { GoodsOnTheWay } from './inventory/GoodsOnTheWay'
+import { TransferDifferences } from './inventory/TransferDifferences'
 import { StockCounts } from './inventory/StockCounts'
 import { StockDocuments } from './inventory/StockDocuments'
 import { Warehouses } from './inventory/Warehouses'
@@ -52,6 +54,8 @@ import { Employees } from './employees/Employees'
 import { ExpenseArticles } from './expenses/ExpenseArticles'
 import { ExpensesJournal } from './expenses/ExpensesJournal'
 import { ShopExpenses } from './expenses/ShopExpenses'
+import { OpeningMoney } from './tills/OpeningMoney'
+import { Tills } from './tills/Tills'
 import { Members } from './members/Members'
 import { IncomeByProductPage } from './pages/IncomeByProductPage'
 import { SalesByProductPage } from './pages/SalesByProductPage'
@@ -406,11 +410,11 @@ function content(
         </Fragment>
       )
     case 'sales':
-      return <SalesDocuments key={openedKey ?? id} kind="invoice" initialId={record?.id} userId={userId} />
+      return <SalesDocuments key={openedKey ?? id} kind="invoice" initialId={record?.id} userId={userId} openItem={onOpen} />
     case 'returns':
-      return <SalesDocuments key={openedKey ?? id} kind="credit_note" initialId={record?.id} userId={userId} />
+      return <SalesDocuments key={openedKey ?? id} kind="credit_note" initialId={record?.id} userId={userId} openItem={onOpen} />
     case 'orders':
-      return <SalesOrders key={id} userId={userId} />
+      return <SalesOrders key={id} userId={userId} openItem={onOpen} />
     case 'payments':
       return <PaymentsJournal key={id} userId={userId} />
     case 'movements':
@@ -423,6 +427,10 @@ function content(
       return <StockDocuments key={id} kind="issue" />
     case 'goodsTransfer':
       return <StockDocuments key={id} kind="transfer" />
+    case 'goodsOnTheWay':
+      return <GoodsOnTheWay key={id} />
+    case 'transferDifferences':
+      return <TransferDifferences key={id} />
     case 'openingStock':
       return <StockDocuments key={id} kind="opening" openItem={onOpen} />
     case 'stocktaking':
@@ -443,6 +451,10 @@ function content(
       return <ExpensesJournal key={id} userId={userId} />
     case 'shopExpenses':
       return <ShopExpenses key={id} />
+    case 'tills':
+      return <Tills key={id} />
+    case 'openingMoney':
+      return <OpeningMoney key={id} />
     case 'expenseArticles':
       return <ExpenseArticles key={id} />
     case 'employees':

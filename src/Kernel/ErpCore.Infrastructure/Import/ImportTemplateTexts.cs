@@ -49,6 +49,8 @@ public sealed record ImportTemplateTexts
 
     public required string Examples { get; init; }
 
+    public required string FolderPath { get; init; }
+
     private static readonly ImportTemplateTexts English = new()
     {
         Sheet = "Explanation",
@@ -74,6 +76,7 @@ public sealed record ImportTemplateTexts
         Csv = "Save the file as XLSX. A CSV file must be UTF-8.",
         NotLoaded = "These fields cannot be loaded from a file: {0}.",
         Examples = "Examples",
+        FolderPath = "The group's name, or its whole path with \" / \" between the names, for example Cables / Copper. A group that is not there is created.",
     };
 
     private static readonly ImportTemplateTexts Azerbaijani = new()
@@ -101,6 +104,7 @@ public sealed record ImportTemplateTexts
         Csv = "Faylı XLSX kimi saxlayın. CSV faylı UTF-8 olmalıdır.",
         NotLoaded = "Bu sahələr fayldan yüklənmir: {0}.",
         Examples = "Nümunələr",
+        FolderPath = "Qrupun adı və ya tam yolu; adların arasında \" / \" yazılır, məsələn Kabellər / Mis. Olmayan qrup yaradılır.",
     };
 
     private static readonly ImportTemplateTexts Ukrainian = new()
@@ -128,6 +132,7 @@ public sealed record ImportTemplateTexts
         Csv = "Збережіть файл як XLSX. Файл CSV має бути в UTF-8.",
         NotLoaded = "Ці поля не завантажуються з файлу: {0}.",
         Examples = "Приклади",
+        FolderPath = "Назва групи або повний шлях; між назвами \" / \", наприклад Кабелі / Мідні. Групу, якої немає, буде створено.",
     };
 
     private static readonly ImportTemplateTexts Polish = new()
@@ -155,6 +160,7 @@ public sealed record ImportTemplateTexts
         Csv = "Zapisz plik jako XLSX. Plik CSV musi być w UTF-8.",
         NotLoaded = "Tych pól nie można wczytać z pliku: {0}.",
         Examples = "Przykłady",
+        FolderPath = "Nazwa grupy lub cała ścieżka z \" / \" między nazwami, na przykład Kable / Miedziane. Brakująca grupa zostanie utworzona.",
     };
 
     /// <summary>The words of an interface language; English for any other.</summary>

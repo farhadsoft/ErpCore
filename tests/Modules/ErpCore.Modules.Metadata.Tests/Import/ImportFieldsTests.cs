@@ -31,7 +31,7 @@ public sealed class ImportFieldsTests
     [Fact]
     public void Every_wrong_header_is_named_at_once()
     {
-        var error = Product().Bind(Header("Qiymət", "name", "Ad", "Aktiv", "group")).Error!;
+        var error = Product().Bind(Header("Qiymət", "name", "Ad", "Aktiv")).Error!;
 
         Assert.Equal("metadata.import_header_invalid", error.Code);
         Assert.Equal(
@@ -39,7 +39,6 @@ public sealed class ImportFieldsTests
                 new ImportHeaderProblem(1, "Qiymət", null, "unknown"),
                 new ImportHeaderProblem(3, "Ad", "name", "repeated"),
                 new ImportHeaderProblem(4, "Aktiv", "isActive", "unsupported"),
-                new ImportHeaderProblem(5, "group", "group", "unsupported"),
                 new ImportHeaderProblem(null, null, "code", "missing"),
             ],
             Assert.IsType<List<ImportHeaderProblem>>(error.Extensions!["columns"]));

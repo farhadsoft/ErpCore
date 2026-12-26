@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -99,6 +100,60 @@ internal static class IdempotentRoutes
                     new { category = "other", amount = "10.00" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'"));
             }),
+        new("advances", "payments", typeof(PaymentsDbContext), "POST /api/payments/orders/{orderId:guid}/advances", HttpStatusCode.Created, "id", "payments.order_advances",
+            async world =>
+            {
+                var order = await world.AdvanceOrderAsync();
+                return new RouteCall(
+                    $"/api/payments/orders/{order}/advances",
+                    new { method = "bank", amount = "5.00" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}' AND order_id = '{order}'"));
+            }),
+        new("advance-refunds", "payments", typeof(PaymentsDbContext), "POST /api/payments/orders/{orderId:guid}/advances/refunds", HttpStatusCode.Created, "id", "payments.order_advances",
+            async world =>
+            {
+                var (order, _) = await world.AdvanceAsync();
+                return new RouteCall(
+                    $"/api/payments/orders/{order}/advances/refunds",
+                    new { method = "bank", amount = "2.00", reason = "Order cancelled" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}' AND kind = 'refund'"));
+            }),
+        new("advance-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/advances/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.order_advances",
+            async world =>
+            {
+                var (_, advance) = await world.AdvanceAsync();
+                return new RouteCall(
+                    $"/api/payments/advances/{advance}/reverse",
+                    new { reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{advance}'"));
+            }),
+        new("openings", "payments", typeof(PaymentsDbContext), "POST /api/payments/openings", HttpStatusCode.Created, "id", "payments.money_openings",
+            async world =>
+            {
+                await world.StartedAsync();
+                return new RouteCall(
+                    "/api/payments/openings",
+                    new { method = "bank", amount = "10.00" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("opening-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/openings/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.money_openings",
+            async world =>
+            {
+                var opening = await world.OpeningMoneyAsync();
+                return new RouteCall(
+                    $"/api/payments/openings/{opening}/reverse",
+                    new { reason = "Typed wrong" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{opening}'"));
+            }),
+        new("advance-take-backs", "payments", typeof(PaymentsDbContext), "POST /api/payments/advance-applications/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.advance_applications",
+            async world =>
+            {
+                var application = await world.UsedAdvanceAsync();
+                return new RouteCall(
+                    $"/api/payments/advance-applications/{application}/reverse",
+                    new { reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.advance_applications WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{application}'"));
+            }),
         new("orders", "sales", typeof(SalesDbContext), "POST /api/sales/orders", HttpStatusCode.Created, "id", "sales.orders",
             async world =>
             {
@@ -123,6 +178,16 @@ internal static class IdempotentRoutes
                     $"/api/sales/orders/{order}/invoice",
                     new { issueDate = Today, warehouseId = warehouse },
                     () => world.CountAsync($"SELECT count(*) FROM sales.invoices WHERE tenant_id = '{world.Tenant}' AND order_id = '{order}'"));
+            }),
+        new("order-transfers", "sales", typeof(SalesDbContext), "POST /api/sales/orders/{id:guid}/transfer", HttpStatusCode.Created, "documentId", "sales.order_transfers",
+            async world =>
+            {
+                var (warehouse, product) = await world.StockAsync();
+                var order = await world.ShopOrderAsync();
+                return new RouteCall(
+                    $"/api/sales/orders/{order}/transfer",
+                    new { fromWarehouseId = warehouse, lines = new[] { new { productId = product, quantity = "1" } } },
+                    () => world.CountAsync($"SELECT count(*) FROM sales.order_transfers WHERE tenant_id = '{world.Tenant}' AND order_id = '{order}'"));
             }),
         new("invoices", "sales", typeof(SalesDbContext), "POST /api/sales/invoices", HttpStatusCode.Created, "id", "sales.invoices",
             async world =>
@@ -235,6 +300,33 @@ internal static class IdempotentRoutes
                     new { lines = new[] { new { lineNo = 1, good = "2" } } },
                     world.ReceiptsAsync);
             }),
+        new("transfer-return-confirmations", "inventory", typeof(InventoryDbContext), "POST /api/inventory/documents/{id:guid}/return-confirmations", HttpStatusCode.OK, "receipts", "inventory.stock_transfer_receipts",
+            async world =>
+            {
+                var transfer = await world.TransferGoingBackAsync();
+                return new RouteCall(
+                    $"/api/inventory/documents/{transfer}/return-confirmations",
+                    new { lines = new[] { new { lineNo = 1, quantity = "2" } } },
+                    world.ReceiptsAsync);
+            }),
+        new("transfer-returns", "inventory", typeof(InventoryDbContext), "POST /api/inventory/documents/{id:guid}/returns", HttpStatusCode.OK, "receipts", "inventory.stock_transfer_receipts",
+            async world =>
+            {
+                var transfer = await world.TransferOnTheWayAsync();
+                return new RouteCall(
+                    $"/api/inventory/documents/{transfer}/returns",
+                    new { lines = new[] { new { lineNo = 1, quantity = "2" } } },
+                    world.ReceiptsAsync);
+            }),
+        new("transfer-write-offs", "inventory", typeof(InventoryDbContext), "POST /api/inventory/documents/{id:guid}/write-offs", HttpStatusCode.OK, "receipts", "inventory.stock_transfer_receipts",
+            async world =>
+            {
+                var transfer = await world.TransferOnTheWayAsync();
+                return new RouteCall(
+                    $"/api/inventory/documents/{transfer}/write-offs",
+                    new { lines = new[] { new { lineNo = 1, neverArrived = "2" } } },
+                    world.ReceiptsAsync);
+            }),
     ];
 
     public static TheoryData<string> Names => [.. All.Select(route => route.Name)];
@@ -294,10 +386,12 @@ internal sealed class RouteWorld(SalesHarness sales)
     /// Opening stock is offered in Azerbaijan and Ukraine only, and the harness signs up a Polish company. Create products first: the
     /// harness gives them a Polish VAT rate, which an Azerbaijani company refuses.
     /// </summary>
-    public async Task MoveToAzerbaijanAsync()
+    public Task MoveToAzerbaijanAsync() => MoveToAsync("AZ");
+
+    private async Task MoveToAsync(string country)
     {
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(sales.Handler.OwnerConnectionString, Ct);
-        Assert.Equal(1, await TestDatabase.ExecuteAsync(owner, $"UPDATE identity.tenants SET country_code = 'AZ' WHERE id = '{Tenant}'", Ct));
+        Assert.Equal(1, await TestDatabase.ExecuteAsync(owner, $"UPDATE identity.tenants SET country_code = '{country}' WHERE id = '{Tenant}'", Ct));
     }
 
     /// <summary>The first line of <see cref="PostedInvoiceAsync"/>, once it exists.</summary>
@@ -312,7 +406,12 @@ internal sealed class RouteWorld(SalesHarness sales)
     public async Task<Guid> ProductAsync() => _product ??= await sales.CreateProductAsync();
 
     /// <summary>A draft order of one unit of the product.</summary>
-    public async Task<Guid> OrderAsync()
+    public async Task<Guid> OrderAsync() => await OrderForAsync(await WarehouseAsync());
+
+    /// <summary>The same order for the second warehouse, so that the first can send it the goods.</summary>
+    public async Task<Guid> ShopOrderAsync() => await OrderForAsync(await SecondWarehouseAsync());
+
+    private async Task<Guid> OrderForAsync(Guid shop)
     {
         var response = await sales.PostJsonAsync(
             "/api/sales/orders",
@@ -320,7 +419,7 @@ internal sealed class RouteWorld(SalesHarness sales)
             {
                 customerId = await CustomerAsync(),
                 orderDate = IdempotentRoutes.Today,
-                warehouseId = await WarehouseAsync(),
+                warehouseId = shop,
                 lines = new[] { new { productId = await ProductAsync(), quantity = "1", unitPrice = "10.00", discountPercent = "0" } },
             });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -373,6 +472,19 @@ internal sealed class RouteWorld(SalesHarness sales)
             new { warehouseId = warehouse, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "2" } } });
         Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
         return (await sent.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
+    }
+
+    /// <summary>A transfer on the way whose two units the receiving side has sent back.</summary>
+    public async Task<Guid> TransferGoingBackAsync()
+    {
+        var transfer = await TransferOnTheWayAsync();
+        using var sent = await BffHarness.PostJsonAsync(
+            sales.Client,
+            $"/api/inventory/documents/{transfer}/receipts",
+            new { lines = new[] { new { lineNo = 1, good = "0", damagedBack = "2" } } },
+            new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        return transfer;
     }
 
     public Task<long> ReceiptsAsync() => CountAsync($"SELECT count(*) FROM inventory.stock_transfer_receipts WHERE tenant_id = '{Tenant}'");
@@ -452,6 +564,63 @@ internal sealed class RouteWorld(SalesHarness sales)
         return refund;
     }
 
+    /// <summary>An order of 10.00 of a company that may take money in advance: its chart has the account and it pays no VAT.</summary>
+    public async Task<Guid> AdvanceOrderAsync()
+    {
+        var order = await OrderAsync();
+        await MoveToAzerbaijanAsync();
+        await sales.StopVatAsync("2026-01-01");
+        return order;
+    }
+
+    /// <summary>5.00 taken in advance on such an order; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<(Guid Order, Guid Advance)> AdvanceAsync(bool undone = false)
+    {
+        var order = await AdvanceOrderAsync();
+        var advance = await PostKeyedAsync($"/api/payments/orders/{order}/advances", new { method = "bank", amount = "5.00" });
+        if (undone)
+        {
+            await PostKeyedAsync($"/api/payments/advances/{advance}/reverse", new { reason = "Typed twice" });
+        }
+
+        return (order, advance);
+    }
+
+    /// <summary>The day the company starts to keep its money here.</summary>
+    public Task StartedAsync() => sales.StartedAsync(DateOnly.ParseExact(IdempotentRoutes.Today, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    /// <summary>10.00 the bank held on that day, posted to the ledger; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> OpeningMoneyAsync(bool undone = false)
+    {
+        await sales.MapOpeningsAsync();
+        await StartedAsync();
+        var opening = await sales.OpenedAsync("10.00", "bank");
+        if (undone)
+        {
+            await sales.OpeningUndoneAsync(opening);
+        }
+
+        return opening;
+    }
+
+    /// <summary>5.00 of such an order's money that its posted invoice used; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> UsedAdvanceAsync(bool undone = false)
+    {
+        await StockAsync();
+        var (order, _) = await AdvanceAsync();
+
+        // The money is taken; the invoice is posted where the company's currency and the product's VAT rate belong.
+        await MoveToAsync("PL");
+
+        var (_, application) = await sales.UsedAsync(order, "1");
+        if (undone)
+        {
+            await PostKeyedAsync($"/api/payments/advance-applications/{application}/reverse", new { reason = "Typed twice" });
+        }
+
+        return application;
+    }
+
     /// <summary>An expense of 10.00 the ledger has posted; <paramref name="undone"/> takes it back at once.</summary>
     public async Task<Guid> ExpenseAsync(bool undone = false)
     {
@@ -521,7 +690,7 @@ internal sealed class RouteWorld(SalesHarness sales)
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         var named = body.GetProperty(route.IdProperty);
         var id = named.ValueKind == JsonValueKind.Array ? named[0].GetProperty("id").GetGuid() : named.GetGuid();
-        var column = route.IdTable == "inventory.stock_movements" ? "document_id" : "id";
+        var column = route.IdTable is "inventory.stock_movements" or "sales.order_transfers" ? "document_id" : "id";
         return await CountAsync($"SELECT count(*) FROM {route.IdTable} WHERE {column} = '{id}'") > 0;
     }
 }

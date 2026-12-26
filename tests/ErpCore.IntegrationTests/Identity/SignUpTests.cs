@@ -160,6 +160,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Warehouse:metadata.definitions.read",
                 "Warehouse:metadata.records.read",
                 "Warehouse:parties.read",
+                "Warehouse:sales.order_transfer",
             ],
             await TestDatabase.StringsAsync(
                 app,

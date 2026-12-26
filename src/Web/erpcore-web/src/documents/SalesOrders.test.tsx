@@ -367,6 +367,17 @@ describe('a mark the server refuses in the orders journal', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(az['order.mark.draft']))
     expect(screen.getByRole('alert').textContent).not.toContain(az['refusal.sales.order_has_documents'])
   })
+
+  it.each(['sales.order_money_held', 'sales.order_money_recorded'] as const)('says in the app language that the order has money: %s', async (code) => {
+    api({ [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => json(409, { title: 'Refused.', code }) })
+    wrap(<SalesOrders />)
+    fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
+    fireEvent.click(button('Silinməyə işarələ'))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(az[`refusal.${code}`]))
+    expect(screen.getByRole('alert').textContent).not.toContain('Refused.')
+  })
 })
 
 describe('the order’s comment', () => {

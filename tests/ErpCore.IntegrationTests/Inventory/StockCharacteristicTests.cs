@@ -274,6 +274,14 @@ public sealed class StockCharacteristicTests(PostgresFixture postgres, SharedHos
         Assert.Equal("catalog.characteristic_in_stock", await SalesHarness.CodeOf(onTheWay));
 
         var line = new { lineNo = 1, good = "3", damagedIn = (string?)null, damagedBack = (string?)null, extra = (string?)null };
+        var renamed = await BffHarness.PostJsonAsync(
+            _company.Client,
+            $"/api/inventory/documents/{document}/receipts",
+            new { lines = new[] { new { lineNo = 1, good = "3", characteristicId = silver } } },
+            new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });
+        Assert.Equal(HttpStatusCode.BadRequest, renamed.StatusCode);
+        Assert.Equal("inventory.request_invalid", await SalesHarness.CodeOf(renamed));
+
         var received = await BffHarness.PostJsonAsync(
             _company.Client,
             $"/api/inventory/documents/{document}/receipts",

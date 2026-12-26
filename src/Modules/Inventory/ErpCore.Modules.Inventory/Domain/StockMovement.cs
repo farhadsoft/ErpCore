@@ -145,7 +145,7 @@ internal sealed class InventorySettings : ITenantOwned
 
     /// <summary>
     /// Whether a transfer is received in a second step: posting it only takes the goods out of the source, and they are on the way
-    /// until the receiving side records what arrived. Off by default, and not yet in the settings API.
+    /// until the receiving side records what arrived. Off by default; documents already on the way stay so when it is turned off.
     /// </summary>
     public bool RequireTransferReceipt { get; private set; }
 
@@ -155,7 +155,8 @@ internal sealed class InventorySettings : ITenantOwned
     public bool UseStates { get; private set; }
 
     /// <summary>
-    /// The company switch "Goods have characteristics" (plan 58, part B), off by default. No route sets it yet.
+    /// The company switch "Goods have characteristics" (plan 58, part B), off by default. It is not switched off while stock is kept
+    /// under a value or an unfinished order still has something to sell of one.
     /// </summary>
     public bool UseCharacteristics { get; private set; }
 
@@ -168,4 +169,8 @@ internal sealed class InventorySettings : ITenantOwned
         };
 
     public void Set(bool allowNegativeStock) => AllowNegativeStock = allowNegativeStock;
+
+    public void SetTransferReceipt(bool required) => RequireTransferReceipt = required;
+
+    public void SetCharacteristics(bool use) => UseCharacteristics = use;
 }

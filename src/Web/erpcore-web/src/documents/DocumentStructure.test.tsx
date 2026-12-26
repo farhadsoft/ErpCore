@@ -92,7 +92,7 @@ describe('document structure', () => {
 
   it('marks an undone payment and shows the undo with its reason (GH #95)', async () => {
     const undone = [
-      { ...payments[0], id: 'p-2', amount: '-100.00', reversesId: 'p-1', reason: 'Səhv məbləğ' },
+      { ...payments[0], id: 'p-2', kind: 'payment_undo', amount: '-100.00', reversesId: 'p-1', reason: 'Səhv məbləğ' },
       { ...payments[0], reversedById: 'p-2' },
     ]
     stubApi({

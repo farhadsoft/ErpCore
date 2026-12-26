@@ -85,13 +85,14 @@ internal static class RecordImportEndpoints
                         applied = report.Value.Applied,
                         counts = report.Value.Counts,
                         rows = report.Value.Rows,
+                        newGroups = report.Value.NewGroups,
                     })
                     : MetadataProblems.Failure(report.Error!);
             })
             .LimitBody(ImportProfile.MaxBytes, MetadataProblems.Failure)
             .RequireAuthorization()
             .WithSummary("Checks a file of records and, with apply=true, loads it")
-            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows. Without `apply` nothing is saved: the answer lists every row as new, existing or invalid. With `apply=true` the file is checked again; any invalid row is 422 metadata.import_rows_invalid and nothing is saved, otherwise every row is created, skipped (the company has it) or failed. An existing record is never changed. `entity` is product or customer. Needs the entity's read and write permission.");
+            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows. Without `apply` nothing is saved: the answer lists every row as new, existing or invalid. With `apply=true` the file is checked again; any invalid row is 422 metadata.import_rows_invalid and nothing is saved, otherwise every row is created, skipped (the company has it) or failed. An existing record is never changed. A product file may name each product's group as a path of names split by \" / \"; `newGroups` lists the groups the company does not have, which a check only names and a load creates. `entity` is product or customer. Needs the entity's read and write permission.");
 
         return group;
     }

@@ -20,6 +20,8 @@ export type View =
   | 'goodsReceipt'
   | 'goodsIssue'
   | 'goodsTransfer'
+  | 'goodsOnTheWay'
+  | 'transferDifferences'
   | 'openingStock'
   | 'warehouses'
   | 'stocktaking'
@@ -33,6 +35,8 @@ export type View =
   | 'expenseArticles'
   | 'expenses'
   | 'shopExpenses'
+  | 'tills'
+  | 'openingMoney'
   | 'members'
   | 'accounts'
   | 'settings'
@@ -213,6 +217,7 @@ export const SECTIONS: readonly Section[] = [
           itemAll('warehouse.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.write', 'inventory.read'),
           itemAll('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.write', 'inventory.read'),
           itemAll('warehouse.transfer', 'nav.item.transfer', { view: 'goodsTransfer' }, 'inventory.write', 'inventory.read'),
+          item('warehouse.onTheWay', 'nav.item.goodsOnTheWay', { view: 'goodsOnTheWay' }, 'inventory.read'),
           item('warehouse.stocktaking', 'nav.item.stocktaking', { view: 'stocktaking' }, 'inventory.read'),
           itemAll('warehouse.opening', 'nav.item.openingStock', { view: 'openingStock' }, 'inventory.opening', 'inventory.read'),
         ],
@@ -232,6 +237,7 @@ export const SECTIONS: readonly Section[] = [
         items: [
           stockItem('warehouse.stock'),
           item('warehouse.movements', 'nav.item.stockMovements', { view: 'movements' }, 'inventory.read'),
+          item('warehouse.transferDifferences', 'nav.item.transferDifferences', { view: 'transferDifferences' }, 'inventory.read'),
         ],
       },
     ],
@@ -244,11 +250,14 @@ export const SECTIONS: readonly Section[] = [
         id: 'cash.documents',
         label: 'nav.group.documents',
         items: [
+          item('cash.tills', 'nav.item.tills', { view: 'tills' }, 'payments.out'),
           // Without the right to the company's expenses, a shop manager gets the shop's own (decision 133).
           {
             ...item('cash.expenses', 'nav.item.expenses', { view: 'expenses' }, 'payments.out'),
             otherwise: { dest: { view: 'shopExpenses' }, requiresAll: ['payments.shop_expense'] },
           },
+          // Who may enter the figures is asked on the screen; an accountant reads them.
+          item('cash.openingMoney', 'nav.item.openingMoney', { view: 'openingMoney' }, 'payments.out'),
           item('cash.receipt', 'nav.item.cashReceipt'),
           item('cash.payment', 'nav.item.cashPayment'),
           item('cash.statements', 'nav.item.bankStatements'),
@@ -364,6 +373,7 @@ const COMPANY_WIDE: ReadonlySet<Destination['view']> = new Set([
   'expenseArticles',
   'incomeByProduct',
   'members',
+  'openingMoney',
   'openingStock',
   'postingFailures',
   'reports',
@@ -421,7 +431,12 @@ export function menuOf(sections: readonly Section[]): Menu {
     section.groups.flatMap((group) =>
       group.items
         .filter((candidate) => candidate.dest !== undefined)
-        .map((candidate) => ({ sectionId: section.id, itemId: candidate.id, document: group.id === `${section.id}.documents` })),
+        .map((candidate) => ({
+          sectionId: section.id,
+          itemId: candidate.id,
+          // "Goods on the way" reads the transfers and is empty for a company that moves in one step: nobody starts there.
+          document: group.id === `${section.id}.documents` && candidate.dest?.view !== 'goodsOnTheWay',
+        })),
     ),
   )
   const first = live.find((entry) => entry.document) ?? live.at(0)

@@ -1,0 +1,297 @@
+import { useRef, useState } from 'react'
+import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
+import { useIntl } from 'react-intl'
+import { ForbiddenError } from '../../auth/apiFetch'
+import { SessionError } from '../../auth/sessionHold'
+import { Close, FileIcon, UploadIcon, WarningIcon } from '../../components/icons'
+import { useWindowState } from '../../components/windowContext'
+import { useDisplayFormat } from '../../i18n/displayFormat'
+import { formatQuantity } from '../../i18n/format'
+import { message, type MessageKey } from '../../i18n/locale'
+import { referenceOf } from '../../i18n/useProblemTitle'
+import type { HeaderProblem } from '../../import/api'
+import { ProblemError } from '../../metadata/api'
+import { useRecordRefusal } from '../../metadata/useRecordRefusal'
+import { useUnsavedChanges } from '../../unsaved'
+import { loadPriceFile, PriceFileRefusal, type PriceFileRow, type PriceFileRowError } from './priceFileApi'
+
+/** The server's bound on the body; a larger file is not sent. */
+const MAX_BYTES = 2 * 1024 * 1024
+
+const TYPES: Record<string, string> = {
+  csv: 'text/csv',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
+
+/* What the server says about a file is found by the `code`, never by its English sentence. */
+const ROW_ERRORS: Record<string, MessageKey> = {
+  'catalog.price_file.code_required': 'priceSetting.file.row.codeRequired',
+  'catalog.price_file.price_invalid': 'priceSetting.file.row.priceInvalid',
+  'catalog.price_file.price_ambiguous': 'priceSetting.file.row.priceAmbiguous',
+  'catalog.price_file.product_unknown': 'priceSetting.file.row.productUnknown',
+  'catalog.price_file.product_marked': 'priceSetting.file.row.productMarked',
+  'metadata.import_cell_not_text': 'import.row.notText',
+  'metadata.import_cell_without_header': 'import.row.noHeader',
+  'metadata.import_cell_formula': 'import.row.formula',
+  'metadata.import_cell_error': 'import.row.cellError',
+  'metadata.import_cell_characters': 'import.row.characters',
+}
+
+const REFUSALS: Record<string, MessageKey> = {
+  'metadata.import_type_unsupported': 'import.refusal.type',
+  'metadata.import_file_unreadable': 'import.refusal.type',
+  'metadata.import_active_content': 'import.refusal.type',
+  'metadata.import_not_utf8': 'import.refusal.notUtf8',
+  'metadata.import_file_empty': 'import.refusal.empty',
+  'metadata.limit_exceeded': 'import.refusal.tooLarge',
+  'metadata.import_busy': 'import.refusal.busy',
+  'metadata.import_running': 'priceSetting.file.refusal.running',
+  'catalog.price_file.no_prices': 'priceSetting.file.refusal.noPrices',
+  'catalog.price_setting.invalid': 'priceSetting.file.refusal.documentLimit',
+}
+
+const BOUNDS: Record<string, MessageKey> = {
+  rows: 'priceSetting.file.refusal.rows',
+  columns: 'import.refusal.columns',
+  cell: 'import.refusal.cell',
+}
+
+const HEADERS: Record<string, MessageKey> = {
+  unknown: 'priceSetting.file.header.unknown',
+  repeated: 'import.header.repeated',
+  missing: 'priceSetting.file.header.missing',
+  ambiguous: 'priceSetting.file.header.ambiguous',
+}
+
+/** Whether nothing was saved: the server answered so, or the session stopped the load. Anything else may have made the draft. */
+const nothingSaved = (cause: unknown) =>
+  cause instanceof ForbiddenError || cause instanceof SessionError || (cause instanceof ProblemError && cause.status < 500)
+
+type Chosen = { name: string; bytes: ArrayBuffer; type: string }
+
+/**
+ * A file of new prices (ERPCO-642). Loading writes no price: it makes one draft document, which opens for checking. A file with
+ * anything wrong saves nothing, and its bad rows are listed.
+ */
+export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean) => void; onLoaded: (id: string) => void }) {
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const { shown } = useWindowState()
+  const refusal = useRecordRefusal()
+  const [file, setFile] = useState<Chosen | null>(null)
+  const [fault, setFault] = useState<MessageKey | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState<{ cause: unknown } | null>(null)
+  // No answer: the draft may have been made, and a second load would make a second one. Only closing the dialog ends this.
+  const [unsure, setUnsure] = useState(false)
+  const picks = useRef(0)
+  const sending = useRef(false)
+  const picker = useRef<HTMLInputElement>(null)
+
+  useUnsavedChanges(loading)
+
+  const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const number = (value: number) => formatQuantity(String(value), format)
+
+  async function choose(picked: File) {
+    if (unsure) return
+    const id = ++picks.current
+    setFile(null)
+    setFailed(null)
+    setFault(null)
+    const type = TYPES[picked.name.split('.').pop()!.toLowerCase()]
+    if (!type) return setFault('import.refusal.type')
+    if (picked.size > MAX_BYTES) return setFault('import.refusal.tooLarge')
+    try {
+      const bytes = await picked.arrayBuffer()
+      if (picks.current === id) setFile({ name: picked.name, type, bytes })
+    } catch {
+      if (picks.current === id) setFault('import.refusal.type')
+    }
+  }
+
+  async function load(chosen: Chosen) {
+    if (sending.current) return
+    sending.current = true
+    setFailed(null)
+    setLoading(true)
+    try {
+      onLoaded((await loadPriceFile(chosen)).id)
+    } catch (cause) {
+      setFailed({ cause })
+      if (!nothingSaved(cause)) setUnsure(true)
+    } finally {
+      sending.current = false
+      setLoading(false)
+    }
+  }
+
+  function headerProblem({ column, header, field, problem }: HeaderProblem): string {
+    const name = header || field || text('import.columnNumber', { number: column ?? '' })
+    return text(Object.hasOwn(HEADERS, problem) ? HEADERS[problem] : 'priceSetting.file.header.unknown', { name })
+  }
+
+  /** Why the file was refused as a whole; one line for each thing wrong. */
+  function refused(cause: unknown): string[] {
+    // The session check's own sentence is English and for nobody to read.
+    if (cause instanceof SessionError) return [text('problem.generic')]
+    if (cause instanceof PriceFileRefusal) {
+      if (cause.code === 'metadata.import_header_invalid' && cause.columns.length > 0) return cause.columns.map(headerProblem)
+      if (cause.code === 'metadata.import_rows_invalid') {
+        const all = text('priceSetting.file.rowsRefused', { invalid: number(cause.invalid) })
+        const shownRows = cause.rows.length
+        return shownRows < cause.invalid ? [all, text('priceSetting.file.rowsShown', { shown: number(shownRows) })] : [all]
+      }
+      if (cause.code === 'metadata.import_limit_exceeded') {
+        const bound = cause.bound
+        return bound && Object.hasOwn(BOUNDS, bound.name)
+          ? [text(BOUNDS[bound.name], { max: number(bound.max) })]
+          : [text('import.refusal.unpacked')]
+      }
+      if (cause.code && Object.hasOwn(REFUSALS, cause.code)) return [text(REFUSALS[cause.code])]
+    }
+    return [refusal.text(cause)]
+  }
+
+  /** A code this bundle has no words for keeps the server's sentence and the code. */
+  function rowError(error: PriceFileRowError, own: number): string {
+    if (error.code === 'metadata.import_duplicate_row') {
+      const others = (error.rows ?? []).filter((row) => row !== own)
+      return text('priceSetting.file.row.duplicate', { rows: (others.length > 0 ? others : (error.rows ?? [])).join(', ') })
+    }
+    return Object.hasOwn(ROW_ERRORS, error.code) ? text(ROW_ERRORS[error.code]) : `${error.message} (${error.code})`
+  }
+
+  const close = () => {
+    if (!loading) onClose(unsure)
+  }
+
+  // In a window that is not on screen the dialog waits (GH #477).
+  if (!shown) return null
+
+  const rows: PriceFileRow[] = failed?.cause instanceof PriceFileRefusal ? failed.cause.rows : []
+  const lines = fault
+    ? [text(fault)]
+    : !failed
+      ? []
+      : unsure
+        ? [text('priceSetting.file.unknown') + referenceOf(failed.cause)]
+        : failed.cause instanceof SessionError && failed.cause.told
+          ? []
+          : refused(failed.cause)
+
+  return (
+    <ModalOverlay
+      className="modal-overlay"
+      isOpen
+      isKeyboardDismissDisabled={loading}
+      onOpenChange={(open) => !open && close()}
+    >
+      <Modal className={rows.length > 0 ? 'modal selection import wide' : 'modal selection import'}>
+        <Dialog className="modal-dialog selection-dialog">
+          <div className="selection-window" onChange={(event) => event.stopPropagation()}>
+            <div className="selection-title">
+              <Heading slot="title">{text('priceSetting.file.title')}</Heading>
+              {!loading && (
+                <Button className="selection-close" aria-label={text('select.close')} onPress={close}>
+                  <Close />
+                </Button>
+              )}
+            </div>
+
+            <div className="import-body">
+              {/* The browser words its own file button in its own language, so the input is hidden behind one of ours. */}
+              <input
+                ref={picker}
+                className="visually-hidden"
+                type="file"
+                accept=".xlsx,.csv"
+                tabIndex={-1}
+                aria-label={text('import.choose')}
+                onChange={(event) => {
+                  const picked = event.target.files?.[0]
+                  // Cleared, so the same file can be chosen again once it is corrected.
+                  event.target.value = ''
+                  if (picked) void choose(picked)
+                }}
+              />
+              <p>{text('priceSetting.file.intro')}</p>
+              {lines.length > 0 && (
+                <div role="alert" className="state-error import-problem">
+                  <WarningIcon />
+                  <div>
+                    {lines.map((line) => (
+                      <div key={line}>{line}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="import-step">
+                <Button className="journal-button import-pick" isDisabled={loading || unsure} onPress={() => picker.current?.click()}>
+                  <UploadIcon />
+                  {text('import.choose')}
+                </Button>
+                {file && (
+                  <span className="import-picked">
+                    <FileIcon />
+                    <strong>{file.name}</strong>
+                  </span>
+                )}
+              </p>
+              <p className="muted import-hint">{text('priceSetting.file.limit')}</p>
+              {loading && (
+                <p role="status" className="import-busy">
+                  {text('import.loading')}
+                </p>
+              )}
+              {rows.length > 0 && (
+                <div className="import-rows">
+                  <table aria-label={text('import.rows')}>
+                    <thead>
+                      <tr>
+                        <th>{text('import.column.row')}</th>
+                        <th>{text('import.column.reason')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.row} className="import-invalid">
+                          <td className="import-number" data-label={text('import.column.row')}>
+                            {row.row}
+                          </td>
+                          <td className="import-reasons">
+                            {row.errors.map((error, index) => (
+                              <div key={index}>
+                                {error.column ? <b>{`${text('import.columnNumber', { number: error.column })}: `}</b> : null}
+                                {rowError(error, row.row)}
+                              </div>
+                            ))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="selection-foot">
+              <div className="selection-answers">
+                <Button className="journal-button" isDisabled={loading} onPress={close}>
+                  {text(unsure ? 'form.close' : 'journal.confirm.cancel')}
+                </Button>
+                <Button
+                  className="journal-button primary"
+                  isDisabled={loading || !file || unsure}
+                  onPress={() => file && void load(file)}
+                >
+                  {text('import.load')}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  )
+}

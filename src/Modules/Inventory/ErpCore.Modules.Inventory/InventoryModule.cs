@@ -32,6 +32,8 @@ public sealed class InventoryModule : IModule
         services.AddScoped<StockPostingService>();
         services.AddScoped<IStockService>(provider => provider.GetRequiredService<StockPostingService>());
         services.AddScoped<IStockDocumentService, StockDocumentService>();
+        services.AddScoped<ITransferPosting, TransferPosting>();
+        services.AddScoped<ITransferProgressQuery, TransferProgressQuery>();
         services.AddScoped<IOpeningStockImport, OpeningStockImportService>();
 
         // Shared with every module that loads a file: one is read at a time in the process.
@@ -41,9 +43,12 @@ public sealed class InventoryModule : IModule
         services.AddScoped<IJournalDueQuery, StockJournalDue>();
         services.AddScoped<ISalesCostQuery, SalesCostQuery>();
         services.AddScoped<IProductUsageQuery, StockProductUsage>();
-        services.AddScoped<ICharacteristicStockQuery, StockCharacteristicUsage>();
+        services.AddScoped<StockCharacteristicUsage>();
+        services.AddScoped<ICharacteristicStockQuery>(provider => provider.GetRequiredService<StockCharacteristicUsage>());
+        services.AddScoped<ICharacteristicSwitchQuery>(provider => provider.GetRequiredService<StockCharacteristicUsage>());
         services.AddScoped<ICharacteristicLines, CharacteristicLines>();
         services.AddScoped<IWarehouseQuery, WarehouseQuery>();
+        services.AddScoped<IGoodsReceiptDates, GoodsReceiptDates>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<ICostAccess, CostAccess>();
         services.AddScoped<IWarehouseCodes, WarehouseCodes>();

@@ -2,6 +2,72 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.10] - 2026-12-26
+
+### Read before you upgrade
+
+- **New database migrations, applied by the upgrade itself.** Make a backup first.
+- **A program that reads payments** (the API, CSV or XLSX): an undo is now of kind `payment_undo` or `refund_undo`, not the kind of the row it takes back. For the net money add all four kinds. Amounts and signs are as before.
+- **Cash given back is limited.** On an invoice, cash is given back up to the cash taken on it. More cash also needs the right to reverse payments (`409` `payments.cash_above_taken`).
+- **Two-step transfers are off** until someone ticks **Receiving must be confirmed**.
+- **Advances are not open yet.** Taking money in advance on a customer order is switched off on the server. Leave it off.
+- **Upgrading from 0.1.8 or older:** read 0.1.9 below first.
+
+### Added
+
+- **Tills and opening money:** **Cash and bank > Tills** shows the cash of each shop's till and what happened today. Under **Cash and bank > Opening money** the administrator sets the company's start date and enters once what the tills and the bank held. Once the date is set, bank and card money and goods receipts dated before it are refused, and so is cash of a till before its first day. New right `payments.opening` (Admin).
+- **Stock by series:** switched on under **Settings > Company > Warehouse settings**, then per product with **Kept by series**. Document lines of such a product take a series, and a return takes back the series of its invoice line. Off by default; it cannot be switched off while a series is in stock, on the way or still to be sold on an order.
+- **Goods on the way:** with **Receiving must be confirmed**, a transfer is on the way until the other warehouse receives it. The screens receive, return, confirm a return, write off (new right `inventory.transfer.writeoff`, Admin) and print. A stock count warns of goods on the way. Off by default.
+- **Transfer differences and losses:** a report under **Warehouse**, with CSV and XLSX.
+- **VAT status on screen:** **Settings > Company > Tax**.
+- **Invoice paper with or without tax numbers:** a company of Azerbaijan that was not a VAT payer on the document's date is asked which one.
+- **Prices from a file:** download today's prices as XLSX or CSV and load a price file as a draft price document.
+- **Product groups in the file load** (column `Qrup`).
+- **A Selling limit column** on **Settings > Users and roles**.
+
+### Added (on screen, not open yet)
+
+- **Money on a customer order:** take it, give it back and undo a wrong entry; posting the order's invoice uses it. It needs a company that is not a VAT payer and a server setting that is off by default.
+
+### Added (API only, no screen)
+
+- **Goods for a customer order** can be sent from a warehouse to the order's warehouse, with a list of the orders that wait. New right `sales.order_transfer`; in a company that already exists only Admin has it.
+- **An invoice of an order with money on it keeps the order's prices** when its date changes; the customer may take today's price when it is lower. The lines sold at old prices can be listed (`GET /api/sales/old-price-sales`).
+- **An order says what is paid, moved and sold**, and one order says what is left to send.
+- **Stock by series in the report and the lookup:** `split=true` on `GET /api/reporting/stock` and its export; `GET /api/inventory/stock` splits its rows too.
+- **`GET /api/identity/company`** also returns `countryCode`.
+
+### Changed
+
+- **A company that is not a VAT payer** sees no VAT on a draft invoice and an order.
+- **The dashboard** counts a product as out of stock when all its quantity is in states that may not be sold.
+- **The print form without tax numbers** (`?form=simple`) is only for a company of Azerbaijan; other countries are refused (`409` `sales.print_form_not_allowed`).
+- **The opening stock template** calls the column "Series" (it was "Characteristic"). A file made from an earlier template still loads.
+- **A new price list** cannot be named `Kod` or `Ad`, or like another list.
+- **The audit record of a stock report export** says whether the split was asked for.
+- **Database:** an index on stock movements by document, built once by the upgrade, and a guard on the "on the way" mark of posted stock documents.
+
+### Fixed
+
+- **Times are shown on the company's clock**, not on the clock of the computer.
+- **The stock report** reads "Posting in progress" while a sale or return is still being written to the journal.
+- **A connection lost before a file load was sent** no longer says that rows may be written.
+- **On a phone,** VAT rates and the file load buttons fit the screen.
+
+### Documentation
+
+- New: what is new in 0.1.10 (az, en). The month-end checks of cash and bank count the opening money.
+
+### Known limits
+
+- Advances are not open yet. Money on an order has no printed receipt, is in no payment list or day total, and taking it back from an invoice has no screen.
+- No screen yet: sending goods for an order, what an order says is paid, moved and sold, and the list of sales at old prices.
+- No report on screen shows stock by series.
+- A customer's old debt cannot be entered yet. Moving money between tills, the owner's own money and paying a supplier are not there yet.
+- Goods counted on paper and typed in after a sale are not noticed by the stock count check.
+- A goods issue and a transfer are still dated today.
+- The Azerbaijani, Ukrainian and Polish texts have no native read.
+
 ## [0.1.9] - 2026-12-25
 
 ### Read before you upgrade

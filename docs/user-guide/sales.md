@@ -10,7 +10,10 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 |---|---|---|
 | Transactional `Idempotency-Key` on `POST /api/sales/orders`, `POST /api/sales/invoices`, `POST /api/sales/invoices/{id}/credit-notes`, and `POST /api/sales/invoices/{id}/post` | DONE | `src/Kernel/ErpCore.Infrastructure/Idempotency/IdempotencyFilter.cs`, `IdempotencyStore.cs`, `IdempotencyRecorder.cs`, `src/Modules/Sales/ErpCore.Modules.Sales/Endpoints/SalesEndpoints.cs`, `Infrastructure/SalesService.cs`; `IdempotencyRouteTests.cs`, `IdempotencyConstraintTests.cs`, `IdempotencyLockReleaseTests.cs` (PR #151, GH #128) |
 | A member's lowest selling price on orders, invoices and price credit notes (workflow 16) | PARTIAL (server only: the limit has no screen; refusals show on the forms) | `PriceFloorCheck.cs`, `PriceFloor.cs`, `SalesService.cs`; `PriceFloorTests.cs`, `MemberPriceFloorTests.cs` (PR #1161) |
+| An order with money on it keeps its prices; today's lower price on request; list of sales at old prices (workflow 17) | PARTIAL: server only; no screen shows today's price or the list | `SalesService.cs`, `PriceFloorCheck.cs`, `OldPriceSales.cs`, `OldPriceSaleEndpoints.cs`; `OldPriceSaleTests.cs` (PR #1289) |
 | Sales orders (create, read, list, update, delete draft, convert to draft invoice) | DONE (API); PARTIAL (screen) | `SalesEndpoints.cs` (`OrderInvoiceTests.cs`, `VersionTokenTests.cs`); screen: **Sales > Customer orders** creates and edits a draft order and makes an invoice from it (`src/Web/erpcore-web/src/documents/SalesOrders.tsx`, `OrderForm.tsx`, `InvoiceFromOrderDialog.tsx`; PR #260). Deleting an order has no button |
+| Goods of a customer order sent to the order's warehouse as a transfer (`POST /api/sales/orders/{id}/transfer`) | DONE (API, no screen yet) | `SalesService.Transfers.cs`, `TransferCap.cs`, Inventory `TransferPosting.cs`; `OrderTransferTests.cs`, `TransferCapTests.cs` |
+| The warehouse's list of orders with goods left to send, without prices or customers (`GET /api/sales/orders/transferable`) | DONE (API, no screen yet) | `SalesService.Transfers.cs`, `LocationScopeTable.cs`; `OrderTransferTests.cs` |
 | Sales invoices: create, read, update draft, post with gapless number and stock issue | DONE | API in `SalesEndpoints.cs` (`InvoicePostingTests.cs`, `InvoiceImmutabilityTests.cs`, `PostingRulesTests.cs`, `ExemptInvoiceTests.cs`); screen: `src/Web/erpcore-web/src/documents/InvoiceForm.tsx` with the Goods and Additional tabs, Save, Post, Post and close (`InvoiceForm.test.tsx`, 18 tests) (PR #231). A draft cannot be deleted on screen; it can be marked for deletion |
 | Sales documents journal (**Sales > Sales documents**) | DONE | `src/Web/erpcore-web/src/journal/DocumentJournal.tsx`, `documents/SalesDocuments.tsx`: status, number, date, customer, warehouse, amount, currency, order link; select, open, Copy, Post, Print; period, filter and column popovers (the hidden columns are kept in the browser per user and view, `journal/columns.ts`); 50 rows per page, newest first (`DocumentJournal.test.tsx`) (PR #230). Replaces the read-only `InvoicesPage.tsx` of PR #170 |
 | Invoice and credit-note PDF download (`GET /api/sales/invoices/{id}/pdf`) | DONE | API in `SalesEndpoints.cs` (`InvoicePdfTests.cs`); screen: **Print** in the journal and **Print: Invoice** on a posted invoice, fetched through `apiFetch` and saved under the server's `Content-Disposition` name, always the last path segment only (`sales/api.ts` `pdfFileName`, `download.ts`; `sales/api.test.ts`) |
@@ -34,7 +37,18 @@ A new order gets its number at this first save, for example `SF/2026/0007`: one 
 3. Optionally update (`PUT /api/sales/orders/{id}`) or delete (`DELETE /api/sales/orders/{id}`) while still a draft, or list/read via `GET /api/sales/orders` and `GET /api/sales/orders/{id}`.
 Creating and changing an order check the lines the same way: each quantity above 0, price not below 0, discount 0 to 100. Otherwise `400 sales.lines_invalid`, and a refused change leaves the order as it was (`OrderLinesError` in `SalesService.cs`, `OrderLineRangeTests.cs`, PR #1134).
 A new order, or a change to one, that names an inactive or a marked-for-deletion product is refused with `sales.product_invalid` (PR #267).
-4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`. Without `lines` it takes everything still open; with `lines` (`orderLineId`, `quantity`, optionally `unitPrice` and `discountPercent`) it takes part of the order, and the order stays a draft until its invoices cover it (`OrderPartSaleTests.cs`).
+4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`. Without `lines` it takes everything still open; with `lines` (`orderLineId`, `quantity`, optionally `unitPrice` and `discountPercent`, or `useTodayPrice` from workflow 17) it takes part of the order, and the order stays a draft until its invoices cover it (`OrderPartSaleTests.cs`).
+
+#### Send goods of an order to its shop (API)
+
+Role needed: `sales.order_transfer` (`Admin` or `Warehouse`, `StarterRoles.cs`; never `Sales`). In a company that existed before this, only `Admin` has it: no upgrade adds it to a role that is already there.
+
+Find what to send with `GET /api/sales/orders/transferable` (same right): the orders of every shop that are not marked, name a warehouse and have goods left to send, newest first, with `id`, `number`, `warehouseId`, `orderDate` and per product (and series) `quantity`, `moved`, `inTransit` and `leftToSend`. It shows no price, customer, comment or invoice, and a member limited to some warehouses sees all shops, because their warehouse may serve any of them. Services are not listed: they are never sent. `limit` is 50 by default and at most 200; pass the last `id` of a page as `cursor`.
+
+1. `POST /api/sales/orders/{id}/transfer` with `{ "fromWarehouseId": "<guid>", "lines": [{ "productId": "<guid>", "quantity": "3" }] }` and an `Idempotency-Key` header (required). The source is one of your warehouses; the target is the order's warehouse.
+2. Result: `201` with `documentId` and `number` of a transfer dated today, posted like any transfer. The order then shows it under `transfers`, and `GET /api/inventory/documents/{id}` names the order under `salesOrder`.
+3. Per product at most what is left: ordered, less the larger of what was taken in and what posted invoices sold, less what is on the way (`TransferCap.cs`). Refused for a marked order, an order without a warehouse, the same or an inactive warehouse and a closed date.
+4. An order with a transfer cannot be changed or deleted (`409 sales.order_has_documents`). It cannot be marked for deletion while the goods are on the way.
 
 ### 2. Create, post, download PDF, and send an invoice (API)
 
@@ -222,15 +236,15 @@ When the check runs:
 | Action | Lines checked | Date a limited member must use |
 |---|---|---|
 | Create an order or invoice | All | `orderDate` / `issueDate` is today |
-| Change a draft order or invoice | New and changed lines | Today, when a line is new or changed |
-| Make an invoice from an order | All lines sold, at today's prices; if the order is dated today and was last saved today, only those sent with another price or discount | `issueDate` is today |
+| Change a draft order or invoice | New and changed lines. On an invoice of an order with money, not those at the order's price, within what the order still has (workflow 17) | Today, when a line is new or changed; always for such order lines |
+| Make an invoice from an order | All lines sold, at today's prices. If the order is dated today and was last saved today, or money is on it, only those sent with another price or discount | `issueDate` is today |
 | Price credit note | The new prices, at the invoice's issue date | No date rule |
 | Unmark a marked invoice of an order | Those the order no longer has that quantity left for at the same price and discount, at today's prices | No date rule |
-| Post an invoice | Only a draft saved on an earlier day and dated today | `issueDate` is today |
+| Post an invoice | A draft saved on an earlier day and dated today. Also lines that passed only because of an order's money, once it is all given back (workflow 17) | `issueDate` is today |
 
 A return credit note and the totals preview are not checked.
 
-A line counts as unchanged when the product, price and discount are the same and the quantity is not larger. The customer, date and price list of the document must be the same too. A draft saved on an earlier day and dated today counts all its lines as new.
+A line counts as unchanged when the product, price and discount are the same and the quantity is not larger. The customer, date and price list of the document must be the same too. A draft saved on an earlier day and dated today counts all its lines as new. Money on the order is the exception (workflow 17).
 
 Refusals, all `409` (`SalesProblems.cs`):
 
@@ -252,6 +266,50 @@ Also:
 - A new order or invoice sent without `priceListId` by a limited member starts with their own list.
 - Unit prices are rounded to 4 decimals and discounts to 2 before totals are counted, for everyone.
 - `GET /api/sales/price-lists/{id}/prices` also answers `limited` and `lowestPrices` for the caller, at today's prices. A product they cannot sell is left out.
+
+### 17. An order with money keeps its prices (PR #1289)
+
+Money in advance is off by default ([Payments, money in advance](payments.md#8-money-in-advance-on-a-customer-order)). "Money is on the order" means: money was taken and not all of it was given back. Money already used by an invoice still counts (`OrderMoneyQuery.cs`).
+
+**The order's prices stay.** Money of any size keeps all of them (`OldPriceSaleTests.cs`).
+
+1. The first money checks the order's prices against the lowest price of whoever takes it (`AdvanceService.cs`). A limited seller cannot take the first money on an order priced below their limit.
+2. An invoice from the order at its own price and discount then passes the selling limit, on any day. A limited member still dates it today.
+3. A changed draft invoice keeps those prices too, up to the quantity the order still has at that price. So a draft of yesterday is dated today, saved and posted.
+4. Any other price below the seller's lowest one is still refused.
+5. After all the money is given back, a line that only the money let through is checked again at posting. A limited member gets `409 sales.price_below_minimum`. A member without a limit, or with `sales.price.override`, can post it. A draft of an order dated and saved today is not checked again.
+
+**The customer may take today's price, when it is lower** (API only).
+
+1. `GET /api/sales/orders/{id}` (`sales.read`) shows `todayPrice` on a line with goods left to invoice. It needs money on the order and an order not marked for deletion. It is shown only when lower than the order's price after discount. The order lists do not carry it.
+2. Today's price comes from the order's price list, or the default one. It is never below the reader's own lowest price.
+3. `POST /api/sales/orders/{id}/invoice` (`sales.write`) with `"useTodayPrice": true` on a line sells it at today's price without a discount. Send no `unitPrice` or `discountPercent` with it (`400 sales.lines_invalid`).
+4. When the price is no longer offered, the answer is `409 sales.today_price_not_lower`. Read the order again.
+5. Money that the cheaper invoice does not use stays held on the order.
+
+**List of sales at old prices** (API only): `GET /api/sales/old-price-sales`, right `sales.price.override` (starter role `Admin`).
+
+1. Posting an invoice writes a row for a line at the order's price and discount, when the order is not both dated and saved today, and one of these is true:
+   - the price is below the lowest price the invoice's creator could give that day (for a creator without a limit: the default list price; a product with no price in any list is listed too);
+   - only the order's money let the line through. `lowestPrice` is then that of the member who posted.
+2. **No money is needed for the first case.** An older order sold below the lowest price the invoice's creator could give that day is listed with `deposit` 0, also while money in advance is off.
+3. Each row has the order, invoice, line, shop, product, quantity, price, discount, `lowestPrice`, who created and who posted the invoice. `deposit` is shown only with `payments.read`.
+4. Filters: `from` and `to` (invoice date), `limit` (50, at most 200), `cursor` (last id). Latest posting first. A member limited to some shops sees only those rows.
+5. Rows cannot be changed or deleted. Lines at today's price are not listed.
+
+## How to test it in the UI (order with money keeps its prices, PR #1289)
+
+On a test copy only. Set up first as in [money in advance](payments.md#how-to-test-it-in-the-ui-money-in-advance-prs-1267-and-1272): setting on, company not a VAT payer. These steps follow the code; they were not clicked through.
+
+1. As `admin@demo.example.com`: **Sales > Price setting**, give one product the price `100` in the default price list and post. Make sure a warehouse has stock of it.
+2. **Settings > Users and roles**, **Selling limit** on `sales@demo.example.com`: choose **Limit this member's prices**, keep the default price list, discount `0`, save.
+3. **Sales > Customer orders** > **Create**. Date: yesterday. Choose a customer, that warehouse and the product, price `80`. **Save**.
+4. In a private window, sign in as `sales@demo.example.com`, same password. Open the order, **Create based on** > **Sales invoice**, **Create**. **Expected:** refused, the message names your lowest price `100`.
+5. As admin, on the order: **Create based on** > **Payment receipt**, `1.00`, **Save**.
+6. As the seller, open the order again and repeat step 4. **Expected:** a draft invoice at `80`. Do not post yet.
+7. As admin, **Money on this order** > **Give money back**, `1.00`. As the seller, **Post** the draft. **Expected:** refused with the lowest price.
+8. As admin, take `1.00` again. As the seller, **Post**. **Expected:** posted.
+9. As admin, open `http://localhost:8080/api/sales/old-price-sales`. **Expected:** one row with price 80, lowest price 100, deposit 1.
 
 ## How to test it in the UI (lowest selling price, PR #1161)
 
@@ -408,7 +466,8 @@ On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and s
 - Invoices made from orders before PR #373 have no stored order link. Their structure does not show the order. Opened from the order, it still shows the invoice.
 - The structure window shows no stock movements or journal entries. Use **Actions** for those.
 
-- **Not on screen yet:** sending a document by e-mail and deleting a sales order.
+- **Money taken on an order (off by default):** it keeps the order's prices (workflow 17). Posting the order's invoice uses it by itself, and may refuse another customer or warehouse while money is held. See [Payments, money in advance](payments.md#8-money-in-advance-on-a-customer-order).
+- **Not on screen yet:** sending a document by e-mail, deleting a sales order, today's lower price on an order with money, and the list of sales at old prices.
 - **Order to invoice from the screen (PR #260 body):** `POST /api/sales/orders/{id}/invoice` ignores `Idempotency-Key`, and order responses carry no product names, units or amounts, so an invoiced order shows "—" for amounts.
 - **Not in the API:** `q` and the customer name on payment rows, `q` on stock movements and a warehouse name on invoice rows (they need a locked Contracts change, per the PR #235 body).
 - **Idempotency follow-ups (GH #147):** reusing the same `Idempotency-Key` with a different request payload currently replays the first response instead of returning `422`; transient `4xx` refusals (such as `sales.write_contended`) are remembered for 24 hours; and endpoint matching uses the raw path case.

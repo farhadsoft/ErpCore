@@ -15,7 +15,7 @@ using Wolverine;
 namespace ErpCore.IntegrationTests.Ledger;
 
 /// <summary>
-/// Customer advances in the journal (order plan, PR H3L). Nothing records an advance yet, so the tests publish the events themselves.
+/// Customer advances in the journal (order plan, PR H3L). What records them is tested in OrderAdvanceTests; here the tests publish the events themselves.
 /// The host is shared by the class and every Fact opens its own company, because the balances are company-wide.
 /// </summary>
 public sealed class AdvancePostingTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>

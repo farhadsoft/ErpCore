@@ -163,7 +163,7 @@ describe('unposted documents of a count (decision 148)', () => {
     answer(json({ total: 3, documents: [named('invoice', 'i-1')] }))
 
     await waitFor(() => expect(yes().disabled).toBe(false))
-    expect(question.getByRole('alert').textContent).toBe(counted('count.unposted.question', 3))
+    expect(question.getByRole('alert').textContent).toBe(`${counted('count.unposted.sentence', 3)} ${az['count.postAnyway']}`)
     expect(question.queryByText('Nizami MMC')).toBeNull()
   })
 
@@ -185,7 +185,7 @@ describe('unposted documents of a count (decision 148)', () => {
     await screen.findByText(az['count.unposted.failed'])
     const question = await ask()
 
-    expect((await question.findByRole('alert')).textContent).toBe(az['count.unposted.questionFailed'])
+    expect((await question.findByRole('alert')).textContent).toBe(`${az['count.unposted.notChecked']} ${az['count.postAnyway']}`)
     expect(yes().disabled).toBe(false)
     fireEvent.click(question.getByRole('button', { name: az['journal.confirm.no'] }))
 

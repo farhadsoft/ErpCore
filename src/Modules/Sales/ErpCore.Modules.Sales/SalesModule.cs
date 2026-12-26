@@ -27,13 +27,17 @@ public sealed class SalesModule : IModule
         services.AddScoped<ISalesService, SalesService>();
         services.AddScoped<PriceFloorCheck>();
         services.AddScoped<ISalesInvoiceQuery, SalesInvoiceQuery>();
+        services.AddScoped<ICustomerOrderQuery, CustomerOrderQuery>();
+        services.AddScoped<ISalesOrderNumbers, SalesOrderNumbers>();
         services.AddScoped<IProductUsageQuery, SalesProductUsage>();
+        services.AddScoped<ICharacteristicOrderQuery, SalesCharacteristicOrders>();
         services.AddScoped<IJournalDueQuery, SalesJournalDue>();
         services.AddScoped<ReservationQuery>();
         services.AddScoped<IReservationQuery>(provider => provider.GetRequiredService<ReservationQuery>());
         services.AddScoped<IUnpostedSalesQuery, UnpostedSalesQuery>();
         services.AddScoped<IInvoiceDocuments, InvoiceDocuments>();
         services.AddScoped<IInvoiceSender, InvoiceSender>();
+        services.AddScoped<IOldPriceSales, OldPriceSales>();
         services.AddScoped<IVatStatusService, VatStatusService>();
         services.AddScoped<IVatStatusReader, VatStatusReader>();
         services.AddScoped<IVatStatusQuery, VatStatusReader>();
@@ -45,5 +49,5 @@ public sealed class SalesModule : IModule
             .ValidateOnStart();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").MapSales().MapSalesExports().MapVatStatus();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/sales").MapSales().MapSalesExports().MapVatStatus().MapOldPriceSales();
 }

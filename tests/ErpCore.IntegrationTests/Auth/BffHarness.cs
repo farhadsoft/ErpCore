@@ -37,6 +37,7 @@ internal sealed partial class BffHarness : IAsyncLifetime
     private readonly Action<IServiceCollection>? _configureServices;
 
     private readonly string _environment;
+    private readonly bool _balanced;
 
     private readonly IdentityCertificates? _certificates;
 
@@ -45,8 +46,10 @@ internal sealed partial class BffHarness : IAsyncLifetime
         IReadOnlyDictionary<string, string?>? settings = null,
         Action<IServiceCollection>? configureServices = null,
         DateTimeOffset? now = null,
-        string environment = "Development")
+        string environment = "Development",
+        bool balanced = false)
     {
+        _balanced = balanced;
         _postgres = postgres;
         _configureServices = configureServices;
         _environment = environment;
@@ -70,6 +73,9 @@ internal sealed partial class BffHarness : IAsyncLifetime
 
             // With one client, the account's own limit is the one that locks; five keeps the lockout tests short.
             ["RateLimiting__AccountFailures__PermitLimit"] = "5",
+
+            // Off in a real host until the money can be used on an invoice; OrderAdvanceTests shows the default.
+            ["Payments__Advances__Enabled"] = "true",
         };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
@@ -150,6 +156,7 @@ internal sealed partial class BffHarness : IAsyncLifetime
             _environment,
             _certificates,
             environmentVariables: Settings,
+            balanced: _balanced,
             configureServices: services =>
             {
                 services.AddSingleton<IClock>(Clock);

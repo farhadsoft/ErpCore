@@ -83,7 +83,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Gives money back to the buyer of an invoice that owes them")
-            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative. A member limited to some warehouses records today only: `refundDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
+            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative. Cash is given back up to the cash taken on the invoice; more needs `payments.reverse` too, else `409` `payments.cash_above_taken`. A member limited to some warehouses records today only: `refundDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
 
         group.MapPost("/refunds/{id:guid}/reverse", async (
                 Guid id,
@@ -104,7 +104,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Undoes a refund that was recorded by mistake")
-            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, so the buyer is owed the money again; the refund stays. `date` (yyyy-MM-dd) is not before the refund's and not after the company's today. `reason` is 1 to 500 characters on one line. The answer is the row of the payment list: kind `refund`, amount positive. A member limited to some warehouses dates it today (`409` `payments.date_not_today`).");
+            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, so the buyer is owed the money again; the refund stays. `date` (yyyy-MM-dd) is not before the refund's and not after the company's today. `reason` is 1 to 500 characters on one line. The answer is the row of the payment list: kind `refund_undo`, amount positive. A member limited to some warehouses dates it today (`409` `payments.date_not_today`).");
 
         group.MapGet("/payments", async (
                 Guid? invoiceId,
@@ -121,7 +121,7 @@ internal static class PaymentsEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the payments and refunds of the company, newest first, optionally of one invoice")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment` or `refund`; the amount of a refund is negative. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of the same kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment`, `refund`, or `payment_undo` and `refund_undo` for the undo of one; the amount of a refund is negative. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`.");
 
         group.MapGet("/day-totals", async (
                 string? date,
@@ -135,7 +135,7 @@ internal static class PaymentsEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeRefused()
             .WithSummary("Reads the money recorded for one date, by method and by person")
-            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
+            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. The `kind` of a row is the payment list's. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
 
         group.MapGet("/receivables/{invoiceId:guid}", async (
                 Guid invoiceId,
@@ -167,13 +167,13 @@ internal static class PaymentsEndpoints
 
     /// <summary>
     /// The refusal of a request without an idempotency key, or null. The filter lets such a request through, and money given back twice
-    /// cannot be taken back, so the refund and expense routes ask for a key.
+    /// cannot be taken back, so the refund, advance and expense routes ask for a key.
     /// </summary>
     internal static IResult? KeyMissing(HttpRequest request) =>
         string.IsNullOrWhiteSpace(request.Headers[IdempotencyErrors.Header])
             ? PaymentsProblems.Failure(new Error(
                 "payments.key_required",
-                $"Money given back or paid out, and its undo, need an {IdempotencyErrors.Header} header, so a repeat is not recorded twice."))
+                $"Money taken in advance, given back or paid out, and its undo, need an {IdempotencyErrors.Header} header, so a repeat is not recorded twice."))
             : null;
 
     /// <summary>The answer to a recorded payment, undo or refund; the idempotency key stores exactly this, inside the same transaction.</summary>
@@ -250,7 +250,7 @@ internal sealed record PaymentReversalBody(string? Date = null, string? Reason =
 /// <summary>The body of a refund: a positive amount as a decimal string, and a date for card and bank only.</summary>
 internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
-/// <summary>Payments' RFC 7807 mapping: a missing invoice, payment, refund, expense or expense article is 404, what the invoice's state refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
+/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense or expense article is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
     public static IResult Failure(Error error)
@@ -259,10 +259,12 @@ internal static class PaymentsProblems
         {
             DataScopeMiddleware.OutOfScopeCode => StatusCodes.Status403Forbidden,
             "payments.invoice_not_found" or "payments.payment_not_found" or "payments.refund_not_found" or "payments.expense_not_found"
-                or "payments.article_not_found" => StatusCodes.Status404NotFound,
+                or "payments.article_not_found" or "payments.order_not_found" or "payments.advance_not_found"
+                or "payments.opening_not_found" or "payments.till_not_found" => StatusCodes.Status404NotFound,
             "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
             "payments.exceeds_outstanding"
                 or "payments.exceeds_overpaid"
+                or "payments.cash_above_taken"
                 or "payments.refund_later_document"
                 or "payments.refund_date_early"
                 or "payments.reverse_date_early"
@@ -273,6 +275,22 @@ internal static class PaymentsProblems
                 or "payments.article_exists"
                 or "payments.article_retired"
                 or "payments.own_shop_unknown"
+                or "payments.exceeds_held"
+                or "payments.advances_off"
+                or "payments.advance_above_open"
+                or "payments.advance_in_use"
+                or "payments.opening_exists"
+                or "payments.start_date_missing"
+                or "payments.start_date_in_use"
+                or "payments.start_has_earlier_rows"
+                or "payments.till_earlier_than_company"
+                or "payments.advance_vat_not_supported"
+                or "payments.order_warehouse_required"
+                or "sales.order_marked"
+                or "sales.price_below_minimum"
+                or "sales.price_not_in_list"
+                or "ledger.role_unmapped"
+                or "ledger.account_unknown"
                 or EmployeeStamp.InactiveCode => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };

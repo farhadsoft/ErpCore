@@ -32,6 +32,7 @@ internal static class InventoryProblems
                 or "inventory.transfer_more_than_open" or "inventory.warehouse_has_open_transfers"
                 or "inventory.states_off" or "inventory.state_in_use"
                 or "inventory.characteristics_off" or "inventory.characteristic_inactive"
+                or "inventory.characteristics_in_stock" or "inventory.characteristics_on_orders"
                 or "catalog.characteristic_inactive" or "catalog.characteristic_stale"
                 => StatusCodes.Status409Conflict,
             "inventory.source_key_reserved" or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid"

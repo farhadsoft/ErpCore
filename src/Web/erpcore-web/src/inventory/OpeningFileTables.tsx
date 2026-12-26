@@ -19,6 +19,15 @@ function useTableText() {
   return (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
 }
 
+/** The product of a row, with its series: two rows may differ in nothing else. */
+function useProductCell() {
+  const text = useTableText()
+  return (row: OpeningRow | OpeningUnnamed) =>
+    [row.productCode, row.productName, row.characteristic && text('series.value', { series: row.characteristic })]
+      .filter(Boolean)
+      .join(' · ') || '—'
+}
+
 /** Why a row is not booked. Each outcome has its own words: none of them may read as "will be added". */
 const NOT_BOOKED: Partial<Record<OpeningOutcome, MessageKey>> = {
   not_received: 'openingFile.outcome.notReceived',
@@ -103,6 +112,7 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
   const text = useTableText()
   const format = useDisplayFormat()
   const { rowError } = useOpeningFileText()
+  const productCell = useProductCell()
   const invalid = rows.filter((row) => row.outcome === 'invalid').length
   // Rows with errors are what to correct; without any, the ones to count or to look at.
   const wanted = invalid > 0 ? rows.filter((row) => row.outcome === 'invalid') : rows.filter(needsLook)
@@ -183,7 +193,7 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
               <td className="amount" data-card="aside">
                 {row.row}
               </td>
-              <td data-card="title">{[row.productCode, row.productName].filter(Boolean).join(' · ') || '—'}</td>
+              <td data-card="title">{productCell(row)}</td>
               <td data-label={text('openingFile.head.result')}>{outcome(row)}</td>
               <td data-label={text('form.field.warehouse')}>{row.warehouseCode || '—'}</td>
               <td className="amount" data-label={text('openingFile.head.file')}>
@@ -219,6 +229,7 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
 /** What the book holds in the file's warehouses and the file does not name: nothing is booked for it, so it is counted. */
 export const NotInFile = memo(function NotInFile({ products, count }: { products: OpeningUnnamed[]; count: number }) {
   const text = useTableText()
+  const productCell = useProductCell()
   const format = useDisplayFormat()
   const total = (value: number) => formatQuantity(String(value), format)
 
@@ -239,7 +250,7 @@ export const NotInFile = memo(function NotInFile({ products, count }: { products
         <tbody>
           {products.map((product, index) => (
             <tr key={index}>
-              <td data-card="title">{[product.productCode, product.productName].filter(Boolean).join(' · ') || '—'}</td>
+              <td data-card="title">{productCell(product)}</td>
               <td data-label={text('form.field.warehouse')}>{product.warehouseCode}</td>
               <td className="amount" data-card="amount" data-label={text('openingFile.head.book')}>
                 {formatTrimmedQuantity(product.quantity, format)}

@@ -39,6 +39,7 @@ export function ConfirmDialog({
   otherLabel,
   cancelLabel,
   enterConfirms = false,
+  evenAnswers = false,
   confirmDisabled = false,
   cancelRef,
   onConfirm,
@@ -59,6 +60,8 @@ export function ConfirmDialog({
   cancelLabel: string
   /** Never for posting or anything else that cannot be undone. */
   enterConfirms?: boolean
+  /** The two ways on are equal choices: neither is drawn as the usual one. */
+  evenAnswers?: boolean
   /** Yes waits, for example for what is being confirmed to arrive. */
   confirmDisabled?: boolean
   cancelRef?: Ref<HTMLButtonElement>
@@ -93,7 +96,7 @@ export function ConfirmDialog({
           </div>
           <div className="modal-actions">
             {confirmLabel && (
-              <Button className="journal-button primary" autoFocus={enterConfirms} isDisabled={confirmDisabled} onPress={onConfirm}>
+              <Button className={evenAnswers ? 'journal-button' : 'journal-button primary'} autoFocus={enterConfirms} isDisabled={confirmDisabled} onPress={onConfirm}>
                 {confirmLabel}
                 {enterConfirms && <kbd aria-hidden="true">Enter</kbd>}
               </Button>

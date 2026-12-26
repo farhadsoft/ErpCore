@@ -12,6 +12,7 @@ using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Numbering.Contracts;
 using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.Modules.Sales.Domain;
@@ -29,7 +30,7 @@ namespace ErpCore.Modules.Sales.Infrastructure;
 /// transaction, and the events -- the invoice's and each movement's -- go through the outbox in it. Any refusal rolls all of that
 /// back, so a refused posting leaves no number, no movement and no event behind.
 /// </summary>
-internal sealed class SalesService(
+internal sealed partial class SalesService(
     SalesDbContext db,
     ITenantContext tenant,
     IClock clock,
@@ -51,8 +52,12 @@ internal sealed class SalesService(
     IDataScope dataScope,
     IAuditSink audit,
     PriceFloorCheck priceFloor,
+    IOrderMoneyQuery orderMoney,
+    IAdvanceApplier advances,
     ICharacteristicLines characteristicLines,
-    IProductCharacteristics productCharacteristics) : ISalesService
+    IProductCharacteristics productCharacteristics,
+    ITransferPosting transferPosting,
+    ITransferProgressQuery transferProgress) : ISalesService
 {
     private static readonly Error TenantRequired = new("sales.tenant_required", "Sales documents live inside a company.");
 
@@ -83,6 +88,18 @@ internal sealed class SalesService(
     private static readonly Error OrderMarked = new(
         "sales.order_marked",
         "The order of this invoice is marked for deletion; unmark the order first.");
+
+    private static readonly Error MoneyRecorded = new(
+        "sales.order_money_recorded",
+        "Money was recorded on this order, so it is not deleted.");
+
+    private static readonly Error MoneyHeldLines = new(
+        "sales.order_money_held",
+        "Money is held on this order, so its lines cannot change. Sell the order and add the extra goods on the invoice; they are paid at the counter.");
+
+    private static readonly Error MoneyHeldMark = new(
+        "sales.order_money_held",
+        "Money is held on this order, so it cannot be marked for deletion. Give the money back first.");
 
     private static readonly Error VatStatusChanged = new(
         "sales.vat_status_changed",
@@ -170,14 +187,15 @@ internal sealed class SalesService(
         var lines = await LinesOfAsync([.. orders.Select(order => order.Id)], cancellationToken);
         var names = await parties.GetNamesAsync([.. orders.Select(order => order.CustomerId).Distinct()], cancellationToken);
         var listNames = await PriceListNamesAsync(orders.Select(order => order.PriceListId), cancellationToken);
-        return Result.Success(await WithSalesAsync(
+        var views = await WithSalesAsync(
             [.. orders.Select(order =>
                 OrderViewOf(order, lines) with
                 {
                     CustomerName = names.GetValueOrDefault(order.CustomerId),
                     PriceListName = NameOf(listNames, order.PriceListId),
                 })],
-            cancellationToken));
+            cancellationToken);
+        return Result.Success(filter.WithStates ? await WithStatesAsync(views, withGoods: false, cancellationToken) : views);
     }
 
     /// <summary>The trimmed search text, or null when there is nothing to search for.</summary>
@@ -215,7 +233,8 @@ internal sealed class SalesService(
         }
 
         var lines = await LinesOfAsync([order.Id], cancellationToken);
-        return Result.Success(await NamedAsync(OrderViewOf(order, lines), cancellationToken));
+        var view = await NamedAsync(OrderViewOf(order, lines), cancellationToken);
+        return Result.Success((await WithStatesAsync([view], withGoods: true, cancellationToken))[0]);
     }
 
     public async Task<Result<OrderView>> CreateOrderAsync(OrderInput input, CancellationToken cancellationToken)
@@ -383,6 +402,17 @@ internal sealed class SalesService(
             return Result.Failure<OrderView>(HasDocuments("An order with an invoice is not changed."));
         }
 
+        // Nor what goods were sent for: the shop's warehouse and the lines are what the transfers were counted against.
+        if (order.IsDraft && await TransfersOf(order.Id).AnyAsync(cancellationToken))
+        {
+            return Result.Failure<OrderView>(HasDocuments("An order with a transfer is not changed."));
+        }
+
+        if (order.IsDraft && await MoneyRefusalAsync(order, input, cancellationToken) is { } paid)
+        {
+            return Result.Failure<OrderView>(paid);
+        }
+
         // What the lines were priced under, read before the header changes: only then is an old line still the same sale.
         var previousList = order.PriceListId;
         var sameTerms = order.CustomerId == input.CustomerId && order.OrderDate == input.OrderDate && previousList == input.PriceListId;
@@ -465,6 +495,17 @@ internal sealed class SalesService(
             return Result.Failure(HasDocuments("An order with an invoice is not deleted; mark it for deletion instead."));
         }
 
+        if (await TransfersOf(order.Id).AnyAsync(cancellationToken))
+        {
+            return Result.Failure(HasDocuments("An order with a transfer is not deleted; mark it for deletion instead."));
+        }
+
+        // Accounting records name the order, so it stays, also when all the money was given back.
+        if ((await orderMoney.GetAsync(id, cancellationToken)).Recorded)
+        {
+            return Result.Failure(MoneyRecorded);
+        }
+
         // An order numbered by the upgrade may be deleted before its year has a counter. The counter is made first, past this order's
         // number, so the number is never given again. The one expected failure is left unread: a year the series does not take (an
         // old order from before 2000) gets no counter, and no new order can take a number of that year either.
@@ -521,11 +562,23 @@ internal sealed class SalesService(
             return Result.Failure<InvoiceView>(AlreadyInvoiced);
         }
 
-        var picked = SellLines(before, input.Lines);
+        // Asked under the order lock, so the money that opens the choice is still on the order when the sale commits.
+        var cheaper = input.Lines?.Any(line => line.UseTodayPrice) == true
+            ? await TodayPricesAsync(order.Id.Value, order.PriceListId, before.Lines, cancellationToken)
+            : [];
+        var picked = SellLines(before, input.Lines, cheaper);
         if (picked.IsFailure)
         {
             return Result.Failure<InvoiceView>(picked.Error!);
         }
+
+        // What was already checked is what this sale takes at the order's own price and discount: today's order, at today's prices, so a
+        // part of a line at its price passes. A line sent at another price or discount is held to the limit, and no line left out of the
+        // sale answers for one in it. An order of another day, or dated today but last saved earlier, is compared again, so that an order
+        // written before a price rise does not sell at the old price (decision 84). Money taken on the order keeps its prices, whatever
+        // the day (decision 85): they were checked when the first of it was taken.
+        var ofToday = await OfTodayAsync(order, cancellationToken);
+        var heldByDeposit = !ofToday && (await orderMoney.GetAsync(id, cancellationToken)).NetReceived;
 
         var invoice = await CreateInvoiceAsync(
             new InvoiceInput(
@@ -542,14 +595,8 @@ internal sealed class SalesService(
             cancellationToken,
             // The order's marks travel inside the server, never in the body: the same lines, the same prices (GH #775).
             passedMarks: [.. picked.Value.Select(sale => sale.PriceDocumentId)],
-            // What was already checked is what this sale takes at the order's own price and discount: today's order, at today's prices, so
-            // a part of a line at its price passes. A line sent at another price or discount is held to the limit, and no line left out
-            // of the sale answers for one in it. An order of another day, or dated today but last saved earlier, is compared again, so
-            // that an order written before a price rise does not sell at the old price (decision 84).
-            checkedLines: order.OrderDate == await TodayAsync(cancellationToken)
-                && !await PricedEarlierAsync(order.OrderDate, order.UpdatedAt, cancellationToken)
-                    ? [.. picked.Value.Select(sale => sale.AsOrdered).OfType<PricedLine>()]
-                    : []);
+            checkedLines: ofToday || heldByDeposit ? [.. picked.Value.Select(sale => sale.AsOrdered).OfType<PricedLine>()] : [],
+            heldByDeposit: heldByDeposit);
         if (invoice.IsFailure)
         {
             return invoice;
@@ -587,6 +634,18 @@ internal sealed class SalesService(
             && await LiveInvoicesOf(order.Id).AnyAsync(invoice => invoice.Status == InvoiceStatus.Draft, cancellationToken))
         {
             return Result.Failure<OrderView>(HasDocuments("The order has a draft invoice; post it or mark it for deletion first."));
+        }
+
+        if (marked
+            && order is { IsDraft: true, DeletionMarked: false }
+            && (await SentAsync(order.Id, cancellationToken)).Any(piece => piece.OnTheWay > 0m))
+        {
+            return Result.Failure<OrderView>(HasDocuments("Goods of this order are on the way; receive them first."));
+        }
+
+        if (marked && order is { IsDraft: true, DeletionMarked: false } && (await orderMoney.GetAsync(id, cancellationToken)).Held)
+        {
+            return Result.Failure<OrderView>(MoneyHeldMark);
         }
 
         var changed = order.SetDeletionMark(marked);
@@ -727,7 +786,7 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        var view = await WithReferencesAsync(View(invoice, lines), cancellationToken);
+        var view = await WithReferencesAsync(invoice, lines, cancellationToken);
         if (invoice.Kind != InvoiceKind.Invoice || invoice.Status != InvoiceStatus.Posted)
         {
             return Result.Success(view);
@@ -823,7 +882,8 @@ internal sealed class SalesService(
         SalesOrderId? orderId,
         CancellationToken cancellationToken,
         IReadOnlyList<Guid?>? passedMarks = null,
-        IReadOnlyList<PricedLine>? checkedLines = null)
+        IReadOnlyList<PricedLine>? checkedLines = null,
+        bool heldByDeposit = false)
     {
         input = input with { Lines = AsStored(input.Lines) };
         if (tenant.Current is not { } tenantId)
@@ -929,9 +989,17 @@ internal sealed class SalesService(
             [.. lines.Select(line => (line.ProductId, line.UnitPrice))],
             [],
             cancellationToken);
-        var rows = lines.Select((line, index) => InvoiceLine.Create(tenantId, invoice.Value.Id, index + 1, line with { PriceDocumentId = marks[index] })).ToList();
+        // A line the member could not sell by their own limit passed only because of the order's money.
+        var held = heldByDeposit ? await priceFloor.BeyondOwnLimitAsync(selling, cancellationToken) : new HashSet<int>();
+        var rows = lines
+            .Select((line, index) => InvoiceLine.Create(
+                tenantId,
+                invoice.Value.Id,
+                index + 1,
+                line with { PriceDocumentId = marks[index], PriceHeldByDeposit = held.Contains(index) }))
+            .ToList();
         await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
-        var view = await WithReferencesAsync(View(invoice.Value, rows), cancellationToken);
+        var view = await WithReferencesAsync(invoice.Value, rows, cancellationToken);
         await idempotency.RecordAsync(db, view);
         await db.SaveChangesAsync(cancellationToken);
         await priceFloor.AuditAsync(db, invoice.Value.Id.Value, selling, allowed.Value, cancellationToken);
@@ -1049,8 +1117,15 @@ internal sealed class SalesService(
             && invoice.PriceListId == input.PriceListId;
         var stale = await PricedEarlierAsync(input.IssueDate, invoice.UpdatedAt, cancellationToken);
         var selling = Selling(input.Lines);
+        var kept = sameTerms && !stale ? Selling(existing) : [];
+        // Money taken on the order keeps its prices when the draft's date or another term changes (decision 85). The date itself is still
+        // asked, as it is of every line that is not simply kept.
+        var asOrdered = order is not null && (await orderMoney.GetAsync(order.Id.Value, cancellationToken)).NetReceived
+            ? await AsOrderedAsync(order.Id, invoice.Id, selling, kept, cancellationToken)
+            : [];
         var allowed = await priceFloor.CheckAsync(
-            new PriceFloorRequest(selling, sameTerms && !stale ? Selling(existing) : [], input.IssueDate, invoice.CreatedBy, "/issueDate"),
+            new PriceFloorRequest(
+                selling, [.. kept, .. asOrdered], input.IssueDate, invoice.CreatedBy, "/issueDate", AlwaysToday: asOrdered.Count > 0),
             cancellationToken);
         if (allowed.IsFailure)
         {
@@ -1101,11 +1176,16 @@ internal sealed class SalesService(
                 [.. priced.Value.Lines.Select(line => (line.ProductId, line.UnitPrice))],
                 prior,
                 cancellationToken);
+            var held = await HeldByDepositAsync(order, existing, selling, kept, asOrdered, cancellationToken);
             db.InvoiceLines.RemoveRange(existing);
             await db.SaveChangesAsync(cancellationToken);
 
             var rows = priced.Value.Lines
-                .Select((line, index) => InvoiceLine.Create(invoice.TenantId, invoice.Id, index + 1, line with { PriceDocumentId = marks[index] }))
+                .Select((line, index) => InvoiceLine.Create(
+                    invoice.TenantId,
+                    invoice.Id,
+                    index + 1,
+                    line with { PriceDocumentId = marks[index], PriceHeldByDeposit = held[index] }))
                 .ToList();
             await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
@@ -1118,7 +1198,7 @@ internal sealed class SalesService(
             }
 
             await transaction.CommitAsync(cancellationToken);
-            return Result.Success(await WithReferencesAsync(View(invoice, rows), cancellationToken));
+            return Result.Success(await WithReferencesAsync(invoice, rows, cancellationToken));
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -1397,7 +1477,7 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        return Result.Success(await WithReferencesAsync(View(invoice, lines), cancellationToken));
+        return Result.Success(await WithReferencesAsync(invoice, lines, cancellationToken));
     }
 
     public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, int? version, CancellationToken cancellationToken)
@@ -1461,7 +1541,7 @@ internal sealed class SalesService(
         var closing = await closingDate.LockAsync(dbTransaction, cancellationToken);
 
         // An invoice made from an order posts under that order's lock, taken before the invoice row as by every writer of the order.
-        await LockOrderOfAsync(new InvoiceId(invoiceId), cancellationToken);
+        var order = await LockOrderOfAsync(new InvoiceId(invoiceId), cancellationToken);
 
         // The row lock serialises two postings of the same draft: the second one sees "posted" and stops at the status check.
         var invoice = await db.Invoices
@@ -1614,10 +1694,11 @@ internal sealed class SalesService(
             .Where(line => line.InvoiceId == invoice.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
-        // The prices were checked when the lines were saved. A draft written ahead for today was saved at an earlier day's prices.
+        var soldFrom = invoice.Kind == InvoiceKind.Invoice && order is { } soldOrder
+            ? await db.Orders.AsNoTracking().SingleAsync(entity => entity.Id == soldOrder, cancellationToken)
+            : null;
         if (invoice.Kind == InvoiceKind.Invoice
-            && await PricedEarlierAsync(today, invoice.UpdatedAt, cancellationToken)
-            && await priceFloor.PostingPriceAsync(Selling(lines), today, cancellationToken) is { } outdated)
+            && await PostingPriceAsync(invoice, soldFrom, lines, today, cancellationToken) is { } outdated)
         {
             return Refuse(invoice, outdated);
         }
@@ -1794,6 +1875,40 @@ internal sealed class SalesService(
                 Extensions: new Dictionary<string, object?> { ["lastDate"] = last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }));
         }
 
+        // Money taken in advance on the order pays its invoice first, up to what the invoice sells of the order. The use joins this
+        // transaction, so a posting refused below leaves the money on the order.
+        AdvanceApplied? advance = null;
+        if (order is { } made && invoice.Kind == InvoiceKind.Invoice)
+        {
+            var part = await OrderPartAsync(
+                made,
+                [.. lines.Select((line, index) => Billed(line, totals.Lines[index].Gross))],
+                policy,
+                profile.BaseCurrency,
+                cancellationToken);
+            if (part.IsFailure)
+            {
+                return Refuse(invoice, part.Error!);
+            }
+
+            var used = await advances.ApplyAsync(
+                new AdvanceUse(
+                    made.Value,
+                    invoice.Id.Value,
+                    invoice.CustomerId,
+                    invoice.WarehouseId,
+                    invoice.IssueDate,
+                    new Money(part.Value, profile.BaseCurrency)),
+                dbTransaction,
+                cancellationToken);
+            if (used.IsFailure)
+            {
+                return Refuse(invoice, used.Error!);
+            }
+
+            advance = used.Value;
+        }
+
         // A price change moves no stock: only an invoice and a return touch the warehouse.
         var goods = invoice.IsPriceChange
             ? []
@@ -1824,7 +1939,8 @@ internal sealed class SalesService(
                     StockMovementKinds.Receipt,
                     invoice.WarehouseId,
                     null,
-                    [.. goods.Select(line => new StockPostingLine(line.ProductId, line.Quantity, correctedCosts[line.CorrectsLineId!.Value.Value]))],
+                    [.. goods.Select(line => new StockPostingLine(
+                        line.ProductId, line.Quantity, correctedCosts[line.CorrectsLineId!.Value.Value], CharacteristicId: line.CharacteristicId))],
                     $"sales:credit:{invoice.Id.Value}")
                 : new StockPosting(
                     StockMovementKinds.Issue,
@@ -1836,7 +1952,7 @@ internal sealed class SalesService(
             var posted = await stock.PostAsync(posting, dbTransaction, cancellationToken);
             if (posted.IsFailure)
             {
-                return Refuse(invoice, posted.Error!);
+                return Refuse(invoice, OnInvoiceLines(posted.Error!, lines, goods));
             }
 
             // One movement per line, in the line order, so the cost of each line is the movement's.
@@ -1927,14 +2043,24 @@ internal sealed class SalesService(
                 tenant.UserId));
         }
 
+        if (advance is not null)
+        {
+            await outbox.PublishAsync(advance);
+        }
+
         foreach (var movement in movements)
         {
             await outbox.PublishAsync(movement);
         }
 
+        if (soldFrom is not null)
+        {
+            await RecordOldPricesAsync(invoice, soldFrom, lines, tenant.UserId.Value, cancellationToken);
+        }
+
         // Every refusal is behind this point: a keyed request's answer joins the transaction, so the posting, its number and the key
         // that remembers them commit together.
-        var view = await WithReferencesAsync(View(invoice, lines), cancellationToken);
+        var view = await WithReferencesAsync(invoice, lines, cancellationToken);
         await idempotency.RecordAsync(db, view);
 
         // The flush saves the invoice, its lines, the movements the stock service tracked, the key, the envelope and commits this
@@ -2008,6 +2134,32 @@ internal sealed class SalesService(
         return costs.ToDictionary(
             row => row.Id.Value,
             row => row.Cost ?? throw new InvalidOperationException("A posted goods line carries its issue cost."));
+    }
+
+    /// <summary>
+    /// A stock refusal counts the lines it was sent, which are the goods only; the invoice's own lines are what the screen shows, so
+    /// each <c>/lines/{i}/…</c> pointer is moved to the line it means.
+    /// </summary>
+    private static Error OnInvoiceLines(Error error, List<InvoiceLine> lines, List<InvoiceLine> goods)
+    {
+        if (error.Fields is null || goods.Count == lines.Count)
+        {
+            return error;
+        }
+
+        return error with
+        {
+            Fields = error.Fields.ToDictionary(field => OnInvoiceLine(field.Key), field => field.Value),
+        };
+
+        string OnInvoiceLine(string pointer)
+        {
+            var parts = pointer.Split('/');
+            return parts is ["", "lines", var at, ..]
+                && int.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < goods.Count
+                    ? string.Join('/', ["", "lines", lines.IndexOf(goods[index]).ToString(CultureInfo.InvariantCulture), .. parts[3..]])
+                    : pointer;
+        }
     }
 
     private Result<InvoiceView> Refuse(Invoice invoice, Error error)
@@ -2322,6 +2474,11 @@ internal sealed class SalesService(
         await profiles.GetCurrentAsync(cancellationToken) is { } profile
         && PriceFloor.WrittenAhead(documentDate, savedAt, clock.UtcNow, profile.TimeZone);
 
+    /// <summary>Whether the order is dated today and was saved today, so that its prices are today's.</summary>
+    private async Task<bool> OfTodayAsync(SalesOrder order, CancellationToken cancellationToken) =>
+        order.OrderDate == await TodayAsync(cancellationToken)
+        && !await PricedEarlierAsync(order.OrderDate, order.UpdatedAt, cancellationToken);
+
     /// <summary>The refusal of an order whose lines are out of range; creating and changing an order ask the same.</summary>
     private static Error? OrderLinesError(IReadOnlyList<OrderLineInput>? lines) =>
         LineError(lines?.Select(line => new LineInput(line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m, "0"))).Count > 0
@@ -2442,6 +2599,41 @@ internal sealed class SalesService(
                 .SingleOrDefaultAsync(cancellationToken)
             : null;
 
+    /// <summary>
+    /// Why money taken on the order refuses this change, or null. Its customer and shop stay from the first row on, because the rows name
+    /// them; its lines stay while some of the money is held, because it was taken for these goods at these prices.
+    /// </summary>
+    private async Task<Error?> MoneyRefusalAsync(SalesOrder order, OrderInput input, CancellationToken cancellationToken)
+    {
+        var money = await orderMoney.GetAsync(order.Id.Value, cancellationToken);
+        if (!money.Recorded)
+        {
+            return null;
+        }
+
+        var fixedField = order.CustomerId != input.CustomerId ? "/customerId"
+            : order.WarehouseId != input.WarehouseId ? "/warehouseId"
+            : null;
+        if (fixedField is not null)
+        {
+            const string message = "Money was recorded on this order, so its customer and warehouse do not change.";
+            return new Error(MoneyRecorded.Code, message, new Dictionary<string, IReadOnlyList<string>> { [fixedField] = [message] });
+        }
+
+        if (!money.Held)
+        {
+            return null;
+        }
+
+        var lines = await db.OrderLines.AsNoTracking()
+            .Where(line => line.OrderId == order.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+        var same = Selling(lines).SequenceEqual(Selling(input.Lines))
+            && lines.Select(line => line.CharacteristicId).SequenceEqual((input.Lines ?? []).Select(line => line.CharacteristicId));
+        return same ? null : MoneyHeldLines;
+    }
+
     /// <summary>The order's invoices that count: those not marked for deletion.</summary>
     private IQueryable<Invoice> LiveInvoicesOf(SalesOrderId orderId) =>
         db.Invoices.Where(invoice => invoice.OrderId == orderId && !invoice.DeletionMarked);
@@ -2452,11 +2644,13 @@ internal sealed class SalesService(
         IReadOnlyList<Invoice> Invoices,
         Dictionary<Guid, List<InvoiceLine>> InvoiceLines)
     {
-        /// <summary>What is left to sell on each order line, by line id.</summary>
-        public Dictionary<Guid, decimal> Open() => OrderMatching.Open(
+        /// <summary>The order's lines as matching sees them.</summary>
+        public IReadOnlyList<OrderedPiece> Pieces =>
             [.. Lines.Select(line => new OrderedPiece(
-                line.Id.Value, line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent, line.CharacteristicId))],
-            Sold(Invoices, InvoiceLines));
+                line.Id.Value, line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent, line.CharacteristicId))];
+
+        /// <summary>What is left to sell on each order line, by line id.</summary>
+        public Dictionary<Guid, decimal> Open() => OrderMatching.Open(Pieces, Sold(Invoices, InvoiceLines));
 
         public bool EverythingSold => Lines.Count > 0 && Open().Values.All(open => open == 0m);
 
@@ -2506,9 +2700,11 @@ internal sealed class SalesService(
 
     /// <summary>
     /// The lines a sale takes: every order line with something left, or the ones named, each at most what is still open on it. A named
-    /// line may carry another price or discount than the order's; a changed price takes no price-document mark with it.
+    /// line may carry another price or discount than the order's; a changed price takes no price-document mark with it, and today's price
+    /// takes the mark of the document that set it.
     /// </summary>
-    private static Result<IReadOnlyList<SaleLine>> SellLines(OrderSales sales, IReadOnlyList<SellLineInput>? wanted)
+    private static Result<IReadOnlyList<SaleLine>> SellLines(
+        OrderSales sales, IReadOnlyList<SellLineInput>? wanted, Dictionary<Guid, TodayPrice> cheaper)
     {
         var open = sales.Open();
         if (wanted is null)
@@ -2547,13 +2743,25 @@ internal sealed class SalesService(
                     string.Create(CultureInfo.InvariantCulture, $"Line {index + 1}: only {left:0.####} is left to sell."),
                     $"/lines/{index}/quantity");
             }
+
+            if (line.UseTodayPrice && !cheaper.ContainsKey(line.OrderLineId))
+            {
+                return Refused(
+                    "sales.today_price_not_lower",
+                    $"Line {index + 1}: today's price is no longer offered. Reload the order and choose the price again.",
+                    $"/lines/{index}/useTodayPrice");
+            }
         }
 
         // In the request's order, so that a later refusal names the line the caller sent.
         var lines = sales.Lines.ToDictionary(line => line.Id.Value);
         return Result.Success<IReadOnlyList<SaleLine>>(
-            [.. wanted.Select(asked => Sale(
-                lines[asked.OrderLineId], asked.Quantity, asked.UnitPrice, asked.DiscountPercent, asked.CharacteristicId))]);
+            [.. wanted.Select(asked => asked.UseTodayPrice
+                ? AtTodayPrice(asked, cheaper[asked.OrderLineId])
+                : Sale(lines[asked.OrderLineId], asked.Quantity, asked.UnitPrice, asked.DiscountPercent, asked.CharacteristicId))]);
+
+        SaleLine AtTodayPrice(SellLineInput asked, TodayPrice today) =>
+            Sale(lines[asked.OrderLineId], asked.Quantity, today.UnitPrice, 0m, asked.CharacteristicId) with { PriceDocumentId = today.PriceDocumentId };
 
         static Result<IReadOnlyList<SaleLine>> Refused(string code, string message, string field) =>
             Result.Failure<IReadOnlyList<SaleLine>>(
@@ -2628,16 +2836,26 @@ internal sealed class SalesService(
 
     /// <summary>
     /// The lines the order still has room for at their own price and discount. Order lines of one product, price and discount share
-    /// their room, and each piece of it answers for one piece only.
+    /// their room, and each piece of it answers for one piece only. <paramref name="taken"/> are lines that use up room first.
     /// </summary>
     private static List<PricedLine> Covered(
         IReadOnlyList<SalesOrderLine> ordered,
         Dictionary<Guid, decimal> open,
-        IReadOnlyList<PricedLine> lines)
+        IReadOnlyList<PricedLine> lines,
+        IReadOnlyList<PricedLine>? taken = null)
     {
         var room = ordered
             .GroupBy(line => (line.ProductId, line.UnitPrice, line.DiscountPercent))
             .ToDictionary(group => group.Key, group => group.Sum(line => open[line.Id.Value]));
+        foreach (var line in taken ?? [])
+        {
+            var key = (line.ProductId, line.UnitPrice, line.DiscountPercent);
+            if (room.TryGetValue(key, out var left))
+            {
+                room[key] = Math.Max(0m, left - line.Quantity);
+            }
+        }
+
         var covered = new List<PricedLine>();
         foreach (var line in lines)
         {
@@ -2650,6 +2868,149 @@ internal sealed class SalesService(
         }
 
         return covered;
+    }
+
+    /// <summary>
+    /// The lines of a changed draft, beyond the <paramref name="kept"/> ones, that the order has room for at its own price and discount.
+    /// The draft itself takes no room here: these lines replace its own.
+    /// </summary>
+    private async Task<List<PricedLine>> AsOrderedAsync(
+        SalesOrderId orderId,
+        InvoiceId draft,
+        IReadOnlyList<PricedLine> selling,
+        IReadOnlyList<PricedLine> kept,
+        CancellationToken cancellationToken)
+    {
+        var sales = await SalesOfAsync(orderId, cancellationToken);
+        var open = OrderMatching.Open(sales.Pieces, Sold(sales.Invoices.Where(other => other.Id != draft), sales.InvoiceLines));
+        var stays = PriceFloor.Kept(selling, kept);
+        return Covered(
+            sales.Lines,
+            open,
+            [.. selling.Where((_, index) => !stays[index])],
+            [.. selling.Where((_, index) => stays[index])]);
+    }
+
+    /// <summary>
+    /// Which lines of a changed draft hold their price only by the order's money: a kept line stays as it was marked, and a line taken at
+    /// the order's price is marked when the member who saves it could not sell at it.
+    /// </summary>
+    private async Task<bool[]> HeldByDepositAsync(
+        SalesOrder? order,
+        IReadOnlyList<InvoiceLine> existing,
+        IReadOnlyList<PricedLine> selling,
+        IReadOnlyList<PricedLine> kept,
+        List<PricedLine> asOrdered,
+        CancellationToken cancellationToken)
+    {
+        var stays = PriceFloor.Kept(selling, kept);
+        var marked = existing
+            .Where(line => line.PriceHeldByDeposit)
+            .Select(line => (line.ProductId, line.UnitPrice, line.DiscountPercent))
+            .ToHashSet();
+        var beyond = order is not null && asOrdered.Count > 0 && !await OfTodayAsync(order, cancellationToken)
+            ? await priceFloor.BeyondOwnLimitAsync(selling, cancellationToken)
+            : new HashSet<int>();
+        return [.. selling.Select((line, index) => stays[index]
+            ? marked.Contains((line.ProductId, line.UnitPrice, line.DiscountPercent))
+            : beyond.Contains(index))];
+    }
+
+    /// <summary>
+    /// The refusal of a limited member who posts at a price that no longer stands. The prices were checked when the lines were saved, so two
+    /// kinds are asked again: every line of a draft written ahead for today, saved at an earlier day's prices, and a line that passed only by
+    /// money since given back. While money is on the order, its own prices stand (decision 85). Runs under the order's lock.
+    /// </summary>
+    private async Task<Error?> PostingPriceAsync(
+        Invoice invoice, SalesOrder? order, IReadOnlyList<InvoiceLine> lines, DateOnly today, CancellationToken cancellationToken)
+    {
+        var writtenAhead = await PricedEarlierAsync(today, invoice.UpdatedAt, cancellationToken);
+        if (!writtenAhead && !lines.Any(line => line.PriceHeldByDeposit))
+        {
+            return null;
+        }
+
+        var selling = Selling(lines);
+        var deposit = order is not null && (await orderMoney.GetAsync(order.Id.Value, cancellationToken)).NetReceived;
+        if (writtenAhead)
+        {
+            return await priceFloor.PostingPriceAsync(
+                selling, deposit ? await StillOrderedAsync(order!.Id, selling, cancellationToken) : [], today, cancellationToken);
+        }
+
+        return deposit || (order is not null && await OfTodayAsync(order, cancellationToken))
+            ? null
+            : await priceFloor.PostingPriceAsync(
+                selling, Selling(lines.Where(line => !line.PriceHeldByDeposit)), today, cancellationToken);
+    }
+
+    /// <summary>The lines the order has room for at its own price after its posted invoices; another draft is asked when it is posted itself.</summary>
+    private async Task<List<PricedLine>> StillOrderedAsync(
+        SalesOrderId orderId, IReadOnlyList<PricedLine> selling, CancellationToken cancellationToken)
+    {
+        var sales = await SalesOfAsync(orderId, cancellationToken);
+        var posted = sales.Invoices.Where(other => other.Status == InvoiceStatus.Posted);
+        return Covered(sales.Lines, OrderMatching.Open(sales.Pieces, Sold(posted, sales.InvoiceLines)), selling);
+    }
+
+    /// <summary>
+    /// Records each line this posting sells at the order's price and discount, when the order is not of today and the price is below what
+    /// the invoice's creator could give today (decision 85), or only the order's money let the line through for whoever saved it; such a
+    /// line shows the lowest price of the member who posts. It is saved with the posting, so a refused posting leaves no row.
+    /// </summary>
+    private async Task RecordOldPricesAsync(
+        Invoice invoice, SalesOrder order, IReadOnlyList<InvoiceLine> lines, Guid postedBy, CancellationToken cancellationToken)
+    {
+        if (await OfTodayAsync(order, cancellationToken))
+        {
+            return;
+        }
+
+        var ordered = (await LinesOfAsync([order.Id], cancellationToken)).GetValueOrDefault(order.Id.Value, [])
+            .Select(line => (line.ProductId, line.UnitPrice, line.DiscountPercent))
+            .ToHashSet();
+        var old = lines.Where(line => ordered.Contains((line.ProductId, line.UnitPrice, line.DiscountPercent))).ToList();
+        var recorded = (await priceFloor.BelowCreatorsAsync(invoice.CreatedBy, Selling(old), cancellationToken))
+            .ToDictionary(line => line.Index, line => line.Lowest);
+        var held = old.Index().Where(line => line.Item.PriceHeldByDeposit && !recorded.ContainsKey(line.Index)).ToList();
+        if (held.Count > 0)
+        {
+            var lowest = await priceFloor.LowestOfAsync(postedBy, [.. held.Select(line => line.Item.ProductId)], cancellationToken);
+            foreach (var (index, line) in held)
+            {
+                recorded.Add(index, lowest.TryGetValue(line.ProductId, out var price) ? price : null);
+            }
+        }
+
+        if (recorded.Count == 0)
+        {
+            return;
+        }
+
+        var deposit = await orderMoney.NetReceivedAsync(order.Id.Value, cancellationToken);
+        await db.OldPriceSales.AddRangeAsync(
+            recorded.OrderBy(line => line.Key)
+                .Select(line => OldPriceSale.Create(order.Id, invoice, old[line.Key], line.Value, deposit, postedBy, clock.UtcNow)),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Today's price of each order line, by line id, where it is lower than the order's after its discount. Only an order with money taken
+    /// on it offers the choice (decision 85): any other is sold at a price typed on the sale.
+    /// </summary>
+    private async Task<Dictionary<Guid, TodayPrice>> TodayPricesAsync(
+        Guid orderId, Guid? priceListId, IReadOnlyList<SalesOrderLine> lines, CancellationToken cancellationToken)
+    {
+        if (lines.Count == 0 || !(await orderMoney.GetAsync(orderId, cancellationToken)).NetReceived)
+        {
+            return [];
+        }
+
+        var prices = await priceFloor.TodayPricesAsync(priceListId, [.. lines.Select(line => line.ProductId)], cancellationToken);
+        return lines
+            .Where(line => prices.TryGetValue(line.ProductId, out var price)
+                && !PriceFloor.Allows(price.UnitPrice, 0m, line.UnitPrice, line.DiscountPercent))
+            .ToDictionary(line => line.Id.Value, line => prices[line.ProductId]);
     }
 
     private AuditRecord PartSale(SalesOrder order, InvoiceView invoice) =>
@@ -2685,6 +3046,7 @@ internal sealed class SalesService(
         var lines = await InvoiceLinesOfAsync([.. invoices.Select(invoice => invoice.Id)], cancellationToken);
         var scope = await dataScope.GetAsync(cancellationToken);
         var byOrder = invoices.ToLookup(invoice => invoice.OrderId!.Value.Value);
+        var transfers = await OrderTransfersAsync([.. views.Select(view => new SalesOrderId(view.Id))], cancellationToken);
         return
         [
             .. views.Select(view =>
@@ -2701,6 +3063,8 @@ internal sealed class SalesService(
                 {
                     InvoiceId = first?.Id.Value,
                     InvoiceNumber = first?.Number,
+                    // Every transfer of an order goes to the order's shop, which whoever sees the order sees.
+                    Transfers = [.. transfers[view.Id]],
                     Lines = [.. view.Lines.Select(line => line with { OpenQuantity = open[line.Id] })],
                     Invoices =
                     [
@@ -2775,21 +3139,90 @@ internal sealed class SalesService(
             Lines = lines,
             PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken),
         };
-        return (await WithSalesAsync([named], cancellationToken))[0];
+        return await WithTodayPricesAsync((await WithSalesAsync([named], cancellationToken))[0], cancellationToken);
+    }
+
+    /// <summary>The order with today's price on each line that can still be sold at a lower one.</summary>
+    private async Task<OrderView> WithTodayPricesAsync(OrderView view, CancellationToken cancellationToken)
+    {
+        if (view.MarkedForDeletion || !view.Lines.Any(line => line.OpenQuantity > 0m))
+        {
+            return view;
+        }
+
+        var stored = (await LinesOfAsync([new SalesOrderId(view.Id)], cancellationToken)).GetValueOrDefault(view.Id, []);
+        var prices = await TodayPricesAsync(view.Id, view.PriceListId, stored, cancellationToken);
+        return view with
+        {
+            Lines = [.. view.Lines.Select(line => line with
+            {
+                TodayPrice = line.OpenQuantity > 0m && prices.TryGetValue(line.Id, out var price) ? price.UnitPrice : null,
+            })],
+        };
     }
 
     /// <summary>
     /// The invoice with what its own rows do not hold: the name of its price list, which the catalog owns, and the number of the
     /// order it was made from.
     /// </summary>
-    private async Task<InvoiceView> WithReferencesAsync(InvoiceView view, CancellationToken cancellationToken)
+    private async Task<InvoiceView> WithReferencesAsync(Invoice invoice, IReadOnlyList<InvoiceLine> lines, CancellationToken cancellationToken)
     {
+        var view = View(invoice, lines);
         var orderNumbers = await OrderNumbersAsync([view.OrderId is { } made ? new SalesOrderId(made) : null], cancellationToken);
         return view with
         {
             PriceListName = await PriceListNameAsync(view.PriceListId, cancellationToken),
             OrderNumber = view.OrderId is { } order ? orderNumbers.GetValueOrDefault(order) : null,
+            AdvanceToApply = await AdvanceToApplyAsync(invoice, lines, cancellationToken),
         };
+    }
+
+    /// <summary>
+    /// What posting this draft now would use of its order's money, by the same rule; posting counts it again under the locks. Null for
+    /// any other document, and where posting would refuse the money.
+    /// </summary>
+    private async Task<decimal?> AdvanceToApplyAsync(Invoice invoice, IReadOnlyList<InvoiceLine> lines, CancellationToken cancellationToken)
+    {
+        if (invoice is not { OrderId: { } order, Kind: InvoiceKind.Invoice, IsDraft: true, DeletionMarked: false }
+            || await vatPolicies.GetAsync(invoice.IssueDate, cancellationToken) is not { } policy)
+        {
+            return null;
+        }
+
+        var currency = new Currency(invoice.Currency);
+        var part = await OrderPartAsync(order, [.. lines.Select(line => Billed(line, line.GrossAmount))], policy, currency, cancellationToken);
+        if (part.IsFailure)
+        {
+            return null;
+        }
+
+        var usable = await advances.PreviewAsync(
+            new AdvanceUse(order.Value, invoice.Id.Value, invoice.CustomerId, invoice.WarehouseId, invoice.IssueDate, new Money(part.Value, currency)),
+            cancellationToken);
+        return usable.IsSuccess ? usable.Value.Amount : null;
+    }
+
+    private static BilledLine Billed(InvoiceLine line, decimal gross) => new(
+        new SoldPiece(line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent, line.CharacteristicId),
+        line.VatRateCode,
+        line.VatCategory,
+        gross);
+
+    /// <summary>The part of a draft invoice its order's money may pay, after the order's posted invoices took theirs.</summary>
+    private async Task<Result<decimal>> OrderPartAsync(
+        SalesOrderId orderId,
+        IReadOnlyList<BilledLine> invoice,
+        VatPolicy policy,
+        Currency currency,
+        CancellationToken cancellationToken)
+    {
+        var sales = await SalesOfAsync(orderId, cancellationToken);
+        return OrderPart.Calculate(
+            sales.Pieces,
+            Sold(sales.Invoices.Where(other => other.Status == InvoiceStatus.Posted), sales.InvoiceLines),
+            invoice,
+            policy,
+            currency);
     }
 
     /// <summary>The orders' numbers by id; an order of a shop outside the member's scope is left out.</summary>

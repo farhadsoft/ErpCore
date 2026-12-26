@@ -170,6 +170,24 @@ public sealed partial class LocationScopeTests
         return await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
     }
 
+    [Fact]
+    public async Task A_limited_member_takes_money_on_an_order_on_todays_date_only()
+    {
+        var shop = await ShopOfTodayAsync("date-advance");
+        await shop.Company.MapAdvancesAsync();
+        await shop.Company.StopVatAsync("2026-01-01");
+        var order = await shop.Company.AdvanceOrderAsync(shop.Customer, shop.Warehouse, shop.Product, "4", "25.00");
+
+        await AssertProblemAsync(HttpStatusCode.Conflict, MoneyDateNotToday, await AdvanceCalls.TakeAsync(shop.Member, order, "5.00", date: shop.Yesterday));
+        Assert.Empty((await shop.Company.AdvancesAsync(order)).GetProperty("rows").EnumerateArray());
+        foreach (var date in new[] { shop.Today, null })
+        {
+            var taken = await AdvanceCalls.TakeAsync(shop.Member, order, "5.00", date: date);
+            Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
+            Assert.Equal(shop.Today, (await taken.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("date").GetString());
+        }
+    }
+
     /// <summary>A company with one shop holding goods, and a member of that shop who holds every permission.</summary>
     private async Task<DatedShop> ShopOfTodayAsync(string prefix)
     {

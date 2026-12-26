@@ -17,7 +17,7 @@ namespace ErpCore.IntegrationTests.Inventory;
 ///
 /// The host is shared by the class; every Fact opens its own company.
 /// </summary>
-public sealed class TransferReceiptTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>
+public sealed partial class TransferReceiptTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>
 {
     private BffHarness _harness = null!;
 
@@ -514,6 +514,65 @@ public sealed class TransferReceiptTests(PostgresFixture postgres, SharedHost ho
                 owner,
                 $"SELECT count(*) FROM inventory.stock_movements WHERE warehouse_id = '{_target}' AND state_id = '{defective}' AND quantity = 2",
                 Ct));
+    }
+
+    /// <summary>The "Goods on the way" list (ERPCO-681): only what is still open, and what each row is waiting for.</summary>
+    [Fact]
+    public async Task The_journal_lists_what_is_still_on_the_way_and_what_each_transfer_waits_for()
+    {
+        await StockAsync(30m, 10.00m);
+        var oneStep = (await TransferAsync(1m)).EnsureSuccessStatusCode();
+        await SwitchAsync(on: true);
+        var waiting = await SendAsync(4m);
+        var differs = await SendAsync(10m);
+        var done = await SendAsync(2m);
+        await ReceivedAsync(differs, Line(1, good: "6", damagedBack: "1"));
+        await ReceivedAsync(done, Line(1, good: "2"));
+
+        var list = await ReadAsync("/api/inventory/documents?onTheWay=true");
+
+        var rows = list.GetProperty("items").EnumerateArray().ToDictionary(row => row.GetProperty("id").GetGuid());
+        Assert.Equal(new[] { waiting, differs }.Order(), rows.Keys.Order());
+        Assert.Equal((false, false), (rows[waiting].GetProperty("received").GetBoolean(), rows[waiting].GetProperty("differed").GetBoolean()));
+        Assert.Equal((true, true), (rows[differs].GetProperty("received").GetBoolean(), rows[differs].GetProperty("differed").GetBoolean()));
+        var open = Assert.Single(rows[differs].GetProperty("open").EnumerateArray());
+        Assert.Equal((_product, 4m, 1m), (open.GetProperty("productId").GetGuid(), Number(open, "quantity"), Number(open, "goingBack")));
+
+        var all = (await ReadAsync("/api/inventory/documents?kind=transfer")).GetProperty("items").EnumerateArray().ToList();
+        var received = Assert.Single(all, row => row.GetProperty("id").GetGuid() == done);
+        Assert.Equal("closed", received.GetProperty("transitState").GetString());
+        Assert.False(received.GetProperty("differed").GetBoolean());
+        Assert.Empty(received.GetProperty("open").EnumerateArray());
+        var moved = Assert.Single(all, row => row.GetProperty("id").GetGuid() is var id && id != waiting && id != differs && id != done);
+        Assert.False(moved.TryGetProperty("transitState", out _));
+        Assert.False(moved.TryGetProperty("open", out _));
+        oneStep.Dispose();
+    }
+
+    [Fact]
+    public async Task The_settings_route_turns_the_second_step_on_and_off_and_a_call_without_the_field_keeps_it()
+    {
+        await StockAsync(10m, 10.00m);
+        Assert.False((await ReadAsync("/api/inventory/settings")).GetProperty("requireTransferReceipt").GetBoolean());
+
+        await SaveAsync(new { allowNegativeStock = false, requireTransferReceipt = true });
+        // The call of a screen that does not know the switch: it keeps its value.
+        await SaveAsync(new { allowNegativeStock = false });
+        Assert.True((await ReadAsync("/api/inventory/settings")).GetProperty("requireTransferReceipt").GetBoolean());
+
+        var sent = await SendAsync(4m);
+        await AssertStockAsync(source: 6m, target: 0m);
+
+        await SaveAsync(new { allowNegativeStock = false, requireTransferReceipt = false });
+        // Turned off, a new transfer arrives at once and the one on the way is still received by hand.
+        await SendAsync(1m);
+        await AssertStockAsync(source: 5m, target: 1m);
+        Assert.Equal("open", (await DocumentAsync(sent)).GetProperty("transitState").GetString());
+        await ReceivedAsync(sent, Line(1, good: "4"));
+        await AssertStockAsync(source: 5m, target: 5m);
+
+        async Task SaveAsync(object body) =>
+            Assert.Equal(HttpStatusCode.OK, (await _company.PutJsonAsync("/api/inventory/settings", body)).StatusCode);
     }
 
     private static object Line(int lineNo, string good = "0", string? damagedIn = null, string? damagedBack = null, string? extra = null) =>

@@ -5,6 +5,7 @@ import { moveRow } from '../components/arrowKeys'
 import { saveBlob } from '../download'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDateTime } from '../i18n/format'
+import { startOfDay } from '../i18n/zone'
 import { message, type MessageKey } from '../i18n/locale'
 import { PeriodPopover } from '../journal/JournalFilters'
 import { ALL_TIME, type PeriodChoice, type PeriodRange } from '../journal/period'
@@ -51,16 +52,16 @@ type Fields = { entityType: string; entityId: string; userId: string; action: st
 
 const NO_FIELDS: Fields = { entityType: '', entityId: '', userId: '', action: '' }
 
-/** The first instant of a chosen day in the browser's time zone, the zone the list prints its times in. */
-function startOfDay(day: string | null, after = 0): string | null {
-  if (!day) return null
-  const [year, month, date] = day.split('-').map(Number)
-  return new Date(year, month - 1, date + after).toISOString()
-}
-
-/** The server's `to` is excluded, so the last chosen day ends where the next one starts. */
-function toFilter(fields: Fields, range: PeriodRange): AuditFilter {
-  return { ...fields, from: startOfDay(range.from), to: startOfDay(range.to, 1) }
+/**
+ * The days are cut at midnight on the company's clock, the one the list prints its times on. The server's `to` is excluded, so
+ * the last chosen day ends where the next one starts.
+ */
+function toFilter(fields: Fields, range: PeriodRange, zone: string | undefined): AuditFilter {
+  return {
+    ...fields,
+    from: range.from ? startOfDay(range.from, 0, zone) : null,
+    to: range.to ? startOfDay(range.to, 1, zone) : null,
+  }
 }
 
 /**
@@ -87,7 +88,7 @@ export function AuditLog() {
 
   const range = usePeriodRange(period)
   const backwards = range.from !== null && range.to !== null && range.from > range.to
-  const filter = toFilter(applied, range)
+  const filter = toFilter(applied, range, format.timeZone)
   const filtered = Object.values(filter).some(Boolean)
 
   const journal = useGrowingList<AuditEntry>(

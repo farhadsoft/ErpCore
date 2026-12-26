@@ -12,6 +12,8 @@ import { totalsByCurrency } from '../journal/decimal'
 import { WarnIcon, ZeroCostNote } from '../journal/ZeroCostNote'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
+import { SeriesText } from '../series/SeriesText'
+import { useSeriesNames } from '../series/useSeriesNames'
 import { getStockDocument, type DocumentKind, type StockDocument, type StockDocumentLine } from './api'
 import {
   CancelledNotice,
@@ -22,6 +24,7 @@ import {
   useOpeningCancel,
 } from './OpeningDocument'
 import type { OpenItem } from './StockPostingForm'
+import { TransferView } from './TransferView'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useWarehouses } from './useWarehouses'
 
@@ -75,7 +78,9 @@ export function StockDocumentView({ kind, id, onClose, onCreate, openItem }: Pro
 
   return (
     <section className="records document" ref={section}>
-      {loaded ? (
+      {loaded && kind === 'transfer' && loaded.transitState ? (
+        <TransferView document={loaded} close={close} onChange={setLoaded} />
+      ) : loaded ? (
         <Posted
           kind={kind}
           document={loaded}
@@ -128,6 +133,7 @@ function Posted({
     'product',
     document.lines.map((line) => line.productId),
   )
+  const series = useSeriesNames(document.lines.flatMap((line) => (line.characteristicId ? [line.productId] : [])))
   const opening = kind === 'opening'
   const cancelling = useOpeningCancel(document, onChange)
   const [movements, setMovements] = useState(false)
@@ -251,6 +257,7 @@ function Posted({
                 <td data-card="index">{line.lineNo}</td>
                 <td data-card="title" data-label={text('form.line.product')}>
                   <ProductName product={products[line.productId]} />
+                  {series.has(line.characteristicId ?? '') && <SeriesText name={series.get(line.characteristicId!)!} />}
                   {cancelling.moved.includes(index) && (
                     <small className="field-note">{text('openingStock.note.movedLater')}</small>
                   )}

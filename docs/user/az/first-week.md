@@ -128,14 +128,14 @@ Bu addımlarda 10 manat geri qaytarılmır. Necə qaytarılır: [Alıcıya pul q
 
    ![4-ci addım](../img/first-week/0213-04-qaliqlar.png)
 
-Bir günün pulu [Günün yekunu](sales-documents.md#günün-yekunu) tabındadır. Kassa ekranları hələ proqramda yoxdur.
+Bir günün pulu [Günün yekunu](sales-documents.md#günün-yekunu) tabındadır. Hər kassada nə qədər pul var: [kassa](tills.md).
 
 ## Hələ ekranı olmayan günlər
 
 Bu günlərin addımlarının hələ ekranı yoxdur, ona görə sınaqda onları keçin:
 
 - **11 fevral, təchizatçıya ödəniş:** **Kimə borcluyuq** və təchizatçıya ödəniş ekranları.
-- **12 fevral, xərc:** **Pul vəsaitləri > Xərclər** bəndində yazılır ([xərclər](expenses.md)). Kassa ekranları hələ yoxdur.
+- **12 fevral, xərc:** **Pul vəsaitləri > Xərclər** bəndində yazılır ([xərclər](expenses.md)). Hər kassada nə qədər pul var: [kassa](tills.md).
 - **14 fevral, hesabatlar:** **Seçilmiş qiymətlə qalıq**.
 
 Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-on-screen.md).

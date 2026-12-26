@@ -1,0 +1,298 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using ClosedXML.Excel;
+using ErpCore.Infrastructure.Import;
+using ErpCore.IntegrationTests.Auth;
+
+namespace ErpCore.IntegrationTests.Catalog;
+
+/// <summary>
+/// The price file (ERPCO-642): today's prices out, one draft in. No price changes until the draft is posted, a file that is wrong
+/// anywhere saves nothing, and the cost column exists only for a member who may read costs.
+/// </summary>
+public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : IAsyncLifetime, IClassFixture<PostgresFixture>, IClassFixture<SharedHost>
+{
+    private const string Download = "/api/catalog/price-setting/file";
+
+    private const string Load = "/api/catalog/price-setting/import";
+
+    private const string Documents = "/api/catalog/price-setting/documents";
+
+    private SharedHost.Company _company = null!;
+
+    private HttpClient Admin => _company.Browser;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        await host.EnsureStartedAsync(postgres);
+        _company = await host.OpenCompanyAsync("price-file");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Admin.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData("xlsx", "")]
+    [InlineData("csv", "")]
+    [InlineData("csv", "&csv=excel-eu")]
+    public async Task The_download_loads_back_in_another_company_with_the_same_codes_and_price_types(string format, string dialect)
+    {
+        string[] codes = ["00101", "-A1", "B"];
+        var first = await SeedAsync(Admin, codes);
+        await PriceAsync(_company, first.Lists["Sales"], first.Products["00101"], "8.1234");
+        await PriceAsync(_company, first.Lists["Wholesale"], first.Products["00101"], "7.5");
+        await PriceAsync(_company, first.Lists["Sales"], first.Products["-A1"], "99999.0001");
+        // "B" has no price: its row is in the download and leaves nothing in the draft.
+        var file = await DownloadAsync(Admin, $"format={format}{dialect}");
+
+        var other = await host.OpenCompanyAsync("price-file-other");
+        using var browser = other.Browser;
+        var second = await SeedAsync(browser, codes);
+        var loaded = await LoadAsync(browser, file, format);
+
+        Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+        Assert.Equal((2, 3), (loaded.Json.GetProperty("products").GetInt32(), loaded.Json.GetProperty("prices").GetInt32()));
+        Assert.Equal(
+            ["-A1 Sales 99999.0001", "00101 Sales 8.1234", "00101 Wholesale 7.5"],
+            await CellsAsync(browser, loaded.Json.GetProperty("id").GetGuid(), second));
+        // The first company got nothing from the other's load.
+        Assert.Equal(0, await DocumentsAsync(Admin));
+    }
+
+    [Fact]
+    public async Task The_draft_holds_the_file_s_cells_and_changes_no_price_until_it_is_posted()
+    {
+        var seeded = await SeedAsync(Admin, "A", "B", "C");
+        await PriceAsync(_company, seeded.Lists["Sales"], seeded.Products["A"], "10");
+        await PriceAsync(_company, seeded.Lists["Wholesale"], seeded.Products["A"], "9");
+        var before = await PricesAsync();
+
+        var loaded = await LoadAsync(Admin, Csv("Kod,Ad,Sales,Wholesale\r\nA,ignored,\"11,25\",\r\nB,,,3\r\nC,,0,4\r\n"), "csv");
+
+        Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+        var id = loaded.Json.GetProperty("id").GetGuid();
+        Assert.Equal(["A Sales 11.25", "B Wholesale 3", "C Sales 0", "C Wholesale 4"], await CellsAsync(Admin, id, seeded));
+        Assert.Equal(before, await PricesAsync());
+
+        var posted = await BffHarness.PostJsonAsync(Admin, $"{Documents}/{id}/post", new { });
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
+        // The empty cell kept A's wholesale price, and the zero was not written.
+        Assert.Equal(["A Sales 11.25", "A Wholesale 9", "B Wholesale 3", "C Wholesale 4"], await CurrentAsync(seeded));
+
+        var unposted = await BffHarness.PostJsonAsync(Admin, $"{Documents}/{id}/unpost", new { });
+        Assert.True(unposted.StatusCode == HttpStatusCode.OK, await unposted.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(before, await PricesAsync());
+    }
+
+    [Fact]
+    public async Task One_bad_row_saves_no_document()
+    {
+        var seeded = await SeedAsync(Admin, "A", "B", "GONE");
+        await SqlAsync($"UPDATE catalog.products SET deletion_marked = true WHERE id = '{seeded.Products["GONE"]}'");
+
+        var refused = await LoadAsync(
+            Admin, Csv("Kod,Sales\r\nA,1\r\nNOPE,2\r\nB,1.00001\r\nGONE,3\r\nA,4\r\n"), "csv");
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "metadata.import_rows_invalid"), (refused.Status, refused.Code));
+        Assert.Equal(
+            [
+                "2 metadata.import_duplicate_row",
+                "3 catalog.price_file.product_unknown",
+                "4 catalog.price_file.price_invalid",
+                "5 catalog.price_file.product_marked",
+                "6 metadata.import_duplicate_row",
+            ],
+            refused.Json.GetProperty("rows").EnumerateArray().SelectMany(row => row.GetProperty("errors").EnumerateArray()
+                .Select(error => $"{row.GetProperty("row").GetInt32()} {error.GetProperty("code").GetString()}")));
+        Assert.Equal(0, await DocumentsAsync(Admin));
+    }
+
+    [Theory]
+    [InlineData("Kod,Sales,Retail\r\nA,1,2\r\n", HttpStatusCode.BadRequest, "metadata.import_header_invalid")]
+    [InlineData("Kod,Sales\r\nA,\r\n", HttpStatusCode.UnprocessableEntity, "catalog.price_file.no_prices")]
+    [InlineData("Kod,Sales\r\n\"A,1\r\n", HttpStatusCode.BadRequest, "metadata.import_file_unreadable")]
+    public async Task A_file_that_cannot_be_taken_whole_saves_no_document(string csv, HttpStatusCode status, string code)
+    {
+        await SeedAsync(Admin, "A");
+
+        var refused = await LoadAsync(Admin, Csv(csv), "csv");
+
+        Assert.Equal((status, code), (refused.Status, refused.Code));
+        Assert.Equal(0, await DocumentsAsync(Admin));
+    }
+
+    [Fact]
+    public async Task The_cost_column_exists_only_for_a_member_who_may_read_costs()
+    {
+        var seeded = await SeedAsync(Admin, "A");
+        await PriceAsync(_company, seeded.Lists["Cost"], seeded.Products["A"], "55.5555");
+        await PriceAsync(_company, seeded.Lists["Sales"], seeded.Products["A"], "70");
+        string[] permissions = ["catalog.read", "catalog.write", "reporting.export"];
+        using var without = await MemberWithAsync(permissions);
+        using var with = await MemberWithAsync([.. permissions, "inventory.cost.read"]);
+
+        var hidden = Encoding.UTF8.GetString(await DownloadAsync(without, "format=csv"));
+        Assert.DoesNotContain("Cost", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain("55.5555", hidden, StringComparison.Ordinal);
+        Assert.Contains("70.0000", hidden, StringComparison.Ordinal);
+        Assert.Contains("55.5555", Encoding.UTF8.GetString(await DownloadAsync(with, "format=csv")), StringComparison.Ordinal);
+
+        var refused = await LoadAsync(without, Csv("Kod,Cost\r\nA,1\r\n"), "csv");
+        Assert.Equal((HttpStatusCode.BadRequest, "metadata.import_header_invalid"), (refused.Status, refused.Code));
+        Assert.Equal(0, await DocumentsAsync(Admin));
+        var loaded = await LoadAsync(with, Csv("Kod,Cost\r\nA,1\r\n"), "csv");
+        Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+    }
+
+    [Fact]
+    public async Task A_download_leaves_one_audit_row()
+    {
+        await DownloadAsync(Admin, "format=csv");
+
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        Assert.Equal(1L, await TestDatabase.CountAsync(
+            owner,
+            $"SELECT count(*) FROM audit.entries WHERE tenant_id = '{_company.Tenant.Value}' AND entity_type = 'catalog.prices' AND action = 'export'",
+            Ct));
+    }
+
+    /// <summary>The products and price types of a company, by code and by name.</summary>
+    private sealed record Seeded(Dictionary<string, Guid> Products, Dictionary<string, Guid> Lists);
+
+    private static async Task<Seeded> SeedAsync(HttpClient browser, params string[] codes)
+    {
+        var products = new Dictionary<string, Guid>();
+        foreach (var code in codes)
+        {
+            var data = new Dictionary<string, object?>
+            {
+                ["code"] = code,
+                ["name"] = $"Product {code}",
+                ["kind"] = "goods",
+                ["unit"] = "C62",
+                ["vatRate"] = "23",
+                ["isActive"] = true,
+            };
+            var response = await BffHarness.PostJsonAsync(browser, "/api/metadata/records/product", new { data });
+            Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+            products[code] = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        }
+
+        var lists = (await ReadAsync(browser, "/api/catalog/price-lists")).EnumerateArray()
+            .ToDictionary(list => list.GetProperty("name").GetString()!, list => list.GetProperty("id").GetGuid());
+        return new Seeded(products, lists);
+    }
+
+    /// <summary>The draft's prices as "code list price", sorted.</summary>
+    private static async Task<List<string>> CellsAsync(HttpClient browser, Guid document, Seeded seeded)
+    {
+        var view = await ReadAsync(browser, $"{Documents}/{document}");
+        var lists = seeded.Lists.ToDictionary(pair => pair.Value, pair => pair.Key);
+        return [.. view.GetProperty("lines").EnumerateArray()
+            .SelectMany(line => line.GetProperty("cells").EnumerateArray().Select(cell =>
+                $"{line.GetProperty("code").GetString()} {lists[cell.GetProperty("priceListId").GetGuid()]} {cell.GetProperty("newUnitPrice").GetString()}"))
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>The prices in force now, as "code list price", sorted.</summary>
+    private async Task<List<string>> CurrentAsync(Seeded seeded)
+    {
+        var products = string.Concat(seeded.Products.Values.Select(id => $"&productId={id}"));
+        var lists = string.Concat(seeded.Lists.Values.Select(id => $"&priceListId={id}"));
+        var view = await ReadAsync(Admin, $"/api/catalog/price-setting/current-prices?on=2099-01-01{products}{lists}");
+        var names = seeded.Lists.ToDictionary(pair => pair.Value, pair => pair.Key);
+        return [.. view.GetProperty("products").EnumerateArray()
+            .SelectMany(product => product.GetProperty("prices").EnumerateArray().Select(price =>
+                $"{product.GetProperty("code").GetString()} {names[price.GetProperty("priceListId").GetGuid()]} {price.GetProperty("unitPrice").GetString()}"))
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Every stored price row of the company.</summary>
+    private async Task<List<string>> PricesAsync()
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        return await TestDatabase.StringsAsync(
+            owner,
+            $"SELECT concat_ws(' ', price_list_id, product_id, unit_price, valid_from) FROM catalog.price_list_items WHERE tenant_id = '{_company.Tenant.Value}' ORDER BY 1",
+            Ct);
+    }
+
+    private static async Task<int> DocumentsAsync(HttpClient browser) => (await ReadAsync(browser, Documents)).GetArrayLength();
+
+    private static byte[] Csv(string text) => Encoding.UTF8.GetBytes(text);
+
+    private static async Task<byte[]> DownloadAsync(HttpClient browser, string query)
+    {
+        var response = await browser.GetAsync($"{Download}?{query}", Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        var bytes = await response.Content.ReadAsByteArrayAsync(Ct);
+        if (query.StartsWith("format=xlsx", StringComparison.Ordinal))
+        {
+            // A code with leading zeros stays a text cell, so a spreadsheet keeps it.
+            using var workbook = new XLWorkbook(new MemoryStream(bytes));
+            Assert.All(workbook.Worksheet(1).Column(1).CellsUsed(), cell => Assert.Equal(XLDataType.Text, cell.DataType));
+        }
+
+        return bytes;
+    }
+
+    private static async Task<Answered> LoadAsync(HttpClient browser, byte[] file, string format)
+    {
+        var content = new ByteArrayContent(file);
+        content.Headers.ContentType = new MediaTypeHeaderValue(format == "xlsx" ? ImportFormats.XlsxContentType : ImportFormats.CsvContentType);
+        var request = new HttpRequestMessage(HttpMethod.Post, Load) { Content = content };
+        request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(browser));
+        var response = await browser.SendAsync(request, Ct);
+        return new Answered(response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    private sealed record Answered(HttpStatusCode Status, string Body)
+    {
+        public JsonElement Json => BffHarness.Json(Body);
+
+        public string? Code => Json.TryGetProperty("code", out var code) ? code.GetString() : null;
+    }
+
+    private static async Task<JsonElement> ReadAsync(HttpClient browser, string path)
+    {
+        var response = await browser.GetAsync(path, Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{path}: {(int)response.StatusCode} {body}");
+        return BffHarness.Json(body);
+    }
+
+    /// <summary>A member of the company whose one role holds just these permissions.</summary>
+    private async Task<HttpClient> MemberWithAsync(string[] permissions)
+    {
+        var role = $"r-{Guid.NewGuid():N}";
+        await SqlAsync($"INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES (gen_random_uuid(), '{_company.Tenant.Value}', '{role}')");
+        foreach (var permission in permissions)
+        {
+            await SqlAsync($"INSERT INTO identity.tenant_role_permissions (role_id, permission, tenant_id) SELECT id, '{permission}', tenant_id FROM identity.tenant_roles WHERE name = '{role}'");
+        }
+
+        var email = $"price-file-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(Admin, email, [role])).StatusCode);
+        await host.Harness.AcceptInvitationAsync(Admin, email);
+        var browser = host.Harness.NewBrowser();
+        await BffHarness.LoginAsync(browser, email);
+        return browser;
+    }
+
+    private Task PriceAsync(SharedHost.Company company, Guid list, Guid product, string price) =>
+        SqlAsync($"INSERT INTO catalog.price_list_items (id, tenant_id, price_list_id, product_id, unit_price, valid_from) VALUES (gen_random_uuid(), '{company.Tenant.Value}', '{list}', '{product}', {price}, '2026-01-01')");
+
+    private async Task SqlAsync(string sql)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await TestDatabase.ExecuteAsync(owner, sql, Ct);
+    }
+}

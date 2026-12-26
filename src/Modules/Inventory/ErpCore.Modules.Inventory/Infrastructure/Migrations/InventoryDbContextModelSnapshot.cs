@@ -392,6 +392,15 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("reversal_document_id");
 
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("SourceKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source_kind");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -455,6 +464,8 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
 
                             t.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'opening', 'legacy')");
+
+                            t.HasCheckConstraint("ck_stock_documents_source", "(source_kind IS NULL) = (source_id IS NULL) AND (source_kind IS NULL OR kind = 'transfer')");
 
                             t.HasCheckConstraint("ck_stock_documents_status", "status IN ('draft', 'posted')");
 
@@ -538,6 +549,9 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_stock_movements");
+
+                    b.HasIndex("TenantId", "DocumentId")
+                        .HasDatabaseName("ix_stock_movements_tenant_document_id");
 
                     b.HasIndex("TenantId", "OccurredAt")
                         .HasDatabaseName("ix_stock_movements_tenant_occurred_at");

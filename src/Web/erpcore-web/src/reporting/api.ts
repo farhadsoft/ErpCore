@@ -70,6 +70,21 @@ export interface StockRow extends StockReservation {
   unit: string | null
   /** Null without the right to see costs, as are the other money figures of this report. */
   value: string | null
+  /** Set only on goods on the way: in no warehouse, going to the warehouse above, to receive them or back to the sender. */
+  onTheWay?: WayDirection | null
+}
+
+export type WayDirection = 'to' | 'back'
+
+/** The server's subtotal of the goods on the way to one warehouse in one direction, or of all of them. */
+export interface WayTotal {
+  warehouseId: string | null
+  warehouseName: string | null
+  onTheWay: WayDirection | null
+  /** Null where the products are in different units. */
+  quantity: string | null
+  unit: string | null
+  value: string | null
 }
 
 /** The grouped stock report: every group's subtotal and the grand total are summed by the server, never here. */
@@ -88,6 +103,10 @@ export interface StockReport {
   totalFree: string | null
   nextCursor: string | null
   reconciliation: Reconciliation | null
+  onTheWayGroups?: WayTotal[]
+  onTheWayTotal?: WayTotal | null
+  /** False under a warehouse filter: the total above then leaves the goods on the way out. */
+  onTheWayInTotal?: boolean
 }
 
 export interface ReceivablesReport {
@@ -123,7 +142,7 @@ export interface Dashboard {
   sales: { thisMonth: string | null; lastMonth: string | null; trend: { month: string; amount: string }[] } | null
   receivables: { open: string | null; overdue: string | null } | null
   /** The value is null without the right to see costs. */
-  stock: { value: string | null; outOfStockProducts: number | null } | null
+  stock: { value: string | null; outOfStockProducts: number | null; onTheWay?: WayTotal[] } | null
 }
 
 async function read<T>(path: string, signal?: AbortSignal): Promise<T> {

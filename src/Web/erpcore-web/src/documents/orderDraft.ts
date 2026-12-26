@@ -1,5 +1,6 @@
 import type { OrderDetail, OrderInput } from '../sales/orders'
-import { blankDraft, inputOf, missingFields, newLineKey, type Draft, type Missing } from './draft'
+import type { SeriesBook } from '../series/useSeries'
+import { blankDraft, inputOf, missingFields, newLineKey, seriesOfLine, type Draft, type Missing } from './draft'
 
 /*
  * An order is edited with the invoice form's draft: its date is the draft's issue date, its warehouse is optional, and it has no
@@ -29,22 +30,23 @@ export function orderDraft(order: OrderDetail | null, today = '', warehouseId = 
       unitPrice: line.unitPrice,
       discountPercent: line.discountPercent,
       server: null,
+      ...seriesOfLine(line),
     })),
   }
 }
 
-export function orderInput(draft: Draft, version?: number): OrderInput {
+export function orderInput(draft: Draft, version?: number, book?: SeriesBook): OrderInput {
   return {
     customerId: draft.customerId,
     orderDate: draft.issueDate,
     ...(draft.warehouseId ? { warehouseId: draft.warehouseId } : {}),
     ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
-    lines: inputOf(draft).lines,
+    lines: inputOf(draft, undefined, book).lines,
     ...(version === undefined ? {} : { version }),
     ...(draft.priceListId ? { priceListId: draft.priceListId } : {}),
   }
 }
 
-export function missingInOrder(draft: Draft): Missing[] {
-  return missingFields(draft).filter((gap) => gap.field !== 'warehouse' && gap.field !== 'saleDate')
+export function missingInOrder(draft: Draft, book?: SeriesBook): Missing[] {
+  return missingFields(draft, book).filter((gap) => gap.field !== 'warehouse' && gap.field !== 'saleDate')
 }

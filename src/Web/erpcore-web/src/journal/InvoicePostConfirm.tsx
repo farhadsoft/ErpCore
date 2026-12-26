@@ -57,7 +57,7 @@ export function InvoicePostConfirm({
           quantity: line.quantity,
           amount: line.gross,
         })),
-        sale: { currency: named.currency, total: named.gross },
+        sale: { currency: named.currency, total: named.gross, vatFree: named.isVatPayer === false },
       }
     : undefined
 
@@ -74,6 +74,7 @@ export function InvoicePostConfirm({
               onRetry: () => setAttempt((previous) => previous + 1),
             }
       }
+      notice={named?.isVatPayer === false && <p className="muted">{intl.formatMessage({ id: 'form.noVat.total' })}</p>}
       consequence="journal.post.confirm"
       onConfirm={() => named && onConfirm(named)}
       onCancel={onCancel}

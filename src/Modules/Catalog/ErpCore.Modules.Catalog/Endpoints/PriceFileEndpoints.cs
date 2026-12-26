@@ -1,0 +1,60 @@
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.Http;
+using ErpCore.Infrastructure.Import;
+using ErpCore.Modules.Audit.Contracts;
+using ErpCore.Modules.Catalog.Application;
+using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Reporting.Contracts;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace ErpCore.Modules.Catalog.Endpoints;
+
+/// <summary>Today's prices as a file, and a file of new prices as one draft price document (ERPCO-642).</summary>
+internal static class PriceFileEndpoints
+{
+    public static RouteGroupBuilder MapPriceFile(this RouteGroupBuilder group)
+    {
+        group.MapGet("/price-setting/file", async (
+                string? format,
+                string? csv,
+                IPriceFileService prices,
+                IAuditTrail audit,
+                CancellationToken cancellationToken) =>
+            {
+                var file = await prices.DownloadAsync(cancellationToken);
+                return await ListExport.FileAsync(
+                    "catalog.prices", file.Table, file.Table.Rows.Count, format, csv, new { asOf = file.On }, audit.RecordAsync, cancellationToken);
+            })
+            .RequirePermission(CatalogPermissions.Read)
+            .RequirePermission(ReportingPermissions.Export)
+            .WithSummary("Downloads today's prices of every product, the file to fill in with new ones")
+            .WithDescription("CSV or XLSX: `Kod`, `Ad` and one column per price type, with the price in force today and an empty cell where there is none. Products marked for deletion are left out, and so is the cost column for a caller without the cost permission.");
+
+        group.MapPost("/price-setting/import", async (HttpRequest request, IPriceFileService prices, CancellationToken cancellationToken) =>
+            {
+                if (ImportUpload.IsCsv(request.ContentType) is not { } isCsv)
+                {
+                    return CatalogProblems.Failure(ImportUpload.TypeUnsupported);
+                }
+
+                if (await ImportUpload.ReadAsync(request.Body, PriceFileReader.MaxBytes, cancellationToken) is not { } content)
+                {
+                    return CatalogProblems.Failure(RequestBodyLimit.Refused(PriceFileReader.MaxBytes));
+                }
+
+                var load = await prices.LoadAsync(content, isCsv, cancellationToken);
+                return load.IsSuccess
+                    ? Results.Created($"/api/catalog/price-setting/documents/{load.Value.Id}", load.Value)
+                    : CatalogProblems.Failure(load.Error!);
+            })
+            .LimitBody(PriceFileReader.MaxBytes, CatalogProblems.Failure)
+            .RequirePermission(CatalogPermissions.Write)
+            .WithSummary("Loads a file of prices into one new draft price document")
+            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 5000 rows: `Kod`, an optional `Ad` that is not read, and one column per price type, named as the type is. An empty cell changes nothing and a row without a price is left out. No price changes until the draft is posted. An unknown column is 400 metadata.import_header_invalid; any bad row is 422 metadata.import_rows_invalid with the first 100 of them; nothing is saved then. Every call that succeeds makes a new draft.");
+
+        return group;
+    }
+}

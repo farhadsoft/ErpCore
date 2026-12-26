@@ -14,9 +14,9 @@ Hər mağaza və anbar öz günündə başlayır: bu, onun ErpCore-da **ilk gün
 
 - **Fayl** istənilən gün, mal hərəkət etdikdən sonra da yüklənir. O, yalnız faylda olub uçotda olmayanı yazır.
 - **Ekranda yazılan** sənəd məhsulun həmin anbarda hər hansı anbar hərəkəti varsa rədd edilir və belə məhsulların hamısının adı göstərilir (`inventory.opening_stock_moved`, `StockPostingService`, `OpeningStockTests` testləri). Belə məhsul üçün fayldan istifadə edin. Tarixdən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul da rədd edilir (`inventory.opening_stock_not_received`).
-- Yerdəyişmə hələlik bir addımda təsdiqlənir: mal göndərildiyi gündən mağazanın uçotundadır. Hələ yolda olan mal uçotda olar, faylda olmaz və yükləmə mağazaya az yazar. Saymazdan əvvəl malın çatmasını gözləyin.
+- **Qəbulu təsdiqləmək tələb olunsun** seçimi yandırılmayıbsa, yerdəyişmə bir addımda təsdiqlənir: mal göndərildiyi gündən mağazanın uçotundadır. Hələ yolda olan mal uçotda olar, faylda olmaz və yükləmə mağazaya az yazar. Saymazdan əvvəl malın çatmasını gözləyin.
 - Yerdəyişmələri baş verdiyi gün daxil edin. Əslində köçürülüb, amma daxil edilməyən mal iki dəfə sayılır.
-- Yerdəyişmə iki addımda (göndərilmə və qəbul) aparılmağa başlayanda (hələ aktiv deyil), mal çatan gün, mağazanın öz sayımından əvvəl də, qəbulu təsdiq edin. İlk gündən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul fayldan yazılmır, ekranda yazılan sənəd də onu rədd edir.
+- Yerdəyişmə iki addımda (göndərilmə və qəbul, bax [yolda olan mallar](goods-on-the-way.md)) aparılanda, mal çatan gün, mağazanın öz sayımından əvvəl də, qəbulu təsdiq edin. İlk gündən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul fayldan yazılmır, ekranda yazılan sənəd də onu rədd edir.
 - Bütün mağazalar başlayana qədər **Anbar qalığının mənfiyə düşməsinə icazə ver** söndürülü qalsın.
 
 ## İlkin şərtlər

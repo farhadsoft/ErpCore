@@ -124,13 +124,23 @@ export async function setVatRate(code: string, isEnabled: boolean, isDefault: bo
 
 export const listVatRates = (signal?: AbortSignal) => getJson<VatRate[]>('/api/catalog/vat-rates', signal)
 
-export type InventorySettings = { allowNegativeStock: boolean }
+/** `useCharacteristics`, the company's switch for stock by series, is absent from a server that does not have it. */
+export type InventorySettings = { allowNegativeStock: boolean; requireTransferReceipt: boolean; useCharacteristics?: boolean }
 
 export const getInventorySettings = (signal?: AbortSignal) =>
   getJson<InventorySettings>('/api/inventory/settings', signal)
 
-export async function saveInventorySettings(settings: InventorySettings): Promise<InventorySettings> {
-  const response = await put('/api/inventory/settings', settings)
+/** Only what the screen changes: the loaded answer holds other switches, and sending one back would set it again. */
+export async function saveInventorySettings(
+  { allowNegativeStock, requireTransferReceipt, useCharacteristics }: InventorySettings,
+  saved?: InventorySettings,
+): Promise<InventorySettings> {
+  const switched = useCharacteristics !== saved?.useCharacteristics
+  const response = await put('/api/inventory/settings', {
+    allowNegativeStock,
+    requireTransferReceipt,
+    ...(switched && { useCharacteristics }),
+  })
   return (await response.json()) as InventorySettings
 }
 

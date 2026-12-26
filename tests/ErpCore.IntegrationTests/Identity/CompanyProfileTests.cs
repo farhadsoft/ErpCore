@@ -110,11 +110,12 @@ public sealed class CompanyProfileTests(PostgresFixture postgres) : IAsyncLifeti
     }
 
     /// <summary>
-    /// Settings shows the currency the ledger and the reports use (GH #769). Two companies with different ones, so neither a constant
-    /// nor another company's row passes; a profile save that names a currency changes nothing.
+    /// Settings shows the currency the ledger and the reports use (GH #769), and the web asks the country to offer the print forms
+    /// (decision 154). Two companies that differ in both, so neither a constant nor another company's row passes; a profile save
+    /// that names them changes nothing.
     /// </summary>
     [Fact]
-    public async Task The_company_answers_its_own_base_currency_and_a_save_cannot_change_it()
+    public async Task The_company_answers_its_own_country_and_base_currency_and_a_save_cannot_change_them()
     {
         var other = $"company-az-{Guid.NewGuid():N}@example.com";
         await _harness.SignUpAsync(other, "Satici MMC", country: "AZ", currency: "AZN");
@@ -122,19 +123,20 @@ public sealed class CompanyProfileTests(PostgresFixture postgres) : IAsyncLifeti
         using var otherBrowser = _harness.NewBrowser();
         await BffHarness.LoginAsync(otherBrowser, other);
 
-        Assert.Equal("PLN", await BaseCurrencyAsync(_harness.Client));
-        Assert.Equal("AZN", await BaseCurrencyAsync(otherBrowser));
+        Assert.Equal(("PL", "PLN"), await CountryAndCurrencyAsync(_harness.Client));
+        Assert.Equal(("AZ", "AZN"), await CountryAndCurrencyAsync(otherBrowser));
 
-        var update = await _harness.PutJsonAsync("/api/identity/company", new { name = "Seller Sp. z o.o.", baseCurrency = "EUR" });
+        var update = await _harness.PutJsonAsync(
+            "/api/identity/company",
+            new { name = "Seller Sp. z o.o.", countryCode = "AZ", baseCurrency = "EUR" });
         Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
-        Assert.Equal("PLN", await BaseCurrencyAsync(_harness.Client));
+        Assert.Equal(("PL", "PLN"), await CountryAndCurrencyAsync(_harness.Client));
     }
 
-    private static async Task<string?> BaseCurrencyAsync(HttpClient client)
+    private static async Task<(string? Country, string? Currency)> CountryAndCurrencyAsync(HttpClient client)
     {
         var profile = await client.GetFromJsonAsync<JsonElement>("/api/identity/company", Ct);
-        Assert.False(profile.TryGetProperty("countryCode", out _));
-        return profile.TryGetProperty("baseCurrency", out var currency) ? currency.GetString() : null;
+        return (profile.GetProperty("countryCode").GetString(), profile.GetProperty("baseCurrency").GetString());
     }
 
     [Fact]
@@ -149,6 +151,7 @@ public sealed class CompanyProfileTests(PostgresFixture postgres) : IAsyncLifeti
 
         var read = await member.GetAsync("/api/identity/company", Ct);
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal("PL", (await read.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("countryCode").GetString());
 
         var update = await BffHarness.PutJsonAsync(member, "/api/identity/company", new { name = "Not mine" });
         Assert.Equal(HttpStatusCode.Forbidden, update.StatusCode);

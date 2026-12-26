@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { useIntl } from 'react-intl'
 import { SoonButton } from '../components/Soon'
 import { useShellKey } from '../components/shellKeys'
@@ -11,12 +11,15 @@ export function DocumentHeading({
   date,
   status,
   unsaved,
+  note,
 }: {
   title: string
   /** Shown after the title, already formatted. */
   date?: string | null
   status?: { state: RowState; text: string } | null
   unsaved: boolean
+  /** A line under the title, such as the money held on an order. */
+  note?: ReactNode
 }) {
   const intl = useIntl()
   return (
@@ -32,6 +35,7 @@ export function DocumentHeading({
         </span>
       )}
       {unsaved && <span className="muted">{intl.formatMessage(message('form.unsaved'))}</span>}
+      {note && <p className="document-note">{note}</p>}
     </div>
   )
 }

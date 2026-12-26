@@ -503,3 +503,87 @@ describe('Stock report without the right to see costs (GH #1036)', () => {
     expect(within(dialog).queryByRole('checkbox', { name: en['reports.column.value'] })).toBeNull()
   })
 })
+
+describe('goods on the way in the stock report', () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  const way = (direction: 'to' | 'back', quantity: string, value: string) => ({
+    ...row('Branch', 'Tea', quantity, value),
+    onTheWay: direction,
+  })
+  const subtotal = (direction: 'to' | 'back' | null, quantity: string, value: string) => ({
+    warehouseId: direction === null ? null : 'id-Branch',
+    warehouseName: direction === null ? null : 'Branch',
+    onTheWay: direction,
+    quantity,
+    unit: null,
+    value,
+  })
+
+  // The subtotals are deliberately not the sums of the rows: they are the server's.
+  function answer(inTotal: boolean) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        const body =
+          url.pathname === '/api/reporting/stock'
+            ? {
+                asOf: url.searchParams.get('asOf'),
+                currency: 'AZN',
+                groupBy: 'warehouse',
+                rows: [row('Branch', 'Tea', '5', '50.00'), way('to', '4', '40.00'), way('back', '1', '10.00')],
+                groups: [{ id: 'id-Branch', name: 'Branch', quantity: '5', value: '50.00' }],
+                onTheWayGroups: [subtotal('to', '40', '41.00'), subtotal('back', '10', '11.00')],
+                onTheWayTotal: subtotal(null, '50', '52.00'),
+                onTheWayInTotal: inTotal,
+                totalQuantity: '5',
+                totalValue: inTotal ? '102.00' : '50.00',
+                nextCursor: null,
+                reconciliation,
+              }
+            : []
+        return new Response(JSON.stringify(body), { status: 200 })
+      }),
+    )
+  }
+
+  const to = en['reports.stock.way.to'].replace('{name}', 'Branch')
+  const back = en['reports.stock.way.back'].replace('{name}', 'Branch')
+
+  it('gives them groups of their own after the warehouses, and says how much of the total they are', async () => {
+    answer(true)
+    open()
+
+    expect(await lines()).toEqual([
+      ['Branch', '5', '50.00'],
+      ['Tea', '5', '50.00'],
+      [to, '40', '41.00'],
+      ['Tea', '4', '40.00'],
+      [back, '10', '11.00'],
+      ['Tea', '1', '10.00'],
+      [en['reports.total'], '5', '102.00'],
+    ])
+    expect(screen.getByText(/Of which on the way:.*52\.00/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: to }))
+    expect((await lines()).map((line) => line[0])).toEqual(['Branch', 'Tea', to, back, 'Tea', en['reports.total']])
+  })
+
+  it('keeps them in a table of their own, with its own total, when the total above leaves them out', async () => {
+    answer(false)
+    open()
+
+    const apart = await screen.findByRole('table', { name: en['reports.stock.way.apart'] })
+    const [main] = screen.getAllByRole('table')
+    expect(within(main).queryByText(to)).toBeNull()
+    expect(within(apart).getByText(to)).toBeTruthy()
+    const total = within(apart).getByText(en['reports.stock.way.total']).closest('tr')!
+    expect([...total.children].map((cell) => cell.textContent)).toEqual([en['reports.stock.way.total'], '50', '52.00'])
+    expect(screen.queryByText(/Of which on the way/)).toBeNull()
+  })
+})

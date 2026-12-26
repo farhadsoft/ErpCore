@@ -17,6 +17,9 @@ internal static class CompanyRowLock
     /// <summary>The gate shared, for a posting. A two-word name keeps the key apart from every other advisory lock of a company.</summary>
     public const string SharedGateSql = "SELECT pg_advisory_xact_lock_shared(hashtextextended('company-row:' || @id::text, 0))";
 
+    /// <summary>The same gate held alone, for a command that must see every posting and let none in, and changes no company row.</summary>
+    public const string ExclusiveGateSql = "SELECT pg_advisory_xact_lock(hashtextextended('company-row:' || @id::text, 0))";
+
     /// <summary>Takes the gate and the row. It is the first lock of the transaction; the row is read after it.</summary>
     public static async Task LockCompanyRowAsync(this IdentityDbContext db, TenantId company, CancellationToken cancellationToken)
     {

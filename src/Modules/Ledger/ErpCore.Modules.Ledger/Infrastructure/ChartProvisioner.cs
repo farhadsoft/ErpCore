@@ -19,7 +19,7 @@ internal sealed class ChartProvisioner(LedgerDbContext db, ITenantContext tenant
 {
     public const string InventoryRole = "inventory";
 
-    public const string OpeningBalanceRole = "opening_balance";
+    public const string OpeningBalanceRole = PostingRules.OpeningBalance;
 
     /// <summary>The code the templates give the opening balances account; it is our code, not one of a ministry's chart.</summary>
     public const string OpeningBalanceCode = "000";

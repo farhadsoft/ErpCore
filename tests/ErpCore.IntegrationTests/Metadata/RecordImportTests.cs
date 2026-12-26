@@ -12,7 +12,7 @@ namespace ErpCore.IntegrationTests.Metadata;
 /// Products and customers from a file (<c>POST /api/metadata/records/{entity}/import</c>), over HTTP and with the application's database
 /// role: a check that writes nothing, a load that saves all or nothing bad, and a file that can be loaded again.
 /// </summary>
-public sealed class RecordImportTests(PostgresFixture postgres, ImportTestHost host)
+public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTestHost host)
     : IAsyncLifetime, IClassFixture<PostgresFixture>, IClassFixture<ImportTestHost>
 {
     private const string TwoProducts = "Kod,Ad,Vahid\nA-1,Kabel,Metr\nA-2,Rozetka,\n";
@@ -465,14 +465,15 @@ public sealed class RecordImportTests(PostgresFixture postgres, ImportTestHost h
         var sheet = workbook.Worksheet(1);
         Assert.Equal([sheetName, notesName], workbook.Worksheets.Select(worksheet => worksheet.Name));
         string[] headers = [.. sheet.Row(1).CellsUsed().Select(cell => cell.GetString())];
-        Assert.Equal(7, headers.Length);
+        Assert.Equal(8, headers.Length);
         Assert.Equal(codeHeader, headers[0]);
+        Assert.Equal(language == "az" ? "Qrup" : "Group", headers[2]);
         Assert.Equal(language == "az" ? "Rəf" : "Shelf", headers[^1]);
         Assert.Equal(no, VatRequired(workbook));
 
         // The headers are filled in by position, so each one must still mean its field.
-        string[] fields = ["code", "article", "name", "kind", "unit", "vatRate", "x_ref"];
-        string[] values = ["007", "ART", "Kabel", "goods", "MTR", "0", "R-4"];
+        string[] fields = ["code", "article", "group", "name", "kind", "unit", "vatRate", "x_ref"];
+        string[] values = ["007", "ART", "Kabellər / Mis", "Kabel", "goods", "MTR", "0", "R-4"];
         for (var column = 0; column < values.Length; column++)
         {
             sheet.Cell(2, column + 1).Value = values[column];
@@ -485,11 +486,13 @@ public sealed class RecordImportTests(PostgresFixture postgres, ImportTestHost h
 
         Assert.True(applied.Status == 200, applied.Body);
         var data = Assert.Single(await ImportTestHost.RecordsAsync(browser, "product")).GetProperty("data");
-        Assert.Equal(values, fields.Select(field => data.GetProperty(field).GetString()));
+        // The record holds the folder's id where the file held its path.
+        Assert.Equal(values.Where((_, column) => column != 2), fields.Where(field => field != "group").Select(field => data.GetProperty(field).GetString()));
+        Assert.Equal(["Kabellər:0", "Kabellər / Mis:1"], await GroupsAsync(browser));
 
         static string VatRequired(XLWorkbook template)
         {
-            var header = template.Worksheet(1).Cell(1, 6).GetString();
+            var header = template.Worksheet(1).Cell(1, 7).GetString();
             return template.Worksheet(2).RowsUsed().First(row => row.Cell(1).GetString() == header).Cell(2).GetString();
         }
     }

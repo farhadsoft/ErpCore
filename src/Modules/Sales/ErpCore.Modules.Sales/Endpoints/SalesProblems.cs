@@ -16,7 +16,8 @@ internal static class SalesProblems
         {
             "access.out_of_scope" => StatusCodes.Status403Forbidden,
             "sales.order_not_found" or "sales.invoice_not_found" or "sales.price_list_not_found"
-                or "inventory.characteristic_not_found" => StatusCodes.Status404NotFound,
+                or "inventory.characteristic_not_found" or "inventory.warehouse_not_found"
+                or "inventory.product_not_found" => StatusCodes.Status404NotFound,
             "sales.document_integrity" => StatusCodes.Status500InternalServerError,
             "sales.invoice_posted"
                 or "sales.credit_note_fixed"
@@ -26,7 +27,16 @@ internal static class SalesProblems
                 or "sales.order_already_invoiced"
                 or "sales.order_has_documents"
                 or "sales.order_marked"
+                or "sales.order_money_recorded"
+                or "sales.order_money_held"
+                or "sales.order_advance_customer_mismatch"
+                or "sales.order_advance_other_shop"
                 or "sales.order_quantity_exceeded"
+                or "sales.today_price_not_lower"
+                or "sales.order_no_warehouse"
+                or "sales.order_nothing_left"
+                or "inventory.write_contended"
+                or "numbering.series_busy"
                 or "sales.order_invoice_customer_fixed"
                 or "sales.document_marked"
                 or "sales.credit_stale"

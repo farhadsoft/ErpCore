@@ -41,7 +41,9 @@ internal static class OpeningFileReader
     [
         Column(Warehouse, "Warehouse", "Anbar", "Склад", "Magazyn"),
         Column(Code, "Code", "Kod", "Код", "Kod"),
-        Column(Characteristic, "Characteristic", "Seriya", "Характеристика", "Cecha"),
+
+        // Templates made before the column was renamed say "Characteristic", which is the column's own name, or one of the last two.
+        Column(Characteristic, "Series", "Seriya", "Серія", "Seria", "Характеристика", "Cecha"),
         Column(Quantity, "Quantity", "Miqdar", "Кількість", "Ilość"),
         Column(UnitCost, "Unit cost (excl. VAT)", "Maya dəyəri (ƏDV-siz)", "Собівартість (без ПДВ)", "Koszt jednostkowy (bez VAT)"),
         Column(ProductName, "Name", "Ad", "Назва", "Nazwa"),
@@ -336,8 +338,17 @@ internal static class OpeningFileReader
 
     private static OpeningRowError At(string? field, int index, Error problem) => new(field, index + 1, problem.Code, problem.Message);
 
-    private static ImportName Column(string name, string en, string az, string uk, string pl) =>
-        new(name, new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = en, ["az"] = az, ["uk"] = uk, ["pl"] = pl });
+    /// <summary>A column, its label in each language, and the labels it had before, which are still read.</summary>
+    private static ImportName Column(string name, string en, string az, string uk, string pl, params string[] former)
+    {
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = en, ["az"] = az, ["uk"] = uk, ["pl"] = pl };
+        foreach (var (index, label) in former.Index())
+        {
+            labels[$"former{index}"] = label;
+        }
+
+        return new(name, labels);
+    }
 }
 
 /// <summary>

@@ -74,6 +74,56 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { date = IdempotentRoutes.Today, reason = "Typed twice" },
                 () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")));
         },
+        // All four inside the transaction, after the order's lock: the order is worth 10.00, and 5.00 is held on it.
+        ["advances"] = async world =>
+        {
+            var order = await world.AdvanceOrderAsync();
+            return ("advances", new RouteCall(
+                $"/api/payments/orders/{order}/advances",
+                new { method = "bank", amount = "10.01" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["advance-refunds"] = async world =>
+        {
+            var (order, _) = await world.AdvanceAsync();
+            return ("advance-refunds", new RouteCall(
+                $"/api/payments/orders/{order}/advances/refunds",
+                new { method = "bank", amount = "5.01", reason = "Order cancelled" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["advance-undos"] = async world =>
+        {
+            var (_, advance) = await world.AdvanceAsync(undone: true);
+            return ("advance-undos", new RouteCall(
+                $"/api/payments/advances/{advance}/reverse",
+                new { reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}'")));
+        },
+        // Inside the opening's transaction, after the company row is locked: the bank already has its figure.
+        ["openings"] = async world =>
+        {
+            await world.OpeningMoneyAsync();
+            return ("openings", new RouteCall(
+                "/api/payments/openings",
+                new { method = "bank", amount = "10.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["opening-undos"] = async world =>
+        {
+            var opening = await world.OpeningMoneyAsync(undone: true);
+            return ("opening-undos", new RouteCall(
+                $"/api/payments/openings/{opening}/reverse",
+                new { reason = "Typed wrong" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["advance-take-backs"] = async world =>
+        {
+            var application = await world.UsedAdvanceAsync(undone: true);
+            return ("advance-take-backs", new RouteCall(
+                $"/api/payments/advance-applications/{application}/reverse",
+                new { reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.advance_applications WHERE tenant_id = '{world.Tenant}'")));
+        },
         ["orders"] = async world =>
         {
             var product = await world.ProductAsync();

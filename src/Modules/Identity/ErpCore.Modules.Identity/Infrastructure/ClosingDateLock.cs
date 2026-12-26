@@ -15,7 +15,13 @@ internal sealed class ClosingDateLock(ITenantContext tenant) : IClosingDateLock
 {
     private const string LockSql = "SELECT closed_until FROM identity.tenants WHERE id = @id FOR SHARE";
 
-    public async Task<LockedClosingDate> LockAsync(DbTransaction transaction, CancellationToken cancellationToken)
+    public Task<LockedClosingDate> LockAsync(DbTransaction transaction, CancellationToken cancellationToken) =>
+        LockAsync(CompanyRowLock.SharedGateSql, transaction, cancellationToken);
+
+    public Task<LockedClosingDate> LockExclusiveAsync(DbTransaction transaction, CancellationToken cancellationToken) =>
+        LockAsync(CompanyRowLock.ExclusiveGateSql, transaction, cancellationToken);
+
+    private async Task<LockedClosingDate> LockAsync(string gateSql, DbTransaction transaction, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         var company = tenant.Current ?? throw new InvalidOperationException("The closing date belongs to a company, and none is set.");
@@ -23,7 +29,7 @@ internal sealed class ClosingDateLock(ITenantContext tenant) : IClosingDateLock
             ?? throw new ArgumentException("The transaction is not attached to a connection.", nameof(transaction));
 
         // Two statements: the row's statement must begin after the gate is granted, or it would look at the company as it was before the wait.
-        await using (var gate = Command(connection, transaction, CompanyRowLock.SharedGateSql, company))
+        await using (var gate = Command(connection, transaction, gateSql, company))
         {
             _ = await gate.ExecuteNonQueryAsync(cancellationToken);
         }

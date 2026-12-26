@@ -79,6 +79,25 @@ Date: the **payment date**. Description: `Ödəniş, qaimə {invoice number} (na
 
 A payment is recorded against one posted sales invoice and cannot exceed what is still owed. A payment is never edited. One recorded by mistake is reversed in **Sales > Payment receipts** with **Reverse** (permission `payments.reverse`; API: `POST /api/payments/payments/{id}/reverse`), on the date you give: the same accounts and amount with debit and credit swapped. Money given back is reversed the same way (`POST /api/payments/refunds/{id}/reverse`).
 
+## Advance on a customer order
+
+Recorded on the [customer order](sales-documents.md#money-on-a-customer-order) or through the API (`POST /api/payments/orders/{orderId}/advances`), and only for a company that is not a VAT payer. Date: the day the money was recorded, by your company's time zone. Description: `Alınmış avans (nağd)`, `(kart)` or `(bank)` in Azerbaijan, `Advance received (cash)`, `(card)` or `(bank)` elsewhere; money given back reads `Avansın qaytarılması` / `Advance given back` the same way.
+
+| Operation | Debit | Credit | Amount |
+|---|---|---|---|
+| **Received, cash** | 221 | 543 | The amount received |
+| **Received, card or bank** | 223 | 543 | The amount received |
+| **Given back, cash** | 543 | 221 | The amount given back |
+| **Given back, card or bank** | 543 | 223 | The amount given back |
+| **Undo of either** | The credit account of the original | The debit account of the original | The original amount |
+| **Used on the order's invoice** | 543 | 211 | The amount the invoice used |
+| **Taken back from the invoice** | 211 | 543 | The amount it had used |
+
+- Money on an order is not revenue: it stays on 543 until an invoice of the order uses it.
+- Posting the order's invoice uses the money by itself: for the ordered goods the invoice sells, at no more than the order's prices, and never more than is held. The rest of the invoice is owed on 211. The entry has the invoice's date, or the latest date of the order's money when that is later.
+- An amount used by mistake is taken back to the order (`POST /api/payments/advance-applications/{id}/reverse`), dated the day it is taken back, or the day it was used if that is later. The invoice then owes it and is paid the ordinary way.
+- While the chart has no account for the role `customer_advances`, no money is taken (`409 ledger.role_unmapped`): set the role first. Money already held can still be given back.
+
 ## Customer's old debt
 
 A debt a customer already had on the day the company started keeping money in ErpCore. **It cannot be entered yet:** the ledger side is ready, the screen and the API come later. Date of the entry: the **money start date**. Description: `İlkin borc {old document number}` in Azerbaijan, `Opening debt {old document number}` elsewhere.
@@ -103,6 +122,20 @@ Recorded under **Cash and bank > Expenses** ([expenses](expenses.md)). Date: the
 - In Ukraine the accounts are 93 (transport) and 92 (the others). The Polish and German charts have no account for the two roles: until an administrator sets `expense_transport` and `expense_other`, each expense is listed under **Reports > Posting failures**, and a retry posts it afterwards.
 - A company that already has entries gets the account and its role with its first expense. If it already has an account with that code, nothing is added: set the role yourself.
 - An expense is taken back with **Reverse** in the expense list once it is in the journal, to the accounts it was posted to.
+
+## Opening money
+
+Entered once under **Cash and bank > Opening money** ([tills](tills.md)). Date: the **day the till starts**, for the bank the company's start date. Description: `Kassanın ilkin qalığı` or `Bankın ilkin qalığı` in Azerbaijan, `Opening cash` or `Opening bank balance` elsewhere.
+
+| Figure | Debit | Credit | Amount |
+|---|---|---|---|
+| **Cash of a till** | 221 | 000 | The cash at the start of that day |
+| **Bank** | 223 | 000 | The figure of the bank statement |
+| **Reversal** | The credit account of the original | The debit account of the original | The original amount, on the date of the original |
+
+- A figure of zero writes no entry.
+- The other side is the role `opening_balance`. A chart without an account for it (the Polish one) lists the figure under **Reports > Posting failures** until an administrator sets the role; a retry posts it afterwards.
+- The cash of all tills together equals the balance of account 221, apart from money that is not in the journal yet.
 
 ## Manual stock receipt and goods issue
 
@@ -144,17 +177,17 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 - An opening stock entry cannot be reversed by hand (`409 ledger.opening_not_reversible`). Cancel the opening stock document instead.
 - One entry is reversed once. A second try is refused. The reversal is an entry of its own and can itself be reversed.
 - The date cannot be before the date of the original entry (`409 ledger.reverse_date_early`), nor after the later of that date and today in the company's time zone (`400 ledger.reverse_date_future`).
-- The entry of a payment, of money given back, of an expense or of an undo of one of them is not reversed here (`409`): undo the payment, the refund or the expense itself.
+- The entry of a payment, of money given back, of an expense, of an advance, of opening money or of an undo of one of them is not reversed here (`409`): undo the payment, the refund, the expense, the advance or the opening figure itself.
 - **Only the journal changes.** The invoice or credit note stays posted, stock does not move, and the amount the invoice owes does not change.
 - A manual stock document has one entry per line, so each is reversed separately.
 
 ## What does not post
 
-- **Warehouse transfers.** No entry.
+- **Warehouse transfers.** No entry, also when the goods are sent first and received later. The one exception is a write-off of goods on the way: Dr 701, Cr 205, at the cost the goods were sent at.
 - **Sales orders** and unposted drafts.
 - **Purchases:** purchase documents, supplier orders, supplier returns, supplier payments and input VAT are not built.
 - **Cash orders and bank statements** are not built. Customer payments are recorded from the invoice, expenses under **Cash and bank > Expenses**.
-- **Manual journal entries** and **opening balances of accounts:** there is no screen or API to enter them. Opening stock (goods) has its own document: [opening stock](opening-stock.md).
+- **Manual journal entries** and **opening balances of accounts:** there is no screen or API to enter them. The opening cash and bank money ([tills](tills.md)) and the opening stock of goods ([opening stock](opening-stock.md)) have their own screens.
 
 ## Where to check
 

@@ -229,6 +229,35 @@ describe('opening stock from a file', () => {
     expect(plain(document.body)).toContain(first.split('{count}')[1].trim())
   })
 
+  it('names the series of a row, of what the file does not name, and says what is wrong with a series', async () => {
+    const wrong = {
+      ...newRow,
+      row: 3,
+      outcome: 'invalid',
+      errors: [{ code: 'inventory.opening_row_characteristic_required', field: 'characteristic', message: 'server words' }],
+    }
+    check = () =>
+      json(
+        200,
+        preview({
+          counts: counts({ total: 2, invalid: 1 }),
+          rows: [{ ...newRow, characteristic: 'L-2409' }, wrong],
+          notInFile: [{ warehouseCode: 'MAIN', productCode: 'DT-1', productName: 'Detal', quantity: '7', characteristic: 'L-2301' }],
+          notInFileCount: 1,
+        }),
+      )
+    await open()
+    choose()
+    const rows = await checked()
+
+    expect(plain(rows)).toContain(az['openingFile.error.seriesRequired'])
+    fireEvent.click(screen.getByRole('checkbox', { name: az['openingFile.onlyBad'] }))
+    expect(plain(rows)).toContain(`DT-1 · Detal · ${az['series.value'].replace('{series}', 'L-2409')}`)
+    expect(plain(screen.getByRole('table', { name: az['openingFile.notInFile'] }))).toContain(
+      `DT-1 · Detal · ${az['series.value'].replace('{series}', 'L-2301')}`,
+    )
+  })
+
   it('gives every row it does not book its own words', async () => {
     const outcomes = {
       not_received: az['openingFile.outcome.notReceived'],

@@ -31,5 +31,11 @@ public static class SalesPermissions
     /// </summary>
     public const string PriceOverride = "sales.price.override";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice, PriceOverride];
+    /// <summary>
+    /// Sending the goods of a customer order to its shop by a transfer, and reading what is left to send, without prices or customers.
+    /// Admin and Warehouse have it; no selling role does.
+    /// </summary>
+    public const string OrderTransfer = "sales.order_transfer";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice, PriceOverride, OrderTransfer];
 }

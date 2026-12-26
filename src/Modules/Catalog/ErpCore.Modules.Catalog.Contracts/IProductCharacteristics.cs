@@ -45,10 +45,31 @@ public sealed record CharacteristicValue(Guid ProductId, string Value, bool IsAc
 public sealed record CharacteristicMatch(Guid? Id, string Value, string Key);
 
 /// <summary>
-/// Whether a module holds stock of a value. Catalog asks every implementation before it deactivates one: a deactivated value is
-/// received no more, so nothing may be left under it. With none registered nothing holds anything.
+/// Which values a module holds stock of. Catalog asks every implementation before it deactivates a value or stops tracking a
+/// product's: a deactivated value is received no more (a sales return aside) and an untracked product names none, so nothing may
+/// be left under them. With none registered nothing holds anything.
 /// </summary>
 public interface ICharacteristicStockQuery
 {
-    Task<bool> IsHeldAsync(Guid characteristicId, CancellationToken cancellationToken);
+    /// <summary>Those of these values of the current company that are held, read in one pass.</summary>
+    Task<IReadOnlySet<Guid>> HeldAsync(IReadOnlyCollection<Guid> characteristicIds, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The orders that still have to name a value. A sale from an order takes the value of its line, so switching values off under an
+/// order that names one would leave the rest of it unsellable (plan 58, part B). With none registered no order names any.
+/// </summary>
+public interface ICharacteristicOrderQuery
+{
+    /// <summary>
+    /// The numbers of the current company's unfinished orders with a line that names a value, of <paramref name="productId"/> or,
+    /// with null, of any product, and still has something to sell: at most <paramref name="take"/>, in the order of their numbers.
+    /// </summary>
+    Task<IReadOnlyList<string>> NamingAsync(Guid? productId, int take, CancellationToken cancellationToken);
+}
+
+/// <summary>The company switch "goods have characteristics", which Inventory keeps.</summary>
+public interface ICharacteristicSwitchQuery
+{
+    Task<bool> IsOnAsync(CancellationToken cancellationToken);
 }

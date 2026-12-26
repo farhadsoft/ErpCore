@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -8,8 +9,8 @@ using ErpCore.IntegrationTests.Auth;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Infrastructure;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Wolverine.Tracking;
@@ -889,16 +890,20 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         var earlier = await CreateProductAsync("P-1");
         var attempted = await CreateProductAsync("P-2");
 
-        await using var caller = await OpenCallerAsync();
+        // An app of its own, so the interceptor sits on no other test's context.
+        var canceller = new ReleaseSavepointCanceller();
+        await using var app = new BffHarness(postgres, configureServices: services =>
+            services.ConfigureDbContext<InventoryDbContext>(options => options.AddInterceptors(canceller)));
+        await app.InitializeAsync();
+
+        await using var caller = await OpenCallerAsync(app: app);
         Assert.True((await caller.PostAsync(Receipt(warehouse, earlier, 1m, 5.00m, "earlier"), Ct)).IsSuccess);
 
         // Cancel when the posting savepoint is about to be released, so the release is what sees the cancelled token (F1 on 391af73).
         using var cancelled = new CancellationTokenSource();
-        using (ReleaseSavepointCanceller.Arm(cancelled))
-        {
-            await Assert.ThrowsAnyAsync<Exception>(
-                async () => await caller.PostAsync(Receipt(warehouse, attempted, 1m, 10.00m, "after-save"), cancelled.Token));
-        }
+        canceller.Arm(cancelled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await caller.PostAsync(Receipt(warehouse, attempted, 1m, 10.00m, "after-save"), cancelled.Token));
 
         await caller.Transaction.CommitAsync(Ct);
         Assert.Equal(1, await CommittedMovementsAsync(earlier));
@@ -1544,78 +1549,54 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         }
     }
 
-    private sealed class ReleaseSavepointCanceller : IDisposable, IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
+    /// <summary>
+    /// Cancels as the posting savepoint is released and throws on the token that release was given. Left to the driver, the server can
+    /// answer the RELEASE before the cancel reaches it. A release given no token goes through, and the test fails.
+    /// </summary>
+    private sealed class ReleaseSavepointCanceller : DbTransactionInterceptor, ISaveChangesInterceptor
     {
-        private readonly CancellationTokenSource _source;
-
-        private readonly IDisposable _listeners;
-
-        private readonly List<IDisposable> _subscriptions = [];
-
-        private bool _armed = true;
+        private CancellationTokenSource? _source;
 
         private bool _insideSaveChanges;
 
-        public static ReleaseSavepointCanceller Arm(CancellationTokenSource source) => new(source);
+        public void Arm(CancellationTokenSource source) => _source = source;
 
-        private ReleaseSavepointCanceller(CancellationTokenSource source)
+        public ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            _source = source;
-            _listeners = DiagnosticListener.AllListeners.Subscribe(this);
+            _insideSaveChanges = true;
+            return ValueTask.FromResult(result);
         }
 
-        public void OnNext(DiagnosticListener listener)
+        public ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
-            if (listener.Name == "Microsoft.EntityFrameworkCore")
-            {
-                _subscriptions.Add(listener.Subscribe(this));
-            }
+            _insideSaveChanges = false;
+            return ValueTask.FromResult(result);
         }
 
-        public void OnNext(KeyValuePair<string, object?> ev)
+        public override ValueTask<InterceptionResult> ReleasingSavepointAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default)
         {
-            if (ev.Key == "Microsoft.EntityFrameworkCore.Update.SaveChangesStarting")
+            // EF's auto-savepoints are released during SaveChanges; this is the posting savepoint after ExecuteAsync.
+            if (!_insideSaveChanges && Interlocked.Exchange(ref _source, null) is { } source)
             {
-                _insideSaveChanges = true;
+                source.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            else if (ev.Key == "Microsoft.EntityFrameworkCore.Update.SaveChangesCompleted")
-            {
-                _insideSaveChanges = false;
-            }
-            else if (_armed
-                && !_insideSaveChanges
-                && ev.Key == "Microsoft.EntityFrameworkCore.Database.Transaction.ReleasingTransactionSavepoint")
-            {
-                // EF's auto-savepoints are released during SaveChanges; this is the posting savepoint after ExecuteAsync.
-                _armed = false;
-                _source.Cancel();
-            }
-        }
 
-        public void OnError(Exception error)
-        {
-        }
-
-        public void OnCompleted()
-        {
-        }
-
-        public void Dispose()
-        {
-            _armed = false;
-            _listeners.Dispose();
-            foreach (var subscription in _subscriptions)
-            {
-                subscription.Dispose();
-            }
+            return ValueTask.FromResult(result);
         }
     }
 
-    private async Task<Caller> OpenCallerAsync(Guid? userId = null)
+    private async Task<Caller> OpenCallerAsync(Guid? userId = null, BffHarness? app = null)
     {
         // A posting names its user now, so a caller scope without one is a fault: default to a fresh user.
         var user = userId ?? Guid.CreateVersion7();
-        var scope = _harness.Factory.Services.CreateAsyncScope();
+        var scope = (app ?? _harness).Factory.Services.CreateAsyncScope();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
         tenantContext.Current = _tenant;
         tenantContext.UserId = user;

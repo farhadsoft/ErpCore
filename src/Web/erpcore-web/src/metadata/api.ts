@@ -10,18 +10,28 @@ export interface StockShortage {
   productName: string
   available: string
   requested: string
+  /** Set when one series is short: the figures are that series'. */
+  characteristicId?: string
+  characteristic?: string
 }
 
 /** The shortage a problem body carries, or undefined when it is another problem or a fact is missing. */
 export function shortageOf(body: unknown): StockShortage | undefined {
   const facts = body as Partial<Record<keyof StockShortage | 'code', unknown>> | null
   if (facts?.code !== 'inventory.insufficient_stock') return undefined
-  const { productId, productCode, productName, available, requested } = facts as Record<string, unknown>
+  const { productId, productCode, productName, available, requested, characteristicId, characteristic } = facts as Record<string, unknown>
   return typeof productCode === 'string' &&
     typeof productName === 'string' &&
     typeof available === 'string' &&
     typeof requested === 'string'
-    ? { ...(typeof productId === 'string' && { productId }), productCode, productName, available, requested }
+    ? {
+        ...(typeof productId === 'string' && { productId }),
+        productCode,
+        productName,
+        available,
+        requested,
+        ...(typeof characteristicId === 'string' && typeof characteristic === 'string' && { characteristicId, characteristic }),
+      }
     : undefined
 }
 
@@ -58,6 +68,9 @@ export type PriceFacts =
   // The same for a receipt dated before a product's opening stock in the warehouse (ERPCO-659).
   | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string }
   | { code: 'identity.period_closed'; closedUntil: string }
+  // The day money is kept here from, and the earliest row that stands before a new one (ERPCO-682).
+  | { code: 'payments.before_start_date'; startDate: string }
+  | { code: 'payments.start_has_earlier_rows' | 'payments.till_earlier_than_company'; earliest: string }
   // Not before the latest posted document of its kind and year (decision 117).
   | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string }
 
@@ -77,6 +90,9 @@ const PRICE_FACTS = {
   'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
   'inventory.opened_since': { productCode: name(128), productName: name(400), openedOn: day },
   'identity.period_closed': { closedUntil: day },
+  'payments.before_start_date': { startDate: day },
+  'payments.start_has_earlier_rows': { earliest: day },
+  'payments.till_earlier_than_company': { earliest: day },
   'sales.issue_date_before_last': { lastDate: day },
   'sales.credit_note_date_before_last': { lastDate: day },
 }
@@ -104,6 +120,8 @@ export class ProblemError extends Error {
   readonly price: PriceFacts | undefined
   /** The products whose stock moved since a count of them was typed. */
   readonly moved: string[] | undefined
+  /** What keeps a product's series mark, or the company's switch, where it is. */
+  readonly blocked: SeriesBlock | undefined
 
   constructor(
     status: number,
@@ -116,6 +134,7 @@ export class ProblemError extends Error {
     traceId?: string,
     price?: PriceFacts,
     moved?: string[],
+    blocked?: SeriesBlock,
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -128,7 +147,19 @@ export class ProblemError extends Error {
     this.traceId = traceId
     this.price = price
     this.moved = moved
+    this.blocked = blocked
   }
+}
+
+/** The facts of a refusal to stop keeping series: names, order numbers and counts, each only where the server sent it. */
+export type SeriesBlock = { values?: string[]; orders?: string[]; orderCount?: number; products?: number }
+
+function seriesBlockOf(body: unknown): SeriesBlock | undefined {
+  const facts = body as { values?: unknown; orders?: unknown; orderCount?: unknown; products?: unknown } | null
+  const names = (list: unknown) => (Array.isArray(list) && list.every((one) => typeof one === 'string') ? (list as string[]) : undefined)
+  const count = (value: unknown) => (typeof value === 'number' ? value : undefined)
+  const block = { values: names(facts?.values), orders: names(facts?.orders), orderCount: count(facts?.orderCount), products: count(facts?.products) }
+  return Object.values(block).some((fact) => fact !== undefined) ? block : undefined
 }
 
 export interface ListQuery {
@@ -158,7 +189,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body))
 }
 
 export async function readJson<T>(response: Response): Promise<T> {

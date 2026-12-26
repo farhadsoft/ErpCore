@@ -33,7 +33,7 @@ Məhsulun gəldiyi anbara **Mədaxil** təsdiqləyin ([anbar sənədləri](stock
 3. Məhsulları və miqdarları əlavə edin.
 4. **Təsdiqlə və bağla** basıb **Bəli** ilə cavab verin.
 
-Yerdəyişmə dərhal baş verir. Mağazadan məhsulu qəbul etməsi barədə ayrıca cavab tələb olunmur. Təsdiqlənmiş yerdəyişmə dəyişdirilmir və ləğv edilmir: məhsulu geri göndərmək üçün əks istiqamətdə yeni yerdəyişmə təsdiqləyin. Yerdəyişmə mühasibat yazılışı yaratmır.
+Yerdəyişmə dərhal baş verir və mağazadan ayrıca cavab tələb olunmur. Şirkət **Qəbulu təsdiqləmək tələb olunsun** seçimini yandırıbsa, mal mağaza qəbul edənədək yolda olur ([iki addımlı yerdəyişmə](stock-documents.md#yerdəyişmə-iki-addımla-göndərmə-və-qəbul)). Təsdiqlənmiş yerdəyişmə dəyişdirilmir və ləğv edilmir: məhsulu geri göndərmək üçün əks istiqamətdə yeni yerdəyişmə təsdiqləyin. Yerdəyişmə mühasibat yazılışı yaratmır. Yeganə istisna yolda olan malın zərər kimi yazılmasıdır ([yolda olan mallar](goods-on-the-way.md#zərər-kimi-yazmaq)).
 
 ## 4. Hər yerin qalığına baxın
 

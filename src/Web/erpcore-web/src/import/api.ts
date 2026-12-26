@@ -33,7 +33,12 @@ export type ImportRow = {
   errors: ImportRowError[]
 }
 
-export type ImportReport = { counts: Partial<Record<ImportOutcome, number>>; rows: ImportRow[] }
+export type ImportReport = {
+  counts: Partial<Record<ImportOutcome, number>>
+  rows: ImportRow[]
+  /** The product groups the company does not have, as paths: a check names them, a load has made them. */
+  newGroups?: string[]
+}
 
 /** One wrong name in the first row of a file; `column` is null when the column is not there at all. */
 export type HeaderProblem = { column?: number | null; header?: string | null; field?: string | null; problem: string }

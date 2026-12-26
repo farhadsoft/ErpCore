@@ -197,6 +197,24 @@ describe('DashboardPage (GH #472)', () => {
     expect(screen.queryByText(az['dashboard.stockValue'])).toBeNull()
   })
 
+  it('lists the part of the stock value that is on the way, by destination', async () => {
+    const onTheWay = [
+      { warehouseId: 'w1', warehouseName: 'Gənclik', onTheWay: 'to', value: '3.00' },
+      { warehouseId: 'w2', warehouseName: 'Mərkəz', onTheWay: 'back', value: '1.00' },
+    ]
+    stubApi((url) =>
+      url.startsWith('/api/reporting/dashboard') ? { ...dashboard, stock: { ...dashboard.stock, onTheWay } } : answer(url),
+    )
+    renderInAzerbaijani()
+
+    const tile = (await screen.findByText(az['dashboard.stockValue'])).closest('article')!
+    expect(within(tile).getByText(az['dashboard.stockValue.included'])).toBeTruthy()
+    expect(within(tile).getAllByRole('listitem').map((line) => line.textContent)).toEqual([
+      '«Gənclik» anbarına yolda3,00',
+      '«Mərkəz» anbarına geri qayıdır1,00',
+    ])
+  })
+
   it('reads a past month as of its last day', async () => {
     const fetch = stubApi()
     renderInAzerbaijani()

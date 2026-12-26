@@ -194,6 +194,23 @@ describe('products and customers from a file', () => {
     expect(sent).toEqual([{ path: PRODUCTS, query: '', body: CSV, type: 'text/csv' }])
   })
 
+  it('names the groups a load will create, and after it the groups it created', async () => {
+    const groups = ['Divar kağızı', 'Divar kağızı / 0.53 x 10 m']
+    check = () => json(200, { ...answer(false, clean), newGroups: groups })
+    apply = () => json(200, { ...answer(true, written), newGroups: groups })
+    await open()
+    choose()
+    await table()
+    const listed = (key: string) => within(screen.getByRole('list', { name: words[key] })).getAllByRole('listitem').map(plain)
+
+    expect(listed('import.groups.new')).toEqual(groups)
+    confirm()
+
+    await screen.findByText(words['import.done'])
+    expect(listed('import.groups.made')).toEqual(groups)
+    expect(screen.queryByRole('list', { name: words['import.groups.new'] })).toBeNull()
+  })
+
   it('does not load while a row is bad, and says why', async () => {
     check = () => json(200, answer(false, mixed))
     await open()
@@ -399,6 +416,45 @@ describe('products and customers from a file', () => {
     await loadAfter(() => json(500, {}))
     expect(applies()).toEqual([])
     expect(plain(screen.getByRole('alert'))).toBe(words['problem.generic'])
+    await nothingWasWritten()
+  })
+
+  it.each([
+    [
+      'no answer',
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ],
+    ['a page instead of an answer', () => new Response('<!doctype html>', { status: 200 })],
+  ])('a load whose session check got %s was never sent, and does not say rows may be written', async (_, answer) => {
+    await loadAfter(answer)
+    expect(applies()).toEqual([])
+    expect(plain(screen.getByRole('alert'))).toBe(words['problem.generic'])
+    await nothingWasWritten()
+  })
+
+  it('a load refused for its antiforgery token, with no answer to who is signed in, wrote nothing', async () => {
+    apply = () => json(400, { code: 'bff.antiforgery' })
+    await open()
+    choose()
+    await table()
+    // Who is signed in is asked before the load, which is answered, and again after the refusal, which is not.
+    rememberSession({ userId: 'u-1', tenantId: 't-a' } as never)
+    const base = globalThis.fetch
+    let asked = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== '/bff/user') return base(input, init)
+        asked += 1
+        if (asked === 1) return json(200, { userId: 'u-1', tenantId: 't-a' })
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    confirm()
+    await waitFor(() => expect(screen.queryByText(words['import.loading'])).toBeNull())
+    expect(asked).toBe(2)
     await nothingWasWritten()
   })
 

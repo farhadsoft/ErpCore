@@ -55,6 +55,14 @@ Təsdiqlənmiş qaimədə **Hərəkətlər** onun mühasibat yazılışlarını 
 
 Təsdiqlənmiş qaimədə yekun məbləğlərin altında (telefonda statusun altında) ödəniş vəziyyəti yazılır: **Ödənilməyib**, **Qismən ödənilib** və ya **Tam ödənilib**, ödənilməli qalıq və kredit qaimələri ilə. Artıq ödənilibsə, **Alıcıya qaytarılmalı:** göstərilir; kredit qaimələri bütün məbləği örtürsə, **Ödəniş tələb olunmur**. Bu sətri görmək üçün ödənişləri oxumaq icazəsi lazımdır. Jurnal bunu hələ göstərmir.
 
+### ƏDV ödəyicisi olmayan şirkət
+
+Sənədin tarixində şirkət ƏDV ödəyicisi deyilsə, qaralama qaimədə ƏDV sütunu olmur, bir **Cəmi** sütunu qalır və forma bunun səbəbini sətirlərin üstündə yazır. Sifarişdə, təsdiqdən əvvəlki sualda və təsdiqlənmiş sənəddə də ƏDV göstərilmir, qiymət isə alıcının ödədiyi qiymətdir. Təsdiqlənmiş sənəd, şirkətin bu günkü vəziyyətindən asılı olmayaraq, təsdiq zamanı necə idisə elə qalır.
+
+### VÖEN-li və ya sadə çap
+
+ƏDV ödəyicisi olmadığı vaxtda buraxdığı qaimə və kredit qaiməsi üçün Azərbaycan şirkətinin iki çap forması var. **Çap**, **Göstər: Qaimə** və **Önizləmə (PDF)** basılanda **Çap forması** sualı hansını istədiyinizi soruşur: **VÖEN-li** və ya **Sadə** (satıcının və alıcının vergi nömrəsi göstərilmir). Seçim yadda saxlanmır: sual hər dəfə çıxır. ƏDV-li sənəddə, başqa ölkənin şirkətində və nə şirkətin, nə də müştərinin vergi nömrəsi olanda (təsdiqlənmiş sənəddə: sənədin üzərində yazılmış nömrələr) sual verilmir, tam forma çap edilir. Telefonda əvvəlcə seçirsiniz; **Paylaş**, **Çap** və **Yüklə** həmin faylla işləyir.
+
 ## Sifariş və qaimədə qiymət növü
 
 Şirkətdə ən azı bir [qiymət növü](set-prices.md#qiymət-növləri) varsa, yeni sifarişin və yeni qaimənin başlığında **Qiymət növü** sahəsi görünür və əsas növ artıq seçilmiş olur. **Seçilməyib** olduqda hər qiyməti özünüz yazırsınız. Kredit qaiməsində bu sahə yoxdur.
@@ -96,6 +104,29 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 
 **Qalıq xəbərdarlığı.** Yadda saxlanmış qaralama qaimədə anbardakı sərbəst qalıqdan (qalıq minus başqa sənədlərin rezervi) çox məhsul tələb olunursa, həmin məhsullar başlığın üstündə sadalanır. Bu yalnız xəbərdarlıqdır, sənədi yadda saxlaya bilərsiniz. Anbardakı qalıq çatmırsa və şirkət mənfi qalığa icazə vermirsə, təsdiqləmə rədd edilir. Yadda saxlanmamış dəyişiklik olduqda xəbərdarlıq gizlədilir; onu görmək üçün anbar qalıqlarına baxış icazəsi lazımdır.
 
+## Müştəri sifarişi üzrə pul
+
+Mal qaiməyə yazılmazdan əvvəl sifariş üzrə pul qəbul etmək, onu geri qaytarmaq və səhv daxil edilmiş yazılışı ləğv etmək olar. Bunun üçün şirkət ƏDV ödəyicisi olmamalı, sifariş yadda saxlanılmış və **Anbar** seçilmiş olmalı, serverdə isə pul qəbulu açılmalıdır: susmaya görə bağlıdır (`Payments:Advances:Enabled`) və bu halda **Ödəniş qəbzi** təklif olunmur. Sifarişin qaiməsini təsdiqlədikdə saxlanılan pul qaimədə özü istifadə olunur: qaimənin satdığı sifariş edilmiş mal üçün və sifarişin qiymətlərindən çox olmayaraq; məbləği heç kim seçmir. Qaimənin qalan hissəsi adi qaydada ödənilir. Pul saxlanılarkən sifarişin başqa müştəri üçün və ya başqa anbardan olan qaiməsi təsdiqlənəndə imtina edilir (`sales.order_advance_customer_mismatch`, `sales.order_advance_other_shop`, 409). Sifariş pəncərəsi pulu hansı qaimənin işlətdiyini hələ göstərmir və heç bir ekran onu qaimədən geri qaytarmır (`AdvanceApplier.cs`).
+
+| Nə üçün | Nə lazımdır |
+|---|---|
+| sifariş üzrə pulu görmək | `payments.read` (onsuz sifarişdə pul barədə heç nə görünmür) |
+| pul qəbul etmək | `payments.write` |
+| pulu qaytarmaq | `payments.refund` |
+| yazılışın əks yazılışını etmək | `payments.reverse` |
+
+1. **Pul qəbul etmək.** **Satış > Müştəri sifarişləri** bəndində sifarişi açın, **Əsasında yarat** düyməsini basıb **Ödəniş qəbzi** seçin (sifarişdə pul yazılışı olandan sonra **Ödəniş qəbzi** düyməsi **Sifariş üzrə pul** bölməsində də olur). **Üsul** və kassanı seçin, **Məbləğ** yazın və **Yadda saxla** düyməsini basın. **Ən çoxu qəbul edilə bilər**: hələ təsdiqlənmiş qaiməyə düşməmiş malın dəyəri, saxlanılan pul çıxılmaqla. Qaralama qaimə buna mane olmur, bütün sifarişi əhatə etsə də.
+2. **Pulu qaytarmaq.** **Sifariş üzrə pul** bölməsində **Pulu qaytar** düyməsini basın, üsulu və kassanı seçin, məbləği və səbəbi yazın. Saxlanılandan artıq qaytarmaq olmur.
+3. **Səhv yazılışın ləğvi.** Sətrindəki **Əks yazılış et** düyməsini basın və səbəbi yazın. Bu, yalnız səhv daxil edilmiş yazılış üçündür; alıcıya həqiqətən qaytarılan pul **Pulu qaytar** ilə yazılır.
+
+Hər yazılış bu günün tarixi ilə yazılır: əvvəlki tarixi, o cümlədən bank çıxarışının tarixini seçmək olmur.
+
+Sifarişdə pul olduqda:
+
+- Pulun bir hissəsi saxlanıldıqca sətirləri dəyişmək və sifarişi silinməyə işarələmək olmur. Tarixi və şərhi dəyişmək olar.
+- İlk yazılışdan sonra müştərini və anbarı dəyişmək, sifarişi silmək olmur, pulun hamısı qaytarılsa da.
+- İlk pul qəbul ediləndə sifarişin qiymətləri sizin [ən aşağı satış qiymətinizlə](api-appendix.md#üzvün-ən-aşağı-satış-qiyməti) yoxlanılır. Ondan aşağı qiymətli sifarişdə ilk pulu belə məhdudiyyəti olmayan istifadəçi qəbul etməlidir.
+
 ## Ödəniş qeyd etmək
 
 `payments.write` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları).
@@ -116,6 +147,8 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 4. **Pulu qaytar** (Enter) basın. "Pulun qaytarılması qeydə alındı." görünür.
 
 Alıcıya çatandan artıq məbləğ rədd edilir və ən çoxu nə qədər olduğu xananın altında yazılır. Qaimədə bu gündən sonrakı tarixli ödəniş və ya kredit qaiməsi varsa, pul həmin tarixədək qaytarılmır. ErpCore fiskal çek vermir.
+
+**Nağd pul qaimə üzrə alınmış nağd pul həddində qaytarılır.** Kartla və ya bankla ödənilmiş pulu eyni üsulla qaytarın. Qaimənin nağd pulu onun nağd ödənişləri və sifarişinin pulundan istifadə etdiyi nağd puldur, qaimə üzrə artıq qaytarılmış nağd pul çıxılmaqla. Sifarişdə hələ pul saxlanılırsa, nağd pul əvvəlcə sifarişdə sayılır. Sifariş və ya onun digər qaimələri üzrə artıq qaytarılmış nağd pul da nəzərə alınır. Bundan artıq nağd pul qaytarmaq üçün əks yazılış icazəsi də lazımdır (`payments.reverse`, Administrator və Mühasib); bu icazə olmadan heç nə qeydə alınmır və nağd alınandan çox nağd qaytarmağın olmadığı bildirilir (`payments.cash_above_taken`).
 
 ## Günün yekunu
 

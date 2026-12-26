@@ -15,6 +15,8 @@ export interface OrderLine {
   unitCode?: string | null
   /** What no invoice has taken yet, counted over every shop's invoices. */
   openQuantity?: string | null
+  characteristicId?: string | null
+  characteristic?: string | null
 }
 
 /** One invoice made from the order; a member of some shops is shown only those shops' invoices. */
@@ -58,7 +60,7 @@ export interface OrderInput {
   warehouseId?: string
   /** Like the warehouse: a save that leaves it out clears it. */
   comment?: string
-  lines: { productId: string; quantity: string; unitPrice: string; discountPercent: string }[]
+  lines: { productId: string; quantity: string; unitPrice: string; discountPercent: string; characteristicId?: string }[]
   version?: number
   priceListId?: string
 }
@@ -100,6 +102,8 @@ export async function markOrder(id: string, marked: boolean): Promise<void> {
 export interface SellLine {
   orderLineId: string
   quantity: string
+  /** Without it the order line's own series is sold. */
+  characteristicId?: string
 }
 
 /**

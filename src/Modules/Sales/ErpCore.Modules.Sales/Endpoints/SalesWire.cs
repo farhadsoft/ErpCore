@@ -84,7 +84,7 @@ internal static class SalesWire
                 DecimalText.Amount(rate.Net + rate.Vat)))],
             preview.IsVatPayer);
 
-    public static InvoiceResponse Response(InvoiceView invoice, bool withCost) =>
+    public static InvoiceResponse Response(InvoiceView invoice, CallerSees sees) =>
         new(
             invoice.Id,
             invoice.Kind,
@@ -101,7 +101,7 @@ internal static class SalesWire
             DecimalText.Amount(invoice.Net),
             DecimalText.Amount(invoice.Vat),
             DecimalText.Amount(invoice.Gross),
-            withCost ? DecimalText.Amount(invoice.Cost) : null,
+            sees.Costs ? DecimalText.Amount(invoice.Cost) : null,
             DecimalText.Amount(invoice.ExemptAmount ?? 0m),
             invoice.ExemptionBasis,
             invoice.RetentionUntil?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
@@ -127,7 +127,7 @@ internal static class SalesWire
                 DecimalText.Amount(line.Net),
                 DecimalText.Amount(line.Vat),
                 DecimalText.Amount(line.Gross),
-                withCost && line.UnitCost is { } unitCost ? DecimalText.Format(unitCost) : null,
+                sees.Costs && line.UnitCost is { } unitCost ? DecimalText.Format(unitCost) : null,
                 line.NewUnitPrice is { } newUnitPrice ? DecimalText.Format(newUnitPrice) : null,
                 line.CreditableQuantity is { } creditable ? DecimalText.Format(creditable) : null,
                 line.CurrentUnitPrice is { } current ? DecimalText.Format(current) : null,
@@ -144,7 +144,9 @@ internal static class SalesWire
             invoice.EmployeeId,
             invoice.EmployeeName,
             invoice.OrderNumber,
-            invoice.IsVatPayer);
+            invoice.IsVatPayer,
+            sees.Payments && invoice.AdvanceToApply is { } advance ? DecimalText.Amount(advance) : null,
+            sees.Payments && invoice.AdvanceToApply is { } used ? DecimalText.Amount(invoice.Gross - used) : null);
 
     public static object Response(InvoiceAvailabilityView view) => new
     {
@@ -165,7 +167,27 @@ internal static class SalesWire
         }),
     };
 
-    public static OrderResponse Response(OrderView order) =>
+    public static TransferableOrderResponse Response(TransferableOrderView order) =>
+        new(
+            order.Id,
+            order.Number,
+            order.WarehouseId,
+            order.OrderDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            [.. order.Lines.Select(ToSendLine)]);
+
+    private static TransferableLineResponse ToSendLine(TransferableLineView line) => new(
+        line.ProductId,
+        line.ProductName,
+        line.CharacteristicId,
+        line.Characteristic,
+        DecimalText.Format(line.Quantity),
+        DecimalText.Format(line.Moved),
+        DecimalText.Format(line.InTransit),
+        DecimalText.Format(line.LeftToSend));
+
+    public static OrderResponse Response(OrderView order) => Response(order, default);
+
+    public static OrderResponse Response(OrderView order, CallerSees sees) =>
         new(
             order.Id,
             order.CustomerId,
@@ -183,7 +205,8 @@ internal static class SalesWire
                 line.UnitCode,
                 line.OpenQuantity is { } open ? DecimalText.Format(open) : null,
                 line.CharacteristicId,
-                line.Characteristic))],
+                line.Characteristic,
+                line.TodayPrice is { } today ? DecimalText.Format(today) : null))],
             order.Version,
             order.CustomerName,
             order.MarkedForDeletion,
@@ -200,7 +223,17 @@ internal static class SalesWire
                 invoice.Status,
                 invoice.IssueDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 invoice.WarehouseId,
-                invoice.MarkedForDeletion))]);
+                invoice.MarkedForDeletion))],
+            [.. (order.Transfers ?? []).Select(transfer => new OrderTransferResponse(
+                transfer.DocumentId,
+                transfer.Number,
+                transfer.DocumentDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))],
+            order.Sold,
+            order.Moved,
+            sees.Payments && order.Paid is { } paid
+                ? new OrderPaidResponse(paid.State, DecimalText.Amount(paid.Amount), DecimalText.Amount(paid.Total))
+                : null,
+            order.ToSend is { } goods ? [.. goods.Select(ToSendLine)] : null);
 
     public static object Response(PriceListInfo list) => new
     {
@@ -272,7 +305,13 @@ internal sealed record SellLineBody(
     JsonElement? Quantity,
     JsonElement? UnitPrice = null,
     JsonElement? DiscountPercent = null,
-    Guid? CharacteristicId = null);
+    Guid? CharacteristicId = null,
+    bool? UseTodayPrice = null);
+
+/// <summary>Goods of an order sent from <c>FromWarehouseId</c> to the order's warehouse; the target is never named here.</summary>
+internal sealed record OrderTransferBody(Guid FromWarehouseId, IReadOnlyList<SendLineBody?>? Lines);
+
+internal sealed record SendLineBody(Guid ProductId, JsonElement? Quantity, Guid? CharacteristicId = null);
 
 /// <summary>The money of an invoice body that was priced but not saved; every amount is a decimal string.</summary>
 internal sealed record InvoicePreviewResponse(
@@ -318,8 +357,12 @@ internal sealed record InvoiceLineBody(
 /// <summary>A credit note request: <c>kind</c> is <c>return</c> (the default) or <c>price</c>.</summary>
 internal sealed record CreditNoteBody(string? IssueDate, IReadOnlyList<CreditLineBody>? Lines, string? Kind = null);
 
-/// <summary>A return line names a quantity; a price-change line names the new unit price, and its quantity is what is left.</summary>
-internal sealed record CreditLineBody(Guid InvoiceLineId, JsonElement? Quantity, JsonElement? NewUnitPrice = null);
+/// <summary>
+/// A return line names a quantity; a price-change line names the new unit price, and its quantity is what is left. Neither names a
+/// series: it is the invoice line's, and one sent here is refused.
+/// </summary>
+internal sealed record CreditLineBody(
+    Guid InvoiceLineId, JsonElement? Quantity, JsonElement? NewUnitPrice = null, Guid? CharacteristicId = null);
 
 internal sealed record OrderResponse(
     Guid Id,
@@ -338,7 +381,14 @@ internal sealed record OrderResponse(
     string? PriceListName = null,
     string? Number = null,
     string? InvoiceNumber = null,
-    IReadOnlyList<OrderInvoiceResponse>? Invoices = null);
+    IReadOnlyList<OrderInvoiceResponse>? Invoices = null,
+    IReadOnlyList<OrderTransferResponse>? Transfers = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sold = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Moved = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OrderPaidResponse? Paid = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TransferableLineResponse>? ToSend = null);
+
+internal sealed record OrderPaidResponse(string State, string Amount, string Total);
 
 internal sealed record OrderInvoiceResponse(
     Guid Id,
@@ -347,6 +397,25 @@ internal sealed record OrderInvoiceResponse(
     string IssueDate,
     Guid WarehouseId,
     bool MarkedForDeletion);
+
+internal sealed record OrderTransferResponse(Guid DocumentId, string Number, string DocumentDate);
+
+internal sealed record TransferableOrderResponse(
+    Guid Id,
+    string Number,
+    Guid WarehouseId,
+    string OrderDate,
+    IReadOnlyList<TransferableLineResponse> Lines);
+
+internal sealed record TransferableLineResponse(
+    Guid ProductId,
+    string ProductName,
+    Guid? CharacteristicId,
+    string? Characteristic,
+    string Quantity,
+    string Moved,
+    string InTransit,
+    string LeftToSend);
 
 internal sealed record OrderLineResponse(
     Guid Id,
@@ -359,7 +428,8 @@ internal sealed record OrderLineResponse(
     string? UnitCode = null,
     string? OpenQuantity = null,
     Guid? CharacteristicId = null,
-    string? Characteristic = null);
+    string? Characteristic = null,
+    string? TodayPrice = null);
 
 internal sealed record InvoiceResponse(
     Guid Id,
@@ -400,7 +470,9 @@ internal sealed record InvoiceResponse(
     Guid? EmployeeId = null,
     string? EmployeeName = null,
     string? OrderNumber = null,
-    bool IsVatPayer = true);
+    bool IsVatPayer = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AdvanceToApply = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ToPay = null);
 
 internal sealed record InvoiceLineResponse(
     Guid Id,

@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Domain;
@@ -19,6 +20,9 @@ internal sealed class ProductGroupService(CatalogDbContext db, ITenantContext te
 
     /// <summary>The most products one assignment moves; a bigger selection is split by the client.</summary>
     internal const int MaxAssignment = 500;
+
+    /// <summary>What stands between the names of a path; with the spaces, so a slash inside a name stays in it.</summary>
+    internal const string PathSeparator = " / ";
 
     private static readonly Error NotFound = new("catalog.group_not_found", "No product group has that id.");
 
@@ -73,6 +77,112 @@ internal sealed class ProductGroupService(CatalogDbContext db, ITenantContext te
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result.Success(View(created.Value, 0));
+    }
+
+    /// <summary>
+    /// A path is names from the top level down, split by <see cref="PathSeparator"/>, so <c>1/2</c> is one name. A name is the group of
+    /// that name under its parent, letter case aside; two of them, more than <see cref="ProductGroupTree.MaxDepth"/> names or a name no
+    /// group can have refuse the path, and none of its groups is made. With <paramref name="create"/> the missing groups of the good
+    /// paths are saved under the tree lock, so a group added at the same time is found rather than doubled.
+    /// </summary>
+    public async Task<RecordFolders> FoldersAsync(IReadOnlyList<string> paths, bool create, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var tenantId = tenant.Current ?? throw new InvalidOperationException("A product group is found inside a company.");
+        await using var transaction = create ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (create)
+        {
+            await LockAsync(tenantId, cancellationToken);
+        }
+
+        var stored = await db.ProductGroups
+            .AsNoTracking()
+            .Select(group => new { group.Id, group.ParentId, group.Name })
+            .ToListAsync(cancellationToken);
+        var children = stored.ToLookup(
+            group => (group.ParentId, Key: NameKey(group.Name)),
+            group => (group.Id, group.Name));
+        var made = new Dictionary<(ProductGroupId? Parent, string Key), (ProductGroupId Id, string Name)>();
+        var missing = new List<string>();
+        var answers = new List<RecordFolder>(paths.Count);
+        var now = clock.UtcNow;
+
+        foreach (var path in paths)
+        {
+            // Padded, so a separator at either end leaves an empty name, which is refused, and is not read as part of a name.
+            string[] names = [.. $" {path} ".Split(PathSeparator).Select(name => name.Trim())];
+            if (names.Length > ProductGroupTree.MaxDepth)
+            {
+                answers.Add(Refused(ProductGroupTree.Rules.TooDeepCode, $"The product tree is at most {ProductGroupTree.MaxDepth} levels deep."));
+                continue;
+            }
+
+            // The groups of this path are kept aside until its last name has passed.
+            var pending = new List<(ProductGroup Group, string Path)>();
+            var walked = new List<string>(names.Length);
+            ProductGroupId? parent = null;
+            RecordFolder? refusal = null;
+            foreach (var name in names)
+            {
+                var key = (parent, NameKey(name));
+                var found = children[key].Take(2).ToList();
+                if (found.Count > 1)
+                {
+                    refusal = Refused("catalog.group_ambiguous", $"Two groups in the same place are called '{name}'; rename one of them.");
+                    break;
+                }
+
+                if (found.Count == 1 || made.ContainsKey(key))
+                {
+                    var (id, known) = found.Count == 1 ? found[0] : made[key];
+                    parent = id;
+                    walked.Add(known);
+                    continue;
+                }
+
+                var group = ProductGroup.Create(tenantId, parent, name, now, tenant.UserId);
+                if (group.IsFailure)
+                {
+                    refusal = Refused(group.Error!.Code, group.Error.Message);
+                    break;
+                }
+
+                walked.Add(group.Value.Name);
+                pending.Add((group.Value, string.Join(PathSeparator, walked)));
+                parent = group.Value.Id;
+            }
+
+            if (refusal is not null)
+            {
+                answers.Add(refusal);
+                continue;
+            }
+
+            foreach (var (group, full) in pending)
+            {
+                made.Add((group.ParentId, NameKey(group.Name)), (group.Id, group.Name));
+                missing.Add(full);
+                if (create)
+                {
+                    db.ProductGroups.Add(group);
+                }
+            }
+
+            answers.Add(new RecordFolder(parent!.Value.Value.ToString(), null));
+        }
+
+        if (transaction is not null)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return new RecordFolders(answers, missing);
+
+        static string NameKey(string name) => ProductCharacteristic.Key(name);
+
+        static RecordFolder Refused(string code, string message) =>
+            new(null, new Error(code, message, new Dictionary<string, IReadOnlyList<string>> { ["/group"] = [message] }));
     }
 
     public async Task<Result<ProductGroupView>> RenameAsync(Guid id, ProductGroupRename input, CancellationToken cancellationToken)

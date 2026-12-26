@@ -8,6 +8,7 @@ using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -25,7 +26,7 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 ///
 /// The reads take the lines of a document from its movements.
 /// </summary>
-internal sealed class StockDocumentService(
+internal sealed partial class StockDocumentService(
     InventoryDbContext db,
     StockPostingService stock,
     ITenantContext tenant,
@@ -38,7 +39,8 @@ internal sealed class StockDocumentService(
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IDataScope dataScope,
-    IProductCharacteristics characteristics) : IStockDocumentService
+    IProductCharacteristics characteristics,
+    ISalesOrderNumbers salesOrders) : IStockDocumentService
 {
     public Task<Result<StockDocumentView>> PostAsync(
         StockPosting posting, Guid? employeeId, IReadOnlyList<string?>? typed, CancellationToken cancellationToken)
@@ -321,13 +323,83 @@ internal sealed class StockDocumentService(
         }
     }
 
-    public async Task<Result<StockDocumentDetail>> ReceiveAsync(
+    public Task<Result<StockDocumentDetail>> ReceiveAsync(
         Guid id,
         TransferReceiptInput input,
         Guid? employeeId,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
+
+        // The target receives (decision 124): the source's member reads the transfer and takes nothing into the other location.
+        return ActOnTransferAsync(
+            id,
+            employeeId,
+            document => document.TargetWarehouseId?.Value,
+            (document, employee, closing) => stock.ReceiveTransferAsync(document, input, employee, closing, cancellationToken),
+            cancellationToken);
+    }
+
+    public Task<Result<StockDocumentDetail>> ConfirmReturnAsync(
+        Guid id,
+        TransferReturnInput input,
+        Guid? employeeId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return ActOnTransferAsync(
+            id,
+            employeeId,
+            Source,
+            (document, employee, closing) => stock.ConfirmTransferReturnAsync(document, input, employee, closing, cancellationToken),
+            cancellationToken);
+    }
+
+    public Task<Result<StockDocumentDetail>> ReturnUnarrivedAsync(
+        Guid id,
+        TransferReturnInput input,
+        Guid? employeeId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return ActOnTransferAsync(
+            id,
+            employeeId,
+            Source,
+            (document, employee, closing) => stock.ReturnUnarrivedTransferAsync(document, input, employee, closing, cancellationToken),
+            cancellationToken);
+    }
+
+    public Task<Result<StockDocumentDetail>> WriteOffAsync(
+        Guid id,
+        TransferWriteOffInput input,
+        Guid? employeeId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return ActOnTransferAsync(
+            id,
+            employeeId,
+            Source,
+            (document, employee, closing) => stock.WriteOffTransferAsync(document, input, employee, closing, cancellationToken),
+            cancellationToken);
+    }
+
+    /// <summary>The sending warehouse acts on what goes back, on what never arrived and on what is written off.</summary>
+    private static Guid? Source(StockDocument document) => document.WarehouseId.Value;
+
+    /// <summary>
+    /// One action on a transfer that is on the way, in one transaction: the company's closing date, then the document's header row,
+    /// so a second action on the same transfer waits and then reads what the first one wrote. <paramref name="actsAt"/> names the
+    /// warehouse of the document whose member may do it.
+    /// </summary>
+    private async Task<Result<StockDocumentDetail>> ActOnTransferAsync(
+        Guid id,
+        Guid? employeeId,
+        Func<StockDocument, Guid?> actsAt,
+        Func<StockDocument, EmployeeSummary, LockedClosingDate, Task<Result<IReadOnlyList<StockMoved>>>> act,
+        CancellationToken cancellationToken)
+    {
         var scope = await dataScope.GetAsync(cancellationToken);
 
         // The employee is settled before the transaction, as in a posting: the own record is saved on Identity's connection.
@@ -340,10 +412,9 @@ internal sealed class StockDocumentService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            // The company row first: a closing waits for this receipt, or this receipt sees its date.
+            // The company row first: a closing waits for this action, or this action sees its date.
             var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
 
-            // Then the header's row: a second action on this transfer waits here and then reads what the first one wrote.
             var document = await db.Documents
                 .FromSql($"SELECT * FROM inventory.stock_documents WHERE id = {id} FOR UPDATE")
                 .SingleOrDefaultAsync(cancellationToken);
@@ -352,8 +423,7 @@ internal sealed class StockDocumentService(
                 return NotFound();
             }
 
-            // The target receives (decision 124): the source's member reads the transfer and takes nothing into the other location.
-            if (document.TargetWarehouseId is { } target && !scope.Allows(target.Value))
+            if (actsAt(document) is { } warehouse && !scope.Allows(warehouse))
             {
                 return Result.Failure<StockDocumentDetail>(InventoryScope.OutOfScope);
             }
@@ -362,7 +432,7 @@ internal sealed class StockDocumentService(
             {
                 return Result.Failure<StockDocumentDetail>(new Error(
                     "inventory.transfer_not_on_the_way",
-                    "Only a transfer that is sent and received in two steps is received."));
+                    "Only a transfer that is sent and received in two steps has goods on the way."));
             }
 
             if (state != StockTransitStates.Open)
@@ -372,14 +442,14 @@ internal sealed class StockDocumentService(
                     "Nothing of this transfer is on the way any more."));
             }
 
-            var received = await stock.ReceiveTransferAsync(document, input, employee.Value, closing, cancellationToken);
-            if (received.IsFailure)
+            var acted = await act(document, employee.Value, closing);
+            if (acted.IsFailure)
             {
                 db.ChangeTracker.Clear();
-                return Result.Failure<StockDocumentDetail>(received.Error!);
+                return Result.Failure<StockDocumentDetail>(acted.Error!);
             }
 
-            foreach (var stockMoved in received.Value)
+            foreach (var stockMoved in acted.Value)
             {
                 await outbox.PublishAsync(stockMoved);
             }
@@ -424,6 +494,11 @@ internal sealed class StockDocumentService(
         {
             var warehouseId = new WarehouseId(warehouse);
             query = query.Where(document => document.WarehouseId == warehouseId || document.TargetWarehouseId == warehouseId);
+        }
+
+        if (filter.OnTheWay)
+        {
+            query = query.Where(document => document.TransitState == StockTransitStates.Open);
         }
 
         if (filter.From is { } from)
@@ -477,6 +552,7 @@ internal sealed class StockDocumentService(
             })
             .ToDictionaryAsync(total => total.Key, cancellationToken);
 
+        var transit = await TransitOfAsync(page, cancellationToken);
         var rows = page.Select(document =>
         {
             var total = totals.GetValueOrDefault(document.Id.Value);
@@ -488,9 +564,63 @@ internal sealed class StockDocumentService(
                     StockMovementKinds.Receipt or StockMovementKinds.Opening => total?.ZeroUnitCost,
                     StockMovementKinds.Transfer => total?.ZeroSent,
                     _ => total?.ZeroOutgoing,
-                }) > 0);
+                }) > 0,
+                transit.GetValueOrDefault(document.Id.Value));
         }).ToList();
         return Result.Success(new StockDocumentList(rows, found.Count > take ? page[^1].Id.Value : null));
+    }
+
+    /// <summary>The progress of the page's transfers sent in two steps, by document id.</summary>
+    private async Task<Dictionary<Guid, StockTransitProgress>> TransitOfAsync(
+        IReadOnlyList<StockDocument> page, CancellationToken cancellationToken)
+    {
+        var documents = page.Where(document => document.TransitState is not null).Select(document => document.Id).ToList();
+        if (documents.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = documents.ConvertAll(document => document.Value);
+        var sent = await db.Movements.AsNoTracking()
+            .Where(movement => ids.Contains(movement.DocumentId)
+                && movement.Kind == StockMovementKinds.Transfer && movement.Quantity < 0m)
+            .OrderBy(movement => movement.LineNo)
+            .Select(movement => new { movement.Id, movement.DocumentId, movement.ProductId, movement.Quantity })
+            .ToListAsync(cancellationToken);
+        var receipts = await db.TransferReceipts.AsNoTracking()
+            .Where(receipt => documents.Contains(receipt.DocumentId))
+            .Select(receipt => new { receipt.Id, receipt.DocumentId, receipt.Kind })
+            .ToListAsync(cancellationToken);
+        var receiptIds = receipts.ConvertAll(receipt => receipt.Id);
+        var rows = await db.TransferReceiptLines.AsNoTracking()
+            .Where(row => receiptIds.Contains(row.ReceiptId))
+            .Select(row => new { row.ReceiptId, row.SentMovementId, row.Outcome, row.Quantity })
+            .ToListAsync(cancellationToken);
+
+        var documentOf = receipts.ToDictionary(receipt => receipt.Id, receipt => receipt.DocumentId.Value);
+        var received = receipts.Where(receipt => receipt.Kind == TransferReceiptKinds.Received)
+            .Select(receipt => receipt.DocumentId.Value)
+            .ToHashSet();
+        // Extra goods and damaged goods taken in leave nothing to decide, so they are not a difference.
+        var differed = rows
+            .Where(row => row.Outcome is not (TransferOutcomes.Good or TransferOutcomes.DamagedIn or TransferOutcomes.Extra))
+            .Select(row => documentOf[row.ReceiptId])
+            .ToHashSet();
+        var done = rows
+            .Where(row => row.SentMovementId is not null)
+            .ToLookup(row => row.SentMovementId!.Value, row => (row.Outcome, row.Quantity));
+
+        var open = sent.ToLookup(
+            movement => movement.DocumentId,
+            movement =>
+            {
+                var progress = SentLineProgress.Of(done[movement.Id]);
+                return new StockOpenLine(movement.ProductId, -movement.Quantity - progress.Closed, progress.GoingBack);
+            });
+        return ids.ToDictionary(
+            id => id,
+            id => new StockTransitProgress(
+                received.Contains(id), differed.Contains(id), [.. open[id].Where(line => line.Quantity > 0m)]));
     }
 
     public async Task<Result<StockDocumentDetail>> GetAsync(Guid id, CancellationToken cancellationToken)
@@ -599,6 +729,10 @@ internal sealed class StockDocumentService(
                 .ThenBy(row => row.ProductId),
         ];
 
+        var order = document is { SourceKind: TransferSourceKinds.SalesOrder, SourceId: { } orderId }
+            ? new StockDocumentOrder(orderId, await salesOrders.FindAsync(orderId, cancellationToken))
+            : null;
+
         return new StockDocumentDetail(
             Header(document),
             [.. movements.Select(Line)],
@@ -619,7 +753,8 @@ internal sealed class StockDocumentService(
                 receipt.EmployeeId,
                 receipt.EmployeeName,
                 receipt.Note,
-                Of(receipt.Id)))]);
+                Of(receipt.Id)))],
+            order);
     }
 
     private static Result<StockDocumentDetail> NotFound() =>

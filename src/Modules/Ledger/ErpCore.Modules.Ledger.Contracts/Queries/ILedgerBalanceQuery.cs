@@ -74,6 +74,12 @@ public static class LedgerSourceTypes
     /// <summary>The booking that takes an expense back; its source id is the reversal row.</summary>
     public const string ExpenseReversal = "payments.expense_reversal";
 
+    /// <summary>The cash or bank money a company starts with.</summary>
+    public const string Opening = "payments.opening";
+
+    /// <summary>The booking that takes an opening figure back; its source id is the reversal row.</summary>
+    public const string OpeningReversal = "payments.opening_reversal";
+
     /// <summary>Money received on a customer order before its invoice.</summary>
     public const string Advance = "payments.advance";
 

@@ -210,6 +210,55 @@ public sealed class ReportServiceTests
             (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
     }
 
+    private static readonly (string Type, Guid Id) Used = (LedgerSourceTypes.AdvanceApplication, Guid.Parse("0195f000-0000-7000-8000-0000000000e5"));
+
+    private static readonly (string Type, Guid Id) UseUndone = (LedgerSourceTypes.AdvanceUnapply, Guid.Parse("0195f000-0000-7000-8000-0000000000e6"));
+
+    /// <summary>
+    /// An invoice of 123.00 that used 100.00 of its order's advance money, with the use taken back when <paramref name="undone"/>. A
+    /// second use pays an invoice the report does not list.
+    /// </summary>
+    [Theory]
+    [InlineData("a use both books have", false, "use", "", 23, 0, 0)]
+    [InlineData("a use the ledger has not booked yet", false, "", "", 123, 1, 0)]
+    [InlineData("a use the ledger refused", false, "", "use", 123, 0, 1)]
+    [InlineData("a taken-back use", true, "use undo", "", 123, 0, 0)]
+    [InlineData("a take-back the ledger has not booked yet", true, "use", "", 23, 1, 0)]
+    [InlineData("a take-back the ledger refused", true, "use", "undo", 23, 0, 1)]
+    [InlineData("a use and its take-back both refused", true, "", "use undo", 123, 0, 2)]
+    public async Task Advance_money_an_invoice_used_is_compared_once_the_ledger_has_it(
+        string what, bool undone, string booked, string refused, decimal receivables, int pending, int failures)
+    {
+        var elsewhere = Guid.Parse("0195f000-0000-7000-8000-0000000000e7");
+        var service = Service(
+            posting: [],
+            failures: [],
+            applications:
+            [
+                new OpenApplication(Used.Id, Invoice, 100m),
+                .. undone ? new[] { new OpenApplication(UseUndone.Id, Invoice, -100m) } : [],
+                new OpenApplication(elsewhere, Guid.Parse("0195f000-0000-7000-8000-0000000000a9"), 7m),
+            ],
+            ledger: new FakeLedger([Invoice], [], 0m)
+            {
+                Booked = [.. Rows(booked), (LedgerSourceTypes.AdvanceApplication, elsewhere)],
+                Refused = Rows(refused),
+                Receivables = receivables,
+            });
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess, what);
+        var reconciliation = report.Value.Reconciliation;
+        Assert.Equal(
+            (receivables, 0m, pending, failures),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+
+        static List<(string Type, Guid Id)> Rows(string names) =>
+            [.. names.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(name => name == "use" ? Used : UseUndone)];
+    }
+
     [Fact]
     public async Task The_totals_cover_every_group_while_the_page_holds_one()
     {
@@ -352,6 +401,61 @@ public sealed class ReportServiceTests
         Assert.All(view.Rows.Where(row => row.OnTheWay is not null), row => Assert.Equal(Branch, row.WarehouseId));
         Assert.Equal(479.97m, view.TotalValue);
         Assert.Equal(-1m, view.TotalQuantity);
+    }
+
+    [Theory]
+    [InlineData(nameof(StockGrouping.Warehouse))]
+    [InlineData(nameof(StockGrouping.Product))]
+    public async Task Goods_on_the_way_are_subtotalled_by_destination_and_direction_over_every_page(string groupedBy)
+    {
+        var grouping = Enum.Parse<StockGrouping>(groupedBy);
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var view = (await service.StockAsync(new StockReportQuery(To, 1, null, grouping, WithCost: true), ct)).Value;
+        var withoutCost = (await service.StockAsync(new StockReportQuery(To, 1, null, grouping), ct)).Value;
+
+        // Those still going to a receiver first, then those going back.
+        Assert.Equal(
+            [("Main", "to", 1000.00m), ("Branch", "to", 40.00m), ("Branch", "back", 10.00m)],
+            view.OnTheWayGroups!
+                .OrderBy(group => group.OnTheWay == "back")
+                .ThenByDescending(group => group.WarehouseName, StringComparer.Ordinal)
+                .Select(group => (group.WarehouseName!, group.OnTheWay!, group.Value!.Value)));
+        Assert.Equal("back", view.OnTheWayGroups![^1].OnTheWay);
+        Assert.Equal(1050.00m, view.OnTheWayTotal!.Value);
+        Assert.True(view.OnTheWayInTotal);
+        Assert.All(withoutCost.OnTheWayGroups!, group => Assert.Null(group.Value));
+        Assert.Null(withoutCost.OnTheWayTotal!.Value);
+    }
+
+    [Fact]
+    public async Task Under_a_warehouse_filter_the_goods_on_the_way_have_their_own_total()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var view = (await service.StockAsync(
+            new StockReportQuery(To, ReportingLimits.PageSize, null, WarehouseId: Branch, WithCost: true), ct)).Value;
+
+        Assert.False(view.OnTheWayInTotal);
+        Assert.Equal(50.00m, view.OnTheWayTotal!.Value);
+        Assert.Equal(5m, view.OnTheWayTotal.Quantity);
+    }
+
+    [Fact]
+    public async Task The_dashboard_lists_the_stock_value_on_the_way_only_to_who_may_read_costs()
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+
+        var view = (await service.DashboardAsync(new DashboardQuery(To, false, false, true, true), ct)).Value;
+        var withoutCost = (await service.DashboardAsync(new DashboardQuery(To, false, false, true, false), ct)).Value;
+
+        Assert.Equal(3, view.StockOnTheWay!.Count);
+        Assert.Equal(1050.00m, view.StockOnTheWay.Sum(row => row.Value));
+        Assert.Equal("back", view.StockOnTheWay[^1].OnTheWay);
+        Assert.Null(withoutCost.StockOnTheWay);
     }
 
     [Fact]
@@ -710,6 +814,7 @@ public sealed class ReportServiceTests
         IReadOnlyList<ReservationInfo>? reserved = null,
         IReadOnlyList<OpenPayment>? payments = null,
         IReadOnlyList<OpenRefund>? refunds = null,
+        IReadOnlyList<OpenApplication>? applications = null,
         FakeLedger? ledger = null,
         string? goldUnit = null,
         IReadOnlyList<CountMovement>? counts = null,
@@ -718,7 +823,7 @@ public sealed class ReportServiceTests
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
             new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
             new FakeWarehouses(),
-            new FakeReceivables(payments ?? [], refunds ?? []),
+            new FakeReceivables(payments ?? [], refunds ?? [], applications ?? []),
             ledger ?? new FakeLedger(posting, failures, ledgerCredit),
             new FakeParties(),
             new FakeProducts(goldUnit),
@@ -810,7 +915,8 @@ public sealed class ReportServiceTests
                 Money.Zero(new Currency("PLN")),
                 [],
                 counts,
-                onTheWay));
+                onTheWay,
+                []));
 
         public Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken) =>
             Task.FromResult<StockPartsCheck?>(null);
@@ -830,12 +936,15 @@ public sealed class ReportServiceTests
             Task.FromResult<IReadOnlyList<Guid>>([]);
     }
 
-    private sealed class FakeReceivables(IReadOnlyList<OpenPayment> payments, IReadOnlyList<OpenRefund> refunds) : IReceivableQuery
+    private sealed class FakeReceivables(
+        IReadOnlyList<OpenPayment> payments,
+        IReadOnlyList<OpenRefund> refunds,
+        IReadOnlyList<OpenApplication> applications) : IReceivableQuery
     {
         public Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<ReceivableInfo?>(null);
 
         public Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
-            Task.FromResult(new ReceivablesAsOfReport([], payments, refunds));
+            Task.FromResult(new ReceivablesAsOfReport([], payments, refunds, applications));
     }
 
     private sealed class FakeParties : IPartyQuery

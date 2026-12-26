@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { ProductActions } from '../catalog/ProductActions'
 import { ProductPrices } from '../catalog/ProductPrices'
+import { CardSeries } from '../series/CardSeries'
 import { defaultVatRate, useVatRates, withVatRateField, withVatRateNames } from '../catalog/vatRateField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { UploadIcon, WarningIcon } from '../components/icons'
@@ -459,23 +460,31 @@ export function EntityPage({ entity, initialRecordId }: { entity: string; initia
           <span className="muted">{intl.formatMessage(message('product.catalog'))}</span>
         </div>
         {notices}
-        <MetadataForm
-          key={record ? `${record.id}:${record.version}:${saves}` : 'new'}
-          definition={cardLayout(shownDefinition)}
-          {...form}
-          className="card-form"
-          radios={['kind']}
-          readOnly={!canWrite}
-          onChanged={() => setTyped(true)}
-          actions={
-            <ProductActions
-              busy={busy}
-              readOnly={!canWrite}
-              onCopy={record && canWrite ? () => (unsavedHere() ? setAsking('copy') : void copy(record.id)) : undefined}
-              onClose={leave}
-            />
-          }
-        />
+        <CardSeries key={`series:${record?.id ?? 'new'}`} record={record} unsaved={unsavedHere} onMarked={reload}>
+          {(mark, series) => (
+            <>
+              <MetadataForm
+                key={record ? `${record.id}:${record.version}:${saves}` : 'new'}
+                definition={cardLayout(shownDefinition)}
+                {...form}
+                className="card-form"
+                radios={['kind']}
+                readOnly={!canWrite}
+                onChanged={() => setTyped(true)}
+                extra={{ beside: 'kind', node: mark }}
+                actions={
+                  <ProductActions
+                    busy={busy}
+                    readOnly={!canWrite}
+                    onCopy={record && canWrite ? () => (unsavedHere() ? setAsking('copy') : void copy(record.id)) : undefined}
+                    onClose={leave}
+                  />
+                }
+              />
+              {series}
+            </>
+          )}
+        </CardSeries>
         {record ? (
           <ProductPrices key={record.id} productId={record.id} />
         ) : (

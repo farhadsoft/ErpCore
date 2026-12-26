@@ -403,6 +403,11 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
             new Dictionary<string, string> { ["Idempotency-Key"] = "erasure-refund" }));
         Assert.Equal(HttpStatusCode.Created, refund!.StatusCode);
         await sales.TrackedAsync(async () => await sales.CreatedExpenseAsync("2026-11-28", comment: "Printer paper"));
+        await sales.MapAdvancesAsync();
+        await sales.StopVatAsync(sales.Today);
+        var order = await sales.AdvanceOrderAsync(customer, warehouse, product);
+        await sales.TrackedAsync(() => sales.TakenAsync(order, "5.00"));
+        await sales.UsedAsync(order, "1");
 
         await using var owner = await OwnerAsync();
         var before = await AccountingAsync(owner, tenant);
@@ -537,7 +542,7 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
         return counts;
     }
 
-    /// <summary>Every accounting table of a company: posted documents, payments, refunds, expenses, the journal and the series that numbered them.</summary>
+    /// <summary>Every accounting table of a company: posted documents, payments, refunds, expenses, money taken on orders and its use, the journal and the series that numbered them.</summary>
     private static readonly string[] AccountingTables =
     [
         "sales.invoices",
@@ -545,6 +550,8 @@ public sealed class AuditMaintenanceTests(PostgresFixture postgres) : IClassFixt
         "payments.payments",
         "payments.refunds",
         "payments.money_out",
+        "payments.order_advances",
+        "payments.advance_applications",
         "ledger.journal_entries",
         "ledger.journal_lines",
         "numbering.number_series",

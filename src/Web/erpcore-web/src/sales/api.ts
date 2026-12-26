@@ -37,7 +37,15 @@ export interface InvoiceSummary {
   /** Who did the work, written at posting; a draft and documents from before have none. */
   employeeId?: string | null
   employeeName?: string | null
+  /** Stored with the document: false when it was made for a company that is not a VAT payer (GH #89). */
+  isVatPayer?: boolean
+  /** The tax numbers written at posting; a draft has none. */
+  sellerTaxId?: string | null
+  buyerTaxId?: string | null
 }
+
+/** The paper without tax numbers; absent is the one with them, which is what the server prints by default (decision 101). */
+export type PrintForm = 'simple'
 
 /** A downloaded document: the stored bytes and the name to save them under. */
 export interface InvoicePdf {
@@ -70,6 +78,9 @@ export interface InvoiceLine {
   creditableQuantity?: string | null
   /** On a posted invoice, the unit price in force: the latest posted price change's, else the invoice's own. */
   currentUnitPrice?: string | null
+  /** The series of a product kept by series, and its name. */
+  characteristicId?: string | null
+  characteristic?: string | null
 }
 
 /** `GET /api/sales/invoices/{id}`: the summary fields plus the header, the lines and the version a write echoes back. */
@@ -112,7 +123,7 @@ export interface InvoiceInput {
   exemptionBasis: string | null
   /** A save replaces the draft: leaving it out clears the comment. */
   comment?: string
-  lines: { productId: string; quantity: string; unitPrice: string; discountPercent: string }[]
+  lines: { productId: string; quantity: string; unitPrice: string; discountPercent: string; characteristicId?: string }[]
   version?: number
   /** A save replaces the draft: leaving it out takes the price list off. */
   priceListId?: string
@@ -211,6 +222,9 @@ export interface AvailabilityLine {
   free: string
   /** More is requested than is free. */
   short: boolean
+  /** Set on a line of one series: the figures are that series'. */
+  characteristicId?: string | null
+  characteristic?: string | null
 }
 
 /** The goods of a draft invoice that ask for more than is free. It needs `inventory.read` too; without an answer there is none. */
@@ -228,6 +242,8 @@ export interface InvoicePreview {
   gross: string
   /** In the order of the lines sent. */
   lines: { lineNo: number; vatPercent: string; net: string; vat: string; gross: string }[]
+  /** Whether the company is a VAT payer on the issue date that was sent. */
+  isVatPayer?: boolean
 }
 
 export async function previewInvoice(input: InvoiceInput, signal?: AbortSignal): Promise<InvoicePreview> {
@@ -330,24 +346,28 @@ export async function postInvoice(id: string, version: number, idempotencyKey: s
 export async function downloadInvoicePdf(
   invoice: Pick<InvoiceSummary, 'id' | 'number'>,
   signal?: AbortSignal,
+  form?: PrintForm,
 ): Promise<InvoicePdf> {
-  return downloadPdf(invoice, 'pdf', signal)
+  return downloadPdf(invoice, 'pdf', signal, form)
 }
 
 /** A draft as it would print, watermarked and stored nowhere; a posted document answers 409 (it has its stored PDF). */
 export async function downloadDraftPreview(
   invoice: Pick<InvoiceSummary, 'id' | 'number'>,
   signal?: AbortSignal,
+  form?: PrintForm,
 ): Promise<InvoicePdf> {
-  return downloadPdf(invoice, 'pdf-preview', signal)
+  return downloadPdf(invoice, 'pdf-preview', signal, form)
 }
 
 async function downloadPdf(
   invoice: Pick<InvoiceSummary, 'id' | 'number'>,
   resource: 'pdf' | 'pdf-preview',
   signal?: AbortSignal,
+  form?: PrintForm,
 ): Promise<InvoicePdf> {
-  const response = await apiFetch(`/api/sales/invoices/${encodeURIComponent(invoice.id)}/${resource}`, { signal })
+  const query = form ? `?form=${form}` : ''
+  const response = await apiFetch(`/api/sales/invoices/${encodeURIComponent(invoice.id)}/${resource}${query}`, { signal })
   if (!response.ok) throw await failure(response)
   const blob = await response.blob()
   return { blob, fileName: pdfFileName(response.headers.get('Content-Disposition'), invoice) }

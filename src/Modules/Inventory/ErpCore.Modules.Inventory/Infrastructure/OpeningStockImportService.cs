@@ -146,6 +146,14 @@ internal sealed partial class OpeningStockImportService(
                 return Result.Failure<OpeningFileLoad>(closed);
             }
 
+            // Before the balances, as every posting takes it. The file was read before it, so what its series rest on is asked again.
+            await CharacteristicPostingLock.HoldForPostingAsync(db, company.Tenant, cancellationToken);
+            if (!await SeriesStillKeptAsync(file.Rows, cancellationToken))
+            {
+                return Result.Failure<OpeningFileLoad>(new Error(
+                    "metadata.import_stopped", "Characteristics were changed while the file was being loaded. Load the same file again."));
+            }
+
             var balances = await stock.LockOpeningAsync(file.Rows, company.Tenant, cancellationToken);
 
             // After the locks, so a posting or a cancel that was in flight has committed and is seen.
@@ -157,7 +165,7 @@ internal sealed partial class OpeningStockImportService(
             }
 
             // A row that became one to add only now has no value made for it: stock changed while the file was being loaded.
-            if (rows.Any(row => row.Outcome == OpeningOutcomes.New && row.Row.IsNewValue))
+            if (rows.Any(row => row.CreatesCharacteristic))
             {
                 db.ChangeTracker.Clear();
                 return Result.Failure<OpeningFileLoad>(new Error(
@@ -196,10 +204,38 @@ internal sealed partial class OpeningStockImportService(
         }
     }
 
+    /// <summary>
+    /// Whether the switch, the marks and the values the rows name are as the file was read. A value still to be made is left to the
+    /// check after the balances are locked.
+    /// </summary>
+    private async Task<bool> SeriesStillKeptAsync(IReadOnlyList<OpeningFileRow> rows, CancellationToken cancellationToken)
+    {
+        var named = rows.Where(row => row.CharacteristicId is not null).ToList();
+        if (named.Count == 0)
+        {
+            return true;
+        }
+
+        if (!await UsesCharacteristicsAsync(cancellationToken))
+        {
+            return false;
+        }
+
+        var products = named.Select(row => row.Product!.Id).Distinct().ToList();
+        if ((await characteristics.TrackedAsync(products, cancellationToken)).Count < products.Count)
+        {
+            return false;
+        }
+
+        var ids = named.Where(row => !row.IsNewValue).Select(row => row.CharacteristicId!.Value).Distinct().ToList();
+        var values = await characteristics.GetAsync(ids, cancellationToken);
+        return ids.All(id => values.TryGetValue(id, out var value) && value.IsActive);
+    }
+
     /// <summary>The values of the rows that will be added and that their products do not have yet.</summary>
     private async Task<Error?> CreateValuesAsync(IReadOnlyList<OpeningCheckedRow> rows, CancellationToken cancellationToken)
     {
-        foreach (var row in rows.Where(row => row.Outcome == OpeningOutcomes.New && row.Row.IsNewValue).Select(row => row.Row))
+        foreach (var row in rows.Where(row => row.CreatesCharacteristic).Select(row => row.Row))
         {
             var created = await characteristics.FindOrCreateAsync(row.Product!.Id, row.CharacteristicText, cancellationToken);
             if (created.IsFailure)

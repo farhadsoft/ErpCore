@@ -2,19 +2,22 @@ import { useEffect, useId, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
+import { usePublishCompanyZone } from '../i18n/companyFormat'
 import { message, type MessageKey } from '../i18n/locale'
+import { ZONES } from '../i18n/zone'
 import { getCalendar, saveTimeZone } from './api'
 
-/** The server's closed list (`CompanyTime.Zones`). */
-const ZONES = ['Asia/Baku', 'Europe/Kyiv', 'Europe/Warsaw', 'Europe/Berlin', 'UTC']
-
-/** The zone that decides which date is "today" for the company (GH #53). Stored as soon as it is picked, like the logo. */
+/**
+ * The zone that decides which date is "today" for the company (GH #53), and the clock its times are shown on. Stored as soon
+ * as it is picked, like the logo.
+ */
 export function TimeZoneSetting() {
   const intl = useIntl()
   const heading = useId()
   const hint = useId()
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const { user } = useAuth()
+  const publish = usePublishCompanyZone()
   const [zone, setZone] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +38,7 @@ export function TimeZoneSetting() {
     setError(null)
     try {
       await saveTimeZone(next)
+      publish(next)
     } catch (cause) {
       setZone(saved)
       const forbidden = cause instanceof Error && cause.name === 'ForbiddenError'

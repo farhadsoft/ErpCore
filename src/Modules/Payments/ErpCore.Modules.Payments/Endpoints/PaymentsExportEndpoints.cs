@@ -79,7 +79,7 @@ internal static class PaymentsExportEndpoints
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
             .WithSummary("Downloads the payments and refunds, newest first, as CSV or XLSX")
-            .WithDescription("The payment list's filters: invoiceId, and from/to (yyyy-MM-dd, inclusive) on the date. The amount of a refund is negative. An undo has the opposite amount of the row it takes back, and names that row and the reason.");
+            .WithDescription("The payment list's filters: invoiceId, and from/to (yyyy-MM-dd, inclusive) on the date. The amount of a refund is negative. An undo is of kind `payment_undo` or `refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
 
         return group;
     }

@@ -34,6 +34,7 @@ internal sealed record SalesReportQuery(
 /// The stock report's question. Without <see cref="Grouping"/> it is one row per product, as before grouping; with it, one row per
 /// warehouse and product plus the subtotals of the chosen group. The filters narrow the rows and the totals, never the reconciliation.
 /// <see cref="WithCost"/> says the caller may read costs; without it the report carries no money figure at all, only quantities.
+/// <see cref="WithParts"/> asks for the split by series and state, and is set only for a caller who may read stock.
 /// </summary>
 internal sealed record StockReportQuery(
     DateOnly AsOf,
@@ -43,7 +44,8 @@ internal sealed record StockReportQuery(
     Guid? WarehouseId = null,
     string? ProductContains = null,
     bool WithReserved = false,
-    bool WithCost = false)
+    bool WithCost = false,
+    bool WithParts = false)
 {
     public bool Filtered => WarehouseId is not null || !string.IsNullOrWhiteSpace(ProductContains);
 }
@@ -96,7 +98,10 @@ internal sealed record StockReportView(
     IReadOnlyList<StockGroupTotal>? Groups = null,
     decimal? TotalReserved = null,
     string? TotalUnit = null,
-    StockPartsCheck? PartsCheck = null)
+    StockPartsCheck? PartsCheck = null,
+    IReadOnlyList<StockOnTheWayTotal>? OnTheWayGroups = null,
+    StockOnTheWayTotal? OnTheWayTotal = null,
+    bool OnTheWayInTotal = true)
 {
     /// <summary>The label of reservations whose order names no warehouse; the web shows its own translation.</summary>
     public const string NoWarehouse = "No warehouse";
@@ -109,6 +114,8 @@ internal sealed record StockReportView(
     {
         Rows = [.. Rows.Select(row => row with { Value = null })],
         Groups = Groups is null ? null : [.. Groups.Select(group => group with { Value = null })],
+        OnTheWayGroups = OnTheWayGroups is null ? null : [.. OnTheWayGroups.Select(group => group with { Value = null })],
+        OnTheWayTotal = OnTheWayTotal is null ? null : OnTheWayTotal with { Value = null },
         TotalValue = null,
         Reconciliation = null,
         PartsCheck = null,
@@ -129,10 +136,24 @@ internal sealed record StockRow(
     string? WarehouseName = null,
     decimal? Reserved = null,
     string? Unit = null,
-    string? OnTheWay = null)
+    string? OnTheWay = null,
+    IReadOnlyList<StockPart>? Parts = null,
+    decimal? SellableQuantity = null)
 {
     public decimal? Free => Reserved is { } reserved ? Quantity - reserved : null;
 }
+
+/// <summary>
+/// The subtotal of the goods on the way to one warehouse in one direction (<c>to</c> or <c>back</c>), or of all of them when the
+/// warehouse and the direction are null. Summed on the server over every row, not one page.
+/// </summary>
+internal sealed record StockOnTheWayTotal(
+    Guid? WarehouseId,
+    string? WarehouseName,
+    string? OnTheWay,
+    decimal? Quantity,
+    decimal? Value,
+    string? Unit = null);
 
 /// <summary>The subtotal of one group of the breakdown (a warehouse, or a product), summed on the server over every row, not one page.</summary>
 /// <remarks>A null <see cref="Id"/> is the "No warehouse" group of reservations whose order names none.</remarks>
@@ -204,6 +225,7 @@ internal sealed record DashboardView(
     decimal? OpenReceivables,
     decimal? OverdueReceivables,
     decimal? StockValue,
-    int? OutOfStockProducts);
+    int? OutOfStockProducts,
+    IReadOnlyList<StockOnTheWayTotal>? StockOnTheWay = null);
 
 internal sealed record TrendPoint(string Month, decimal Amount);

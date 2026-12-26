@@ -138,17 +138,17 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
     public async Task The_list_is_saved_changed_by_an_update_and_answered_with_its_name()
     {
         var retail = await CreateListAsync("Retail");
-        var wholesale = await CreateListAsync("Wholesale");
+        var wholesale = await CreateListAsync("Bulk");
 
         var order = await OrderAsync(retail);
         AssertList(retail, "Retail", order);
-        AssertList(wholesale, "Wholesale", await ReadAsync(await PutOrderAsync(Id(order), wholesale)));
-        AssertList(wholesale, "Wholesale", await GetAsync($"/api/sales/orders/{Id(order)}"));
+        AssertList(wholesale, "Bulk", await ReadAsync(await PutOrderAsync(Id(order), wholesale)));
+        AssertList(wholesale, "Bulk", await GetAsync($"/api/sales/orders/{Id(order)}"));
 
         var invoice = await InvoiceAsync(retail);
         AssertList(retail, "Retail", invoice);
-        AssertList(wholesale, "Wholesale", await ReadAsync(await PutInvoiceAsync(Id(invoice), wholesale)));
-        AssertList(wholesale, "Wholesale", await GetAsync($"/api/sales/invoices/{Id(invoice)}"));
+        AssertList(wholesale, "Bulk", await ReadAsync(await PutInvoiceAsync(Id(invoice), wholesale)));
+        AssertList(wholesale, "Bulk", await GetAsync($"/api/sales/invoices/{Id(invoice)}"));
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
     public async Task The_journals_name_each_documents_list()
     {
         var retail = await CreateListAsync("Retail");
-        var wholesale = await CreateListAsync("Wholesale");
+        var wholesale = await CreateListAsync("Bulk");
         foreach (var (path, first, second, bare) in new[]
                  {
                      ("/api/sales/orders", Id(await OrderAsync(retail)), Id(await OrderAsync(wholesale)), Id(await OrderAsync(null))),
@@ -177,7 +177,7 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
         {
             var rows = (await GetAsync(path)).EnumerateArray().ToDictionary(Id);
             AssertList(retail, "Retail", rows[first]);
-            AssertList(wholesale, "Wholesale", rows[second]);
+            AssertList(wholesale, "Bulk", rows[second]);
             AssertNoList(rows[bare]);
         }
     }

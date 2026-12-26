@@ -4,7 +4,7 @@
 
 Kassadan və ya bankdan xərclənən pulu qeyd etmək: icarə, nəqliyyat, kommunal xərclər və s. Hər kateqoriyanın cəmini görmək və səhv yazılmış xərcin əks yazılışını etmək.
 
-Təchizatçıya ödəniş, kassalar arasında pul köçürmək və kassanı saymaq hələ burada yoxdur.
+Təchizatçıya ödəniş, kassalar arasında pul köçürmək və kassanı saymaq hələ burada yoxdur. Hər kassada nə qədər pul olduğu [Kassa](tills.md) səhifəsindədir.
 
 ## Kim nəyi görür
 

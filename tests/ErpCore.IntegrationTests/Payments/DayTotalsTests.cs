@@ -192,7 +192,8 @@ public sealed class DayTotalsTests(PostgresFixture postgres, RefundHost host) : 
         var second = await SecondShopAsync();
         var (one, userOne) = await _company.MemberAsync("seller-one", "Sales");
         var (two, userTwo) = await _company.MemberAsync("seller-two", "Sales");
-        var owed = await _company.OwedInvoiceAsync();
+        // A seller gives cash back only up to the cash that was taken on the invoice (decision 159).
+        var owed = await _company.OwedInvoiceAsync(paidBy: "cash");
         await CreatedAsync(RefundAsync(one, owed, "10.00", "cash"));
         await CreatedAsync(RefundAsync(one, owed, "20.00", "cash", till: second));
         await CreatedAsync(RefundAsync(two, owed, "30.00", "cash"));
@@ -220,7 +221,9 @@ public sealed class DayTotalsTests(PostgresFixture postgres, RefundHost host) : 
         var day = await DayAsync(Today);
         AssertFigures(day, "cash", "50.00", "0.00", 1, "-50.00", "0.00");
         AssertFigures(day, "card", "0.00", "30.00", 1, "30.00", "0.00");
-        Assert.Equal(4, Items(day, "rows").Count);
+        Assert.Equal(
+            ["payment", "payment_undo", "refund", "refund_undo"],
+            Items(day, "rows").Select(row => row.GetProperty("kind").GetString()!).Order(StringComparer.Ordinal));
         Assert.Equal(payment, Items(day, "rows").Single(row => Id(row) == undo).GetProperty("reversesId").GetGuid());
     }
 
@@ -256,7 +259,7 @@ public sealed class DayTotalsTests(PostgresFixture postgres, RefundHost host) : 
     {
         var (seller, sellerId) = await _company.MemberAsync("seller", "Sales");
         var (accountant, accountantId) = await _company.MemberAsync("accountant", "Accountant");
-        var refund = Id(await CreatedAsync(RefundAsync(seller, await _company.OwedInvoiceAsync(), "40.00", "cash")));
+        var refund = Id(await CreatedAsync(RefundAsync(seller, await _company.OwedInvoiceAsync(paidBy: "cash"), "40.00", "cash")));
         await CreatedAsync(UndoRefundAsync(accountant, refund, Today));
 
         var day = await DayAsync(Today);

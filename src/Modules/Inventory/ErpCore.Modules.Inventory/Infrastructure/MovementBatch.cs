@@ -36,7 +36,8 @@ internal sealed class MovementBatch(
         decimal unitCost,
         decimal totalCost,
         Guid? state = null,
-        Guid? characteristic = null)
+        Guid? characteristic = null,
+        string? ownSourceKey = null)
     {
         var movement = StockMovement.Create(
             tenantId,
@@ -50,7 +51,7 @@ internal sealed class MovementBatch(
             totalCost,
             occurredAt,
             date,
-            sourceKey,
+            ownSourceKey ?? sourceKey,
             userId,
             state is { } added ? new StockStateId(added) : null,
             characteristic);
@@ -66,7 +67,7 @@ internal sealed class MovementBatch(
             quantity,
             new Money(totalCost, currency),
             occurredAt,
-            sourceKey,
+            ownSourceKey ?? sourceKey,
             userId,
             date));
     }
@@ -81,14 +82,40 @@ internal sealed class MovementBatch(
         // The part before the balance: a first characteristic or state starts the plain New part from what the balance held.
         parts.Move(target, characteristic, state, quantity);
         target.Apply(StockCosting.ReceiveAtCost(target.State, quantity, cost));
-        Record(
-            target.WarehouseId,
-            target.ProductId,
-            StockMovementKinds.Transfer,
-            quantity,
-            StockCosting.Round(cost / quantity, StockCosting.UnitDecimals),
-            cost,
-            state,
-            characteristic);
+        RecordTransferIn(target.WarehouseId, target.ProductId, characteristic, state, quantity, cost);
     }
+
+    /// <summary>
+    /// The two movements of goods written off on the way, at what they cost when sent: back in as the transfer's incoming side, and
+    /// out as an issue under a source key of its own, which the ledger books as a loss. No balance is touched: the goods were never in
+    /// the warehouse again, and an issue through the costing would take them at today's average.
+    /// </summary>
+    public void WriteOff(
+        WarehouseId warehouse,
+        Guid productId,
+        Guid? characteristic,
+        Guid? state,
+        decimal quantity,
+        decimal cost,
+        string issueSourceKey)
+    {
+        RecordTransferIn(warehouse, productId, characteristic, state, quantity, cost);
+        Record(
+            warehouse,
+            productId,
+            StockMovementKinds.Issue,
+            -quantity,
+            UnitCost(quantity, cost),
+            -cost,
+            state,
+            characteristic,
+            issueSourceKey);
+    }
+
+    /// <summary>The one place the incoming movement of a transfer is written.</summary>
+    private void RecordTransferIn(
+        WarehouseId warehouse, Guid productId, Guid? characteristic, Guid? state, decimal quantity, decimal cost) =>
+        Record(warehouse, productId, StockMovementKinds.Transfer, quantity, UnitCost(quantity, cost), cost, state, characteristic);
+
+    private static decimal UnitCost(decimal quantity, decimal cost) => StockCosting.Round(cost / quantity, StockCosting.UnitDecimals);
 }

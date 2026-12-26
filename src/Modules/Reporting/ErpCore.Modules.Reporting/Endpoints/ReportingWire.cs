@@ -96,20 +96,7 @@ internal static class ReportingWire
         {
             asOf = Date(view.AsOf),
             currency = view.Currency,
-            rows = view.Rows.Select(row => new
-            {
-                productId = row.ProductId,
-                productName = row.ProductName,
-                quantity = DecimalText.Format(row.Quantity),
-                unit = row.Unit,
-                value = Cost(row.Value),
-                reserved = Quantity(row.Reserved),
-                free = Quantity(row.Free),
-                // Set only on a row of goods on the way, with the warehouse they are going to.
-                warehouseId = row.WarehouseId,
-                warehouseName = row.WarehouseName,
-                onTheWay = row.OnTheWay,
-            }),
+            rows = view.Rows.Select(StockRow),
             totalQuantity = Quantity(view.TotalQuantity),
             totalUnit = view.TotalUnit,
             totalValue = Cost(view.TotalValue),
@@ -123,19 +110,10 @@ internal static class ReportingWire
             asOf = Date(view.AsOf),
             currency = view.Currency,
             groupBy = view.Grouping == Application.StockGrouping.Warehouse ? "warehouse" : "product",
-            rows = view.Rows.Select(row => new
-            {
-                warehouseId = row.WarehouseId,
-                warehouseName = row.WarehouseName,
-                productId = row.ProductId,
-                productName = row.ProductName,
-                quantity = DecimalText.Format(row.Quantity),
-                unit = row.Unit,
-                value = Cost(row.Value),
-                reserved = Quantity(row.Reserved),
-                free = Quantity(row.Free),
-                onTheWay = row.OnTheWay,
-            }),
+            rows = view.Rows.Select(StockRow),
+            onTheWayGroups = (view.OnTheWayGroups ?? []).Select(OnTheWay),
+            onTheWayTotal = view.OnTheWayTotal is null ? null : OnTheWay(view.OnTheWayTotal),
+            onTheWayInTotal = view.OnTheWayInTotal,
             groups = (view.Groups ?? []).Select(group => new
             {
                 id = group.Id,
@@ -155,11 +133,43 @@ internal static class ReportingWire
             reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation, view.PartsCheck),
         } as object;
 
+    private static object OnTheWay(Application.StockOnTheWayTotal total) => new
+    {
+        warehouseId = total.WarehouseId,
+        warehouseName = total.WarehouseName,
+        onTheWay = total.OnTheWay,
+        quantity = Quantity(total.Quantity),
+        unit = total.Unit,
+        value = Cost(total.Value),
+    };
+
     /// <summary>A stock value, or null for a caller who may not read costs.</summary>
     private static string? Cost(decimal? value) => value is { } cost ? DecimalText.Amount(cost) : null;
 
     /// <summary>A quantity, or null when the report has none: reserved on a past date, or a sum of different units.</summary>
     private static string? Quantity(decimal? value) => value is { } quantity ? DecimalText.Format(quantity) : null;
+
+    private static StockReportRowResponse StockRow(StockRow row) => new(
+        row.WarehouseId,
+        row.WarehouseName,
+        row.ProductId,
+        row.ProductName,
+        DecimalText.Format(row.Quantity),
+        row.Unit,
+        Cost(row.Value),
+        Quantity(row.Reserved),
+        Quantity(row.Free),
+        row.OnTheWay,
+        row.Parts is null
+            ? null
+            : [.. row.Parts.Select(part => new StockReportPartResponse(
+                part.CharacteristicId,
+                part.Characteristic,
+                part.StateId,
+                part.State,
+                part.CanBeSold,
+                DecimalText.Format(part.Quantity)))],
+        Quantity(row.SellableQuantity));
 
     public static object Receivables(ReceivablesReportView view) => new
     {
@@ -216,6 +226,7 @@ internal static class ReportingWire
             {
                 value = Cost(view.StockValue),
                 outOfStockProducts = view.OutOfStockProducts,
+                onTheWay = (view.StockOnTheWay ?? []).Select(OnTheWay),
             },
     };
 
@@ -319,3 +330,29 @@ internal sealed record ReconciliationResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PartsCheckResponse? PartsCheck);
 
 internal sealed record PartsCheckResponse(bool Matches, int Mismatched);
+
+/// <summary>
+/// A row of the stock report. <c>warehouseId</c> is set with a grouping, and on goods on the way, where it is the warehouse they are
+/// going to. <c>parts</c> and <c>sellableQuantity</c> are left out of a row without a split by series or state.
+/// </summary>
+internal sealed record StockReportRowResponse(
+    Guid? WarehouseId,
+    string? WarehouseName,
+    Guid ProductId,
+    string ProductName,
+    string Quantity,
+    string? Unit,
+    string? Value,
+    string? Reserved,
+    string? Free,
+    string? OnTheWay,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StockReportPartResponse>? Parts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SellableQuantity);
+
+internal sealed record StockReportPartResponse(
+    Guid? CharacteristicId,
+    string? Characteristic,
+    Guid? StateId,
+    string State,
+    bool CanBeSold,
+    string Quantity);

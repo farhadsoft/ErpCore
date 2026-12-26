@@ -28,7 +28,9 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
       return intl.formatMessage(message('stock.shortage'), {
         code: shortage.productCode,
         hasCode: shortage.productCode ? 'yes' : 'no',
-        name: shortage.productName,
+        name: shortage.characteristic
+          ? intl.formatMessage(message('series.ofProduct'), { product: shortage.productName, series: shortage.characteristic })
+          : shortage.productName,
         available: figure(shortage.available),
         requested: figure(shortage.requested),
       })
@@ -68,6 +70,11 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
           })
         case 'identity.period_closed':
           return intl.formatMessage(message('refusalFacts.identity.period_closed'), { date: formatDate(price.closedUntil, format) })
+        case 'payments.before_start_date':
+          return intl.formatMessage(message('refusalFacts.payments.before_start_date'), { date: formatDate(price.startDate, format) })
+        case 'payments.start_has_earlier_rows':
+        case 'payments.till_earlier_than_company':
+          return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.earliest, format) })
         case 'sales.issue_date_before_last':
         case 'sales.credit_note_date_before_last':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.lastDate, format) })

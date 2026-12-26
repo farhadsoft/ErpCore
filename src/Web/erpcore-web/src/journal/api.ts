@@ -58,6 +58,9 @@ export async function listOrders(
   return { rows, next: rows.length === PAGE_SIZE ? rows[rows.length - 1].id : null }
 }
 
+/** An undo has a kind of its own. A server before 0.1.10 sent the kind of the row it takes back: ask `reversesId` what an undo is. */
+export type PaymentKind = 'payment' | 'refund' | 'payment_undo' | 'refund_undo'
+
 export type Payment = {
   id: string
   invoiceId: string
@@ -66,7 +69,7 @@ export type Payment = {
   /** Money given back carries a minus. */
   amount: string
   currency: string
-  kind?: 'payment' | 'refund'
+  kind?: PaymentKind
   /** The user who recorded it. */
   createdBy?: string | null
   warehouseId?: string | null
@@ -92,7 +95,7 @@ export type MoneyFigures = Record<Payment['method'], MethodFigures>
 
 /** A row of a day's money. It has no reason and no "undone later" mark: the payment list has those. */
 export type DayRow = {
-  kind: 'payment' | 'refund'
+  kind: PaymentKind
   id: string
   invoiceId: string
   warehouseId: string | null

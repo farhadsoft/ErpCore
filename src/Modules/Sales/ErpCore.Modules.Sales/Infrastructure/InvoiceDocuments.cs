@@ -123,12 +123,12 @@ internal sealed partial class InvoiceDocuments(
     /// </summary>
     private async Task<Result<InvoiceFile>> SimpleAsync(Invoice invoice, string baseName, CancellationToken cancellationToken)
     {
-        if (invoice.IsVatPayer)
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (SimpleRefusal(invoice, profile?.CountryCode) is { } refusal)
         {
-            return Result.Failure<InvoiceFile>(SimpleNotAllowed);
+            return Result.Failure<InvoiceFile>(refusal);
         }
 
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
         var content = await RenderAsync(
             invoice,
             Seller(invoice) with { TaxId = null },
@@ -171,14 +171,14 @@ internal sealed partial class InvoiceDocuments(
                 "VAT status changed, open and save the document."));
         }
 
-        if (form == InvoicePrintForm.Simple && invoice.IsVatPayer)
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (form == InvoicePrintForm.Simple && SimpleRefusal(invoice, profile?.CountryCode) is { } refusal)
         {
-            return Result.Failure<InvoiceFile>(SimpleNotAllowed);
+            return Result.Failure<InvoiceFile>(refusal);
         }
 
         // A draft has no snapshot yet: it prints the customer and the company as they are now, which is what posting would freeze.
         var buyer = await parties.GetAsync(invoice.CustomerId, cancellationToken);
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
         var seller = new DocumentParty(profile?.Name, profile?.TaxId, AddressLines(
             profile?.Address?.Line1,
             profile?.Address?.Line2,
@@ -363,10 +363,17 @@ internal sealed partial class InvoiceDocuments(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The company logo at {Path} is missing; the invoice is rendered without it")]
     private static partial void LogMissingLogo(ILogger logger, string path);
 
-    /// <summary>The flag is the document's own, never today's status (decision 101).</summary>
-    private static Error SimpleNotAllowed => new(
-        "sales.print_form_not_allowed",
-        "A document with VAT is printed with the tax numbers.");
+    /// <summary>
+    /// The simple form belongs to a company of Azerbaijan only (decision 154), and there to a document issued while it was not a VAT
+    /// payer: the flag is the document's own, never today's status (decision 101). Null: the form is allowed.
+    /// </summary>
+    private static Error? SimpleRefusal(Invoice invoice, string? countryCode)
+    {
+        var reason = countryCode != "AZ" ? "Only a company of Azerbaijan prints a document without the tax numbers."
+            : invoice.IsVatPayer ? "A document with VAT is printed with the tax numbers."
+            : null;
+        return reason is null ? null : new Error("sales.print_form_not_allowed", reason);
+    }
 
     private static Error Integrity(Guid invoiceId, string reason) =>
         new("sales.document_integrity", $"The stored document of invoice {invoiceId} failed its integrity check: {reason}.");

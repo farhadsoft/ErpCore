@@ -4,8 +4,7 @@ namespace ErpCore.ArchitectureTests;
 
 /// <summary>
 /// The warning about documents without a journal entry (ERPCO-651) knows only what the modules answer in their <c>*JournalDue.cs</c>.
-/// A module that starts to publish a message the ledger posts from, without answering for its documents, would lose them silently: the
-/// five advance messages have a posting rule and no publisher yet.
+/// A module that starts to publish a message the ledger posts from, without answering for its documents, would lose them silently.
 /// </summary>
 public sealed partial class JournalDueTests
 {
@@ -38,6 +37,9 @@ public sealed partial class JournalDueTests
         Assert.Contains("SalesInvoicePosted", published);
         Assert.Contains("StockMoved", published);
         Assert.Contains("PaymentRecorded", published);
+        Assert.Contains("AdvanceReceived", published);
+        Assert.Contains("AdvanceApplied", published);
+        Assert.Contains("AdvanceApplicationReversed", published);
         Assert.Empty(unanswered);
     }
 

@@ -37,17 +37,18 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 | 2 | **Reports > Receivables**, **As of** = last day, no customer: **Total** row, **Total** column | Account 211 | Period with no start, end = last day |
 | 3 | **Reports > Sales analysis**, **From** and **To** = the month, no customer or product: **Total**, **Net** | Account 601, credit minus debit (the screen shows it with a minus) | The month only |
 | 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
-| 5 | **Sales > Payment receipts**, period = the month: all **Cash** rows added up with their signs, minus the month's cash expenses | Account 221, debit minus credit | The month only |
-| 6 | The same list: all **Bank** and **Card** rows added up with their signs, minus the month's bank expenses | Account 223, debit minus credit | The month only |
+| 5 | **Sales > Payment receipts**, period = the month: all **Cash** rows added up with their signs, minus the month's cash expenses, plus the cash of each till under **Cash and bank > Opening money** that is dated in the month | Account 221, debit minus credit | The month only |
+| 6 | The same list: all **Bank** and **Card** rows added up with their signs, minus the month's bank expenses, plus the **Bank** figure under **Cash and bank > Opening money**, if it is dated in the month | Account 223, debit minus credit | The month only |
 
 Notes:
 
 - Checks 1 and 2 read **Closing balance**. Checks 3 to 6 read **Turnover**.
-- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method, `payment` and `refund`, with the sign it has in the file. In the file the method reads `cash`, `card` or `bank`.
+- **Cash and bank > Tills** has no figure for a past day. With **All shops** chosen, **In all tills** is today's figure and equals the closing balance of account 221 up to today, apart from money that is not in the journal yet (see [tills](tills.md)).
+- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method with the sign it has in the file: `payment`, `refund`, and their undos `payment_undo` and `refund_undo`. In the file the method reads `cash`, `card` or `bank`.
 - An undo is a row of its own with the opposite sign, and it stands on the other side of the account. So compare debit **minus** credit: **Debit** alone does not agree after any undo.
 - The month's expenses are the total in **Cash and bank > Expenses**, period = the month, **Paid from** = **Till (cash)** for check 5 and **Bank** for check 6. An expense not in the journal yet, or whose posting failed, is in that total but not in the account: the line under the totals says how much.
 - Account 531 grows with every goods receipt. Nothing clears it, because purchase invoices and supplier payments are not built. No report shows the same figure.
-- Account 701 is the cost of what was sold or issued. No report shows the same figure.
+- Account 701 is the cost of what was sold or issued. No report shows the whole of it. Goods written off on the way are in **Warehouse > Transfer differences and losses**, column **Loss (cost)**. Its period is the day the difference was first recorded, not the day of the write-off, so a loss noticed in an earlier month is not in this month's list. Clear **From** (or set it before the oldest difference), then take the rows whose **Written off on** date is in the month. The total under **Loss (cost)** is of every row shown, not of the month. A line written off on two days shows the last day, with the cost of both.
 - To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
 
 ## Reading the message above a report
@@ -73,7 +74,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 | **A posting that failed or is still running** | Any check | See the message table above. |
 | **An entry reversed by hand** (API only). Only the journal changes. | Any check | Ask who reversed it. **Account card** shows the line. |
 
-**Warehouse transfers** write no journal entry, but they do not make a difference in the total: the value leaves one warehouse and arrives in the other. The journal has no warehouses, so only the total can be compared.
+**Warehouse transfers** write no journal entry, but they do not make a difference in the total: the value leaves one warehouse and arrives in the other. The journal has no warehouses, so only the total can be compared. When a transfer is received in two steps, goods on the way are in the total but in no warehouse's own total, so take check 1 with no warehouse filter. A write-off of goods on the way does write an entry: Dr 701 / Cr 205.
 
 ### Explaining the stock difference from older counts
 
@@ -85,7 +86,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 
 ## Not built yet
 
-- Opening balances of accounts and manual journal entries.
+- Manual journal entries, and opening balances of accounts other than the opening cash, bank money and stock.
 - A VAT report or return.
 - Purchases, supplier payments, cash orders and bank statements. Expenses have a screen: [expenses](expenses.md).
 - Editing a recorded payment. A wrong one is taken back with **Reverse** (Admin and Accountant): [Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake).

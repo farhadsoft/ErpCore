@@ -10,7 +10,8 @@ namespace ErpCore.IntegrationTests.Ledger;
 
 /// <summary>
 /// A posting the app has to read back from its stored message is booked, once: after an ordinary stop with postings still waiting
-/// (a backup, an upgrade), after a kill, and after an operator replays a parked message (GH #1140, Auditor A7).
+/// (a backup, an upgrade), after a kill, and after an operator replays a parked message (GH #1140, Auditor A7). These hosts keep
+/// the shipped node coordination, which is what takes a stopped app's messages over.
 /// </summary>
 public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
@@ -19,7 +20,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
     [Fact]
     public async Task A_posting_in_flight_when_the_app_is_stopped_is_booked_once_after_the_next_start()
     {
-        var first = new BffHarness(postgres);
+        var first = new BffHarness(postgres, balanced: true);
         await first.InitializeAsync();
         var firstStopped = false;
         BffHarness? second = null;
@@ -63,7 +64,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
 
             var afterStop = await StateAsync(watcher, tenant, parkedBefore, Ct);
 
-            second = new BffHarness(postgres);
+            second = new BffHarness(postgres, balanced: true);
             await second.InitializeAsync();
             var restart = Stopwatch.StartNew();
             var end = await Eventually.UntilAsync(
@@ -98,7 +99,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
     [Fact]
     public async Task A_parked_posting_is_booked_once_when_an_operator_marks_it_replayable()
     {
-        var host = new BffHarness(postgres);
+        var host = new BffHarness(postgres, balanced: true);
         await host.InitializeAsync();
         try
         {
@@ -183,7 +184,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
     [Fact]
     public async Task A_posting_in_flight_when_the_app_is_killed_is_booked_once_after_the_next_start()
     {
-        var first = new BffHarness(postgres);
+        var first = new BffHarness(postgres, balanced: true);
         await first.InitializeAsync();
         var firstStopped = false;
         BffHarness? second = null;
@@ -257,7 +258,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
                 Ct);
             var afterKill = await StateAsync(watcher, tenant, parkedBefore, Ct);
 
-            second = new BffHarness(postgres);
+            second = new BffHarness(postgres, balanced: true);
             await second.InitializeAsync();
             var restart = Stopwatch.StartNew();
             bool Ended(State state) => state.Entries > 0 || state.Failures.Count > 0 || state.DeadLetters.Count > 0;
@@ -301,7 +302,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
     {
         // The host runs as many postings at once as the machine has processors (at least 5); more than that have to wait in line.
         var receipts = 3 * Math.Max(Environment.ProcessorCount, 8);
-        var first = new BffHarness(postgres);
+        var first = new BffHarness(postgres, balanced: true);
         await first.InitializeAsync();
         var firstStopped = false;
         BffHarness? second = null;
@@ -363,7 +364,7 @@ public sealed class PostingAfterRestartTests(PostgresFixture postgres) : IClassF
             var atStop = await StateAsync(watcher, tenant, parkedBefore, Ct);
             Assert.True(atStop.Entries < receipts, $"every posting was booked before the stop ended: {afterStop}");
 
-            second = new BffHarness(postgres);
+            second = new BffHarness(postgres, balanced: true);
             await second.InitializeAsync();
             var restart = Stopwatch.StartNew();
             var end = await Eventually.UntilAsync(

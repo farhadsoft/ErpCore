@@ -85,6 +85,14 @@ internal sealed class TillReader(IWarehouseQuery warehouses, IDataScope dataScop
         };
     }
 
+    /// <summary>Every active till, and of <paramref name="others"/> the ones that are not active any more.</summary>
+    public async Task<List<(Guid Id, string Name, bool Active)>> ListAsync(IReadOnlyCollection<Guid> others, CancellationToken cancellationToken)
+    {
+        var active = (await warehouses.ListActiveIdsAsync(cancellationToken)).ToHashSet();
+        var names = await warehouses.GetNamesAsync([.. active.Union(others)], cancellationToken);
+        return [.. names.Select(shop => (shop.Key, shop.Value, active.Contains(shop.Key)))];
+    }
+
     /// <summary>The name a row keeps of the till.</summary>
     public async Task<string> NameAsync(Guid till, CancellationToken cancellationToken) =>
         (await warehouses.GetNamesAsync([till], cancellationToken))[till];

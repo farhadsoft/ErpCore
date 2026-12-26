@@ -88,23 +88,23 @@ internal sealed partial class RecordImportService(
                 return Result.Failure<ImportReport>(check.Error!);
             }
 
-            var preview = new ImportReport(false, [.. check.Value.Select(row => row.Report)]);
+            var preview = new ImportReport(false, [.. check.Value.Rows.Select(row => row.Report)], check.Value.NewGroups);
             if (!apply)
             {
                 return Result.Success(preview);
             }
 
-            return check.Value.Any(row => row.Report.Outcome == ImportOutcomes.Invalid)
+            return check.Value.Rows.Any(row => row.Report.Outcome == ImportOutcomes.Invalid)
                 ? Result.Failure<ImportReport>(new Error(
                     "metadata.import_rows_invalid",
                     "Some rows are not right, so nothing was saved.",
                     Extensions: new Dictionary<string, object?> { ["counts"] = preview.Counts, ["rows"] = preview.Rows }))
-                : Result.Success(await SaveAsync(profile.Entity, check.Value, progress, cancellationToken));
+                : Result.Success(await SaveAsync(profile, check.Value.Rows, progress, cancellationToken));
         }
         catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             Log.Stopped(logger, profile.Entity, progress.Row, exception.GetType().Name);
-            var done = new ImportReport(apply, progress.Done);
+            var done = new ImportReport(apply, progress.Done, []);
             return Result.Failure<ImportReport>(new Error(
                 "metadata.import_stopped",
                 "The import stopped because of a server error. Load the same file again to finish it: what was saved is not added twice.",
@@ -112,7 +112,7 @@ internal sealed partial class RecordImportService(
         }
     }
 
-    private async Task<Result<IReadOnlyList<CheckedRow>>> CheckAsync(
+    private async Task<Result<CheckedFile>> CheckAsync(
         ImportProfile profile,
         ImportSheet sheet,
         Progress progress,
@@ -121,7 +121,7 @@ internal sealed partial class RecordImportService(
         var schema = await schemas.GetForImportAsync(profile, cancellationToken);
         if (schema.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<CheckedRow>>(schema.Error!);
+            return Result.Failure<CheckedFile>(schema.Error!);
         }
 
         var company = await profiles.GetCurrentAsync(cancellationToken)
@@ -129,16 +129,17 @@ internal sealed partial class RecordImportService(
         var columns = new ImportFields(schema.Value.Definition, profile).Bind(sheet.Header);
         if (columns.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<CheckedRow>>(columns.Error!);
+            return Result.Failure<CheckedFile>(columns.Error!);
         }
 
         var provider = Provider(profile.Entity);
-        var rows = new List<(ImportRow Row, JsonObject Data, List<ImportRowError> Errors)>(sheet.Rows.Count);
+        var rows = new List<(ImportRow Row, JsonObject Data, string? Folder, List<ImportRowError> Errors)>(sheet.Rows.Count);
         foreach (var row in sheet.Rows)
         {
             progress.Row = row.Number;
             var errors = new List<ImportRowError>();
             var data = Values(row, columns.Value, company.BaseCurrency, errors);
+            var folder = TakeFolder(data, profile);
             var check = await provider.CheckAsync(data, company.CountryCode, cancellationToken);
             foreach (var problem in check.Problems)
             {
@@ -150,12 +151,29 @@ internal sealed partial class RecordImportService(
                 Add(errors, invalid, columns.Value);
             }
 
-            rows.Add((row, check.Data, errors));
+            rows.Add((row, check.Data, folder, errors));
         }
 
         progress.Row = null;
         var matches = await provider.FindExistingAsync([.. rows.Select(row => row.Data)], cancellationToken);
-        return Result.Success<IReadOnlyList<CheckedRow>>(
+
+        // A record the company has is left as it is, so its path makes no folder and is not judged.
+        int[] placed = [.. Enumerable.Range(0, rows.Count).Where(index => rows[index].Folder is not null && matches[index].Existing is null)];
+        IReadOnlyList<string> missing = [];
+        if (placed.Length > 0)
+        {
+            var folders = await provider.FoldersAsync([.. placed.Select(index => rows[index].Folder!)], create: false, cancellationToken);
+            missing = folders.Missing;
+            foreach (var (index, folder) in placed.Zip(folders.Folders))
+            {
+                if (folder.Problem is { } refused)
+                {
+                    Add(rows[index].Errors, refused, columns.Value);
+                }
+            }
+        }
+
+        return Result.Success(new CheckedFile(
         [
             .. rows.Select((row, index) =>
             {
@@ -177,9 +195,26 @@ internal sealed partial class RecordImportService(
                     : match.Existing is null ? ImportOutcomes.New : ImportOutcomes.Existing;
                 return new CheckedRow(
                     new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing, row.Errors),
-                    row.Data);
+                    row.Data,
+                    row.Folder);
             }),
-        ]);
+        ],
+        missing));
+    }
+
+    /// <summary>
+    /// Takes the folder's path out of the row: the record stores the folder's id, so the module's check and the definition's never see
+    /// the path.
+    /// </summary>
+    private static string? TakeFolder(JsonObject data, ImportProfile profile)
+    {
+        if (profile.Folder is not { } field || Text(data, field) is not { } path)
+        {
+            return null;
+        }
+
+        data.Remove(field);
+        return path;
     }
 
     /// <summary>The row's cells as the record API takes them; an empty cell is a field the row leaves out.</summary>
@@ -220,18 +255,52 @@ internal sealed partial class RecordImportService(
     /// its own transaction (a message context sends the messages of its first save only).
     /// </summary>
     private async Task<ImportReport> SaveAsync(
-        string entity,
+        ImportProfile profile,
         IReadOnlyList<CheckedRow> rows,
         Progress progress,
         CancellationToken cancellationToken)
     {
-        foreach (var (report, data) in rows)
+        var entity = profile.Entity;
+
+        // The folders of all new rows are made first and in one transaction. A load that stops later leaves some of them empty, and
+        // the next load finds them by their names.
+        var folders = new Dictionary<CheckedRow, RecordFolder>(ReferenceEqualityComparer.Instance);
+        IReadOnlyList<string> made = [];
+        CheckedRow[] placed = [.. rows.Where(row => row.Folder is not null && row.Report.Outcome == ImportOutcomes.New)];
+        if (placed.Length > 0)
         {
+            await using var scope = Scope();
+            var provider = scope.ServiceProvider.GetRequiredService<RecordService>().Provider(entity)!;
+            var answer = await provider.FoldersAsync([.. placed.Select(row => row.Folder!)], create: true, cancellationToken);
+            made = answer.Missing;
+            foreach (var (row, folder) in placed.Zip(answer.Folders))
+            {
+                folders.Add(row, folder);
+            }
+        }
+
+        foreach (var row in rows)
+        {
+            var (report, data, _) = row;
             progress.Row = report.Number;
             if (report.Outcome == ImportOutcomes.Existing)
             {
                 progress.Done.Add(report with { Outcome = ImportOutcomes.Skipped });
                 continue;
+            }
+
+            if (folders.TryGetValue(row, out var folder))
+            {
+                // The tree changed since the check, and the row's path no longer says one folder.
+                if (folder.Problem is { } moved)
+                {
+                    var errors = new List<ImportRowError>();
+                    Add(errors, moved, []);
+                    progress.Done.Add(report with { Outcome = ImportOutcomes.Failed, Errors = errors });
+                    continue;
+                }
+
+                data[profile.Folder!] = folder.Id;
             }
 
             await using var scope = Scope();
@@ -242,7 +311,7 @@ internal sealed partial class RecordImportService(
                 : await RefusedAsync(entity, report, data, created.Error!, cancellationToken));
         }
 
-        return new ImportReport(true, progress.Done);
+        return new ImportReport(true, progress.Done, made);
     }
 
     /// <summary>
@@ -335,8 +404,11 @@ internal sealed partial class RecordImportService(
     private static string? Text(JsonObject data, string name) =>
         data[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    /// <summary>A checked row and the completed values a save would store.</summary>
-    private sealed record CheckedRow(ImportRowReport Report, JsonObject Data);
+    /// <summary>A checked file: its rows, and the folders its new rows name that the company does not have.</summary>
+    private sealed record CheckedFile(IReadOnlyList<CheckedRow> Rows, IReadOnlyList<string> NewGroups);
+
+    /// <summary>A checked row, the completed values a save would store, and the folder's path the file gives it.</summary>
+    private sealed record CheckedRow(ImportRowReport Report, JsonObject Data, string? Folder);
 
     /// <summary>How far an import got, for the answer and the log when it stops.</summary>
     private sealed class Progress

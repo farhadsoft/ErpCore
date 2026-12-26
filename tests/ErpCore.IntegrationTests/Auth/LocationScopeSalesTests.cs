@@ -26,6 +26,7 @@ public sealed partial class LocationScopeTests
         await company.InitializeAsync();
         _day = company.Today;
         await company.MapExpensesAsync();
+        await company.MapAdvancesAsync();
         var ownWarehouse = await company.CreateWarehouseAsync("SHOPA");
         var otherWarehouse = await company.CreateWarehouseAsync("SHOPB");
         var customer = await company.CreateCustomerAsync("Kappa Trade", "1111111111", "buyer@kappa.example");
@@ -44,6 +45,22 @@ public sealed partial class LocationScopeTests
         var bankExpense = await company.SpentAsync(_day, method: "bank");
 
         await company.OpenForShopsAsync("utilities");
+
+        // Money on an order is dated today and only a company without VAT takes it; the documents above keep their VAT.
+        await company.StopVatAsync(company.Today);
+        var otherAdvance = await company.TakenAsync(other.Orders[0], "5.00");
+
+        // One order of each shop whose invoice used 5.00 of its money. It is dated yesterday, so its sale is also one at an older price.
+        (own, var ownUse) = await WithUseAsync(own, ownWarehouse);
+        (other, var otherUse) = await WithUseAsync(other, otherWarehouse);
+
+        async Task<(Shop Shop, Guid Application)> WithUseAsync(Shop shop, Guid warehouse)
+        {
+            var order = await company.AdvanceOrderAsync(customer, warehouse, product, date: company.TodayPlus(-1));
+            await company.TakenAsync(order, "5.00");
+            var (invoice, application) = await company.UsedAsync(order, "1");
+            return (shop with { Orders = [.. shop.Orders, order], Invoices = [.. shop.Invoices, invoice] }, application);
+        }
 
         var seller = await MemberAsync(_harness, company.Client, "Sales");
         var every = _harness.Factory.Services.GetRequiredService<PermissionSet>().All;
@@ -102,6 +119,7 @@ public sealed partial class LocationScopeTests
         const string NoOrder = "sales.order_not_found";
         const string NoInvoice = "sales.invoice_not_found";
         const string NoReceivable = "payments.invoice_not_found";
+        const string NoAdvanceOrder = "payments.order_not_found";
         var lines = new[] { Line(product) };
 
         // Reads first, then writes: the lists are compared with the documents made above.
@@ -120,6 +138,14 @@ public sealed partial class LocationScopeTests
                 await GetsAsync($"/api/sales/orders/{own.Orders[0]}", HttpStatusCode.OK);
                 await GetsAsync($"/api/sales/orders/{other.Orders[0]}", HttpStatusCode.NotFound, NoOrder);
                 await GetsAsync($"/api/sales/orders/{unplaced}", HttpStatusCode.NotFound, NoOrder);
+            },
+            ["GET /sales/old-price-sales"] = async () =>
+            {
+                Assert.Equal([other.Invoices[^1], own.Invoices[^1]], await SoldAtOlderPriceAsync(company.Client));
+                Assert.Equal([own.Invoices[^1]], await SoldAtOlderPriceAsync(member));
+
+                static async Task<List<Guid>> SoldAtOlderPriceAsync(HttpClient browser) =>
+                    [.. (await browser.GetFromJsonAsync<JsonElement>("/api/sales/old-price-sales", Ct)).EnumerateArray().Select(row => row.GetProperty("invoiceId").GetGuid())];
             },
             ["GET /sales/invoices"] = async () =>
             {
@@ -204,6 +230,14 @@ public sealed partial class LocationScopeTests
                 await PostsAsync("into the other shop", $"/api/sales/orders/{own.Orders[2]}/invoice", new { issueDate = _day, warehouseId = otherWarehouse }, HttpStatusCode.Forbidden, OutOfScope);
                 await PostsAsync("own", $"/api/sales/orders/{own.Orders[2]}/invoice", new { issueDate = _day }, HttpStatusCode.Created);
             },
+            ["POST /sales/orders/{id:guid}/transfer"] = async () =>
+            {
+                object Send(Guid from) => new { fromWarehouseId = from, lines = new[] { new { productId = product, quantity = "1" } } };
+                await PostsWithKeyAsync("out of the other shop", $"/api/sales/orders/{own.Orders[2]}/transfer", Send(otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
+
+                // The target is the order's shop and is not checked: goods are sent to a shop, nothing is read from it.
+                await PostsWithKeyAsync("own goods to the other shop", $"/api/sales/orders/{other.Orders[2]}/transfer", Send(ownWarehouse), HttpStatusCode.Created);
+            },
             ["POST /sales/orders/{id:guid}/mark-for-deletion"] = async () =>
             {
                 await PostsAsync("other", $"/api/sales/orders/{other.Orders[0]}/mark-for-deletion", new { }, HttpStatusCode.NotFound, NoOrder);
@@ -282,6 +316,21 @@ public sealed partial class LocationScopeTests
                 await PostsWithKeyAsync("from the company's bank", "/api/payments/expenses", ExpenseBody("bank"), HttpStatusCode.Forbidden, OutOfScope);
                 await PostsWithKeyAsync("own", "/api/payments/expenses", ExpenseBody("cash", ownWarehouse), HttpStatusCode.Created);
             },
+            ["GET /payments/tills"] = async () =>
+            {
+                // Neither the other till nor a sum that would give it away.
+                var tills = await member.GetFromJsonAsync<JsonElement>("/api/payments/tills", Ct);
+                Assert.Equal([ownWarehouse], tills.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("warehouseId").GetGuid()));
+                Assert.Equal(JsonValueKind.Null, tills.GetProperty("total").ValueKind);
+                Assert.Equal(JsonValueKind.Null, tills.GetProperty("bookBalance").ValueKind);
+            },
+            ["GET /payments/tills/today"] = async () =>
+            {
+                await GetsAsync($"/api/payments/tills/today?warehouseId={ownWarehouse}", HttpStatusCode.OK);
+                await GetsAsync($"/api/payments/tills/today?warehouseId={otherWarehouse}", HttpStatusCode.Forbidden, OutOfScope);
+                await GetsAsync("/api/payments/tills/today?noShop=true", HttpStatusCode.Forbidden, OutOfScope);
+                await GetsAsync("/api/payments/tills/today", HttpStatusCode.Forbidden, OutOfScope);
+            },
             ["GET /payments/shop-expenses"] = async () =>
             {
                 var spent = await BffHarness.PostJsonAsync(member, "/api/payments/shop-expenses", ShopExpenseBody(), Key());
@@ -340,6 +389,43 @@ public sealed partial class LocationScopeTests
                 await PostsAsync("through the other shop's till", $"/api/payments/payments/{taken}/reverse", UndoBody(), HttpStatusCode.Forbidden, OutOfScope);
                 await PostsAsync("own", $"/api/payments/payments/{own.Payment}/reverse", UndoBody(), HttpStatusCode.Created);
             },
+            ["GET /payments/orders/{orderId:guid}/advances"] = async () =>
+            {
+                await GetsAsync(AdvanceCalls.PathOf(other.Orders[0]), HttpStatusCode.NotFound, NoAdvanceOrder);
+                await GetsAsync(AdvanceCalls.PathOf(unplaced), HttpStatusCode.NotFound, NoAdvanceOrder);
+                await GetsAsync(AdvanceCalls.PathOf(own.Orders[0]), HttpStatusCode.OK);
+            },
+            ["POST /payments/orders/{orderId:guid}/advances"] = async () =>
+            {
+                await PostsWithKeyAsync("other", AdvanceCalls.PathOf(other.Orders[0]), AdvanceBody(), HttpStatusCode.NotFound, NoAdvanceOrder);
+                await PostsWithKeyAsync("no shop's", AdvanceCalls.PathOf(unplaced), AdvanceBody(), HttpStatusCode.NotFound, NoAdvanceOrder);
+                await PostsWithKeyAsync("into the other shop's till", AdvanceCalls.PathOf(own.Orders[0]), AdvanceBody(otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own", AdvanceCalls.PathOf(own.Orders[0]), AdvanceBody(), HttpStatusCode.Created);
+            },
+            ["POST /payments/orders/{orderId:guid}/advances/refunds"] = async () =>
+            {
+                await PostsWithKeyAsync("other", $"{AdvanceCalls.PathOf(other.Orders[0])}/refunds", AdvanceBody(), HttpStatusCode.NotFound, NoAdvanceOrder);
+                await PostsWithKeyAsync(
+                    "from the other shop's till", $"{AdvanceCalls.PathOf(own.Orders[0])}/refunds", AdvanceBody(otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own", $"{AdvanceCalls.PathOf(own.Orders[0])}/refunds", AdvanceBody(), HttpStatusCode.Created);
+            },
+            ["POST /payments/advance-applications/{id:guid}/reverse"] = async () =>
+            {
+                await PostsWithKeyAsync(
+                    "other", $"/api/payments/advance-applications/{otherUse}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.advance_not_found");
+                await PostsWithKeyAsync("own", $"/api/payments/advance-applications/{ownUse}/reverse", UndoBody(), HttpStatusCode.Created);
+            },
+            ["POST /payments/advances/{id:guid}/reverse"] = async () =>
+            {
+                await PostsWithKeyAsync("other", $"/api/payments/advances/{otherAdvance}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.advance_not_found");
+
+                // Own order, but the money went into the other shop's till.
+                var elsewhere = await company.TakenAsync(own.Orders[0], "5.00", "cash", otherWarehouse);
+                await PostsWithKeyAsync(
+                    "through the other shop's till", $"/api/payments/advances/{elsewhere}/reverse", UndoBody(), HttpStatusCode.Forbidden, OutOfScope);
+                var ownAdvance = await company.TakenAsync(own.Orders[0], "5.00", "cash", ownWarehouse);
+                await PostsWithKeyAsync("own", $"/api/payments/advances/{ownAdvance}/reverse", UndoBody(), HttpStatusCode.Created);
+            },
         };
 
         Assert.Equal(
@@ -357,6 +443,7 @@ public sealed partial class LocationScopeTests
         Assert.Equal(other.Invoices.Order(), (await IdsAsync(company.Client, $"/api/sales/invoices?warehouseId={otherWarehouse}")).Order());
         var untouched = await company.Client.GetFromJsonAsync<JsonElement>($"/api/sales/invoices/{other.Draft}", Ct);
         Assert.Equal("draft", untouched.GetProperty("status").GetString());
+        Assert.Equal("5.00", (await company.AdvancesAsync(other.Orders[0])).GetProperty("held").GetString());
         Assert.Equal([other.Payment], await IdsAsync(company.Client, $"/api/payments/payments?invoiceId={other.Posted}"));
         Assert.Equal(
             new[] { other.ReturnedPayment, other.Refund }.Order(),
@@ -461,6 +548,9 @@ public sealed partial class LocationScopeTests
         new { date = _day, category = "other", method, amount = "5.00", warehouseId = till };
 
     private static object ShopExpenseBody(Guid? till = null) => new { category = "utilities", amount = "5.00", warehouseId = till };
+
+    /// <summary>Money taken on an order or given back: the first ignores the reason.</summary>
+    private static object AdvanceBody(Guid? till = null) => new { method = "cash", amount = "5.00", reason = "Order cancelled", warehouseId = till };
 
     private object UndoBody(string? date = null) => new { date = date ?? _day, reason = "Typed twice" };
 

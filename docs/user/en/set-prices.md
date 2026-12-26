@@ -22,7 +22,7 @@ Where a product's price is entered, and which price a sale takes.
 
    ![](../img/set-prices/03-price-lists.png)
 
-A price list is in the company's base currency, and its prices are without VAT.
+A price list is in the company's base currency, and its prices are without VAT. In a company that is not a VAT payer no VAT is added: a price is what the buyer pays.
 
 Every company has three standard lists. Their names do not change with the language of the screen. A company in Azerbaijan gets the names below. A company in any other country gets **Cost**, **Sales** and **Wholesale**; if it was created before this change, it keeps the names it has.
 
@@ -41,6 +41,8 @@ If your company had a default list named **Maya** before this version, it stays 
 Needs `catalog.prices.post` (starter role Admin); without it the screen only shows the lists.
 
 Press **Create** (Ins), type the name (up to 100 characters), tick **Default list** if **Add price** should select it first, then **Save**.
+
+Each list needs its own name; a difference of capital letters only is not enough. **Kod** and **Ad** are not allowed, because the price file has columns with these names.
 
 A list cannot be renamed or deleted.
 
@@ -133,6 +135,29 @@ By default a price cannot start before today (the day is counted in UTC). You ca
 - A price document writes nothing to the journal, so **Books closed until** does not stop it: with past dates allowed it can be dated in a closed month, and **Income by product** compared with that price list then changes for the sales from that date until the next price.
 - A member who may not read costs does not see the **Maya** column. Saving keeps what is in it. Such a member cannot post or unpost a document that holds it. A copy that such a member makes has no **Maya** column.
 - If someone else changed the draft while you had it open, it is not posted. Check the latest state and post again.
+
+## Price file
+
+Today's prices can be taken out as a file, filled in with new ones and loaded back as one draft [Price setting](#price-setting) document. Both are on the list of Price setting documents:
+
+1. Next to **Today's prices**, press **XLSX** or **CSV** to download the file.
+2. Fill in the new prices in the file.
+3. Press **Load from file**, choose the file and press **Load**.
+4. The draft opens. Check it, then post it.
+
+The same works through the API ([API appendix](api-appendix.md#price-file)).
+
+- **Who:** downloading needs `catalog.read` and `reporting.export` (starter roles Admin and Accountant). Loading needs `catalog.write` (Admin, Accountant, Warehouse).
+- **Columns:** `Kod` (the product code), an optional `Ad` that is not read, and one column per price type, with the name of the type. Any other column refuses the whole file.
+- **The download** has every product that is not marked for deletion, with the price in force today. An empty cell means the product has no price of that type. The **Maya** column is there only for members with `inventory.cost.read`.
+- **New prices** are without VAT, with up to 4 decimals, written with a point or a comma. More decimals are refused, never rounded. A value such as `1,200` is refused too, because it can mean 1200 or 1.2: write `1200` or `1,20`. A number cell in XLSX is read as the number it holds. An empty cell changes nothing, and a row without a price is left out.
+- **All or nothing:** an unknown code, a product marked for deletion, a product on two rows or a wrong price saves nothing. The screen lists the bad rows with the reason for each (the first 100).
+- **The draft** is dated today. No price changes until a member with `catalog.prices.post` posts it. While **Do not write zero prices** is ticked (it is at first), a 0 from the file is not written.
+- **Loading the same file twice makes two drafts.** Delete the one you do not need. If the server does not answer a load, look in the list before loading again: the draft may already be there.
+- **In a spreadsheet, work with the XLSX file.** A CSV opened and saved there can lose the leading zeros of a code.
+- **Limits:** 2 MB, 5,000 products, 20,000 prices and 20 price types with a price in one file.
+- Another company can load the file if it has the same product codes and price type names.
+- **Price type names:** two price types with the same name cannot be loaded from a file. Delete their columns from the downloaded file and set those prices on the screen. A price type named exactly `Kod` makes every file refused, and one named exactly `Ad` does too while the file has an `Ad` column.
 
 ## Which price a sale takes
 

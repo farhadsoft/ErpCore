@@ -12,6 +12,7 @@
 | **Hüquqi rekvizitlər** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.company.manage` | Administrator |
 | **Formatlar** | `identity.company.manage` və ya `identity.formats.manage` (Tənzimləmələri açmaq üçün) | `identity.formats.manage` | Administrator |
 | **Vergi** | `catalog.read` | `catalog.vat.manage` | Administrator |
+| **Vergi**, ƏDV qeydiyyatı | hər üzv statusu görür | `identity.company.manage` | Administrator |
 | **Anbar tənzimləmələri** | `inventory.settings.manage` | `inventory.settings.manage` | Administrator (Mühasib rolunda icazə var, amma bu səhifəni açan menyu bəndi yoxdur) |
 | **Sessiyalar** | `identity.company.manage` | `identity.company.manage` | Administrator |
 
@@ -23,7 +24,7 @@
 
 ### Şirkət
 
-Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, **VÖEN** və **Əsas valyuta**) və **Əlaqə və ünvan** (**Telefon**, **E-poçt**, **Ünvan**, **Ünvan, ikinci sətir**, **Şəhər**, **Poçt indeksi**). Bunlar sənədlərdə çap olunan satıcı məlumatlarıdır. Ünvan sahələrindən biri doldurulubsa, ünvan və şəhər məcburidir. Loqo (PNG və ya JPEG, ən çox 512 KB) fayl seçilən kimi saxlanır, **Yadda saxla** lazım deyil. **Saat qurşağı** da seçilən kimi saxlanır; yeni sənədlər, nömrələr və hesabatlar üçün bugünkü tarixi o təyin edir. Siyahıda Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin və UTC var. **Əsas valyuta** yalnız oxunur: şirkət yaradılanda təyin edilir, hesabatlar və mühasibat uçotu bu valyutada aparılır. Ölkə sahəsi yoxdur.
+Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, **VÖEN** və **Əsas valyuta**) və **Əlaqə və ünvan** (**Telefon**, **E-poçt**, **Ünvan**, **Ünvan, ikinci sətir**, **Şəhər**, **Poçt indeksi**). Bunlar sənədlərdə çap olunan satıcı məlumatlarıdır. Ünvan sahələrindən biri doldurulubsa, ünvan və şəhər məcburidir. Loqo (PNG və ya JPEG, ən çox 512 KB) fayl seçilən kimi saxlanır, **Yadda saxla** lazım deyil. **Saat qurşağı** da seçilən kimi saxlanır; yeni sənədlər, nömrələr və hesabatlar üçün bugünkü tarixi o təyin edir və ekranlar vaxtı göstərilən tarixləri (anbar hərəkətləri, audit jurnalı) həmin qurşaqla yazır. Siyahıda Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin və UTC var. **Əsas valyuta** yalnız oxunur: şirkət yaradılanda təyin edilir, hesabatlar və mühasibat uçotu bu valyutada aparılır. Ölkə sahəsi yoxdur.
 
 **Dövr bu tarixədək bağlıdır** (dəyişmək üçün `identity.company.manage` lazımdır) sonuncu bağlı gündür. Onun ayrıca **Bağlanma tarixini yadda saxla** düyməsi var və yalnız bu gündən əvvəlki gün qəbul olunur; **Bütün günləri yenidən aç** bağlanma tarixini silir, boş tarix xanası isə heç vaxt yadda saxlanmır. Yadda saxlanmış tarixdən əvvəlki tarix günləri yenidən açır, ona görə ekran əvvəlcə soruşur. Bundan sonra o günə və ondan əvvəlki günlərə sənəd tarixi qoymaq olmur: malların mədaxili, qaimə və kredit-nota (qaralamanın təsdiqlənməsi də), ödəniş, pul qaytarılması, onların geri alınması və mühasibat storno yazılışı rədd edilir. Tarixsiz kredit-nota qaimənin tarixini götürür, ona görə o tarix bağlıdırsa, daha sonrakı tarix verin; kredit-nota qaralaması dəyişdirilmir, yenisini yaradıb köhnəsini silinməyə işarələyin. Buraxılış tarixi sonradırsa, bağlı dövrə düşən satış tarixi qəbul olunur. Mühasibat yazılışı uğursuz olub və həll edilməyibsə, ekran xəbərdarlıq edir (`ledger.read` icazəsi olanlara): təkrar cəhd köhnə tarixi saxlayır.
 
@@ -37,11 +38,25 @@ Hər istifadəçinin dilinə uyğun formatı və ya şirkət üçün vahid forma
 
 ### Vergi
 
+#### ƏDV qeydiyyatı
+
+Yuxarıdakı kart şirkətin bu gün **ƏDV ödəyicisi** olub-olmadığını, hansı tarixdən olduğunu və bunun **Sənədlərdə** nə demək olduğunu göstərir. Heç nə qeyd edilməyibsə, şirkət ƏDV ödəyicisi sayılır. **Statusu dəyiş** yeni qeyd yazır: **ƏDV ödəyicisidir** və ya **ƏDV ödəyicisi deyil**, bir də **Hansı tarixdən**, yaxud **Əvvəldən (şirkətin ilk günündən)**. Yadda saxlamazdan əvvəl dialoq dəyişikliyin nə demək olduğunu deyir. Təsdiqlənmiş sənədlər dəyişmir; həmin gün və sonrakı tarixli qaralama qaimə təsdiqdən əvvəl yenidən yadda saxlanmalıdır.
+
+Qeydlər dəyişdirilmir və silinmir. Onları şirkəti idarə edən **Tarixçə** bölməsində görür. Səhv qeydi düzəltmək üçün eyni tarixlə yeni qeyd yazın: sonuncu qüvvədə olur, əvvəlkində **Əvəz edilib** görünür. Səhv *tarix* üçün iki qeyd lazımdır: əvvəlcə səhv tarixə köhnə status, sonra düzgün tarixə düzgün qeyd.
+
+Status dəyişəndə məhsulun ƏDV dərəcəsi dəyişmir. Şirkət ƏDV ödəyicisidirsə və ya gələcək tarixdən olacağı qeyd edilibsə, kart **«ƏDV-yə cəlb olunmur» dərəcəsində qalan məhsulları** göstərir: işarələyin, **Yeni dərəcə** seçin və **Seçilənləri dəyiş** basın. Bunun üçün `catalog.write` və `catalog.vat.manage` lazımdır. Bu arada başqa istifadəçinin dəyişdiyi məhsul olduğu kimi qalır və ekran bunu deyir. Şirkət ƏDV ödəyicisi olmadıqda, «ƏDV-yə cəlb olunmur» dərəcəsi olan ölkədə (Azərbaycan, Polşa) əsas dərəcə odur və dəyişdirilmir; ödəyici olduqdan sonra əsas dərəcəni yenidən seçin.
+
+#### ƏDV dərəcələri
+
 Qanuni ƏDV dərəcələrinin cədvəli (**Təklif olunur**, **Dərəcə**, **Ad**, **Kateqoriya**, **Əsas**). Şirkətin təklif etdiyi dərəcələri işarələyin və birini **Əsas** seçin. Əsas dərəcə həmişə təklif olunur. Dəyişən hər dərəcə ayrıca sorğu ilə saxlanır.
 
 ### Anbar tənzimləmələri
 
 **Qalıqlara nəzarət** başlığı altında bir seçim var: **Anbar qalığının mənfiyə düşməsinə icazə ver**. Altındakı izah: "Söndürülübsə, qalığı sıfırdan aşağı salacaq sənəd təsdiqlənmir."
+
+**Seriyalar** altında **Məhsullarda seriya uçotu** seçimi var: bax [seriya üzrə uçot](series.md).
+
+**Yerdəyişmələr** başlığı altında **Qəbulu təsdiqləmək tələb olunsun** seçimi var. Yandırılıbsa, göndərilən mal qarşı anbar qəbul edənədək yolda olur və satılmır ([iki addımlı yerdəyişmə](stock-documents.md#yerdəyişmə-iki-addımla-göndərmə-və-qəbul)). Yolda yerdəyişmə varsa, seçimin altında onların sayı yazılır.
 
 ### Sessiyalar
 

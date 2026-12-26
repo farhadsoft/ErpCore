@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { saveBlob } from '../download'
+import { CompanyFormatProvider } from '../i18n/companyFormat'
 import az from '../locales/az.json'
 import { ALL_ITEMS } from '../navigation'
 import { AuditLog } from './AuditLog'
@@ -161,6 +162,36 @@ describe('audit log (GH #123, item 6)', () => {
         to: new Date(2026, 11, 6).toISOString(),
         take: '50',
       })
+    })
+  })
+
+  it("cuts the chosen days at the company's midnight, not the browser's", async () => {
+    const api = stubApi((url) => {
+      if (url.pathname === '/api/identity/company/calendar') return json({ timeZone: 'Asia/Baku', today: '2026-12-26' })
+      if (url.pathname === '/api/identity/company/display-format') return json({ format: null })
+      if (url.pathname === '/api/audit/entries') return json({ items: [entry(1)], nextCursor: null })
+      return json(members)
+    })
+    render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <CompanyFormatProvider tenantId="t-1">
+          <AuditLog />
+        </CompanyFormatProvider>
+      </IntlProvider>,
+    )
+    await waitFor(() => expect(entries()).toHaveLength(1))
+    // 10:00 UTC on the Baku clock: the zone has arrived.
+    await waitFor(() => expect(entries()[0].textContent).toContain('14:00'))
+
+    fireEvent.click(button(/^Dövr:/))
+    const dialog = screen.getByRole('dialog', { name: az['journal.period.dialog'] })
+    fireEvent.change(within(dialog).getByLabelText(az['journal.period.from']), { target: { value: '2026-12-01' } })
+    fireEvent.change(within(dialog).getByLabelText(az['journal.period.to']), { target: { value: '2026-12-05' } })
+
+    await waitFor(() => {
+      const asked = api.asked('/api/audit/entries').at(-1)!.searchParams
+      expect(asked.get('from')).toBe('2026-11-30T20:00:00.000Z')
+      expect(asked.get('to')).toBe('2026-12-05T20:00:00.000Z')
     })
   })
 

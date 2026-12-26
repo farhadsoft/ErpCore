@@ -62,6 +62,14 @@ public static class LedgerHandlers
         posting.PostAsync(message, cancellationToken);
 
     [NonTransactional]
+    public static Task<Result> Handle(OpeningMoneyRecorded message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(OpeningMoneyReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
     public static Task<Result> Handle(AdvanceReceived message, ILedgerPosting posting, CancellationToken cancellationToken) =>
         posting.PostAsync(message, cancellationToken);
 

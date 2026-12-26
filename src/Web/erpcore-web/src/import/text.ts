@@ -1,4 +1,5 @@
 import { useIntl } from 'react-intl'
+import { wasNotSent } from '../auth/apiFetch'
 import { SessionError } from '../auth/sessionHold'
 import en from '../locales/en.json'
 import { useDisplayFormat } from '../i18n/displayFormat'
@@ -114,8 +115,8 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
 
   /** Why a check or a load was refused as a whole; one line for each thing wrong. */
   function refused(cause: unknown): string[] {
-    // The session check's own sentence is English and for nobody to read.
-    if (cause instanceof SessionError) return [text('problem.generic')]
+    // The session check's own sentences, and the browser's when it got no answer, are English and for nobody to read.
+    if (cause instanceof SessionError || wasNotSent(cause)) return [text('problem.generic')]
     if (cause instanceof ImportRefusal) {
       if (cause.code === 'metadata.import_header_invalid' && cause.columns.length > 0) return cause.columns.map(headerProblem)
       if (cause.code === 'metadata.import_running') return [text(`import.refusal.running.${entity}`)]

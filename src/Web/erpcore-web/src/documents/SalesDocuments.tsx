@@ -12,10 +12,16 @@ type View =
   | { mode: 'form'; id: string | null; copyOf: string | null; startPanel?: 'creditNote' }
   | { mode: 'order'; id: string }
 
-type Props = { kind: InvoiceSummary['kind']; initialId?: string; userId?: string }
+type Props = {
+  kind: InvoiceSummary['kind']
+  initialId?: string
+  userId?: string
+  /** Opens another screen of the app: the tax settings, from a document with no VAT. */
+  openItem?: (sectionId: string, itemId: string, recordId?: string) => void
+}
 
 /** Satış sənədləri and Qaytarmalar: the journal, the document form a row (or + Yarat, or Kopyala) opens, the invoice picker of Qaytarmalar's + Yarat, and a row's source order. */
-export function SalesDocuments({ kind, initialId, userId }: Props) {
+export function SalesDocuments({ kind, initialId, userId, openItem }: Props) {
   // `initialId` opens that document's form first (a search hit).
   const [view, setView] = useState<View>(initialId ? { mode: 'form', id: initialId, copyOf: null } : { mode: 'list' })
 
@@ -29,7 +35,7 @@ export function SalesDocuments({ kind, initialId, userId }: Props) {
   const list = () => setView({ mode: 'list' })
 
   if (view.mode === 'form') {
-    return <InvoiceForm id={view.id} copyOf={view.copyOf} startPanel={view.startPanel} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} />
+    return <InvoiceForm id={view.id} copyOf={view.copyOf} startPanel={view.startPanel} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} onOpenVatSettings={openItem && (() => openItem('settings', 'settings.company', 'tax'))} />
   }
   if (view.mode === 'order') {
     return (

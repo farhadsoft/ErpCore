@@ -47,19 +47,17 @@ const inputOf = (choice: Choice): LimitInput | null =>
 
 /**
  * The selling limit of one member (ERPCO-687): a price list and the largest discount from it. Saving replaces the limit,
- * "No limit" removes it. The list of members does not carry it, so it is read when the dialog opens.
+ * "No limit" removes it. It is read again when the dialog opens: the list may be older.
  */
 export function SellingLimitDialog({
   member,
   overrides,
-  readOnly,
   onSave,
   onClose,
 }: {
   member: Member
   /** The member's role may sell below a limit. */
   overrides: boolean
-  readOnly: boolean
   onSave: (limit: LimitInput | null) => Promise<LimitRefusal | null>
   onClose: () => void
 }) {
@@ -106,10 +104,10 @@ export function SellingLimitDialog({
   const missing = !!choice && choice.priceListId !== '' && !offered.some((list) => list.id === choice.priceListId)
   const changed =
     !!choice && !!stored && JSON.stringify(inputOf(choice)) !== JSON.stringify(inputOf(choiceOf(stored, separator)))
-  const ready = !readOnly && changed && !saving && !(choice.limited && missing)
-  useUnsavedChanges(!readOnly && changed)
+  const ready = changed && !saving && !(choice.limited && missing)
+  useUnsavedChanges(changed)
 
-  const close = () => (changed && !readOnly ? setLeaving(true) : onClose())
+  const close = () => (changed ? setLeaving(true) : onClose())
 
   function change(next: Partial<Choice>) {
     setRefusal(null)
@@ -143,7 +141,6 @@ export function SellingLimitDialog({
       <input
         type="radio"
         name={id}
-        disabled={readOnly}
         checked={choice?.limited === limited}
         onChange={() => change({ limited })}
       />
@@ -195,7 +192,6 @@ export function SellingLimitDialog({
                       {text('members.limit.priceList')}
                       <select
                         value={choice.priceListId}
-                        disabled={readOnly}
                         aria-label={text('members.limit.priceList')}
                         aria-invalid={missing || badList || undefined}
                         aria-describedby={missing || badList ? `${id}-list` : undefined}
@@ -225,7 +221,6 @@ export function SellingLimitDialog({
                         type="text"
                         inputMode="decimal"
                         value={choice.discount}
-                        disabled={readOnly}
                         aria-label={text('members.limit.discount')}
                         aria-invalid={badDiscount || undefined}
                         aria-describedby={`${id}-discount`}
@@ -269,17 +264,13 @@ export function SellingLimitDialog({
             </fieldset>
           )}
 
-          {readOnly && <p className="muted">{text('members.limit.readOnly')}</p>}
-
           <div className="modal-actions">
-            {!readOnly && (
-              <button type="submit" className="journal-button primary" disabled={!ready} aria-keyshortcuts="Control+S">
-                {text('members.roles.save')}
-                <kbd aria-hidden="true">Ctrl+S</kbd>
-              </button>
-            )}
+            <button type="submit" className="journal-button primary" disabled={!ready} aria-keyshortcuts="Control+S">
+              {text('members.roles.save')}
+              <kbd aria-hidden="true">Ctrl+S</kbd>
+            </button>
             <button type="button" className="journal-button" onClick={close}>
-              {text(readOnly ? 'members.limit.close' : 'members.cancel')}
+              {text('members.cancel')}
               <kbd aria-hidden="true">Esc</kbd>
             </button>
           </div>

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { getCompanyFormat } from '../settings/api'
-import { DisplayFormatProvider } from './displayFormat'
+import { getCalendar, getCompanyFormat } from '../settings/api'
+import { CompanyZoneContext, DisplayFormatProvider } from './displayFormat'
 import type { DisplayFormat } from './format'
 
 type Loaded = { tenantId: string; format: DisplayFormat | null }
@@ -12,13 +12,21 @@ export function usePublishCompanyFormat(): (format: DisplayFormat | null) => voi
   return useContext(PublishContext)
 }
 
+const PublishZoneContext = createContext<(timeZone: string) => void>(() => {})
+
+/** Tells every screen the time zone the company has just saved. */
+export function usePublishCompanyZone(): (timeZone: string) => void {
+  return useContext(PublishZoneContext)
+}
+
 /**
- * Loads the saved display format of the session's company and gives it to every screen below. The answer is kept with
- * the company it was asked for, so after a switch the other company's format is never applied. Until it arrives, and when it cannot
- * be read, screens use the preset of the user's language: the app never waits for it.
+ * Loads the saved display format and the time zone of the session's company and gives them to every screen below. Each answer
+ * is kept with the company it was asked for, so after a switch the other company's is never applied. Until it arrives, and when
+ * it cannot be read, screens use the preset of the user's language and the browser's clock: the app never waits for it.
  */
 export function CompanyFormatProvider({ tenantId, children }: { tenantId: string | undefined; children: ReactNode }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [zone, setZone] = useState<{ tenantId: string; timeZone: string } | null>(null)
 
   useEffect(() => {
     if (tenantId === undefined) return
@@ -30,8 +38,23 @@ export function CompanyFormatProvider({ tenantId, children }: { tenantId: string
       },
       () => {},
     )
+    getCalendar(abort.signal).then(
+      ({ timeZone }) => {
+        if (!abort.signal.aborted && typeof timeZone === 'string') {
+          setZone((now) => (now?.tenantId === tenantId ? now : { tenantId, timeZone }))
+        }
+      },
+      () => {},
+    )
     return () => abort.abort()
   }, [tenantId])
+
+  const publishZone = useCallback(
+    (timeZone: string) => {
+      if (tenantId !== undefined) setZone({ tenantId, timeZone })
+    },
+    [tenantId],
+  )
 
   const publish = useCallback(
     (format: DisplayFormat | null) => {
@@ -42,9 +65,13 @@ export function CompanyFormatProvider({ tenantId, children }: { tenantId: string
 
   return (
     <PublishContext.Provider value={publish}>
-      <DisplayFormatProvider companyFormat={loaded !== null && loaded.tenantId === tenantId ? loaded.format : null}>
-        {children}
-      </DisplayFormatProvider>
+      <PublishZoneContext.Provider value={publishZone}>
+        <CompanyZoneContext.Provider value={zone !== null && zone.tenantId === tenantId ? zone.timeZone : undefined}>
+          <DisplayFormatProvider companyFormat={loaded !== null && loaded.tenantId === tenantId ? loaded.format : null}>
+            {children}
+          </DisplayFormatProvider>
+        </CompanyZoneContext.Provider>
+      </PublishZoneContext.Provider>
     </PublishContext.Provider>
   )
 }

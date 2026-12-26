@@ -10,8 +10,8 @@ namespace ErpCore.IntegrationTests.Sales;
 
 /// <summary>
 /// An order and a sale of a product kept by series (plan 58, part B, PR C4): a line names its series, stock and reservations are
-/// counted per series, and the document prints it. No route ticks a product or switches the company on yet, so these tests do both
-/// in the database.
+/// counted per series, and the document prints it. These tests tick the product and switch the company on in the database;
+/// the routes for that are tested in <c>CharacteristicSwitchTests</c>.
 /// </summary>
 public sealed class SeriesSaleTests(PostgresFixture postgres, SharedHost host)
     : IAsyncLifetime, IClassFixture<SharedHost>, IClassFixture<PostgresFixture>
@@ -112,6 +112,61 @@ public sealed class SeriesSaleTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
+    public async Task A_return_puts_its_series_back_even_when_that_series_is_deactivated()
+    {
+        var (invoice, line) = await SoldAsync(Line("5", _silver));
+        await JsonAsync(
+            await _company.PutJsonAsync(
+                $"/api/catalog/products/{_product}/characteristics/{_silver}", new { value = "Gumus", isActive = false, version = 1 }),
+            HttpStatusCode.OK);
+
+        await RefusedAsync(
+            await _company.PostJsonAsync(
+                $"{Invoices}/{invoice}/credit-notes",
+                new { lines = new[] { new { invoiceLineId = line, quantity = "2", characteristicId = _black } } }),
+            "sales.lines_invalid",
+            HttpStatusCode.BadRequest);
+        var note = await ReturnAsync(invoice, line, "2");
+
+        // The note keeps the name its invoice printed; the stock is the value, whatever it is called now.
+        Assert.Equal(["Ag|2"], SeriesOf(note));
+        Assert.Equal(["Gumus|2"], await ReturnedAsync());
+        Assert.Equal(
+            ["Gumus|2", "Qara|5"],
+            (await StockedAsync(_company.Client, $"{Stocked}?productId={_product}", _warehouse))
+                .Select(row => row[(row.IndexOf('|') + 1)..]));
+    }
+
+    [Fact]
+    public async Task A_sale_made_before_the_product_was_kept_by_series_returns_with_none()
+    {
+        var product = await _company.CreateProductAsync("P-2");
+        await _company.ReceiveAsync(_warehouse, product, 5m, 4m);
+        var (invoice, line) = await SoldAsync(new { productId = product, quantity = "3", unitPrice = "10", discountPercent = "0" });
+        await TickAsync(product);
+
+        await ReturnAsync(invoice, line, "1");
+
+        Assert.Equal(["-|1"], await ReturnedAsync());
+        Assert.Equal(3m, await _company.StockAsync(_warehouse, product));
+    }
+
+    [Theory]
+    [InlineData("UPDATE inventory.settings SET use_characteristics = false WHERE tenant_id = '{0}'")]
+    [InlineData("UPDATE catalog.products SET has_characteristics = false WHERE tenant_id = '{0}'")]
+    public async Task A_return_comes_back_with_no_series_once_the_company_keeps_none(string since)
+    {
+        var (invoice, line) = await SoldAsync(Line("3", _silver));
+        await OwnerExecuteAsync(string.Format(CultureInfo.InvariantCulture, since, Tenant));
+
+        var note = await ReturnAsync(invoice, line, "1");
+
+        // The note still says what was sold.
+        Assert.Equal(["Ag|1"], SeriesOf(note));
+        Assert.Equal(["-|1"], await ReturnedAsync());
+    }
+
+    [Fact]
     public async Task An_order_and_a_draft_name_the_series_of_a_product_kept_by_them_and_none_of_another()
     {
         var plain = await _company.CreateProductAsync("P-2");
@@ -190,6 +245,31 @@ public sealed class SeriesSaleTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
         Assert.Equal("access.out_of_scope", await SalesHarness.CodeOf(outside));
     }
+
+    private async Task<(Guid Invoice, Guid Line)> SoldAsync(object line)
+    {
+        var invoice = (await DraftAsync(line)).GetProperty("id").GetGuid();
+        var posted = await _company.PostAndReadAsync(invoice);
+        return (invoice, Assert.Single(posted.GetProperty("lines").EnumerateArray()).GetProperty("id").GetGuid());
+    }
+
+    private async Task<JsonElement> ReturnAsync(Guid invoice, Guid line, string quantity)
+    {
+        var draft = await JsonAsync(
+            await _company.PostJsonAsync(
+                $"{Invoices}/{invoice}/credit-notes", new { lines = new[] { new { invoiceLineId = line, quantity } } }),
+            HttpStatusCode.Created);
+        return await _company.PostAndReadAsync(draft.GetProperty("id").GetGuid());
+    }
+
+    private Task<List<string>> ReturnedAsync() =>
+        OwnerRowsAsync(
+            $"""
+            SELECT coalesce(value.value, '-') || '|' || trim_scale(movement.quantity)::text
+              FROM inventory.stock_movements AS movement
+              LEFT JOIN catalog.product_characteristics AS value ON value.id = movement.characteristic_id
+             WHERE movement.tenant_id = '{Tenant}' AND movement.source_key LIKE 'sales:credit:%'
+            """);
 
     private static object Line(string quantity, Guid series, Guid productId) =>
         new { productId, quantity, unitPrice = "10", discountPercent = "0", characteristicId = series };

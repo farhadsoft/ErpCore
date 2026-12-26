@@ -60,6 +60,7 @@ import { PercentDialog } from './PercentDialog'
 import { PriceTable } from './PriceTable'
 import type { OpenRecord } from './PriceSetting'
 import { STATE_OF } from './PriceSettingJournal'
+import { useVatPayerToday } from '../../sales/useVatPayerToday'
 
 /** The most price types one document has. */
 const MAX_LISTS = 20
@@ -123,6 +124,8 @@ export function PriceSettingForm({
 }) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  // Says what a price means: with VAT still to be added, or what the buyer pays.
+  const payer = useVatPayerToday()
   const format = useDisplayFormat()
   const { user } = useAuth()
   const { visit } = useWindowState()
@@ -689,7 +692,14 @@ export function PriceSettingForm({
           <p className="form-hint">{t('priceSetting.date.pastNote', { date: formatDate(date, format) })}</p>
         )}
 
-        <p className="muted">{t(settled ? 'priceSetting.hint.settled' : 'priceSetting.hint', { currency })}</p>
+        <p className="muted">
+          {t(
+            payer === false
+              ? settled ? 'priceSetting.hint.settled.noVat' : 'priceSetting.hint.noVat'
+              : settled ? 'priceSetting.hint.settled' : 'priceSetting.hint',
+            { currency },
+          )}
+        </p>
         {readError && (
           <LoadError
             text={failureText(readError.cause).text}

@@ -17,11 +17,13 @@ const REACHABLE = [
   'expenseArticles',
   'expenses',
   'goodsIssue',
+  'goodsOnTheWay',
   'goodsReceipt',
   'goodsTransfer',
   'incomeByProduct',
   'members',
   'movements',
+  'openingMoney',
   'openingStock',
   'orders',
   'payments',
@@ -41,6 +43,8 @@ const REACHABLE = [
   'settings:formats',
   'stocktaking',
   'studio:customer',
+  'tills',
+  'transferDifferences',
   'trialBalance',
   'units',
   'vatRates',
@@ -205,8 +209,13 @@ describe('expenses (ERPCO-145)', () => {
       .map((item) => [item.id, item.dest && key(item.dest)])
 
   it('opens the whole list for a member who may record the company\'s expenses', () => {
-    expect(cash(member('payments.out'))).toEqual([['cash.expenses', 'expenses']])
-    expect(cash(member('payments.out', 'payments.shop_expense'))).toEqual([['cash.expenses', 'expenses']])
+    const all = [
+      ['cash.tills', 'tills'],
+      ['cash.expenses', 'expenses'],
+      ['cash.openingMoney', 'openingMoney'],
+    ]
+    expect(cash(member('payments.out'))).toEqual(all)
+    expect(cash(member('payments.out', 'payments.shop_expense'))).toEqual(all)
   })
 
   it('opens the own shop\'s expenses for a shop manager, and nothing for a seller', () => {
@@ -215,9 +224,14 @@ describe('expenses (ERPCO-145)', () => {
   })
 
   it('shows the articles to who keeps them, with or without the right to see every expense', () => {
-    expect(cash(member('payments.out', 'payments.articles')).map(([id]) => id)).toEqual(['cash.expenses', 'cash.expenseArticles'])
+    expect(cash(member('payments.out', 'payments.articles')).map(([id]) => id)).toEqual([
+      'cash.tills',
+      'cash.expenses',
+      'cash.openingMoney',
+      'cash.expenseArticles',
+    ])
     expect(cash(member('payments.articles'))).toEqual([['cash.expenseArticles', 'expenseArticles']])
-    expect(cash(member('payments.out')).map(([id]) => id)).toEqual(['cash.expenses'])
+    expect(cash(member('payments.out')).map(([id]) => id)).not.toContain('cash.expenseArticles')
   })
 })
 
@@ -239,6 +253,7 @@ describe('the menu of a member limited to some shops', () => {
       'expenseArticles',
       'incomeByProduct',
       'members',
+      'openingMoney',
       'openingStock',
       'postingFailures',
       'reports:receivables',
@@ -250,7 +265,7 @@ describe('the menu of a member limited to some shops', () => {
       expect(views.has(refused), refused).toBe(false)
     }
     // The screens the server filters to the own shops stay.
-    for (const kept of ['sales', 'orders', 'payments', 'expenses', 'movements', 'stocktaking', 'goodsTransfer', 'warehouses', 'employees']) {
+    for (const kept of ['sales', 'orders', 'payments', 'expenses', 'tills', 'movements', 'stocktaking', 'goodsTransfer', 'warehouses', 'employees']) {
       expect(views.has(kept), kept).toBe(true)
     }
   })

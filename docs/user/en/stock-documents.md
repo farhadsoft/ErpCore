@@ -18,7 +18,7 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 - Filters: **Period** (by the document date) and **Warehouse**. For a transfer the warehouse matches either side.
 - To open a posted document, click its number, double-click the row, or select the row and press Enter or **Open**.
 - **Create** (Ins) starts a new document.
-- There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet.
+- There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet (the document of a two-step transfer has its own **Print** button).
 - A document posted before numbering was added shows "—" as its number. An old document whose movements are not all of one kind is in none of the three journals. Use **Stock movements**.
 
 ## Receipt, issue and transfer
@@ -65,7 +65,7 @@ The average cost follows the order of posting, not the date: issues and sales al
 - **Post and close** and **Post** are gone.
 - **Create** is the main button. It starts an empty document.
 - A posted document cannot be changed or cancelled.
-- A receipt and an issue reach the accounts in the background ([posting reference](posting-reference.md)). A transfer writes no journal entry.
+- A receipt and an issue reach the accounts in the background ([posting reference](posting-reference.md)). Posting a transfer writes no journal entry.
 
 ![](../img/stock-documents/03-posted.png)
 
@@ -84,6 +84,44 @@ While the server is working, the toolbar says "Posting… please wait." and the 
 **The document was already posted.** The form says "This document was already posted. Check the Goods receipt journal before entering it again." The posting buttons are gone and **Create** starts a new document.
 
 **Reference number.** When the server sends one, "Reference number: …" appears under the error. Give it to support. Do not post it publicly.
+
+## Transfers in two steps: send, then receive
+
+Normally the goods are in the other warehouse as soon as the transfer is posted. A company can require that receiving is confirmed: on the **Warehouse settings** tab, under **Transfers**, tick **Receiving must be confirmed** (`inventory.settings.manage`; see [settings.md](settings.md)). The box is off by default. A transfer posted while it is on is **On the way**: the goods are in no warehouse and cannot be sold. If you untick the box, the transfers already on the way stay on the way and are closed in the same way. A warehouse with a transfer on the way cannot be deactivated.
+
+Who can do what:
+
+| Action | Button | Roles | Member of which warehouse |
+|---|---|---|---|
+| Receive | **Receive** | Admin, Warehouse, Sales, Shop manager | receiving |
+| Receive what was sent back | **Receive returned goods** | Admin, Warehouse, Sales, Shop manager | sending |
+| Take back what never arrived | **Return to sender** | Admin, Warehouse | sending |
+| Write off as a loss | **Write off** | Admin only | sending |
+
+"Member of which warehouse" matters only for a member who is limited to warehouses. Nobody is limited by default: a member with no limit does everything their role allows, in every warehouse. To let a seller receive only for their own shop, limit that seller to it ([several-shops.md](several-shops.md)).
+
+Goods on the way are listed in **Warehouse > Goods on the way**.
+
+**Receiving.** Open the document (press **Receive** if needed) and enter the quantity that arrived on each line. If it differs, choose the reason:
+
+- **Short**: what did not arrive stays on the way.
+- **Wrong goods**: the expected goods stay on the way; write in the note what came instead.
+- **Damaged**: enter the damaged quantity and choose whether to take it into stock or send it back. Goods sent back are on the way until the sending warehouse confirms them.
+- **Extra**: goods over what was sent are not received. Write them in the note; the sender posts a second transfer.
+
+**The sending side.** **Receive returned goods** puts goods that were sent back into the sending warehouse. **Return to sender** takes back what has not arrived. **Write off** books lost goods as an expense of the sending warehouse (Dr 701 / Cr 205). Goods come back, or are written off, at the cost they were sent at. These actions cannot be undone. **Receive returned goods** takes one note for all its lines. The **Return to sender** and **Write off** windows have no note field.
+
+**Reports.** Goods on the way are not added to a warehouse's own quantity in the stock report: they are shown in their own groups. Without a warehouse filter they are inside the total value; with one, they are shown apart from the total. The **Stock value** card on the home page names the part on the way.
+
+**Print.** The document of a two-step transfer has a **Print** button. Before anything is received, the sheet has the quantities sent, an empty **Arrived** column and two signature lines: send it with the goods. Afterwards it shows where each quantity went, with the reasons and the history. It shows no cost.
+
+### How to test it in the UI
+
+1. As Admin, on the **Warehouse settings** tab tick **Receiving must be confirmed** and save.
+2. **Warehouse transfer** > **Create**: post a document with two lines. **Expected:** the document is marked **On the way** and the goods are listed in **Goods on the way**.
+3. Press **Print** on the document. **Expected:** an empty **Arrived** column, signature lines, no cost.
+4. **Receive**: enter less on one line and choose **Short**. **Expected:** the mark **Difference**.
+5. Close the rest with **Return to sender** or **Write off**. **Expected:** the mark **Closed**, and both steps in the history.
 
 ## Stock count
 
@@ -106,7 +144,7 @@ A posted document opens read only, with the note "A posted stock document cannot
 - It shows the number, the date, the warehouse or warehouses, the lines and the comment, if there is one.
 - A receipt also shows its supplier, by the name it had at posting, and the supplier's document number, if they were given. Everyone who can open the receipt sees the supplier's name, including Sales; the cost keeps its own right.
 - It shows the unit cost and **Total cost** of the lines, and the total at the foot. On a receipt the unit cost column is **Unit cost without VAT**; on an issue or a transfer it is **Unit cost**.
-- **Close** returns to the journal. A posted stock document has no **Print**, **Create based on** or **Actions** yet.
+- **Close** returns to the journal. A posted stock document has no **Print**, **Create based on** or **Actions** yet, except **Print** on a two-step transfer.
 
 Only members with `inventory.cost.read` see costs, the zero-cost mark and the warnings below (Admin, Accountant, Warehouse). For others, such as Sales, the cost columns are left out.
 
@@ -147,7 +185,7 @@ The count list has **Number** and **Date** columns, and a posted count shows bot
 
 - A saved draft on a receipt, issue or transfer.
 - A comment field on the new transfer form.
-- **Copy**, **Print**, **Create based on** and **Mark for deletion** for stock documents.
+- **Copy**, **Create based on** and **Mark for deletion** for stock documents; **Print** exists only on a two-step transfer.
 
 ## Known limits
 
@@ -159,4 +197,4 @@ The quoted texts are the English screen. A few server messages are in English in
 
 ## Related pages
 
-- [stocktaking.md](stocktaking.md), [posting-reference.md](posting-reference.md), [not-yet-on-screen.md](not-yet-on-screen.md)
+- [stocktaking.md](stocktaking.md), [posting-reference.md](posting-reference.md), [not-yet-on-screen.md](not-yet-on-screen.md), [series.md](series.md)

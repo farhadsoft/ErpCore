@@ -53,6 +53,7 @@ import { useWindowState } from '../components/windowContext'
 import { EmployeeDialogs } from '../employees/EmployeePicker'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { usePeriodRange } from '../today'
+import { usePrintForm, type Paper } from '../documents/usePrintForm'
 
 type Props = {
   /** `invoice` is Satış sənədləri; `credit_note` is Qaytarmalar (a credit note is made from a posted invoice). */
@@ -95,7 +96,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   // The row the post confirmation asks about; the confirmation shows only while that row is still the selected, visible one.
   const [confirmId, setConfirmId] = useState<string | null>(null)
   /** The document whose PDF a phone has open over the list (GH #895). */
-  const [showing, setShowing] = useState<InvoiceSummary | null>(null)
+  const [showing, setShowing] = useState<{ row: InvoiceSummary; paper: Paper } | null>(null)
+  const printForm = usePrintForm()
   const phone = usePhone()
   const [postKeys] = useState(() => new ActionKeys())
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set())
@@ -183,13 +185,15 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
 
   async function print(row: InvoiceSummary) {
     setActionError(null)
+    const paper = await printForm.choose(row)
+    if (!paper) return
     if (phone) {
-      setShowing(row)
+      setShowing({ row, paper })
       return
     }
     markBusy(row.id, true)
     try {
-      const pdf = await downloadInvoicePdf(row)
+      const pdf = await downloadInvoicePdf(row, undefined, paper.form)
       saveBlob(pdf.blob, pdf.fileName)
     } catch (cause) {
       setActionError(
@@ -407,17 +411,18 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
       />
       {showing && (
         <PdfScreen
-          title={intl.formatMessage(message(showing.kind === 'credit_note' ? 'form.title.credit_note' : 'form.title.invoice'), {
-            number: showing.number ?? missing,
+          title={intl.formatMessage(message(showing.row.kind === 'credit_note' ? 'form.title.credit_note' : 'form.title.invoice'), {
+            number: showing.row.number ?? missing,
           })}
           sendable
-          load={(signal) => downloadInvoicePdf(showing, signal)}
+          load={(signal) => downloadInvoicePdf(showing.row, signal, showing.paper.form)}
           failureText={(cause) =>
-            intl.formatMessage(message('sales.pdf.failed'), { number: showing.number ?? missing, reason: reason(cause) })
+            intl.formatMessage(message('sales.pdf.failed'), { number: showing.row.number ?? missing, reason: reason(cause) })
           }
           onClose={() => setShowing(null)}
         />
       )}
+      {printForm.question}
       {confirmRow && (
         <InvoicePostConfirm
           key={confirmRow.id}

@@ -74,6 +74,112 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                     b.ToTable("idempotency_keys", "payments");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.AdvanceApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReversesId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_advance_applications");
+
+                    b.HasIndex("TenantId", "InvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_advance_applications_invoice")
+                        .HasFilter("reverses_id IS NULL");
+
+                    b.HasIndex("TenantId", "OrderId")
+                        .HasDatabaseName("ix_advance_applications_tenant_order");
+
+                    b.HasIndex("TenantId", "ReversesId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_advance_applications_one_reversal");
+
+                    b.HasIndex("TenantId", "Id", "OrderId", "InvoiceId", "Currency", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_advance_applications_link");
+
+                    b.ToTable("advance_applications", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_advance_applications_reversal", "(reverses_id IS NULL AND amount > 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.CompanyMoneyStart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("SetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("set_at");
+
+                    b.Property<Guid>("SetBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("set_by");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_money_starts");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_money_starts_tenant");
+
+                    b.ToTable("money_starts", "payments");
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Payments.Domain.ExpenseArticle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -122,6 +228,83 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_expense_articles_for_shops", "NOT (for_shops AND code = 'salary')");
 
                             t.HasCheckConstraint("ck_expense_articles_name", "(code IN ('rent', 'salary', 'transport', 'utilities', 'other') AND name IS NULL) OR (code NOT IN ('rent', 'salary', 'transport', 'utilities', 'other') AND name IS NOT NULL AND char_length(btrim(name)) BETWEEN 1 AND 100 AND name !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.MoneyOpening", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReversesId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<string>("WarehouseName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("warehouse_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_money_openings");
+
+                    b.HasIndex("TenantId", "ReversesId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_money_openings_one_reversal");
+
+                    b.HasIndex("TenantId", "Id", "Method", "Date", "Currency", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_money_openings_link");
+
+                    b.ToTable("money_openings", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_money_openings_method", "method IN ('cash', 'bank')");
+
+                            t.HasCheckConstraint("ck_money_openings_reversal", "(reverses_id IS NULL AND amount >= 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount <= 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+
+                            t.HasCheckConstraint("ck_money_openings_shop", "(warehouse_id IS NULL) = (warehouse_name IS NULL) AND (method = 'cash' OR warehouse_id IS NULL)");
                         });
                 });
 
@@ -271,6 +454,112 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_money_out_names", "(warehouse_id IS NULL) = (warehouse_name IS NULL) AND (target_warehouse_id IS NULL) = (target_warehouse_name IS NULL) AND (supplier_id IS NULL) = (supplier_name IS NULL)");
 
                             t.HasCheckConstraint("ck_money_out_reversal", "(reverses_id IS NULL AND amount > 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.OrderAdvance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("EmployeeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("employee_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("method");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("OrderWarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_warehouse_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReversesId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_order_advances");
+
+                    b.HasIndex("TenantId", "Date")
+                        .HasDatabaseName("ix_order_advances_tenant_date");
+
+                    b.HasIndex("TenantId", "OrderId")
+                        .HasDatabaseName("ix_order_advances_tenant_order");
+
+                    b.HasIndex("TenantId", "ReversesId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_order_advances_one_reversal");
+
+                    b.HasIndex("TenantId", "Id", "OrderId", "Kind", "Currency", "Method", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_order_advances_link");
+
+                    b.ToTable("order_advances", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_advances_kind", "kind IN ('received', 'refund')");
+
+                            t.HasCheckConstraint("ck_order_advances_method", "method IN ('cash', 'card', 'bank')");
+
+                            t.HasCheckConstraint("ck_order_advances_reversal", "(reverses_id IS NULL AND amount > 0 AND ((kind = 'received' AND reason IS NULL) OR (kind = 'refund' AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]'))) OR (reverses_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
                         });
                 });
 

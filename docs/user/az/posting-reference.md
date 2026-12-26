@@ -79,6 +79,25 @@ Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə n
 
 Ödəniş bir təsdiqlənmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin əks yazılışı **Satış > Ödəniş qəbzləri** siyahısında **Əks yazılış et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da əks yazılışı eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
 
+## Müştəri sifarişi üzrə avans
+
+[Müştəri sifarişində](sales-documents.md#müştəri-sifarişi-üzrə-pul) və ya API ilə (`POST /api/payments/orders/{orderId}/advances`) qeyd edilir, yalnız ƏDV ödəyicisi olmayan şirkət üçün. Tarix: pulun qeyd edildiyi gün, şirkətinizin saat qurşağı üzrə. Təsvir: Azərbaycanda `Alınmış avans (nağd)`, `(kart)` və ya `(bank)`, digər ölkələrdə `Advance received (cash)`, `(card)` və ya `(bank)`; qaytarılan pul eyni qayda ilə `Avansın qaytarılması` / `Advance given back` yazılır.
+
+| Əməliyyat | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Qəbul, nağd** | 221 | 543 | Qəbul edilən məbləğ |
+| **Qəbul, kart və ya bank** | 223 | 543 | Qəbul edilən məbləğ |
+| **Qaytarma, nağd** | 543 | 221 | Qaytarılan məbləğ |
+| **Qaytarma, kart və ya bank** | 543 | 223 | Qaytarılan məbləğ |
+| **Hər ikisinin geri alınması** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ |
+| **Sifarişin qaiməsində istifadə** | 543 | 211 | Qaimənin istifadə etdiyi məbləğ |
+| **Qaimədən geri alınma** | 211 | 543 | İstifadə olunmuş məbləğ |
+
+- Sifariş üzrə pul gəlir deyil: sifarişin qaiməsi onu istifadə edənədək 543 hesabında qalır.
+- Sifarişin qaiməsi təsdiqlənəndə pul özü istifadə olunur: qaimənin satdığı sifariş malları üçün, sifarişdəki qiymətdən və saxlanılan məbləğdən çox olmamaqla. Qaimənin qalanı 211 hesabında borc qalır. Yazılışın tarixi qaimənin tarixidir; sifarişin pulu daha gec qeyd edilibsə, həmin son tarixdir.
+- Səhvən istifadə olunmuş məbləğ sifarişə geri alınır (`POST /api/payments/advance-applications/{id}/reverse`), geri alındığı günün tarixi ilə, istifadə olunduğu gün daha sonradırsa, o günün tarixi ilə. Bundan sonra qaimə üzrə borc yaranır və adi qayda ilə ödənilir.
+- Hesablar planında `customer_advances` rolunun hesabı yoxdursa, pul qəbul edilmir (`409 ledger.role_unmapped`): əvvəlcə rolu təyin edin. Artıq saxlanılan pulu qaytarmaq olur.
+
 ## Alıcının əvvəlki borcu
 
 Şirkət ErpCore-da pulu uçota almağa başladığı gün alıcının artıq olan borcu. **Onu hələ daxil etmək olmur:** mühasibat hissəsi hazırdır, ekran və API sonra gələcək. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `İlkin borc {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening debt {köhnə sənədin nömrəsi}`.
@@ -103,6 +122,20 @@ Gəlir hesabına yox, ilkin qalıqlar hesabına qarşı yazılır. Səhvən daxi
 - Ukraynada hesablar 93 (nəqliyyat) və 92-dir (qalanları). Polşa və Almaniya planlarında bu iki rolun hesabı yoxdur: administrator `expense_transport` və `expense_other` rollarını təyin edənə qədər hər xərc **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
 - Jurnalında yazılış olan şirkət hesabı və onun rolunu ilk xərclə alır. Həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: rolu özünüz təyin edin.
 - Jurnala yazılmış xərcin əks yazılışı xərclər siyahısında **Əks yazılış et** ilə edilir, həmin yazılışın öz hesabları ilə.
+
+## Başlanğıc pul
+
+**Pul vəsaitləri > Başlanğıc pul** bəndində bir dəfə yazılır ([kassa](tills.md)). Tarix: **kassanın başladığı gün**, bank üçün şirkətin başlanğıc tarixi. Təsvir: Azərbaycanda `Kassanın ilkin qalığı` və ya `Bankın ilkin qalığı`, digər ölkələrdə `Opening cash` və ya `Opening bank balance`.
+
+| Rəqəm | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Kassanın nağd pulu** | 221 | 000 | Həmin günün əvvəlində olan nağd pul |
+| **Bank** | 223 | 000 | Bank çıxarışındakı rəqəm |
+| **Əks yazılış** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ, ilkin yazılışın tarixi ilə |
+
+- Sıfır rəqəmi yazılış yaratmır.
+- Qarşı tərəf `opening_balance` roludur. Planda onun hesabı yoxdursa (Polşa planı), administrator rolu təyin edənə qədər rəqəm **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
+- Bütün kassaların nağd pulu 221 hesabının qalığına bərabərdir; fərq yalnız hələ jurnala yazılmamış puldan yarana bilər.
 
 ## Əl ilə anbar mədaxili və məxarici
 
@@ -144,17 +177,17 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - İlkin qalıq yazılışı əl ilə əks yazılışla geri qaytarılmır (`409 ledger.opening_not_reversible`). Əvəzinə ilkin qalıq sənədini ləğv edin.
 - Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
 - Tarix ilkin yazılışın tarixindən əvvəl ola bilməz (`409 ledger.reverse_date_early`), həmin tarixlə şirkətin vaxt qurşağında bu gündən hansı gecdirsə, ondan sonra da ola bilməz (`400 ledger.reverse_date_future`).
-- Ödənişin, pul qaytarmanın, xərcin və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin, qaytarmanın və ya xərcin özünü geri alın.
+- Ödənişin, pul qaytarmanın, xərcin, avansın, başlanğıc pulun və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin, qaytarmanın, xərcin, avansın və ya başlanğıc rəqəmin özünü geri alın.
 - **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi təsdiqlənmiş qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
 - Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər birinə ayrıca əks yazılış edilir.
 
 ## Yazılış yaratmayanlar
 
-- **Anbarlar arası yerdəyişmə.** Yazılış yoxdur.
+- **Anbarlar arası yerdəyişmə.** Yazılış yoxdur, mal əvvəl göndərilib sonra qəbul ediləndə də. Yeganə istisna yolda olan malın zərər kimi yazılmasıdır: Dt 701, Kt 205, malın göndərildiyi maya dəyəri ilə.
 - **Müştəri sifarişləri** və təsdiqlənməmiş qaralamalar.
 - **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
 - Kassa orderləri və bank çıxarışları hazırlanmayıb. Müştəri ödənişi qaimədən, xərc isə **Pul vəsaitləri > Xərclər** bəndindən qeyd edilir.
-- **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Malların ilkin qalığının öz sənədi var: [İlkin qalıqlar](opening-stock.md).
+- **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Başlanğıc nağd pulun və bank pulunun ([kassa](tills.md)), malların ilkin qalığının isə ([İlkin qalıqlar](opening-stock.md)) öz ekranı var.
 
 ## Harada yoxlamaq olar
 

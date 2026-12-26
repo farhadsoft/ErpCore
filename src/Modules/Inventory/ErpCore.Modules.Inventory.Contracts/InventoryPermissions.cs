@@ -18,8 +18,17 @@ public static class InventoryPermissions
     /// <summary>Entering opening stock. Admin only: no starter role but Admin, which holds <c>*</c>, has it.</summary>
     public const string Opening = "inventory.opening";
 
-    /// <summary>Recording what arrived of a transfer that is on the way. Sending one stays <see cref="Write"/>.</summary>
+    /// <summary>
+    /// Recording what arrived of a transfer that is on the way, and confirming goods sent back. Sending one, and taking back what never
+    /// arrived, stay <see cref="Write"/>.
+    /// </summary>
     public const string TransferReceive = "inventory.transfer.receive";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, SettingsManage, CostRead, Opening, TransferReceive];
+    /// <summary>
+    /// Giving up goods on the way as lost, at their cost. Admin only: no starter role but Admin, which holds <c>*</c>, has it, and the
+    /// Admin hands it out (decision 143).
+    /// </summary>
+    public const string TransferWriteOff = "inventory.transfer.writeoff";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, SettingsManage, CostRead, Opening, TransferReceive, TransferWriteOff];
 }

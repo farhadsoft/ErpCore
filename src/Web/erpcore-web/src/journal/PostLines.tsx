@@ -8,6 +8,7 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatMoney, formatTrimmedQuantity, formatUnitCost } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { quantityText } from '../reporting/quantityText'
+import { SeriesText } from '../series/SeriesText'
 import { addDecimals, multiplyAndRound, totalsByUnit } from './decimal'
 
 /** One line of what is about to be posted, as typed on the form. The quantity and cost are wire decimal strings. */
@@ -17,6 +18,10 @@ export type PostLine = {
   code: string | null
   unit: string | null
   quantity: string
+  /** The series the line names, for a product kept by series. */
+  series?: string | null
+  /** A count line of the stock that has no series. */
+  unsplit?: boolean
   unitCost?: string
   /** A price credit note only: the unit price the line goes down to. */
   newPrice?: string
@@ -31,7 +36,13 @@ export type PostedLines = {
   /** A receipt only: each line has a unit cost, in this currency. No other document's cost is known before posting. */
   cost?: { currency: string }
   /** An invoice or a credit note: every amount is the server's, nothing is computed here. A price change moves no goods. */
-  sale?: { currency: string | null; total: string | null; priceChange?: boolean }
+  sale?: {
+    currency: string | null
+    total: string | null
+    priceChange?: boolean
+    /** The seller is not a VAT payer: there is no VAT to total with, so the sum is just the sum. */
+    vatFree?: boolean
+  }
 }
 
 /** One line's cost as the server will round it. */
@@ -81,7 +92,7 @@ export function usePostTotals(posted: PostedLines | undefined): ConfirmDetail[] 
   }
 
   if (sale?.total && sale.currency) {
-    totals.push(amountRow(text('form.totals.gross'), formatMoney(sale.total, sale.currency, format)))
+    totals.push(amountRow(text(sale.vatFree ? 'form.line.total' : 'form.totals.gross'), formatMoney(sale.total, sale.currency, format)))
   }
 
   return totals
@@ -95,7 +106,13 @@ export function PostLines({ lines, counted, cost, sale }: PostedLines) {
   const text = (key: MessageKey) => intl.formatMessage(message(key))
 
   const quantityLabel = text(counted ? 'count.counted' : 'posting.quantity')
-  const name = (line: PostLine) => <ProductName product={{ name: line.name, code: line.code, unit: line.unit }} />
+  const name = (line: PostLine) => (
+    <>
+      <ProductName product={{ name: line.name, code: line.code, unit: line.unit }} />
+      {line.series && <SeriesText name={line.series} />}
+      {line.unsplit && <strong className="series-text">{text('series.none')}</strong>}
+    </>
+  )
   const quantity = (line: PostLine) => formatTrimmedQuantity(line.quantity, format)
   const unit = (line: PostLine) => (line.unit ? unitName(intl, line.unit) : '')
   const unitCost = (line: PostLine) => formatUnitCost(line.unitCost ?? '', format)
@@ -142,7 +159,9 @@ export function PostLines({ lines, counted, cost, sale }: PostedLines) {
               {cost && <th className="amount">{text('posting.unitCost')}</th>}
               {sale?.priceChange && <th className="amount">{priceLabel}</th>}
               {/* A sale's amounts include VAT, and the document calls that "Yekun məbləğ" (GH #1005). */}
-              {(cost || sale) && <th className="amount">{text(sale ? 'form.totals.gross' : 'confirm.detail.amount')}</th>}
+              {(cost || sale) && (
+                <th className="amount">{text(sale ? (sale.vatFree ? 'form.line.total' : 'form.totals.gross') : 'confirm.detail.amount')}</th>
+              )}
             </tr>
           </thead>
           <tbody>

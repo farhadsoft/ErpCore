@@ -39,7 +39,7 @@ public sealed class RefundUndoTests(PostgresFixture postgres, RefundHost host) :
         Assert.Equal("100.00", undo.GetProperty("amount").GetString());
         Assert.Equal(Id(refund), undo.GetProperty("reversesId").GetGuid());
         Assert.Equal("Typed twice", undo.GetProperty("reason").GetString());
-        Assert.Equal("refund", undo.GetProperty("kind").GetString());
+        Assert.Equal("refund_undo", undo.GetProperty("kind").GetString());
         Assert.Equal(invoice.Id, undo.GetProperty("invoiceId").GetGuid());
         Assert.Equal("card", undo.GetProperty("method").GetString());
         Assert.Equal(refund.GetProperty("currency").GetString(), undo.GetProperty("currency").GetString());
@@ -254,6 +254,7 @@ public sealed class RefundUndoTests(PostgresFixture postgres, RefundHost host) :
         var rows = await RowsAsync(invoice);
         Assert.Equal([undo, refund], rows.Take(2).Select(Id));
         Assert.Equal(["100.00", "-100.00", "100.00"], rows.Select(row => row.GetProperty("amount").GetString()));
+        Assert.Equal(["refund_undo", "refund", "payment"], rows.Select(row => row.GetProperty("kind").GetString()));
         Assert.Equal(refund, rows[0].GetProperty("reversesId").GetGuid());
         Assert.Equal("=1+1", rows[0].GetProperty("reason").GetString());
         Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("reversedById").ValueKind);
@@ -268,6 +269,8 @@ public sealed class RefundUndoTests(PostgresFixture postgres, RefundHost host) :
         var file = await _company.FileAsync($"invoiceId={invoice.Id}");
         Assert.Contains(",100.00,", file[1], StringComparison.Ordinal);
         Assert.EndsWith($",{refund},'=1+1", file[1], StringComparison.Ordinal);
+        Assert.StartsWith($"{undo},refund_undo,", file[1], StringComparison.Ordinal);
+        Assert.StartsWith($"{refund},refund,", file[2], StringComparison.Ordinal);
         Assert.Contains(",-100.00,", file[2], StringComparison.Ordinal);
         Assert.EndsWith(",,", file[2], StringComparison.Ordinal);
     }

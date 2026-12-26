@@ -118,7 +118,7 @@ public sealed class PriceListTests(PostgresFixture postgres, SharedHost host) : 
     public async Task A_new_default_list_clears_the_old_one_so_the_company_keeps_exactly_one()
     {
         var first = await CreatePriceListAsync("Retail", isDefault: true);
-        var second = await CreatePriceListAsync("Wholesale", isDefault: true);
+        var second = await CreatePriceListAsync("Bulk", isDefault: true);
         var plain = await CreatePriceListAsync("Export", isDefault: false);
 
         var lists = (await Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct)).EnumerateArray().ToList();
@@ -140,7 +140,7 @@ public sealed class PriceListTests(PostgresFixture postgres, SharedHost host) : 
     [Fact]
     public async Task A_list_says_which_standard_one_it_is_and_the_companys_own_says_none()
     {
-        var own = await CreatePriceListAsync("Sales", isDefault: false);
+        var own = await CreatePriceListAsync("Own prices", isDefault: false);
 
         var lists = (await Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct)).EnumerateArray().ToList();
 
@@ -150,6 +150,42 @@ public sealed class PriceListTests(PostgresFixture postgres, SharedHost host) : 
         Assert.Equal(
             JsonValueKind.Null,
             lists.Single(list => list.GetProperty("id").GetGuid() == own).GetProperty("standardKind").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_name_the_price_file_could_not_tell_apart_is_refused_and_no_list_is_made()
+    {
+        await CreatePriceListAsync("Retail", isDefault: false);
+        await CreatePriceListAsync("=Promo", isDefault: false);
+        var before = await NamesAsync();
+
+        // "Wholesale" is a standard list of the company; "'=Promo" is what the download writes for "=Promo".
+        foreach (var (name, status, code) in new[]
+                 {
+                     ("Kod", HttpStatusCode.BadRequest, "catalog.price_list_name_reserved"),
+                     (" kod ", HttpStatusCode.BadRequest, "catalog.price_list_name_reserved"),
+                     ("AD", HttpStatusCode.BadRequest, "catalog.price_list_name_reserved"),
+                     ("Retail", HttpStatusCode.Conflict, "catalog.price_list_name_taken"),
+                     (" RETAIL", HttpStatusCode.Conflict, "catalog.price_list_name_taken"),
+                     ("Wholesale", HttpStatusCode.Conflict, "catalog.price_list_name_taken"),
+                     ("'=Promo", HttpStatusCode.Conflict, "catalog.price_list_name_taken"),
+                 })
+        {
+            var response = await BffHarness.PostJsonAsync(Client, "/api/catalog/price-lists", new { name, isDefault = true });
+
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            Assert.True(response.StatusCode == status, $"{name}: {(int)response.StatusCode} {body}");
+            using var problem = JsonDocument.Parse(body);
+            Assert.True(problem.RootElement.GetProperty("code").GetString() == code, $"{name}: {body}");
+            Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("/name", out _), $"{name}: {body}");
+        }
+
+        Assert.Equal(before, await NamesAsync());
+
+        async Task<string[]> NamesAsync() =>
+            (await Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct)).EnumerateArray()
+                .Select(list => $"{list.GetProperty("name").GetString()}|{list.GetProperty("isDefault").GetBoolean()}")
+                .ToArray();
     }
 
     // These tests set prices on fixed past dates; the date rule (GH #775) is tested in PriceSettingTests.

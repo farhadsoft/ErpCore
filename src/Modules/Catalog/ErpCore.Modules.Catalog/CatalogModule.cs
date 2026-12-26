@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.Records;
@@ -17,6 +18,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ErpCore.Modules.Catalog;
 
@@ -37,6 +39,9 @@ public sealed class CatalogModule : IModule
         services.AddScoped<StandardPriceTypes>();
         services.AddScoped<IPriceSettingService, PriceSettingService>();
         services.AddScoped<IPriceFillService, PriceFillService>();
+        services.AddScoped<IPriceFileService, PriceFileService>();
+        services.TryAddSingleton<ImportLock>();
+        services.TryAddSingleton<ImportSlot>();
         services.AddSingleton<StandardPriceTypesRunner>();
         services.AddSingleton<ICompanyCreatedHandler>(provider => provider.GetRequiredService<StandardPriceTypesRunner>());
         services.AddHostedService<StandardPriceTypesStartup>();
@@ -46,7 +51,8 @@ public sealed class CatalogModule : IModule
             nameof(PriceSettingCell),
             [nameof(PriceSettingCell.NewUnitPrice), nameof(PriceSettingCell.PreviousUnitPrice)],
             InventoryPermissions.CostRead));
-        services.AddScoped<IProductGroupService, ProductGroupService>();
+        services.AddScoped<ProductGroupService>();
+        services.AddScoped<IProductGroupService>(provider => provider.GetRequiredService<ProductGroupService>());
         services.AddScoped<IProductVatRateService, ProductVatRateService>();
         services.AddScoped<ProductCharacteristicService>();
         services.AddScoped<IProductCharacteristicService>(provider => provider.GetRequiredService<ProductCharacteristicService>());
@@ -59,8 +65,9 @@ public sealed class CatalogModule : IModule
             provider.GetRequiredService<ITenantProfileQuery>(),
             provider.GetRequiredService<IProductCodes>(),
             provider.GetRequiredService<IVatStatusQuery>(),
-            provider.GetServices<IProductUsageQuery>()));
+            provider.GetServices<IProductUsageQuery>(),
+            provider.GetRequiredService<ProductGroupService>()));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapProductVatRates().MapCatalogExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapPriceFile().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapProductVatRates().MapCatalogExports();
 }

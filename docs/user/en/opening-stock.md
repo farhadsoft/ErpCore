@@ -14,9 +14,9 @@ Each shop and warehouse starts on its own day: its **first day** in ErpCore. Cou
 
 - A **file** loads on any day, also after goods have moved. It books only what the file holds and the book does not.
 - A **typed** document is still refused for a product that already has any stock movement in that warehouse, and names every such product (`inventory.opening_stock_moved`, `StockPostingService`, tests `OpeningStockTests`). For such a product use a file. It is also refused for a product with goods sent to the shop before its date and not received before that date (`inventory.opening_stock_not_received`).
-- Transfers are posted in one step today: the shop's book has the goods from the day they were sent. Goods still on the road are then in the book and not in the file, and the load books the shop short. Let them arrive before you count.
+- A transfer is posted in one step unless **Receiving must be confirmed** is on: the shop's book then has the goods from the day they were sent. Goods still on the road are then in the book and not in the file, and the load books the shop short. Let them arrive before you count.
 - Enter transfers on the day they happen. Goods moved by hand but not entered are counted twice.
-- Once transfers are sent and received in two steps (not switched on yet), press **Receive** on the day goods arrive, also before the shop's own count. A product with goods sent to the shop before its first day, and not received before that date, is not booked from the file, and a typed document refuses it too.
+- When transfers are sent and received in two steps ([goods on the way](goods-on-the-way.md)), press **Receive** on the day goods arrive, also before the shop's own count. A product with goods sent to the shop before its first day, and not received before that date, is not booked from the file, and a typed document refuses it too.
 - Keep **Allow stock to go below zero** off until all shops have started.
 
 ## Prerequisites

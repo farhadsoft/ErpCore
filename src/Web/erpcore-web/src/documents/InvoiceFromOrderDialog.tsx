@@ -10,11 +10,14 @@ import { normalizeDecimal } from '../metadata/fields'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import type { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
-import { getOrder, invoiceOrder, type OrderDetail, type OrderInvoice, type OrderLine } from '../sales/orders'
+import { getOrder, invoiceOrder, type OrderDetail, type OrderInvoice, type OrderLine, type SellLine } from '../sales/orders'
+import { NO_SERIES, type SeriesValue } from '../series/series'
+import { SeriesField } from '../series/SeriesField'
+import { useSeries } from '../series/useSeries'
 import { getCompany } from '../settings/api'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
-import { showTyped } from './draft'
+import { seriesOfLine, showTyped } from './draft'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
@@ -106,11 +109,17 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     replaced: boolean
   } | null>(null)
   const [soldOut, setSoldOut] = useState(false)
+  // A series chosen here in place of the order line's, or for a line ordered before its product was kept by series.
+  const [picked, setPicked] = useState<Readonly<Record<string, SeriesValue>>>({})
+  /** The lines the sale was asked for without the series they need. */
+  const [unchosen, setUnchosen] = useState<ReadonlySet<string>>(new Set())
+  const { book } = useSeries(order.lines.map((line) => line.productId))
 
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
   const lines = order.lines.map((line) => ({ ...line, open: openOf(line), sellable: !none(openOf(line)) }))
   const sellable = lines.filter((line) => line.sellable)
   const sell = (line: { id: string; open: string }) => typed[line.id] ?? trimZeros(line.open)
+  const seriesOf = (line: OrderLine) => picked[line.id] ?? seriesOfLine(line).series ?? NO_SERIES
   const products = useRecordSummaries(
     'product',
     order.lines.map((line) => line.productId),
@@ -206,31 +215,39 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
       setError({ text: t('order.sell.nothing') })
       return
     }
-    const picked: { orderLineId: string; quantity: string }[] = []
+    const named: SellLine[] = []
     const mistakes: Record<string, string> = {}
+    const bare = new Set<string>()
     for (const line of ticked) {
       const quantity = quantityOf(sell(line))
       if (quantity === null) mistakes[line.id] = t('order.sell.zero')
       else if (difference(line.open, quantity)?.startsWith('-')) mistakes[line.id] = t('order.sell.above', { quantity: figure(line.open) })
-      else picked.push({ orderLineId: line.id, quantity })
+      else {
+        const kept = book.get(line.productId)
+        const { id } = seriesOf(line)
+        if (kept && !id) bare.add(line.id)
+        // A product known to be kept by no series sends none; while that is not known, the order line's own goes.
+        named.push({ orderLineId: line.id, quantity, ...(kept && id ? { characteristicId: id } : {}) })
+      }
     }
-    if (Object.keys(mistakes).length > 0) {
+    setUnchosen(bare)
+    if (Object.keys(mistakes).length > 0 || bare.size > 0) {
       setWrong(mistakes)
       return
     }
     // The lines are always named: what another sale took since is refused, not quietly sold short.
-    const body = { issueDate, warehouseId, version: order.version, lines: picked }
+    const body = { issueDate, warehouseId, version: order.version, lines: named }
     setBusy(true)
     try {
       const invoice = await keys.run(`invoice:${order.id}:${JSON.stringify(body)}`, (key) => invoiceOrder(order.id, body, key))
       onOpenInvoice(invoice.id)
     } catch (cause) {
-      await refused(cause, picked)
+      await refused(cause, named)
       setBusy(false)
     }
   }
 
-  async function refused(cause: unknown, picked: readonly { orderLineId: string }[]) {
+  async function refused(cause: unknown, sent: readonly { orderLineId: string }[]) {
     const failed = (said: Said) => setError(inSentence(said, (text) => t('order.invoice.failed', { reason: text })))
     if (!(cause instanceof ProblemError)) return failed(reason(cause))
     if (cause.code === 'sales.order_already_invoiced') {
@@ -242,7 +259,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     const at = Object.keys(cause.errors)
       .map((pointer) => /^\/lines\/(\d+)\//.exec(pointer)?.[1])
       .find((index) => index !== undefined)
-    const line = at === undefined ? undefined : picked[Number(at)]?.orderLineId
+    const line = at === undefined ? undefined : sent[Number(at)]?.orderLineId
     if (cause.code !== undefined && CHANGED.includes(cause.code)) {
       const now = await getOrder(order.id).catch(() => null)
       if (now) {
@@ -399,6 +416,23 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                     <td className="sell-product">
                       <span>{nameOf(line)}</span>
                       {code && <span className="muted">{code}</span>}
+                      {line.sellable && book.get(line.productId) && (
+                        <SeriesField
+                          series={book.get(line.productId)!}
+                          mode="pick"
+                          warehouseId={warehouseId}
+                          unit={line.unitCode ?? undefined}
+                          value={seriesOf(line)}
+                          ariaLabel={`${t('series.label')}: ${nameOf(line)}`}
+                          disabled={busy}
+                          note={ticked && unchosen.has(line.id) && !seriesOf(line).id ? t('series.missing') : null}
+                          invalid={invalid && note === undefined}
+                          onChange={(value) => {
+                            setPicked((current) => ({ ...current, [line.id]: value }))
+                            setRefusedLine(null)
+                          }}
+                        />
+                      )}
                     </td>
                     <td className="amount sell-price" data-label={t('form.line.price')}>
                       {priced(line.unitPrice)}

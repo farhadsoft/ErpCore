@@ -20,7 +20,7 @@
 
 1. **Qeyd növü**, **Qeyd ID-si**, **İstifadəçi** və **Əməliyyat** sahələrindən istənilənini doldurun, sonra **Tətbiq et** basın. Yazılan filtrlər bu düymə basılana qədər işləmir.
 2. **İstifadəçi** şirkət üzvlərinin e-poçtla siyahısıdır, deaktiv edilənlər də daxil olmaqla. Gözləyən və ya geri götürülmüş dəvət siyahıda yoxdur. Siyahı yüklənməsə, tam istifadəçi ID-sini yazın.
-3. **Dövr** dərhal tətbiq olunur. Günlər brauzerinizin saat qurşağı ilə götürülür, son gün daxildir. Başlanğıc sondan gecdirsə, xəta görünür.
+3. **Dövr** dərhal tətbiq olunur. Günlər şirkətin saat qurşağı ([Tənzimləmələr](settings.md)) ilə götürülür, siyahıdakı vaxtlar da həmin qurşaqdadır; son gün daxildir. Başlanğıc sondan gecdirsə, xəta görünür.
 4. **Təmizlə** filtrləri və dövrü sıfırlayır.
 
 ## Yükləmək

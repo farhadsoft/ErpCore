@@ -11,6 +11,8 @@
  * Display only: exports, wire dates (`yyyy-MM-dd`) and e-qaimə files keep their machine formats and never come through here.
  */
 
+import { clockAt, type ClockTime } from './zone'
+
 const NBSP = '\u00a0'
 const TRUE_MINUS = '\u2212'
 
@@ -38,6 +40,9 @@ export type DisplayFormat = {
   /** `pattern`: day, month and year once each (`d`/`dd`, `M`/`MM`, `yy`/`yyyy`), one separator `.`, `/`, `-` or a space. */
   date: { pattern: string; hours: 12 | 24 }
 }
+
+/** A format as a screen uses it: the saved format, and the company's time zone, which is not part of it. */
+export type ShownFormat = DisplayFormat & { timeZone?: string }
 
 /**
  * Reference data, not a setting: the currencies that print a sign. Anything else prints its ISO code, whatever the format says,
@@ -241,26 +246,35 @@ export function formatDate(iso: string, format: DisplayFormat): string {
 
 const pad = (value: number): string => String(value).padStart(2, '0')
 
+/** An instant says how far it is from UTC; a time without that is a clock reading, printed as written. */
+const OFFSET = /(Z|[+-]\d{2}:?\d{2})$/
+
 /**
- * An instant (`2026-12-11T09:05:00Z`) as a date and time in the browser's time zone (the zone becomes a setting later), through
- * the `Date` getters, never `Intl`. 24 h prints `14:05`; 12 h prints `2:05 PM`. An unreadable value comes back untouched.
+ * An instant (`2026-12-11T09:05:00Z`) as a date and time on the company's clock, or the browser's until the zone is known
+ * (`zone.ts`). 24 h prints `14:05`; 12 h prints `2:05 PM`. An unreadable value comes back untouched.
  */
-export function formatDateTime(instant: string, format: DisplayFormat): string {
-  const when = new Date(instant)
-  if (!instant || Number.isNaN(when.getTime())) return instant
-  const date = renderDate(String(when.getFullYear()).padStart(4, '0'), pad(when.getMonth() + 1), pad(when.getDate()), format.date.pattern)
-  return date === null ? instant : `${date} ${renderTime(when, format)}`
+export function formatDateTime(instant: string, format: ShownFormat): string {
+  const clock = readClock(instant, format)
+  if (!clock) return instant
+  const date = renderDate(String(clock.year).padStart(4, '0'), pad(clock.month), pad(clock.day), format.date.pattern)
+  return date === null ? instant : `${date} ${renderTime(clock, format)}`
 }
 
 /** The time of day of an instant, as `formatDateTime` writes it, for a list whose rows share one date. */
-export function formatTime(instant: string, format: DisplayFormat): string {
-  const when = new Date(instant)
-  return !instant || Number.isNaN(when.getTime()) ? instant : renderTime(when, format)
+export function formatTime(instant: string, format: ShownFormat): string {
+  const clock = readClock(instant, format)
+  return clock ? renderTime(clock, format) : instant
 }
 
-function renderTime(when: Date, format: DisplayFormat): string {
-  const minutes = pad(when.getMinutes())
-  if (format.date.hours === 24) return `${pad(when.getHours())}:${minutes}`
-  const hours = when.getHours() % 12 || 12
-  return `${hours}:${minutes}${NBSP}${when.getHours() < 12 ? 'AM' : 'PM'}`
+function readClock(instant: string, format: ShownFormat): ClockTime | null {
+  const when = new Date(instant)
+  if (!instant || Number.isNaN(when.getTime())) return null
+  return clockAt(when, OFFSET.test(instant) ? format.timeZone : undefined)
+}
+
+function renderTime(clock: ClockTime, format: DisplayFormat): string {
+  const minutes = pad(clock.minute)
+  if (format.date.hours === 24) return `${pad(clock.hour)}:${minutes}`
+  const hours = clock.hour % 12 || 12
+  return `${hours}:${minutes}${NBSP}${clock.hour < 12 ? 'AM' : 'PM'}`
 }

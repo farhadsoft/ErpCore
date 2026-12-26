@@ -32,6 +32,25 @@ function decimalString(units: bigint, scale: number): string {
 }
 
 /**
+ * `amount x part / whole` with `places` decimals, half away from zero, for figures that are not below zero: the server's
+ * share of a sent cost. `null` when a term is not such a decimal string or `whole` is zero.
+ */
+export function shareAndRound(amount: string, part: string, whole: string, places: number): string | null {
+  const terms = [amount, part, whole].map((value) => DECIMAL.exec(value.trim()))
+  const [a, p, w] = terms
+  if (!a || !p || !w || a[1] || p[1] || w[1]) return null
+
+  const [[au, as], [pu, ps], [wu, ws]] = [a, p, w].map(
+    ([, , integer, fraction = '']) => [BigInt(integer + fraction), fraction.length] as const,
+  )
+  if (wu === 0n) return null
+  const dividend = au * pu * 10n ** BigInt(places + ws)
+  const divisor = wu * 10n ** BigInt(as + ps)
+  const units = dividend / divisor + ((dividend % divisor) * 2n >= divisor ? 1n : 0n)
+  return decimalString(units, places)
+}
+
+/**
  * `a x b` with `places` decimals, half away from zero: how the server rounds the cost of one receipt line
  * (`StockCosting.Round`), so lines are rounded first and then added. `null` when either is not a decimal string.
  */

@@ -15,7 +15,12 @@ export type Member = {
   /** True when the member sees only the warehouses in `warehouseIds` (GH #620); never for a role that sees everything. */
   restrictLocations: boolean
   warehouseIds: string[]
+  /** Null without a limit, and for a role that sees everything. */
+  sellingLimit: ListedSellingLimit | null
 }
+
+/** A null `priceListId` is the company's default list, which `priceListName` then names; the name is null when the list is gone. */
+export type ListedSellingLimit = { priceListId: string | null; priceListName: string | null; maxDiscountPercent: string }
 
 export type Scope = Pick<Member, 'restrictLocations' | 'warehouseIds'>
 

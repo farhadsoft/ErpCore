@@ -12,6 +12,7 @@ Change the company details and logo, choose how numbers and dates look, choose t
 | **Legal details** | `identity.company.manage` or `identity.formats.manage` (to open Settings) | `identity.company.manage` | Admin |
 | **Formats** | `identity.company.manage` or `identity.formats.manage` (to open Settings) | `identity.formats.manage` | Admin |
 | **Tax** | `catalog.read` | `catalog.vat.manage` | Admin |
+| **Tax**, VAT registration | every member sees the status | `identity.company.manage` | Admin |
 | **Warehouse settings** | `inventory.settings.manage` | `inventory.settings.manage` | Admin (the Accountant role has the permission but no menu item opens this page) |
 | **Sessions** | `identity.company.manage` | `identity.company.manage` | Admin |
 
@@ -23,7 +24,7 @@ Change the company details and logo, choose how numbers and dates look, choose t
 
 ### Company
 
-The fields stand in two groups: **Company** (**Name**, required, **Tax ID**, and **Base currency**) and **Contact and address** (**Phone**, **Email**, **Address**, **Address, second line**, **City**, **Postal code**). These are the seller details printed on documents. Once any address box is filled, Address and City are required. The logo (PNG or JPEG, at most 512 KB) is saved as soon as you pick the file, without **Save**. **Time zone** is saved as soon as you pick it too; it decides which date is today for new documents, numbers and reports. The list has Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin and UTC. **Base currency** is read-only: it is set when the company is created, and reports and the ledger use it. There is no country field.
+The fields stand in two groups: **Company** (**Name**, required, **Tax ID**, and **Base currency**) and **Contact and address** (**Phone**, **Email**, **Address**, **Address, second line**, **City**, **Postal code**). These are the seller details printed on documents. Once any address box is filled, Address and City are required. The logo (PNG or JPEG, at most 512 KB) is saved as soon as you pick the file, without **Save**. **Time zone** is saved as soon as you pick it too; it decides which date is today for new documents, numbers and reports, and the screens show dates with a time (stock movements, the audit log) on its clock. The list has Asia/Baku, Europe/Kyiv, Europe/Warsaw, Europe/Berlin and UTC. **Base currency** is read-only: it is set when the company is created, and reports and the ledger use it. There is no country field.
 
 **Books closed until** (needs `identity.company.manage` to change) is the last closed day. It has its own button, **Save closing date**, and takes only a day before today; **Reopen all days** clears the closing date, and an empty date box is never saved. Saving an earlier date than the stored one opens days again, so the screen asks first. After that no document can be dated on that day or earlier: goods receipts, invoices and credit notes (also when a draft is posted), payments, refunds, their undos and ledger reversals are refused. A credit note with no date takes the invoice's date, so give it a later one when that date is closed; a credit note draft cannot be changed, so make a new one and mark the old draft for deletion. A sale date inside the closed period is accepted when the issue date is after it. The screen warns when a ledger posting failed and is not resolved (shown to members with `ledger.read`): a retry keeps the old date.
 
@@ -37,11 +38,25 @@ Choose **Follow each user's language** or **One format for the company**. With o
 
 ### Tax
 
+#### VAT registration
+
+The card at the top says whether the company is a **VAT payer** today and since when, and what that means **On documents**. A company with nothing recorded counts as a payer. **Change status** records a new one: **VAT payer** or **Not a VAT payer**, and **From which date**, or **From the beginning (the company's first day)**. The dialog says what the change means before you save. Posted documents do not change; a draft invoice dated on or after that day has to be saved again before it can be posted.
+
+Records are never edited or deleted. Who manages the company sees them under **History**. To correct a wrong record, save another one with the same date: the later one counts and the earlier one shows **Replaced**. A wrong *date* takes two records: the old status on the wrong date, then the right record on the right date.
+
+A product keeps its VAT rate when the status changes. For a payer, or before a recorded payer date, the card lists the **Products still at "not subject to VAT"**: tick them, choose the **New rate** and press **Change selected**. It needs `catalog.write` and `catalog.vat.manage`. A product another user changed meanwhile is left as it is and the screen says so. While the company is not a payer, in a country that has a "not subject" rate (Azerbaijan, Poland) the default is that rate and cannot be changed; after becoming a payer, choose a default again.
+
+#### VAT rates
+
 A table of the legal VAT rates: **Offered**, **Rate**, **Name**, **Category**, **Default**. Tick the rates the company offers and choose one default. The default is always offered. Each changed rate is saved by its own request.
 
 ### Warehouse settings
 
 Under **Stock control** is one box: **Allow stock to go below zero**. The hint below it reads "When off, a document that would take stock below zero is not posted."
+
+Under **Series** is the box **Stock by series**: see [stock by series](series.md).
+
+Under **Transfers** is the box **Receiving must be confirmed**. While it is ticked, goods sent to another warehouse are on the way, and cannot be sold, until that warehouse receives them ([two-step transfers](stock-documents.md#transfers-in-two-steps-send-then-receive)). If transfers are on the way, a line under the box says how many.
 
 ### Sessions
 

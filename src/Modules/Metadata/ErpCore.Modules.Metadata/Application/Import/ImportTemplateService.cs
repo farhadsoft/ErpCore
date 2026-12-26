@@ -99,6 +99,11 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
         string language)
     {
         var rules = new List<string>();
+        if (field.Name == profile.Folder)
+        {
+            return texts.FolderPath;
+        }
+
         if (choices.Count > 0)
         {
             rules.Add(Format(

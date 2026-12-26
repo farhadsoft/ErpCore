@@ -37,7 +37,7 @@ export async function getReceivable(invoiceId: string, signal?: AbortSignal): Pr
 
 /** Takes a payment or a refund recorded by mistake back: the server adds the opposite row and answers it. */
 export async function reverseEntry(
-  entry: { id: string; kind?: 'payment' | 'refund' },
+  entry: Pick<Payment, 'id' | 'kind'>,
   input: { date: string; reason: string },
   idempotencyKey: string,
 ): Promise<Payment> {

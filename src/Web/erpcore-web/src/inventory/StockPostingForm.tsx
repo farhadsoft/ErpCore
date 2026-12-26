@@ -37,6 +37,9 @@ import { usePhone } from '../components/usePhone'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { listWarehouses } from '../sales/api'
+import { named, NO_SERIES, seriesBody, seriesFault, seriesKey, type ProductSeries, type SeriesValue } from '../series/series'
+import { SeriesField } from '../series/SeriesField'
+import { useSeries } from '../series/useSeries'
 
 type LineDraft = {
   key: string
@@ -47,6 +50,8 @@ type LineDraft = {
   /** Said by the product's picker. */
   unit?: string
   code?: string
+  /** Only on a line of a product kept by series. */
+  series: SeriesValue
 }
 type Choice = { id: string; label: string }
 
@@ -57,6 +62,7 @@ type Fault =
   | { id: string; kind: 'sameWarehouse' | 'dateLate' | 'dateEarly' | 'futureDate' | 'oldDate' }
   | { id: string; kind: 'quantity' | 'unitCost'; line: number; key: string }
   | { id: string; kind: 'duplicate'; line: number; key: string; first: number; product: string }
+  | { id: string; kind: 'switchedOff'; line: number; key: string; series: string }
 
 /** Where a link from a document leads: a section of the menu and an item in it. */
 export type OpenItem = (sectionId: string, itemId: string) => void
@@ -81,7 +87,14 @@ const FAR_BACK_DAYS = 31
 
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000
 
-const blankLine = (): LineDraft => ({ key: newLineKey(), productId: '', productLabel: '', quantity: '', unitCost: '' })
+const blankLine = (): LineDraft => ({
+  key: newLineKey(),
+  productId: '',
+  productLabel: '',
+  quantity: '',
+  unitCost: '',
+  series: NO_SERIES,
+})
 
 const isZero = (value: string) => !/[1-9]/.test(value)
 
@@ -149,6 +162,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   const [comment, setComment] = useState('')
   const ids = useId()
   const [lines, setLines] = useState<LineDraft[]>(() => [blankLine()])
+  const { book } = useSeries(lines.map((line) => line.productId))
+  // Goods coming in may name a new series; goods going out take one the warehouse has.
+  const seriesMode = kind === 'receipt' || kind === 'opening' ? 'receive' : 'pick'
   const [confirming, setConfirming] = useState<'post' | 'postClose' | null>(null)
   const [busy, setBusy] = useState(false)
   // A receipt's costs are in the company's own currency; without it they print with none.
@@ -250,6 +266,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       productId: line.productId,
       quantity: normalizeDecimal(line.quantity.trim()),
       unitCost: costed ? normalizeDecimal(line.unitCost.trim()) : null,
+      ...seriesBody(book.get(line.productId), line.series),
     })),
     sourceKey,
     // Only a date the user chose is sent: an untouched one is the server's today, also when midnight passed with the form open.
@@ -263,10 +280,11 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   /** The lines as the question before posting shows them. */
   const postedLines = () => ({
     lines: input().lines.map((line, index) => {
-      const { key, productLabel, unit, code } = lines[index]
+      const { key, productId, productLabel, unit, code, series } = lines[index]
       return {
         key,
         name: productLabel,
+        series: book.get(productId) ? series.name.trim() : null,
         code: code ?? null,
         unit: unit ?? null,
         quantity: line.quantity,
@@ -308,9 +326,22 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       const { key } = lines[index]
       if (!line.productId) gap(`product:${key}`, atLine('form.line.product', n))
       else if (opening) {
-        const first = lines.findIndex((other) => other.productId === line.productId)
+        // One line a product, or one a series of a product kept by series.
+        const sameAs = (other: (typeof lines)[number]) =>
+          other.productId === line.productId &&
+          (!book.get(line.productId) || seriesKey(other.series.name) === seriesKey(lines[index].series.name))
+        const first = lines.findIndex(sameAs)
         if (first < index) {
           found.push({ id: `duplicate:${key}`, kind: 'duplicate', line: n, key, first: first + 1, product: lines[index].productLabel })
+        }
+      }
+      const series = book.get(line.productId)
+      if (series) {
+        const fault = seriesFault(series, lines[index].series, seriesMode)
+        if (fault === 'missing') gap(`series:${key}`, atLine('series.label', n))
+        else if (fault) {
+          const name = named(series.list, lines[index].series.name)!.value
+          found.push({ id: `switchedOff:${key}`, kind: 'switchedOff', line: n, key, series: name })
         }
       }
       if (!line.quantity) gap(`quantity:${key}`, atLine('posting.quantity', n))
@@ -339,6 +370,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     wrong.left.some((fault) => fault.kind === 'oldDate') && text('refusal.inventory.date_before_floor'),
     linesWith('quantity') && intl.formatMessage(message('posting.quantity.invalid'), { lines: linesWith('quantity') }),
     linesWith('unitCost') && intl.formatMessage(message('posting.unitCost.invalid'), { lines: linesWith('unitCost') }),
+    ...wrong.left.flatMap((fault) =>
+      fault.kind === 'switchedOff' ? [intl.formatMessage(message('series.switchedOff'), { series: fault.series })] : [],
+    ),
   ]
     .filter(Boolean)
     .join('. ')
@@ -358,6 +392,8 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
               return [intl.formatMessage(message('openingStock.fault.unitCost'), { line: fault.line })]
             case 'duplicate':
               return [intl.formatMessage(message('openingStock.fault.duplicate'), { ...fault })]
+            case 'switchedOff':
+              return [intl.formatMessage(message('series.switchedOff'), { series: fault.series })]
             default:
               return []
           }
@@ -368,6 +404,14 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     if (!opening || !wrong.left.some((fault) => fault.kind === kind && fault.key === key)) return null
     const typed = normalizeDecimal(lines.find((line) => line.key === key)?.[kind].trim() ?? '')
     return text(TOO_FINE.test(typed) ? 'openingStock.note.decimals' : 'openingStock.note.positive')
+  }
+  /** A switched-off name is said at once; a missing series only once the post was asked for. */
+  const seriesNote = (line: LineDraft, series: ProductSeries) => {
+    const fault = seriesFault(series, line.series, seriesMode)
+    if (fault === 'switchedOff') {
+      return intl.formatMessage(message('series.switchedOff'), { series: named(series.list, line.series.name)!.value })
+    }
+    return fault === 'missing' && wrong.left.some((found) => found.id === `series:${line.key}`) ? text('series.missing') : null
   }
   const lateDate = opening && wrong.left.some((fault) => fault.kind === 'dateLate')
   const alert = error ?? (lacking && !opening ? { text: lacking } : null)
@@ -792,6 +836,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
               const badQuantity = noteAt('quantity', line.key)
               const badUnitCost = noteAt('unitCost', line.key)
               const amount = amounts[index]
+              const series = book.get(line.productId)
               return (
                 <tr key={line.key} {...table.rowProps(line.key)}>
                   <td data-card="index">{n}</td>
@@ -805,10 +850,29 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                       disabled={locked}
                       forLine
                       onChange={(productId, productLabel, row) =>
-                        editLine(line.key, { productId, productLabel, unit: row?.unitCode, code: row?.code })
+                        editLine(line.key, {
+                          productId,
+                          productLabel,
+                          unit: row?.unitCode,
+                          code: row?.code,
+                          ...(productId === line.productId ? {} : { series: NO_SERIES }),
+                        })
                       }
                     />
                     <LineCode code={line.code} />
+                    {series && (
+                      <SeriesField
+                        series={series}
+                        mode={seriesMode}
+                        warehouseId={warehouse.id}
+                        unit={line.unit}
+                        value={line.series}
+                        ariaLabel={atLine('series.label', n)}
+                        disabled={locked}
+                        note={seriesNote(line, series)}
+                        onChange={(value) => editLine(line.key, { series: value })}
+                      />
+                    )}
                     {duplicate?.kind === 'duplicate' && (
                       <small className="field-note">
                         {intl.formatMessage(message('openingStock.note.duplicate'), { first: duplicate.first })}

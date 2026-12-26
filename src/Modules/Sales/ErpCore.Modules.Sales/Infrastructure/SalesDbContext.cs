@@ -21,6 +21,10 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
 
     public DbSet<InvoiceDelivery> InvoiceDeliveries => Set<InvoiceDelivery>();
 
+    public DbSet<OldPriceSale> OldPriceSales => Set<OldPriceSale>();
+
+    public DbSet<OrderTransfer> OrderTransfers => Set<OrderTransfer>();
+
     public DbSet<VatStatus> VatStatuses => Set<VatStatus>();
 
     public DbSet<IdempotencyEntry> IdempotencyKeys => Set<IdempotencyEntry>();
@@ -120,6 +124,17 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
                 .HasDatabaseName("ix_invoices_tenant_issue_date");
         });
 
+        modelBuilder.Entity<OrderTransfer>(transfer =>
+        {
+            transfer.ToTable("order_transfers");
+            transfer.HasKey(entity => entity.Id);
+            transfer.HasOne<SalesOrder>().WithMany().HasForeignKey(entity => entity.OrderId).OnDelete(DeleteBehavior.Restrict);
+            transfer.HasIndex(entity => entity.OrderId);
+            transfer.HasIndex(entity => new { entity.TenantId, entity.DocumentId })
+                .IsUnique()
+                .HasDatabaseName("ux_order_transfers_tenant_document");
+        });
+
         modelBuilder.Entity<InvoiceDocument>(document =>
         {
             document.ToTable("invoice_documents");
@@ -166,6 +181,21 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
             line.Property(entity => entity.NewUnitPrice).HasPrecision(18, 4);
             line.HasOne<Invoice>().WithMany().HasForeignKey(entity => entity.InvoiceId);
             line.HasIndex(entity => new { entity.InvoiceId, entity.LineNo }).IsUnique();
+        });
+
+        modelBuilder.Entity<OldPriceSale>(sale =>
+        {
+            sale.ToTable("old_price_sales");
+            sale.HasKey(entity => entity.Id);
+            sale.Property(entity => entity.Quantity).HasPrecision(18, 4);
+            sale.Property(entity => entity.UnitPrice).HasPrecision(18, 4);
+            sale.Property(entity => entity.DiscountPercent).HasPrecision(5, 2);
+            sale.Property(entity => entity.LowestPrice).HasPrecision(18, 4);
+            sale.Property(entity => entity.Deposit).HasPrecision(18, 2);
+            sale.HasOne<SalesOrder>().WithMany().HasForeignKey(entity => entity.OrderId).OnDelete(DeleteBehavior.Restrict);
+            sale.HasOne<Invoice>().WithMany().HasForeignKey(entity => entity.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            sale.HasIndex(entity => new { entity.TenantId, entity.SoldOn });
+            sale.HasIndex(entity => new { entity.InvoiceId, entity.LineNo }).IsUnique();
         });
 
         modelBuilder.Entity<VatStatus>(status =>
