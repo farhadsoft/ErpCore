@@ -46,6 +46,8 @@ Məxaric və yerdəyişmə formaları təsdiqləmədən əvvəl:
 
 Yeni məxaric və yerdəyişmədə **Nömrə** və **Tarix** yerində **Təsdiqlənəndə verilir** yazılır: hər ikisini sənəd təsdiqlənəndə server verir. Yeni mədaxildə belə yazılan yalnız nömrədir; **Tarix** dəyişə biləcəyiniz xanadır (bax: [Mədaxilin tarixi](#mədaxilin-tarixi)).
 
+**Pəncərələr və qalıq.** Bu sənədlərin hər biri jurnalın yanında öz pəncərəsində açılır ([naviqasiya](navigation.md)). Məhsul seçəndə **Qalığı göstər** xanasını işarələsəniz, sənədin anbarındakı miqdar görünür; yerdəyişmədə göndərən anbar göstərilir ([satış sənədləri](sales-documents.md), `documents/stockColumn.tsx`).
+
 ## Mədaxilin tarixi
 
 Yeni mədaxildə **Tarix** şirkətinizin saat qurşağı üzrə bu günlə başlayır. Əvvəlki gün seçə bilərsiniz. O, sənədin, anbar hərəkətlərinin və jurnal yazılışının tarixi olur, nömrənin ilini də o müəyyən edir. Tarix 31 gündən çox əvvələ aiddirsə, təsdiqləməzdən əvvəlki sual ayı və ili yoxlamağı xahiş edir.

@@ -27,6 +27,27 @@ export async function readProductPrices(productId: string, on: string, signal: A
   return { lists, prices: found.filter((price) => price !== null) }
 }
 
+export type PriceHistoryRow = {
+  kind: 'document' | 'card'
+  documentId: string | null
+  number: string | null
+  status: 'posted' | 'unposted' | null
+  validFrom: string
+  /** Null for a card price set before the program kept this. */
+  setAt: string | null
+  setBy: string | null
+  prices: { priceListId: string; price: string; inForce: boolean }[]
+}
+
+export const HISTORY_PAGE = 50
+
+/** Every price the product was given, by a document or on its card, the newest first. */
+export const readPriceHistory = (productId: string, offset: number, signal: AbortSignal) =>
+  getJson<{ total: number; rows: PriceHistoryRow[] }>(
+    `/api/catalog/products/${encodeURIComponent(productId)}/price-history?offset=${offset}&limit=${HISTORY_PAGE}`,
+    signal,
+  )
+
 /** Creates a price list in the company's base currency; a new default takes the mark off the old one. */
 export async function createPriceList(name: string, isDefault: boolean): Promise<void> {
   await readJson(await apiFetch('/api/catalog/price-lists', jsonRequest({ name, isDefault }, 'POST')))

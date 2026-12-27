@@ -1,5 +1,6 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Payments.Application;
@@ -13,8 +14,9 @@ namespace ErpCore.Modules.Payments.Endpoints;
 
 /// <summary>
 /// Whom the company owes for goods, the payments to them and what it owed before it started here. Every amount is a decimal string. A
-/// debt is made of what goods cost, so a route that shows one or pays it asks for the right to see costs as well. The opening debts ask for
-/// their own right only: they show what was typed, and an undo tells no more than that a payment went to the debt.
+/// debt is made of what goods cost, so a route that shows one or pays it asks for the right to see costs as well. Entering and
+/// undoing an opening debt ask for <c>payments.opening</c> only: they show what was typed, and an undo tells no more than that a payment
+/// went to the debt. The list of them asks for what the payables ask for.
 /// </summary>
 internal static class SupplierPaymentEndpoints
 {
@@ -25,6 +27,7 @@ internal static class SupplierPaymentEndpoints
                 var result = await payments.PayablesAsync(cancellationToken);
                 return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(PaymentsPermissions.Out)
             .RequirePermission(InventoryPermissions.CostRead)
             .ScopeRefused()
@@ -98,22 +101,53 @@ internal static class SupplierPaymentEndpoints
                 DateOnly? from,
                 DateOnly? to,
                 Guid? supplierId,
+                int? limit,
+                string? cursor,
+                HttpContext http,
                 ISupplierPaymentService payments,
                 CancellationToken cancellationToken) =>
             {
-                var result = await payments.ListAsync(new SupplierPaymentFilter(from, to, supplierId), cancellationToken);
-                return result.IsSuccess ? Results.Ok(new { rows = result.Value.Select(Response) }) : PaymentsProblems.Failure(result.Error!);
+                var filter = new SupplierPaymentFilter(from, to, supplierId);
+
+                // Without a limit this answers as it did before paging: every row and no cursor.
+                if (limit is not { } size)
+                {
+                    var result = await payments.ListAsync(filter, cancellationToken);
+                    return result.IsSuccess ? Results.Ok(new { rows = result.Value.Select(Response) }) : PaymentsProblems.Failure(result.Error!);
+                }
+
+                if (!PaymentsEndpoints.TryReadCursor(cursor, out var after))
+                {
+                    return PaymentsProblems.Failure(PaymentsEndpoints.CursorInvalid);
+                }
+
+                var page = await payments.ListPageAsync(
+                    filter, Math.Clamp(size, 1, PaymentsEndpoints.PageLimit), after, cancellationToken);
+                if (page.IsFailure)
+                {
+                    return PaymentsProblems.Failure(page.Error!);
+                }
+
+                if (page.Value.Next is { } next)
+                {
+                    http.Response.Headers["Next-Cursor"] = PaymentsEndpoints.Cursor(next);
+                }
+
+                return Results.Ok(new { rows = page.Value.Rows.Select(Response) });
             })
+            // A page is small; only the whole list waits.
+            .HeavyRead(request => request.NamesOne("limit"))
             .RequirePermission(PaymentsPermissions.Out)
             .ScopeRefused()
             .WithSummary("Lists the payments to suppliers, newest first")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date and `supplierId` names one supplier. An undo is a row with the number of its payment and a negative amount. `books` is `posted`, `pending`, or `failed` until the accountant fixes the account and retries.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date and `supplierId` names one supplier. An undo is a row with the number of its payment and a negative amount. `books` is `posted`, `pending`, or `failed` until the accountant fixes the account and retries. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
 
         group.MapGet("/supplier-opening-debts", async (ISupplierOpeningDebtService debts, CancellationToken cancellationToken) =>
             {
                 var result = await debts.ListAsync(cancellationToken);
                 return result.IsSuccess ? Results.Ok(new { rows = result.Value.Select(Response) }) : PaymentsProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(PaymentsPermissions.Out)
             .RequirePermission(InventoryPermissions.CostRead)
             .ScopeRefused()

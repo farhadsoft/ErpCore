@@ -63,6 +63,9 @@ internal static class ReportingWire
     /// <summary>The interactive page size: what the caller asked for, but never more than a page a reader waits for (exports use ExportRows).</summary>
     public static int Limit(int? requested) => Math.Clamp(requested ?? ReportingLimits.PageSize, 1, ReportingLimits.PageSize);
 
+    /// <summary>The same, or the whole report: a screen that shows every row takes one turn for it, not one a page.</summary>
+    public static int Limit(int? requested, bool? all) => all == true ? ReportingLimits.ExportRows : Limit(requested);
+
     public static object Sales(SalesReportView view) => new
     {
         from = Date(view.From),
@@ -132,6 +135,12 @@ internal static class ReportingWire
             nextCursor = view.NextCursor,
             reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation, view.PartsCheck),
         } as object;
+
+    public static object StockReconciliation(StockReconciliationView view) => new
+    {
+        asOf = Date(view.AsOf),
+        reconciliation = view.Reconciliation is null ? null : Reconciliation(view.Reconciliation, view.PartsCheck),
+    };
 
     private static object OnTheWay(Application.StockOnTheWayTotal total) => new
     {

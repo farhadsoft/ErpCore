@@ -39,7 +39,7 @@ const LINES: readonly { figure: 'start' | 'sales' | 'advancesIn' | 'returned' | 
 ]
 
 /** The cash in each till now, what moved it today, what was paid out of it and the money moved. */
-export function Tills() {
+export function Tills({ initialDate }: { initialDate?: string }) {
   const intl = useIntl()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const reason = useReason('journal.forbidden')
@@ -80,6 +80,7 @@ export function Tills() {
       )}
       {tills.data && (
         <Balances
+          initialDate={initialDate}
           list={tills.data}
           chosen={chosen}
           version={version}
@@ -166,6 +167,8 @@ export function Tills() {
 }
 
 type BalancesProps = {
+  /** The day the money moved shows at first (a search hit). */
+  initialDate?: string
   list: TillList
   chosen: string | null
   version: number
@@ -176,7 +179,7 @@ type BalancesProps = {
   onUndo: (move: Move) => void
 }
 
-function Balances({ list, chosen, version, onChoose, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
+function Balances({ initialDate, list, chosen, version, onChoose, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -270,7 +273,9 @@ function Balances({ list, chosen, version, onChoose, onExpense, onReverse, onMov
         {(today) => (
           // One till of one is the whole company: its list keeps the bank's rows too.
           <MoneyMoves
-            till={list.rows.length > 1 ? till : undefined}
+            initialDate={initialDate}
+            // A search hit names no till: until one is chosen, its day shows every move the member may see.
+            till={list.rows.length > 1 && !(initialDate && chosen === null) ? till : undefined}
             today={today}
             whole={list.total !== null}
             currency={list.currency}

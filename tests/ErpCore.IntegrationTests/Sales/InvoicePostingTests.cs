@@ -100,6 +100,12 @@ public sealed class InvoicePostingTests(PostgresFixture postgres) : IAsyncLifeti
         var refusal = problem.RootElement.GetProperty("title").GetString()!;
         Assert.Contains("Only 2 of P-1 Widget in stock", refusal, StringComparison.Ordinal);
         Assert.DoesNotContain(product.ToString(), refusal, StringComparison.OrdinalIgnoreCase);
+        // The refusal names the sale it stopped (decision 174): a draft has no number, so its date, customer and warehouse.
+        Assert.Equal("Warehouse MAIN", problem.RootElement.GetProperty("warehouseName").GetString());
+        Assert.Equal("Acme Sp. z o.o.", problem.RootElement.GetProperty("customerName").GetString());
+        var issueDate = (await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/sales/invoices/{tooLarge}", Ct)).GetProperty("issueDate").GetString();
+        Assert.Equal(issueDate, problem.RootElement.GetProperty("issueDate").GetString());
+        Assert.StartsWith($"Draft invoice of {issueDate} for Acme Sp. z o.o., warehouse Warehouse MAIN: ", refusal, StringComparison.Ordinal);
         Assert.Empty(tracked.Sent.MessagesOf<SalesInvoicePosted>());
         Assert.Empty(tracked.Executed.MessagesOf<SalesInvoicePosted>());
         Assert.Empty(tracked.NoRoutes.MessagesOf<SalesInvoicePosted>());
@@ -143,7 +149,7 @@ public sealed class InvoicePostingTests(PostgresFixture postgres) : IAsyncLifeti
         context.UserId = null;
         var service = scope.ServiceProvider.GetRequiredService<ISalesService>();
 
-        var result = await service.PostAsync(draft, null, version: null, Ct);
+        var result = await service.PostAsync(draft, null, version: null, payment: null, Ct);
 
         Assert.Equal("sales.actor_required", result.Error?.Code);
         Assert.Equal(0L, await LedgerEntriesAsync(draft));

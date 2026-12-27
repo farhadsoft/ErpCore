@@ -103,7 +103,7 @@ describe('Leaving a form with unsaved changes through the shell (GH #246)', () =
     expect(screen.queryByRole('heading', { name: 'Yeni qaimə' })).toBeNull()
     expect(field.isConnected).toBe(true)
 
-    pick('Satış sənədləri')
+    pick('Yeni qaimə')
     expect(screen.getByRole('heading', { name: 'Yeni qaimə' })).toBeTruthy()
     expect(quantity()).toBe(field)
     expect(field.value).toBe('9')
@@ -114,13 +114,13 @@ describe('Leaving a form with unsaved changes through the shell (GH #246)', () =
     type('9')
     click('Alış')
 
-    close('Satış sənədləri')
+    close('Yeni qaimə')
     expect(screen.getByRole('alertdialog').textContent).toContain(az['form.leave.confirm'])
     answer('Qal')
     expect(quantity().value).toBe('9')
 
     click('Alış')
-    close('Satış sənədləri')
+    close('Yeni qaimə')
     answer('Çıx')
     expect(screen.getByText('page:entity:supplier')).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Yeni qaimə', hidden: true })).toBeNull()
@@ -144,7 +144,7 @@ describe('Leaving a form with unsaved changes through the shell (GH #246)', () =
     const field = quantity()
     const untouched = field.value
     type('9')
-    close('Satış sənədləri')
+    close('Yeni qaimə')
     expect(screen.getByRole('alertdialog')).toBeTruthy()
 
     // The work goes while the question is up (a save that finishes, or here the value put back).
@@ -168,7 +168,7 @@ describe('Leaving a form with unsaved changes through the shell (GH #246)', () =
     expect(screen.queryByRole('alertdialog')).toBeNull()
 
     // The same key on the same form, shown, is the form's.
-    pick('Satış sənədləri')
+    pick('Yeni qaimə')
     expect(press()).toBe(false)
   })
 
@@ -233,14 +233,18 @@ describe('Leaving a form with unsaved changes through the shell (GH #246)', () =
     expect(screen.getByText('page:entity:supplier')).toBeTruthy()
   })
 
-  it('does not ask on the screen that is already open, which keeps the form anyway', async () => {
+  it('does not ask on the way to the list the form was opened from, whose window keeps it anyway', async () => {
     await openNewInvoice()
+    const field = quantity()
     type('9')
 
     click('Satış sənədləri')
 
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(quantity().value).toBe('9')
+    expect(screen.getByRole('button', { name: 'Yarat' })).toBeTruthy()
+    pick('Yeni qaimə')
+    expect(quantity()).toBe(field)
+    expect(field.value).toBe('9')
   })
 })
 

@@ -5,6 +5,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { CheckIcon } from '../components/icons'
 import { OffLines, useOffLines } from '../components/OffToolbar'
 import { SoonButton } from '../components/Soon'
+import { useWindowState } from '../components/windowContext'
 import { message, type MessageKey } from '../i18n/locale'
 import { onRowKey } from '../journal/rowKeys'
 import { useWindowUnsaved } from '../unsaved'
@@ -40,6 +41,7 @@ export function PartyDetails({
 }) {
   const intl = useIntl()
   const unsavedHere = useWindowUnsaved()
+  const { visit } = useWindowState()
   const refusalText = useRefusalText()
   const addressTitle = useId()
   const contactTitle = useId()
@@ -60,14 +62,17 @@ export function PartyDetails({
     const controller = new AbortController()
     getParty(partyId, controller.signal).then(
       (loaded) => {
-        if (!controller.signal.aborted) setParty(loaded)
+        if (controller.signal.aborted) return
+        setLoadFailed(null)
+        setParty(loaded)
       },
       (cause: unknown) => {
         if (!controller.signal.aborted) setLoadFailed({ cause })
       },
     )
     return () => controller.abort()
-  }, [partyId])
+    // `visit`: the party read again when its card's window is shown again.
+  }, [partyId, visit])
 
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
   /** Reads the party again. Nothing else can be changed meanwhile, so the older answer cannot cover a newer save. */

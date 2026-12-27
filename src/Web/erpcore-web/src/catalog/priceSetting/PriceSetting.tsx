@@ -1,28 +1,20 @@
-import { useState } from 'react'
-import { PriceSettingForm } from './PriceSettingForm'
+import { useDocuments } from '../../components/documentWindows'
 import { PriceSettingJournal } from './PriceSettingJournal'
 
 export type OpenRecord = (sectionId: string, itemId: string, recordId?: string) => void
 
-/** `seq` mounts a fresh form each time one is opened, a copy made from an open document included. */
-type View = { kind: 'list' } | { kind: 'form'; id: string | null; copyFrom?: string; seq: number }
+/**
+ * The journal of price setting documents (GH #775). Each document has a window of its own, so the journal stays as it was
+ * (decision 175).
+ */
+export function PriceSetting() {
+  const documents = useDocuments()
 
-/** The price setting documents (GH #775): their journal, and the form of one. */
-export function PriceSetting({ openItem }: { openItem?: OpenRecord }) {
-  const [view, setView] = useState<View>({ kind: 'list' })
-  const open = (id: string | null, copyFrom?: string) =>
-    setView((now) => ({ kind: 'form', id, copyFrom, seq: now.kind === 'form' ? now.seq + 1 : 1 }))
-
-  return view.kind === 'list' ? (
-    <PriceSettingJournal onOpen={(id) => open(id)} onCreate={() => open(null)} onCopy={(id) => open(null, id)} />
-  ) : (
-    <PriceSettingForm
-      key={view.seq}
-      id={view.id}
-      copyFrom={view.copyFrom}
-      onCopy={(id) => open(null, id)}
-      onClose={() => setView({ kind: 'list' })}
-      openItem={openItem}
+  return (
+    <PriceSettingJournal
+      onOpen={(id) => documents.open({ type: 'priceDocument', id })}
+      onCreate={() => documents.open({ type: 'priceDocument', id: null })}
+      onCopy={(id) => documents.open({ type: 'priceDocument', id: null, copyOf: id })}
     />
   )
 }

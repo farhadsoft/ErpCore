@@ -56,12 +56,71 @@
   color: var(--ink);
 }
 
+/* A report that waits for its turn: the hint's yellow, and the retry beside the words (ERPCO-746). */
+.state-busy p {
+  margin: 0;
+}
+
 /* What the buyer is owed back, with the button that gives it (GH #95). */
 .refund-band {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
+}
+
+/* A shop's retail buyer who owes: said beside the name, and under it on a phone (ERPCO-512). */
+.tag.retail-unpaid-mark {
+  display: inline-block;
+  border-color: var(--amber);
+  background: var(--amber-tint);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+@media (max-width: 600px) {
+  .tag.retail-unpaid-mark {
+    display: block;
+    inline-size: fit-content;
+    margin-inline-start: 0;
+  }
+}
+
+/* The retail sales that owe: the words, then the invoices at the end of the line, or under them on a phone (ERPCO-725). */
+.state-banner.unpaid-retail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+.unpaid-retail-text {
+  display: flex;
+  flex-direction: column;
+}
+.unpaid-retail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+/* On a phone each number is a 40px target, so that a thumb does not open the neighbour; the rows then need no gap of their own. */
+@media (max-width: 600px) {
+  .unpaid-retail-links {
+    row-gap: 0;
+  }
+  .unpaid-retail-links .link-button {
+    min-block-size: 40px;
+  }
+}
+
+/* Another shop's retail buyer: the refusal and the button that answers it (ERPCO-512). */
+.state-banner.retail-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  border-color: var(--red);
+  background: var(--red-tint);
 }
 
 .state-locked {

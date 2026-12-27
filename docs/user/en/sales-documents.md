@@ -47,9 +47,19 @@ While a save or post is on its way, the invoice and order fields are locked. The
 6. Press **Post** or **Post and close** and confirm with "Yes" (Enter does not confirm; Esc cancels). Unsaved changes are saved first. A posted document gets its number and can no longer be changed; it is corrected with a credit note.
 7. For a posted invoice, **Print: Invoice** downloads the PDF.
 
+**Selling at the counter.** For a shop's retail buyer, posting also takes the money, in a payment window instead of the question of step 6: [counter sale](counter-sale.md).
+
 On a phone, **Post and close** and **Save** (on a posted invoice, **Print: Invoice** and, when something can be made from it, **Create based on**) are fixed at the foot of the screen. **More** and **Close** are in a row near the top. The invoice's other buttons named on this page are under **More**, and one that is off says why there.
 
 **Close** (Esc) returns to the list. **Save** also works with Ctrl+S and **Post and close** with Ctrl+Enter; posting always asks for confirmation. If there are unsaved changes it asks "Changes are not saved. Do you want to leave?". Opening another section or item from the menu, or the **ErpCore** name, asks nothing: the document stays in its window as you left it. Closing that window from its tab asks the same question.
+
+**Show stock when you choose a product.** Where a product is chosen on a line (the list under the field, or the selection window), you can tick **Show stock** (`documents/stockColumn.tsx`, `showStock.test.tsx`).
+1. Open a document with product lines: invoice, customer order, receipt, issue, transfer, opening stock or stock count. Choose the **Warehouse** first: without one the list says "Choose a warehouse to see stock."
+2. Tick **Show stock**. One more column shows the quantity on hand in the document's warehouse, or "none". A service shows "Service". If the line already holds more than the warehouse has, the column says "<quantity> · not enough" (only on documents that take or order goods: invoice, order, issue, transfer).
+3. Press the button on a row (or → on the highlighted row) to see the other warehouses, without choosing the product.
+4. Quantities only: no cost and no price. On a transfer the warehouse is the sending one. A price document shows the total of all warehouses; a member limited to some warehouses sees the total of their own.
+5. The tick is off at first. It is remembered for each user in that browser. It needs `inventory.read`: without it there is no tick. If the stock cannot be read, the column shows a dash and you can still choose the product.
+6. On a phone, a tap on the product field of a line opens the full-screen selection window. There the column reads "Not in stock" instead of "none".
 
 On a posted invoice, **Actions** shows its journal entries and stock movements. **Create based on** records a payment (needs `payments.write`) or makes a [credit note](#returns-credit-notes) (needs `sales.credit`). It offers only what your rights allow; with neither right there is no **Create based on** button.
 

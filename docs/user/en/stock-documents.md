@@ -46,6 +46,8 @@ There is no **Save** button: these documents have no saved draft. The **Draft** 
 
 On a new issue or transfer, **Number** and **Date** read **Given when posted**: the server gives both when it posts the document. On a new goods receipt only the number does; its **Date** is a box you can change (see [Date of a goods receipt](#date-of-a-goods-receipt)).
 
+**Windows and stock.** Each of these documents opens in a window of its own, beside its journal ([navigation](navigation.md)). Where you choose a product, tick **Show stock** to see the quantity in the document's warehouse; for a transfer it is the sending one ([sales documents](sales-documents.md), `documents/stockColumn.tsx`).
+
 ## Date of a goods receipt
 
 **Date** on a new receipt starts at today, by your company's time zone. You can pick an earlier day. It becomes the date of the document, of its stock movements and of its journal entry, and gives the year of the number. More than 31 days back, the question before posting asks you to check the month and year.

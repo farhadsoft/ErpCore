@@ -47,6 +47,8 @@ export function useProductReport<R extends AnyPage>(
   const [shown, setShown] = useState<Shown<R> | null>(null)
   const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [error, setError] = useState<{ forbidden: boolean; reason: string; cause: unknown } | null>(null)
+  // Which request has been answered: until it is the one asked, the screen says the report is on its way.
+  const [answered, setAnswered] = useState('')
   // How many lines are on screen, for a window shown again: it reads as many, not only the first page.
   const onScreen = useRef<{ key: string; lines: number }>({ key: '', lines: 0 })
 
@@ -65,6 +67,8 @@ export function useProductReport<R extends AnyPage>(
     return () => clearTimeout(timer)
   }, [typed])
 
+  const asked = `${generation} ${visit} ${query}`
+
   useEffect(() => {
     if (!calendarRead) return
     const abort = new AbortController()
@@ -78,17 +82,19 @@ export function useProductReport<R extends AnyPage>(
       (report) => {
         if (abort.signal.aborted) return
         onScreen.current = { key, lines: report.rows.length }
+        setAnswered(asked)
         setError(null)
         setMore('idle')
         setShown({ query, report, rows: report.rows, next: report.nextCursor, changed: false })
       },
       (cause: unknown) => {
         if (abort.signal.aborted) return
+        setAnswered(asked)
         setError({ forbidden: cause instanceof ForbiddenError, reason: cause instanceof Error ? cause.message : String(cause), cause })
       },
     )
     return () => abort.abort()
-  }, [get, query, generation, visit, calendarRead])
+  }, [get, query, generation, calendarRead, asked])
 
   const current = shown?.query === query ? shown : null
   const report = current?.report ?? null
@@ -141,6 +147,7 @@ export function useProductReport<R extends AnyPage>(
     report,
     more,
     error,
+    waiting: answered !== asked,
     generate,
     showMore,
   }

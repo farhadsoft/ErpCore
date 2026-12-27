@@ -4,6 +4,7 @@ import { ProblemText } from '../components/ProblemText'
 import { Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentDialog } from '../documents/DocumentDialog'
+import { isNotPositive } from '../documents/money'
 import { showTyped } from '../documents/draft'
 import { TillField, useTill } from '../documents/TillField'
 import { useFailureText } from '../documents/useFailureText'
@@ -143,9 +144,22 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
           entry.current?.querySelector('input')?.focus()
           return
         }
-        setError({ said: failure(cause), refused: true })
+        const said = failure(cause)
+        setError({ said, refused: true })
         if (code === 'payments.debt_changed') {
-          await readPayable(supplierId, new AbortController().signal).then(setAccount, () => undefined)
+          await readPayable(supplierId, new AbortController().signal).then(
+            (next) => {
+              setAccount(next)
+              // Somebody else may have paid all of it: then there is nothing to pay again.
+              const key = isNotPositive(next.owed) ? 'moneyRefusal.debtGone' : 'moneyRefusal.debtChanged'
+              const text = intl.formatMessage(message(key), {
+                supplier: next.supplierName,
+                owed: formatMoney(next.owed, next.currency, format),
+              })
+              setError({ said: { ...said, text }, refused: true })
+            },
+            () => undefined,
+          )
           onChanged()
         }
       }
@@ -214,6 +228,8 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
     account &&
     intl.formatMessage(message(over.date ? 'supplierPayments.pay.overOnDay' : 'supplierPayments.pay.over'), {
       amount: money(over.most),
+      supplier: account.supplierName,
+      typed: money(wire),
       date: over.date ? formatDate(over.date, format) : '',
     })
 

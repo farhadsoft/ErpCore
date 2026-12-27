@@ -13,6 +13,24 @@ export interface StockShortage {
   /** Set when one series is short: the figures are that series'. */
   characteristicId?: string
   characteristic?: string
+  /** The goods state asked for, when other states of the goods hold stock too; then `otherStates` says which. */
+  state?: ShortState
+  otherStates?: (ShortState & { quantity: string })[]
+  /** Set when a sale was refused: its draft has no number, so it is named by these. */
+  sale?: { date: string; warehouse: string; customer?: string }
+}
+
+/** A goods state as a shortage names it; New is built in and has no id, so the screen words it. */
+export interface ShortState {
+  id: string | null
+  name: string
+}
+
+function shortStateOf(entry: unknown): ShortState | undefined {
+  const { stateId, stateName } = (entry ?? {}) as { stateId?: unknown; stateName?: unknown }
+  return typeof stateName === 'string' && stateName !== '' && stateName.length <= 200
+    ? { id: typeof stateId === 'string' && stateId !== '' ? stateId : null, name: stateName }
+    : undefined
 }
 
 /** The shortage a problem body carries, or undefined when it is another problem or a fact is missing. */
@@ -20,6 +38,13 @@ export function shortageOf(body: unknown): StockShortage | undefined {
   const facts = body as Partial<Record<keyof StockShortage | 'code', unknown>> | null
   if (facts?.code !== 'inventory.insufficient_stock') return undefined
   const { productId, productCode, productName, available, requested, characteristicId, characteristic } = facts as Record<string, unknown>
+  const { issueDate, warehouseName, customerName } = facts as Record<string, unknown>
+  const state = shortStateOf(facts)
+  const others = (facts as { otherStates?: unknown }).otherStates
+  const otherStates = (Array.isArray(others) ? others : []).flatMap((entry: { quantity?: unknown } | null) => {
+    const other = shortStateOf(entry)
+    return other && typeof entry?.quantity === 'string' ? [{ ...other, quantity: entry.quantity }] : []
+  })
   return typeof productCode === 'string' &&
     typeof productName === 'string' &&
     typeof available === 'string' &&
@@ -31,6 +56,11 @@ export function shortageOf(body: unknown): StockShortage | undefined {
         available,
         requested,
         ...(typeof characteristicId === 'string' && typeof characteristic === 'string' && { characteristicId, characteristic }),
+        ...(state && { state, otherStates }),
+        ...(typeof issueDate === 'string' &&
+          typeof warehouseName === 'string' && {
+            sale: { date: issueDate, warehouse: warehouseName, ...(typeof customerName === 'string' && { customer: customerName }) },
+          }),
       }
     : undefined
 }
@@ -93,9 +123,10 @@ export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
 export type PriceFacts =
   | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
   | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string }
-  | { code: 'sales.price_date_not_allowed'; from: string; to: string }
+  // `date` is the one the document carries.
+  | { code: 'sales.price_date_not_allowed'; from: string; to: string; date?: string }
   // A member's own price limit: the lowest price they may sell the product at (plan B).
-  | { code: 'sales.price_below_minimum'; productName: string; lowestPrice: string }
+  | { code: 'sales.price_below_minimum'; productCode?: string; productName: string; lowestPrice: string }
   // Not a price rule, but read the same way: a receipt dated on or before a count of one of its products (GH #786).
   | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string }
   // The same for a receipt dated before a product's opening stock in the warehouse (ERPCO-659).
@@ -106,6 +137,10 @@ export type PriceFacts =
   // The day money is kept here from, and the earliest row that stands before a new one (ERPCO-682).
   | { code: 'payments.before_start_date'; startDate: string }
   | { code: 'payments.start_has_earlier_rows' | 'payments.till_earlier_than_company'; earliest: string }
+  // The counter sale (ERPCO-512): which retail buyer, which days a payment may carry, what is still owed.
+  | { code: 'sales.retail_buyer_other_shop' | 'sales.retail_buyer_not_offered' | 'payments.retail_buyer_no_debt'; customerName: string }
+  | { code: 'sales.retail_payment_date_invalid'; from: string; to: string }
+  | { code: 'payments.retail_buyer_full_amount_required'; owed: string }
   // Not before the latest posted document of its kind and year (decision 117).
   | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string }
   // The most that may still be paid; `date` when the day of the payment sets the limit (ERPCO-712).
@@ -122,8 +157,12 @@ const price = (value: unknown) => typeof value === 'string' && value.length <= 4
 const PRICE_FACTS = {
   'sales.price_change_not_allowed': { productCode: name(128), productName: name(400), listName: name(200), listPrice: price },
   'sales.price_not_in_list': { productCode: name(128), productName: name(400), listName: name(200), on: day },
-  'sales.price_date_not_allowed': { from: day, to: day },
-  'sales.price_below_minimum': { productName: name(400), lowestPrice: price },
+  'sales.price_date_not_allowed': { from: day, to: day, date: (value: unknown) => value === undefined || day(value) },
+  'sales.price_below_minimum': {
+    productCode: (value: unknown) => value === undefined || name(128)(value),
+    productName: name(400),
+    lowestPrice: price,
+  },
   'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
   'inventory.opened_since': { productCode: name(128), productName: name(400), openedOn: day },
   'identity.period_closed': { closedUntil: day },
@@ -133,6 +172,11 @@ const PRICE_FACTS = {
   'payments.till_earlier_than_company': { earliest: day },
   'sales.issue_date_before_last': { lastDate: day },
   'sales.credit_note_date_before_last': { lastDate: day },
+  'sales.retail_buyer_other_shop': { customerName: name(400) },
+  'sales.retail_buyer_not_offered': { customerName: name(400) },
+  'payments.retail_buyer_no_debt': { customerName: name(400) },
+  'sales.retail_payment_date_invalid': { from: day, to: day },
+  'payments.retail_buyer_full_amount_required': { owed: price },
   'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
 }
 
@@ -144,6 +188,64 @@ export function priceOf(body: unknown): PriceFacts | undefined {
   const checks = Object.entries(PRICE_FACTS[code as keyof typeof PRICE_FACTS])
   if (!checks.every(([key, valid]) => valid(facts[key]))) return undefined
   return Object.fromEntries([['code', code], ...checks.map(([key]) => [key, facts[key]])]) as PriceFacts
+}
+
+const PRICE_FAULT_KINDS = ['already_set', 'product_marked', 'price_invalid', 'list_currency', 'date_past'] as const
+
+/** One reason a price was not written (decision 174): the row as the server counts it, the product, the list and what to do. */
+export type PriceFault = {
+  kind: (typeof PRICE_FAULT_KINDS)[number]
+  /** 1 for the first row sent; missing when the fault is not about a row. */
+  row?: number
+  productCode?: string
+  productName?: string
+  priceListId?: string
+  priceListName?: string
+  date?: string
+  price?: string
+  setPrice?: string
+  documentId?: string
+  documentNumber?: string
+  fix?: string
+}
+
+const FAULT_TEXTS = [
+  ['productCode', name(128)],
+  ['productName', name(400)],
+  ['priceListId', name(64)],
+  ['priceListName', name(200)],
+  ['date', day],
+  ['price', (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)],
+  ['setPrice', price],
+  ['documentId', name(64)],
+  ['documentNumber', name(128)],
+  ['fix', name(32)],
+] as const
+
+/** The facts each kind is worded with; a fault without one of them cannot be said. */
+const FAULT_NEEDS: Record<PriceFault['kind'], readonly (keyof PriceFault)[]> = {
+  already_set: ['productCode', 'productName', 'priceListId', 'priceListName', 'date', 'setPrice'],
+  product_marked: ['productCode', 'productName'],
+  price_invalid: ['productCode', 'productName', 'priceListId', 'priceListName'],
+  list_currency: ['priceListId', 'priceListName'],
+  date_past: ['date'],
+}
+
+/** The faults a price refusal or a check carries, or undefined when there is none or one of them is not well formed. */
+export function priceFaultsOf(body: unknown): PriceFault[] | undefined {
+  const sent = (body as { faults?: unknown } | null)?.faults
+  if (!Array.isArray(sent) || sent.length === 0) return undefined
+  const faults: PriceFault[] = []
+  for (const item of sent as (Record<string, unknown> | null)[]) {
+    const kind = PRICE_FAULT_KINDS.find((one) => one === item?.kind)
+    if (!item || !kind) return undefined
+    const fault: PriceFault = { kind }
+    if (typeof item.row === 'number' && Number.isInteger(item.row) && item.row > 0) fault.row = item.row
+    for (const [key, valid] of FAULT_TEXTS) if (valid(item[key])) fault[key] = item[key] as string
+    if (FAULT_NEEDS[kind].some((key) => fault[key] === undefined)) return undefined
+    faults.push(fault)
+  }
+  return faults
 }
 
 /** A failed metadata call: the problem's status and code, and the messages that belong to single fields. */
@@ -161,8 +263,14 @@ export class ProblemError extends Error {
   readonly moved: string[] | undefined
   /** What keeps a product's series mark, or the company's switch, where it is. */
   readonly blocked: SeriesBlock | undefined
+  /** What is left to pay on a retail invoice whose payment was not that amount; only for who may see payments. */
+  readonly toPay: string | undefined
   /** The products that stand in the way of cancelling a receipt. */
   readonly refused: ProductRefusal | undefined
+  /** Every reason a price document or a price on the product card was refused. */
+  readonly priceFaults: PriceFault[] | undefined
+  /** The numbers of the transfers still on the way, which keep a warehouse from being switched off. */
+  readonly openTransfers: string[] | undefined
 
   constructor(
     status: number,
@@ -176,7 +284,10 @@ export class ProblemError extends Error {
     price?: PriceFacts,
     moved?: string[],
     blocked?: SeriesBlock,
+    toPay?: string,
     refused?: ProductRefusal,
+    priceFaults?: PriceFault[],
+    openTransfers?: string[],
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -190,7 +301,10 @@ export class ProblemError extends Error {
     this.price = price
     this.moved = moved
     this.blocked = blocked
+    this.toPay = toPay
     this.refused = refused
+    this.priceFaults = priceFaults
+    this.openTransfers = openTransfers
   }
 }
 
@@ -232,7 +346,17 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), refusedProductsOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body))
+}
+
+function openTransfersOf(body: unknown): string[] | undefined {
+  const numbers = (body as { documents?: unknown } | null)?.documents
+  return Array.isArray(numbers) && numbers.length > 0 && numbers.every((one) => typeof one === 'string') ? numbers : undefined
+}
+
+function toPayOf(body: unknown): string | undefined {
+  const toPay = (body as { toPay?: unknown } | null)?.toPay
+  return typeof toPay === 'string' ? toPay : undefined
 }
 
 export async function readJson<T>(response: Response): Promise<T> {

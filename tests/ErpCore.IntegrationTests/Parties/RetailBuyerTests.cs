@@ -462,7 +462,13 @@ public sealed class RetailBuyerTests(PostgresFixture postgres, SharedHost host) 
         await company.TrackedAsync(() => company.ReceiveAsync(shop, product, 5m, 1.00m));
         var buyer = await OfferAsync(company, shop);
         var invoice = await company.DraftAsync(buyer, shop, product, 1m, 10.00m);
-        await company.TrackedAsync(() => company.PostAndReadAsync(invoice));
+        await company.TrackedAsync(async () =>
+        {
+            // Net 10.00 and 23 % VAT: such an invoice is posted only with its whole payment.
+            var posted = await company.PostJsonAsync(
+                $"/api/sales/invoices/{invoice}/post", new { payment = new { method = "cash", amount = "12.30" } });
+            Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
+        });
 
         await company.TrackedAsync(() => RenameAsync(company, shop, "Corner"));
 

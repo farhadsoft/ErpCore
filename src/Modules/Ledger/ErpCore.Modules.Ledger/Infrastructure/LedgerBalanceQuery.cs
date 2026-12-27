@@ -37,21 +37,20 @@ internal sealed class LedgerBalanceQuery(LedgerDbContext db, ITenantContext tena
         }
 
         var codes = roles.Distinct(StringComparer.Ordinal).ToList();
-        var query = from line in db.JournalLines.AsNoTracking()
+        var lines = db.JournalLines.AsNoTracking().Where(line => codes.Contains(line.AccountCode));
+
+        // Only the entry knows the date. With no date to look at, every line of the accounts counts and the entries are not read.
+        if (from is not null || until is not null)
+        {
+            var start = from ?? DateOnly.MinValue;
+            var end = until ?? DateOnly.MaxValue;
+            lines = from line in lines
                     join entry in db.JournalEntries.AsNoTracking() on line.EntryId equals entry.Id
-                    where codes.Contains(line.AccountCode)
-                    select new { line.Debit, line.Credit, entry.Date };
-        if (from is { } start)
-        {
-            query = query.Where(line => line.Date >= start);
+                    where entry.Date >= start && entry.Date <= end
+                    select line;
         }
 
-        if (until is { } end)
-        {
-            query = query.Where(line => line.Date <= end);
-        }
-
-        var totals = await query
+        var totals = await lines
             .GroupBy(line => 1)
             .Select(group => new { Debit = group.Sum(line => line.Debit), Credit = group.Sum(line => line.Credit) })
             .FirstOrDefaultAsync(cancellationToken);

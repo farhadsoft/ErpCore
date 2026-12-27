@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatusBar } from '../components/StatusBar'
+import { InWindows } from '../documents/testingWindows'
 import { refusal } from '../expenses/testing'
 import az from '../locales/az.json'
 import { Payables } from './Payables'
@@ -22,10 +23,14 @@ afterEach(() => {
 const show = () =>
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <Payables />
+      <InWindows>
+        <Payables />
+      </InWindows>
     </IntlProvider>,
   )
-const bodyRows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr'))
+/** The rows of the window on screen. */
+const bodyRows = () =>
+  Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr')).filter((row) => !row.closest('[hidden]'))
 const rows = async (count: number) => {
   await waitFor(() => expect(bodyRows()).toHaveLength(count))
   return bodyRows()
@@ -62,7 +67,7 @@ describe('whom we owe', () => {
     expect(await within(await screen.findByRole('dialog')).findByText('Alfa MMC')).toBeTruthy()
   })
 
-  it("opens a supplier's debts in the order they are closed, and goes back", async () => {
+  it("opens a supplier's debts in a window of their own, in the order they are closed, and goes back", async () => {
     serveSuppliers()
     show()
     fireEvent.doubleClick((await rows(3))[0])
@@ -70,9 +75,30 @@ describe('whom we owe', () => {
     expect(await screen.findByRole('heading', { name: 'Alfa MMC' })).toBeTruthy()
     const debts = await rows(3)
     expect(debts.map((row) => row.cells[0].textContent)).toEqual([az['payables.debt.opening'], 'MD/2026/7', 'MD/2026/9'])
-    expect(text(document.querySelector('.payables-total'))).toContain('2 ödənilməmiş mədaxil')
-    fireEvent.click(screen.getByRole('button', { name: az['nav.item.payables'] }))
+    expect(text(document.querySelector('.supplier-account .payables-total'))).toContain('2 ödənilməmiş mədaxil')
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${az['form.close']}`) }))
+    expect(screen.queryByRole('heading', { name: 'Alfa MMC' })).toBeNull()
     expect(text((await rows(3))[1])).toContain('Şirin Süd')
+  })
+
+  it("pays from a supplier's window, and closes it with Esc", async () => {
+    serveSuppliers()
+    show()
+    fireEvent.doubleClick((await rows(3))[0])
+    const account = await waitFor(() => {
+      const page = document.querySelector<HTMLElement>('.supplier-account')!
+      expect(page.querySelector('button.primary')).not.toBeNull()
+      return page
+    })
+
+    fireEvent.click(account.querySelector('button.primary')!)
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Alfa MMC')).toBeTruthy()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.keyDown(account, { key: 'Escape' })
+
+    expect(document.querySelector('.supplier-account')).toBeNull()
   })
 
   it('offers no payment to a member who may not pay', async () => {
@@ -98,7 +124,9 @@ describe('whom we owe', () => {
     render(
       <IntlProvider locale="az" messages={az} defaultLocale="en">
         <main>
-          <Payables />
+          <InWindows>
+            <Payables />
+          </InWindows>
         </main>
         <StatusBar />
       </IntlProvider>,

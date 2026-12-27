@@ -26,12 +26,14 @@ async function open({
   warehouseId = 'w-1',
   outstanding = '23.60',
   receivable,
+  number,
 }: {
   warehouses?: () => Response
   pay?: () => Response
   warehouseId?: string | null
   outstanding?: string
   receivable?: () => Response
+  number?: string
 } = {}) {
   const api = stubApi({
     'GET /api/payments/receivables/i-1':
@@ -41,7 +43,7 @@ async function open({
     [`POST ${PAYMENTS}`]: pay,
   })
   const paid = vi.fn()
-  wrap(<PaymentDialog invoiceId="i-1" warehouseId={warehouseId} keys={new ActionKeys()} onPaid={paid} onClose={() => undefined} />)
+  wrap(<PaymentDialog invoiceId="i-1" number={number} warehouseId={warehouseId} keys={new ActionKeys()} onPaid={paid} onClose={() => undefined} />)
   const dialog = await screen.findByRole('dialog', { name: 'Ödəniş qəbzi' })
   await waitFor(() => expect(dialog.querySelector('.dialog-summary')).not.toBeNull())
   await waitFor(() => expect(api.sent('GET', WAREHOUSES)).toHaveLength(1))
@@ -69,6 +71,36 @@ describe('the payment window', () => {
   it.each(['-59.00', '0.00'])('offers no amount when %s is still owed', async (outstanding) => {
     const { dialog } = await open({ outstanding })
     expect(amount(dialog).value).toBe('')
+  })
+
+  // Seen on the demo company: the refusal said "qalan 25,96 məbləğinin" with no currency (ERPCO-739).
+  it('names what a retail invoice still owes with its currency', async () => {
+    const code = 'payments.retail_buyer_full_amount_required'
+    const { dialog } = await open({ pay: () => json(409, { title: 'Refused.', code, owed: '23.6' }) })
+    save(dialog)
+    await within(dialog).findByRole('alert')
+    expect(within(dialog).getByRole('alert').textContent).toContain('qalan 23,60\u00a0₼ məbləğinin hamısını alın.')
+  })
+
+  // Decision 174: which invoice, what it owes now and what was typed.
+  it.each([
+    ['10.00', 'FS-7: ödənilməli qalıq 10,00\u00a0₼, siz 23,60\u00a0₼ yazmısınız. Ən çoxu 10,00\u00a0₼ qəbul edin.'],
+    // Paid, or cleared by a credit note: the sentence says only that nothing is left.
+    ['0.00', 'FS-7 üzrə ödənilməli qalıq yoxdur: pul qəbul etmək lazım deyil.'],
+    // Freed again meanwhile: a figure above what was typed would contradict the refusal.
+    ['23.60', az['refusal.payments.exceeds_outstanding']],
+  ])('names the invoice when more was typed than it owes, %s by now', async (left, said) => {
+    let outstanding = '23.60'
+    const { dialog } = await open({
+      number: 'FS-7',
+      receivable: () => json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '0.00', outstanding, currency: 'AZN' }),
+      pay: () => {
+        outstanding = left
+        return json(409, { title: 'Refused.', code: 'payments.exceeds_outstanding' })
+      },
+    })
+    save(dialog)
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(said)
   })
 })
 
@@ -138,7 +170,7 @@ describe('the till', () => {
     const { api, dialog, paid } = await open({ warehouses: () => json(200, list), pay: () => answer() })
     list = [TWO[1], shop('w-4', 'Yasamal')]
     save(dialog)
-    await within(dialog).findByText('Bu kassadan burada istifadə etmək olmaz. Başqasını seçin.')
+    await within(dialog).findByText('«Gənclik» kassasından burada istifadə etmək olmaz. Başqasını seçin.')
     expect(names(till(dialog)!)).toEqual(['—', 'Nərimanov', 'Yasamal'])
     expect(till(dialog)!.value).toBe('')
 
@@ -155,7 +187,7 @@ describe('the till', () => {
     const { dialog } = await open({ pay: refusal('payments.till_invalid') })
     pick(till(dialog)!, 'w-2')
     save(dialog)
-    await within(dialog).findByText('Bu kassadan burada istifadə etmək olmaz. Başqasını seçin.')
+    await within(dialog).findByText('«Nərimanov» kassasından burada istifadə etmək olmaz. Başqasını seçin.')
     expect(names(till(dialog)!)).toEqual(['—', 'Gənclik', 'Nərimanov'])
     expect(till(dialog)!.value).toBe('')
   })

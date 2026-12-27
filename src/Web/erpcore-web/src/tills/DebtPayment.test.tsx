@@ -89,7 +89,8 @@ describe('paying an old debt', () => {
     await waitFor(() => expect(amountBox(window).value).toBe('220,00'))
     submit(window)
 
-    expect((await within(window).findByRole('alert')).textContent).toContain(az['payment.debt.exceeds'])
+    // Decision 174: the old document, what is left of it and what was typed.
+    expect((await within(window).findByRole('alert')).textContent?.replace(/\s/g, ' ')).toContain('FS-61: ödənilməli qalıq 20,00 ₼, siz 220,00 ₼ yazmısınız.')
     await waitFor(() => expect(window.querySelector('.dialog-summary-total')!.textContent).toContain('20,00'))
     expect(window.querySelector('.dialog-summary-total')!.textContent).not.toContain('220,00')
   })

@@ -54,6 +54,7 @@ internal sealed partial class SalesService(
     PriceFloorCheck priceFloor,
     IOrderMoneyQuery orderMoney,
     IAdvanceApplier advances,
+    IPaymentRecording paymentRecording,
     ICharacteristicLines characteristicLines,
     IProductCharacteristics productCharacteristics,
     ITransferPosting transferPosting,
@@ -259,14 +260,9 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(invalid);
         }
 
-        if (OrderLinesError(input.Lines) is { } unreadable)
+        if (await OrderLinesRefusalAsync(input.Lines, cancellationToken) is { } wrongLines)
         {
-            return Result.Failure<OrderView>(unreadable);
-        }
-
-        if (await OrderProductsAsync(input.Lines!, cancellationToken) is { } unusable)
-        {
-            return Result.Failure<OrderView>(unusable);
+            return Result.Failure<OrderView>(wrongLines);
         }
 
         if (await OrderValuesAsync(input.Lines!, cancellationToken) is { } wrongValue)
@@ -375,14 +371,9 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(Stale);
         }
 
-        if (OrderLinesError(input.Lines) is { } unreadable)
+        if (await OrderLinesRefusalAsync(input.Lines, cancellationToken) is { } wrongLines)
         {
-            return Result.Failure<OrderView>(unreadable);
-        }
-
-        if (await OrderProductsAsync(input.Lines ?? [], cancellationToken) is { } unusable)
-        {
-            return Result.Failure<OrderView>(unusable);
+            return Result.Failure<OrderView>(wrongLines);
         }
 
         if (await OrderValuesAsync(input.Lines ?? [], cancellationToken) is { } wrongValue)
@@ -683,14 +674,53 @@ internal sealed partial class SalesService(
         return Result.Success(await NamedAsync(OrderViewOf(order, lines), cancellationToken));
     }
 
+    public async Task<Result<int>> CountInvoicesAsync(InvoiceFilter filter, CancellationToken cancellationToken)
+    {
+        var matched = await InvoicesMatchingAsync(filter, cancellationToken);
+        return matched.IsSuccess
+            ? Result.Success(await matched.Value.CountAsync(cancellationToken))
+            : Result.Failure<int>(matched.Error!);
+    }
+
     public async Task<Result<IReadOnlyList<InvoiceView>>> ListInvoicesAsync(InvoiceFilter filter, CancellationToken cancellationToken)
     {
-        if (SearchInvalid(filter.Query))
+        var matched = await InvoicesMatchingAsync(filter, cancellationToken);
+        if (matched.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<InvoiceView>>(QueryInvalid);
+            return Result.Failure<IReadOnlyList<InvoiceView>>(matched.Error!);
         }
 
         var take = Math.Clamp(filter.Limit, 1, filter.MaxLimit);
+        var query = matched.Value;
+
+        // Newest first: the ids are version-7 GUIDs, so the id order is the creation order, and the cursor is the last id of a page.
+        if (filter.Cursor is { } before)
+        {
+            query = query.Where(invoice => invoice.Id < new InvoiceId(before));
+        }
+
+        var invoices = await query.OrderByDescending(invoice => invoice.Id).Take(take).ToListAsync(cancellationToken);
+        var lines = await InvoiceLinesOfAsync([.. invoices.Select(invoice => invoice.Id)], cancellationToken);
+        var names = await parties.GetNamesAsync([.. invoices.Select(invoice => invoice.CustomerId).Distinct()], cancellationToken);
+        var listNames = await PriceListNamesAsync(invoices.Select(invoice => invoice.PriceListId), cancellationToken);
+        var orderNumbers = await OrderNumbersAsync(invoices.Select(invoice => invoice.OrderId), cancellationToken);
+        return Result.Success<IReadOnlyList<InvoiceView>>([.. invoices.Select(invoice =>
+            View(invoice, LinesOf(lines, invoice.Id)) with
+            {
+                CustomerName = names.GetValueOrDefault(invoice.CustomerId),
+                PriceListName = NameOf(listNames, invoice.PriceListId),
+                OrderNumber = invoice.OrderId is { } made ? orderNumbers.GetValueOrDefault(made.Value) : null,
+            })]);
+    }
+
+    /// <summary>The documents the member may see that the filter matches, before the cursor and the page limit.</summary>
+    private async Task<Result<IQueryable<Invoice>>> InvoicesMatchingAsync(InvoiceFilter filter, CancellationToken cancellationToken)
+    {
+        if (SearchInvalid(filter.Query))
+        {
+            return Result.Failure<IQueryable<Invoice>>(QueryInvalid);
+        }
+
         var query = db.Invoices.AsNoTracking();
 
         // Before the customer search, the cursor and the page limit, as for orders.
@@ -706,7 +736,7 @@ internal sealed partial class SalesService(
             var parsed = ParseKind(kind);
             if (parsed is null)
             {
-                return Result.Failure<IReadOnlyList<InvoiceView>>(new Error("sales.kind_invalid", "A kind is 'invoice' or 'credit_note'."));
+                return Result.Failure<IQueryable<Invoice>>(new Error("sales.kind_invalid", "A kind is 'invoice' or 'credit_note'."));
             }
 
             query = query.Where(invoice => invoice.Kind == parsed);
@@ -726,7 +756,7 @@ internal sealed partial class SalesService(
                 query = query.Where(invoice => invoice.DeletionMarked);
                 break;
             default:
-                return Result.Failure<IReadOnlyList<InvoiceView>>(
+                return Result.Failure<IQueryable<Invoice>>(
                     new Error("sales.status_invalid", "A status is 'draft', 'posted' or 'marked'."));
         }
 
@@ -768,24 +798,7 @@ internal sealed partial class SalesService(
                 || (invoice.BuyerName != null && EF.Functions.ILike(invoice.BuyerName.Replace("ı", "i").Replace("İ", "i"), pattern, "\\")));
         }
 
-        // Newest first: the ids are version-7 GUIDs, so the id order is the creation order, and the cursor is the last id of a page.
-        if (filter.Cursor is { } before)
-        {
-            query = query.Where(invoice => invoice.Id < new InvoiceId(before));
-        }
-
-        var invoices = await query.OrderByDescending(invoice => invoice.Id).Take(take).ToListAsync(cancellationToken);
-        var lines = await InvoiceLinesOfAsync([.. invoices.Select(invoice => invoice.Id)], cancellationToken);
-        var names = await parties.GetNamesAsync([.. invoices.Select(invoice => invoice.CustomerId).Distinct()], cancellationToken);
-        var listNames = await PriceListNamesAsync(invoices.Select(invoice => invoice.PriceListId), cancellationToken);
-        var orderNumbers = await OrderNumbersAsync(invoices.Select(invoice => invoice.OrderId), cancellationToken);
-        return Result.Success<IReadOnlyList<InvoiceView>>([.. invoices.Select(invoice =>
-            View(invoice, LinesOf(lines, invoice.Id)) with
-            {
-                CustomerName = names.GetValueOrDefault(invoice.CustomerId),
-                PriceListName = NameOf(listNames, invoice.PriceListId),
-                OrderNumber = invoice.OrderId is { } made ? orderNumbers.GetValueOrDefault(made.Value) : null,
-            })]);
+        return Result.Success(query);
     }
 
     public async Task<Result<InvoiceView>> GetInvoiceAsync(Guid id, CancellationToken cancellationToken)
@@ -1494,11 +1507,16 @@ internal sealed partial class SalesService(
         return Result.Success(await WithReferencesAsync(invoice, lines, cancellationToken));
     }
 
-    public async Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, int? version, CancellationToken cancellationToken)
+    public async Task<Result<InvoiceView>> PostAsync(
+        Guid invoiceId,
+        Guid? employeeId,
+        int? version,
+        InvoicePaymentInput? payment,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return await PostCommandAsync(invoiceId, employeeId, version, cancellationToken);
+            return await PostCommandAsync(invoiceId, employeeId, version, payment, cancellationToken);
         }
         catch (InvalidOperationException exception) when (Contended(exception))
         {
@@ -1520,6 +1538,7 @@ internal sealed partial class SalesService(
         Guid invoiceId,
         Guid? employeeId,
         int? version,
+        InvoicePaymentInput? payment,
         CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -1570,7 +1589,9 @@ internal sealed partial class SalesService(
 
         if (!invoice.IsDraft)
         {
-            return Result.Failure<InvoiceView>(new Error("sales.invoice_posted", "The invoice is already posted."));
+            return Result.Failure<InvoiceView>(payment is null
+                ? new Error("sales.invoice_posted", "The invoice is already posted.")
+                : PaymentOnPosted(invoice));
         }
 
         // A draft marked for deletion is refused before anything is taken: no number, no stock, no event.
@@ -1583,6 +1604,12 @@ internal sealed partial class SalesService(
         if (version is { } seen && seen != invoice.Version)
         {
             return Refuse(invoice, Stale);
+        }
+
+        var buyer = await parties.GetAsync(invoice.CustomerId, cancellationToken);
+        if (await RetailBuyerRefusalAsync(invoice, buyer, payment, cancellationToken) is { } notHere)
+        {
+            return Refuse(invoice, notHere);
         }
 
         // One credit note at a time per corrected invoice: the remaining quantities read below are only true under this lock, so two
@@ -1602,6 +1629,9 @@ internal sealed partial class SalesService(
                 "sales.issue_date_out_of_order",
                 $"The issue date {invoice.IssueDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
         }
+
+        // Without a date the money came in today.
+        var paidOn = payment?.Date ?? today;
 
         // Decisions 94 and 149: a member limited to shops does not put a document of another day into the books, whoever drafted it.
         // A credit note's sale date is the day of the sale it corrects, so only an invoice's is asked.
@@ -1923,6 +1953,39 @@ internal sealed partial class SalesService(
             advance = used.Value;
         }
 
+        // The retail buyer pays the rest now, on this transaction, so the invoice and its payment stand together or not at all.
+        PaymentRecorded? paid = null;
+        if (invoice.Kind == InvoiceKind.Invoice && buyer?.RetailWarehouseId is not null)
+        {
+            var toPay = totals.Gross - (advance?.Amount.Amount ?? 0m);
+            if (RetailPaymentRefusal(toPay, buyer, payment, paidOn, invoice.IssueDate, today) is { } unpaid)
+            {
+                return Refuse(invoice, unpaid);
+            }
+
+            if (payment is not null)
+            {
+                var recorded = await paymentRecording.RecordAsync(
+                    new InvoicePayment(
+                        invoice.Id.Value,
+                        new Money(totals.Gross, profile.BaseCurrency),
+                        invoice.WarehouseId,
+                        payment.Method,
+                        payment.Amount,
+                        paidOn,
+                        employee.Value.Id,
+                        employee.Value.Name),
+                    dbTransaction,
+                    cancellationToken);
+                if (recorded.IsFailure)
+                {
+                    return Refuse(invoice, recorded.Error!);
+                }
+
+                paid = recorded.Value;
+            }
+        }
+
         // A price change moves no stock: only an invoice and a return touch the warehouse.
         var goods = invoice.IsPriceChange
             ? []
@@ -1966,7 +2029,7 @@ internal sealed partial class SalesService(
             var posted = await stock.PostAsync(posting, dbTransaction, cancellationToken);
             if (posted.IsFailure)
             {
-                return Refuse(invoice, OnInvoiceLines(posted.Error!, lines, goods));
+                return Refuse(invoice, await OnSaleAsync(OnInvoiceLines(posted.Error!, lines, goods), invoice, buyer, cancellationToken));
             }
 
             // One movement per line, in the line order, so the cost of each line is the movement's.
@@ -1982,7 +2045,6 @@ internal sealed partial class SalesService(
             movements = posted.Value.Events;
         }
 
-        var buyer = await parties.GetAsync(invoice.CustomerId, cancellationToken);
         var snapshots = new InvoiceSnapshots(
             buyer?.Name,
             buyer?.TaxId,
@@ -2060,6 +2122,11 @@ internal sealed partial class SalesService(
         if (advance is not null)
         {
             await outbox.PublishAsync(advance);
+        }
+
+        if (paid is not null)
+        {
+            await outbox.PublishAsync(paid);
         }
 
         foreach (var movement in movements)
@@ -2176,6 +2243,31 @@ internal sealed partial class SalesService(
         }
     }
 
+    /// <summary>
+    /// A refusal for lack of stock names the sale it stopped (decision 174). A draft has no number yet, so it is told by its date,
+    /// customer and warehouse; whoever posts it reads all three on the invoice.
+    /// </summary>
+    private async Task<Error> OnSaleAsync(Error error, Invoice invoice, PartyInfo? buyer, CancellationToken cancellationToken)
+    {
+        if (error.Code != "inventory.insufficient_stock" || await WarehouseNameAsync(invoice.WarehouseId, cancellationToken) is not { } warehouse)
+        {
+            return error;
+        }
+
+        var date = $"{invoice.IssueDate:yyyy-MM-dd}";
+        var customer = buyer?.Name;
+        return error with
+        {
+            Message = $"Draft invoice of {date}{(customer is null ? string.Empty : $" for {customer}")}, warehouse {warehouse}: {error.Message}",
+            Extensions = new Dictionary<string, object?>(error.Extensions!)
+            {
+                ["issueDate"] = date,
+                ["customerName"] = customer,
+                [WarehouseName] = warehouse,
+            },
+        };
+    }
+
     private Result<InvoiceView> Refuse(Invoice invoice, Error error)
     {
         // Nothing this attempt tracked may be saved with the next one; disposing the transaction rolls the rest back.
@@ -2288,20 +2380,6 @@ internal sealed partial class SalesService(
         }
 
         return Result.Success<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>((lines, totals.Value, isVatPayer));
-    }
-
-    /// <summary>An order takes the same products an invoice does: a marked or inactive one is refused when it is written.</summary>
-    private async Task<Error?> OrderProductsAsync(IReadOnlyList<OrderLineInput> lines, CancellationToken cancellationToken)
-    {
-        foreach (var (index, line) in lines.Index())
-        {
-            if (await products.GetAsync(line.ProductId, cancellationToken) is not { IsActive: true })
-            {
-                return ProductInvalid(index);
-            }
-        }
-
-        return null;
     }
 
     /// <summary>A ticked product names its value on an order line too (plan 58 part B); Inventory holds the rules.</summary>
@@ -2499,22 +2577,66 @@ internal sealed partial class SalesService(
         order.OrderDate == await TodayAsync(cancellationToken)
         && !await PricedEarlierAsync(order.OrderDate, order.UpdatedAt, cancellationToken);
 
-    /// <summary>The refusal of an order whose lines are out of range; creating and changing an order ask the same.</summary>
-    private static Error? OrderLinesError(IReadOnlyList<OrderLineInput>? lines) =>
-        LineError(lines?.Select(line => new LineInput(line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m, "0"))).Count > 0
-            ? new Error("sales.lines_invalid", "An order line needs a quantity, a price and a discount between 0 and 100.")
-            : null;
+    /// <summary>
+    /// The refusal of an order whose lines are out of range or name a product that is no longer sold, pointing at every wrong field of
+    /// every line at once (decision 174); creating and changing an order ask the same.
+    /// </summary>
+    private async Task<Error?> OrderLinesRefusalAsync(IReadOnlyList<OrderLineInput>? lines, CancellationToken cancellationToken)
+    {
+        const string Code = "sales.lines_invalid";
+        const string Message = "An order line needs a quantity, a price and a discount between 0 and 100.";
+        if (lines is null)
+        {
+            return new Error(Code, Message);
+        }
 
-    /// <summary>The line rules a draft order shares with an invoice, without involving VAT: an order carries no taxes.</summary>
-    private static IReadOnlyList<string> LineError(IEnumerable<LineInput>? lines) =>
-        lines is null
-            ? ["no lines"]
-            : [.. lines.SelectMany((line, index) => new[]
+        var fields = new Dictionary<string, IReadOnlyList<string>>();
+        var outOfRange = false;
+        Error? retired = null;
+        foreach (var (index, line) in lines.Index())
+        {
+            foreach (var field in OutOfRange(line))
             {
-                line.Quantity <= 0m ? $"line {index + 1}: quantity" : null,
-                line.UnitPrice < 0m ? $"line {index + 1}: price" : null,
-                line.DiscountPercent is < 0m or > 100m ? $"line {index + 1}: discount" : null,
-            }).OfType<string>()];
+                fields[$"/lines/{index}/{field}"] = [Message];
+                outOfRange = true;
+            }
+
+            if (await products.GetAsync(line.ProductId, cancellationToken) is not { IsActive: true })
+            {
+                var one = ProductInvalid(index);
+                retired ??= one;
+                foreach (var (field, messages) in one.Fields!)
+                {
+                    fields[field] = messages;
+                }
+            }
+        }
+
+        if (fields.Count == 0)
+        {
+            return null;
+        }
+
+        return outOfRange ? new Error(Code, Message, fields) : retired! with { Fields = fields };
+    }
+
+    private static IEnumerable<string> OutOfRange(OrderLineInput line)
+    {
+        if (line.Quantity <= 0m)
+        {
+            yield return "quantity";
+        }
+
+        if (line.UnitPrice < 0m)
+        {
+            yield return "unitPrice";
+        }
+
+        if (line.DiscountPercent is < 0m or > 100m)
+        {
+            yield return "discountPercent";
+        }
+    }
 
     private static List<SalesOrderLine> DraftRows(SalesOrder order, IReadOnlyList<OrderLineInput>? lines, IReadOnlyList<Guid?> marks) =>
         [.. (lines ?? []).Select((line, index) => SalesOrderLine.Create(

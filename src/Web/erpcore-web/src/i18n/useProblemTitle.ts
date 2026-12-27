@@ -1,7 +1,8 @@
 import { useIntl } from 'react-intl'
 import { traceIdOfCause } from '../auth/problem'
-import type { ProblemError } from '../metadata/api'
+import type { ProblemError, ShortState } from '../metadata/api'
 import en from '../locales/en.json'
+import { priceMoney } from '../catalog/priceText'
 import { showTyped } from '../documents/draft'
 import { useDisplayFormat } from './displayFormat'
 import { formatDate, formatQuantity } from './format'
@@ -20,10 +21,14 @@ type Listed = { text: string; items: string[] }
  * price refusal without well-formed facts falls back to the sentence of its code, which names none. Returns null for a problem
  * with no code or a code this bundle has no message for.
  */
-function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) => string | Listed | null {
+function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, currency?: string) => string | Listed | null {
   const intl = useIntl()
   const format = useDisplayFormat()
-  return ({ code, shortage, price, refused }, unit) => {
+  return ({ code, shortage, price, refused, openTransfers }, unit, currency) => {
+    if (code === 'inventory.warehouse_has_open_transfers' && openTransfers) {
+      return intl.formatMessage(message('refusalFacts.inventory.warehouse_has_open_transfers'), { documents: openTransfers.join(', ') })
+    }
+
     if (refused) {
       // A lack of stock is said product by product: one in the same sentence, several listed under its opening.
       if (refused.code === 'inventory.cancel_not_enough_stock') {
@@ -38,7 +43,8 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
         return lines.length === 1 ? `${lead} ${lines[0]}` : { text: lead, items: lines }
       }
       return intl.formatMessage(message(`refusalFacts.${refused.code}`), {
-        products: refused.products.map((product) => product.name).join(', '),
+        // A product name often holds commas of its own, so a semicolon parts one product from the next.
+        products: refused.products.map((product) => product.name).join('; '),
       })
     }
 
@@ -46,15 +52,30 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
       // The server sends no unit with a shortage: a form that knows the line's adds it (GH #967).
       const figure = (quantity: string) =>
         unit ? quantityText(intl, format, quantity, unit) : formatQuantity(quantity, format)
-      return intl.formatMessage(message('stock.shortage'), {
+      const stateName = (state: ShortState) =>
+        state.id === null ? intl.formatMessage(message('settings.inventory.states.new')) : state.name
+      const goods = shortage.characteristic
+        ? intl.formatMessage(message('series.ofProduct'), { product: shortage.productName, series: shortage.characteristic })
+        : shortage.productName
+      const sale = shortage.sale
+      const said = intl.formatMessage(message(sale ? 'stock.shortage.sale' : 'stock.shortage'), {
+        ...(sale && {
+          date: formatDate(sale.date, format),
+          warehouse: sale.warehouse,
+          hasCustomer: sale.customer ? 'yes' : 'no',
+          customer: sale.customer,
+        }),
         code: shortage.productCode,
         hasCode: shortage.productCode ? 'yes' : 'no',
-        name: shortage.characteristic
-          ? intl.formatMessage(message('series.ofProduct'), { product: shortage.productName, series: shortage.characteristic })
-          : shortage.productName,
+        name: goods,
+        hasState: shortage.state ? 'yes' : 'no',
+        state: shortage.state && stateName(shortage.state),
         available: figure(shortage.available),
         requested: figure(shortage.requested),
       })
+      if (!shortage.otherStates?.length) return said
+      const list = shortage.otherStates.map((other) => `${stateName(other)} ${figure(other.quantity)}`).join('; ')
+      return `${said} ${intl.formatMessage(message('stock.elsewhere'), { list })}`
     }
 
     if (price) {
@@ -70,11 +91,14 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
           return intl.formatMessage(message('refusalFacts.sales.price_not_in_list'), {
             product: price.productName,
             list: price.listName,
+            code: price.productCode,
             date: formatDate(price.on, format),
           })
         case 'sales.price_below_minimum':
           return intl.formatMessage(message('refusalFacts.sales.price_below_minimum'), {
             productName: price.productName,
+            hasCode: price.productCode ? 'yes' : 'no',
+            productCode: price.productCode,
             lowestPrice: showTyped(price.lowestPrice, format),
           })
         case 'inventory.counted_since':
@@ -100,10 +124,28 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
         case 'sales.issue_date_before_last':
         case 'sales.credit_note_date_before_last':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.lastDate, format) })
+        case 'sales.retail_buyer_other_shop':
+        case 'sales.retail_buyer_not_offered':
+        case 'payments.retail_buyer_no_debt':
+          return intl.formatMessage(message(`refusalFacts.${price.code}`), { name: price.customerName })
+        case 'sales.retail_payment_date_invalid':
+          return intl.formatMessage(
+            message(price.from === price.to ? 'refusalFacts.sales.retail_payment_date_invalid.day' : 'refusalFacts.sales.retail_payment_date_invalid'),
+            { from: formatDate(price.from, format), to: formatDate(price.to, format) },
+          )
+        case 'payments.retail_buyer_full_amount_required':
+          return intl.formatMessage(message('refusalFacts.payments.retail_buyer_full_amount_required'), {
+            amount: currency ? priceMoney(price.owed, currency, format) : showTyped(price.owed, format),
+          })
         case 'sales.price_date_not_allowed':
           return intl.formatMessage(
             message(price.from === price.to ? 'refusalFacts.sales.price_date_not_allowed.day' : 'refusalFacts.sales.price_date_not_allowed'),
-            { from: formatDate(price.from, format), to: formatDate(price.to, format) },
+            {
+              from: formatDate(price.from, format),
+              to: formatDate(price.to, format),
+              hasDate: price.date ? 'yes' : 'no',
+              date: price.date && formatDate(price.date, format),
+            },
           )
       }
     }
@@ -174,11 +216,11 @@ export function useProblemTitle(): (problem: ProblemError) => string {
  * A refusal in full: the app's own sentence where there is one, which already says what the field messages would, else the
  * server's title, its field messages and the code. What support needs comes apart from the sentence.
  */
-export function useProblemDetail(): (problem: ProblemError, unit?: string | null) => Said {
+export function useProblemDetail(): (problem: ProblemError, unit?: string | null, currency?: string) => Said {
   const intl = useIntl()
   const translated = useTranslatedProblem()
-  return (problem, unit) => {
-    const said = translated(problem, unit)
+  return (problem, unit, currency) => {
+    const said = translated(problem, unit, currency)
     if (said !== null) {
       const alone = problem.code !== undefined && ALONE.has(problem.code)
       const words = typeof said === 'string' ? { text: said } : said

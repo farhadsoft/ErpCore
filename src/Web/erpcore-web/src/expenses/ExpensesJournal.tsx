@@ -24,17 +24,20 @@ import { ReverseExpense } from './ReverseExpense'
 const NO_FILTER: ExpenseFilter = { warehouseId: '', category: '', method: '' }
 
 /** What the company spent: the list with its totals, recording an expense, and taking a wrong one back. */
-export function ExpensesJournal({ userId }: { userId?: string }) {
+export function ExpensesJournal({ userId, initialDate }: { userId?: string; initialDate?: string }) {
   const intl = useIntl()
   const { user } = useAuth()
   const members = useMemberNames(can(user, 'identity.members.read'))
   const reason = useReason('journal.forbidden')
   // "This month" has no bounds until the company's date is known: the list waits for it instead of asking for every year.
   const { today, error: dateError, retry } = useCompanyDate()
-  const [period, setPeriod] = useState<PeriodChoice>(THIS_MONTH)
+  // `initialDate` opens the list on that one day (a search hit).
+  const [period, setPeriod] = useState<PeriodChoice>(
+    initialDate ? { kind: 'range', from: initialDate, to: initialDate } : THIS_MONTH,
+  )
   const label = (key: MessageKey) => intl.formatMessage(message(key))
 
-  if (!today && period.kind === 'preset') {
+  if (!today) {
     return (
       <section className="records journal" aria-busy={!dateError}>
         <div className="journal-heading">

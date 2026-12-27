@@ -3,6 +3,7 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import { rememberSession, resetSessionHold } from '../auth/sessionHold'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from '../pages/EntityPage'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 
@@ -123,7 +124,9 @@ const starts = (key: string) => new RegExp(`^${words[key].replace(/[()]/g, '\\$&
 async function open(entity: 'product' | 'customer' = 'product') {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <EntityPage entity={entity} />
+      <InWindows>
+        <EntityPage entity={entity} />
+      </InWindows>
     </IntlProvider>,
   )
   fireEvent.click(await screen.findByRole('button', { name: words['import.button'] }))
@@ -155,7 +158,9 @@ describe('products and customers from a file', () => {
       permissions = [...held]
       render(
         <IntlProvider locale="az" messages={az} defaultLocale="en">
-          <EntityPage entity={entity} />
+          <InWindows>
+            <EntityPage entity={entity} />
+          </InWindows>
         </IntlProvider>,
       )
       await screen.findByRole('heading', { name: entity })

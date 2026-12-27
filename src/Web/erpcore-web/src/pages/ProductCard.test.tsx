@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import { WindowContext } from '../components/windowContext'
 import { resetUnsavedChanges, useUnsavedChanges } from '../unsaved'
+import type { CardType } from '../components/windows'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from './EntityPage'
+import { RecordCard } from './RecordCard'
 
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['*'] } }),
@@ -85,7 +88,8 @@ function stub(form?: { layout: { title?: Record<string, string>; fields: string[
 
 const say = (key: keyof typeof az) => az[key]
 const button = (key: keyof typeof az) => screen.getByRole('button', { name: say(key) })
-const input = (id: string) => document.getElementById(id) as HTMLInputElement
+// A field of the card in the window on screen: its id carries the window's key.
+const input = (id: string) => document.querySelector<HTMLInputElement>(`.window-pane:not([hidden]) [id$="-${id}"]`)!
 const press = (key: string, more: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key, ...more })
 const listed = () => screen.findByRole('button', { name: new RegExp(`${say('journal.action.create')}$`) })
 
@@ -104,7 +108,9 @@ const effectsRun = (view: RenderResult, tree: React.ReactElement) => act(async (
 async function renderCard(id?: string, entity = 'product') {
   const tree = (
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <EntityPage entity={entity} initialRecordId={id} />
+      <InWindows first={id ? { type: entity as CardType, id } : undefined}>
+        <EntityPage entity={entity} />
+      </InWindows>
     </IntlProvider>
   )
   const view = render(tree)
@@ -178,7 +184,9 @@ describe('product card (UI redesign v1)', () => {
     const tree = (
       <IntlProvider locale="az" messages={az} defaultLocale="en">
         {inWindow('other', <Elsewhere />)}
-        {inWindow('product', <EntityPage entity="product" initialRecordId="p-1" />)}
+        {inWindow('product', <InWindows first={{ type: 'product', id: 'p-1' }}>
+          <EntityPage entity="product" />
+        </InWindows>)}
       </IntlProvider>
     )
     const view = render(tree)
@@ -189,6 +197,9 @@ describe('product card (UI redesign v1)', () => {
     await screen.findByRole('heading', { level: 2, name: 'Yeni Məhsul' })
     expect(screen.queryByRole('alertdialog')).toBeNull()
 
+    // The copy's window closes to the card it was copied from, and that one to the list.
+    fireEvent.click(button('product.close'))
+    expect(input('name').value).toBe('Alma')
     fireEvent.click(button('product.close'))
     await listed()
     expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -266,7 +277,7 @@ describe('product card (UI redesign v1)', () => {
     const at = (visit: number) => (
       <IntlProvider locale="az" messages={az} defaultLocale="en">
         <WindowContext.Provider value={{ key: 'product', shown: true, visit }}>
-          <EntityPage entity="product" initialRecordId="p-1" />
+          <RecordCard entity="product" id="p-1" onClose={() => {}} onCopy={() => {}} />
         </WindowContext.Provider>
       </IntlProvider>
     )

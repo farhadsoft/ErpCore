@@ -296,10 +296,7 @@ internal sealed class SupplierPaymentService(
     public async Task<Result<IReadOnlyList<SupplierPaymentView>>> ListAsync(
         SupplierPaymentFilter filter, CancellationToken cancellationToken)
     {
-        var payments = db.MoneyOut.AsNoTracking().Where(row => row.Kind == MoneyOutKinds.Supplier
-            && (filter.From == null || row.Date >= filter.From)
-            && (filter.To == null || row.Date <= filter.To)
-            && (filter.SupplierId == null || row.SupplierId == filter.SupplierId));
+        var payments = Asked(filter);
         var rows = await payments.ToListAsync(cancellationToken);
 
         // Joined to the whole table and not to the filtered rows: an undo dated outside the period still marks its row.
@@ -311,26 +308,88 @@ internal sealed class SupplierPaymentService(
                 (row, reversal) => new { row.Id, ReversedBy = reversal.Id })
             .ToDictionaryAsync(pair => pair.Id, pair => pair.ReversedBy.Value, cancellationToken);
 
+        var ordered = rows.OrderByDescending(row => row.Date)
+            .ThenByDescending(row => row.CreatedAt)
+            .ThenBy(row => row.Id)
+            .ToList();
+        return Result.Success(await ViewsAsync(ordered, undone, filter.From, filter.To, cancellationToken));
+    }
+
+    public async Task<Result<SupplierPaymentPage>> ListPageAsync(
+        SupplierPaymentFilter filter, int size, PaymentCursor? after, CancellationToken cancellationToken)
+    {
+        var payments = Asked(filter);
+
+        // One row more than the page proves there is another one. Rows entered in the same moment as the last one shown are told
+        // apart by their id here, not in the query.
+        var found = new List<MoneyOut>();
+        if (after is not null)
+        {
+            found = [.. (await payments.Where(row => row.Date == after.Date && row.CreatedAt == after.CreatedAt).ToListAsync(cancellationToken))
+                .Where(row => row.Id.Value.CompareTo(after.Id) > 0)
+                .OrderBy(row => row.Id.Value)
+                .Take(size + 1)];
+            payments = payments.Where(row => row.Date <= after.Date && (row.Date < after.Date || row.CreatedAt < after.CreatedAt));
+        }
+
+        found.AddRange(await payments
+            .OrderByDescending(row => row.Date)
+            .ThenByDescending(row => row.CreatedAt)
+            .ThenBy(row => row.Id)
+            .Take(size + 1 - found.Count)
+            .ToListAsync(cancellationToken));
+
+        var rows = found.Take(size).ToList();
+        if (rows.Count == 0)
+        {
+            return Result.Success(new SupplierPaymentPage([], null));
+        }
+
+        // The undo of a row on this page may be on another one, or outside the period.
+        var ids = rows.Select(row => (MoneyOutId?)row.Id).ToList();
+        var undone = (await db.MoneyOut.AsNoTracking()
+                .Where(undo => ids.Contains(undo.ReversesId))
+                .Select(undo => new { undo.ReversesId, undo.Id })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(pair => pair.ReversesId!.Value, pair => pair.Id.Value);
+        var next = found.Count > size ? new PaymentCursor(rows[^1].Date, rows[^1].CreatedAt, rows[^1].Id.Value) : null;
+
+        // Newest first, so the books are asked only about the days this page spans.
+        var views = await ViewsAsync(rows, undone, rows[^1].Date, rows[0].Date, cancellationToken);
+        return Result.Success(new SupplierPaymentPage(views, next));
+    }
+
+    private IQueryable<MoneyOut> Asked(SupplierPaymentFilter filter) =>
+        db.MoneyOut.AsNoTracking().Where(row => row.Kind == MoneyOutKinds.Supplier
+            && (filter.From == null || row.Date >= filter.From)
+            && (filter.To == null || row.Date <= filter.To)
+            && (filter.SupplierId == null || row.SupplierId == filter.SupplierId));
+
+    /// <summary>The rows as they are listed, each with where it stands in the books of the days asked for.</summary>
+    private async Task<IReadOnlyList<SupplierPaymentView>> ViewsAsync(
+        List<MoneyOut> rows,
+        Dictionary<MoneyOutId, Guid> undone,
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken cancellationToken)
+    {
         var posted = new HashSet<Guid>();
         var failed = new HashSet<Guid>();
         foreach (var type in new[] { LedgerSourceTypes.SupplierPayment, LedgerSourceTypes.SupplierPaymentReversal })
         {
-            posted.UnionWith(await ledger.PostedSourceIdsAsync(type, filter.From, filter.To, cancellationToken));
+            posted.UnionWith(await ledger.PostedSourceIdsAsync(type, from, to, cancellationToken));
             failed.UnionWith(await ledger.FailedSourceIdsAsync(type, cancellationToken));
         }
 
-        return Result.Success<IReadOnlyList<SupplierPaymentView>>(
+        return
         [
-            .. rows.OrderByDescending(row => row.Date)
-                .ThenByDescending(row => row.CreatedAt)
-                .ThenBy(row => row.Id)
-                .Select(row => View(
-                    row,
-                    posted.Contains(row.Id.Value) ? BookStates.Posted
-                        : failed.Contains(row.Id.Value) ? BookStates.Failed
-                        : BookStates.Pending,
-                    undone.TryGetValue(row.Id, out var by) ? by : null)),
-        ]);
+            .. rows.Select(row => View(
+                row,
+                posted.Contains(row.Id.Value) ? BookStates.Posted
+                    : failed.Contains(row.Id.Value) ? BookStates.Failed
+                    : BookStates.Pending,
+                undone.TryGetValue(row.Id, out var by) ? by : null)),
+        ];
     }
 
     /// <summary>

@@ -114,6 +114,97 @@ public sealed class CatalogProductTests(PostgresFixture postgres) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task The_list_filters_searches_and_sorts_on_the_products_own_fields_and_the_companys()
+    {
+        var added = await _harness.PostJsonAsync(
+            "/api/metadata/entities/product/overlay",
+            new
+            {
+                baseVersion = 0,
+                patch = new object[]
+                {
+                    new
+                    {
+                        op = "add",
+                        path = "/customFields/-",
+                        value = new { name = "x_color", type = "string", label = new { en = "Colour" }, filterable = true, sortable = true },
+                    },
+                },
+            });
+        Assert.True(added.StatusCode == HttpStatusCode.Created, await added.Content.ReadAsStringAsync(Ct));
+
+        var apple = await CreateAsync("A-1", "Apple", article: null, color: "green");
+        var banana = await CreateAsync("B-2", "Banana", article: "ART-2", color: "red");
+        var cherry = await CreateAsync("C-3", "Cherry", article: "ART-1", color: null, kind: "service");
+
+        async Task Matches(Guid[] expected, string field, string op, object value) => Assert.Equal(
+            expected,
+            await IdsAsync("sort=name&where=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { new { field, op, value } }))));
+
+        await Matches([apple], "code", "eq", "A-1");
+        await Matches([banana, cherry], "code", "ne", "A-1");
+        await Matches([banana], "article", "eq", "ART-2");
+        // A product without an article is not "ART-2".
+        await Matches([apple, cherry], "article", "ne", "ART-2");
+        await Matches([banana, cherry], "article", "contains", "art");
+        await Matches([banana, cherry], "article", "in", (string[])["ART-1", "ART-2"]);
+        await Matches([cherry], "kind", "eq", "service");
+        await Matches([apple, banana, cherry], "isActive", "eq", true);
+        await Matches([], "isActive", "ne", true);
+        await Matches([banana], "x_color", "eq", "red");
+        await Matches([apple, cherry], "x_color", "ne", "red");
+        await Matches([apple], "x_color", "contains", "REE");
+
+        Assert.Equal([banana, cherry], await IdsAsync("sort=name&q=art-"));
+        Assert.Equal([apple], await IdsAsync("sort=name&q=gree"));
+
+        // Each sort walks its pages one row at a time: the row without the value comes last both ways.
+        Assert.Equal([cherry, banana, apple], await WalkAsync("sort=article"));
+        Assert.Equal([banana, cherry, apple], await WalkAsync("sort=-article"));
+        Assert.Equal([cherry, banana, apple], await WalkAsync("sort=-name"));
+        Assert.Equal([apple, banana, cherry], await WalkAsync("sort=x_color"));
+
+        async Task<Guid> CreateAsync(string code, string name, string? article, string? color, string kind = "goods")
+        {
+            var data = Product(code, color: color);
+            data["name"] = name;
+            data["kind"] = kind;
+            if (article is not null)
+            {
+                data["article"] = article;
+            }
+
+            var created = await _harness.PostJsonAsync("/api/metadata/records/product", new { data });
+            Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+            return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        }
+
+        async Task<JsonElement> PageAsync(string query) =>
+            await _harness.Client.GetFromJsonAsync<JsonElement>($"/api/metadata/records/product?{query}", Ct);
+
+        static List<Guid> Ids(JsonElement page) =>
+            [.. page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+
+        async Task<List<Guid>> IdsAsync(string query) => Ids(await PageAsync(query));
+
+        async Task<List<Guid>> WalkAsync(string query)
+        {
+            var walked = new List<Guid>();
+            var next = string.Empty;
+            do
+            {
+                var page = await PageAsync($"{query}&limit=1{next}");
+                walked.AddRange(Ids(page));
+                next = page.TryGetProperty("nextCursor", out var cursor) && cursor.GetString() is { } token
+                    ? "&cursor=" + Uri.EscapeDataString(token)
+                    : string.Empty;
+            }
+            while (next.Length > 0 && walked.Count < 10);
+            return walked;
+        }
+    }
+
+    [Fact]
     public async Task A_vat_rate_the_country_does_not_have_is_a_field_error()
     {
         var response = await _harness.PostJsonAsync(

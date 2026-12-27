@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useDocuments } from '../components/documentWindows'
+import { useWindowState } from '../components/windowContext'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
@@ -10,7 +12,6 @@ import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
 import { useCompanyToday } from '../today'
 import type { StockDocumentRow } from './api'
-import { StockDocumentView } from './StockDocumentView'
 import { listOnTheWay, ON_THE_WAY_LIMIT, rowMarks, transitChanged } from './transit'
 import { TransitMarks } from './TransitMark'
 import { useInventoryFailure } from './useInventoryFailure'
@@ -22,12 +23,9 @@ const daysSince = (from: string, to: string) =>
 
 /** "Goods on the way" (decision 55): the transfers that are sent and not yet closed. */
 export function GoodsOnTheWay() {
-  const [viewing, setViewing] = useState<string | null>(null)
-  if (viewing) return <StockDocumentView kind="transfer" id={viewing} onClose={() => setViewing(null)} />
-  return <OnTheWayList onOpen={setViewing} />
-}
-
-function OnTheWayList({ onOpen }: { onOpen: (id: string) => void }) {
+  const documents = useDocuments()
+  // Read again when the window is shown: a transfer may have been received in its own window.
+  const { visit } = useWindowState()
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
@@ -52,7 +50,7 @@ function OnTheWayList({ onOpen }: { onOpen: (id: string) => void }) {
     return () => abort.abort()
     // The failure text reads the locale; a language change must not reload the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked])
+  }, [asked, visit])
 
   const loading = answer?.asked !== asked
   const rows = answer?.rows ?? []
@@ -63,13 +61,10 @@ function OnTheWayList({ onOpen }: { onOpen: (id: string) => void }) {
   const missing = intl.formatMessage(message('sales.missing'))
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
   const current = rows.find((row) => row.id === selected)
-  const open = useCallback(
-    (id: string) => {
-      setSelected(id)
-      onOpen(id)
-    },
-    [onOpen],
-  )
+  const open = (id: string) => {
+    setSelected(id)
+    documents.open({ type: 'transfer', id })
+  }
 
   /** One total per unit: two units are never added together. A product not read yet shows no figure rather than a wrong one. */
   const onTheWay = (row: StockDocumentRow) => {

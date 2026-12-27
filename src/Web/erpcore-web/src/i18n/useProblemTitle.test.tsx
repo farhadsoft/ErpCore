@@ -8,7 +8,7 @@ import { useInventoryFailure } from '../inventory/useInventoryFailure'
 import az from '../locales/az.json'
 import en from '../locales/en.json'
 import uk from '../locales/uk.json'
-import { priceOf, ProblemError } from '../metadata/api'
+import { priceOf, ProblemError, readProblem } from '../metadata/api'
 import { useProblemDetail, useProblemTitle } from './useProblemTitle'
 
 const catalogs = { az, en, uk }
@@ -29,9 +29,9 @@ const CODES = Object.keys(en)
   .map((key) => key.slice('refusal.'.length))
 
 describe('a refusal in the app language, by its code (GH #591)', () => {
-  it('words at least twenty codes of Sales, Payments, Inventory, Catalog, Ledger, Numbering, Identity and Idempotency, and the location limit', () => {
+  it('words at least twenty codes of Sales, Payments, Inventory, Catalog, Ledger, Numbering, Identity, Idempotency and the app, and the location limit', () => {
     expect(CODES.length).toBeGreaterThanOrEqual(20)
-    for (const code of CODES) expect(code).toMatch(/^(access|sales|payments|inventory|catalog|ledger|numbering|identity|idempotency)\.[a-z_]+$/)
+    for (const code of CODES) expect(code).toMatch(/^(access|app|sales|payments|inventory|catalog|ledger|numbering|identity|idempotency)\.[a-z_]+$/)
   })
 
   it.each(['az', 'en', 'uk'] as const)('says every code in %s, without the server\'s sentence, its field messages or the code', (locale) => {
@@ -43,6 +43,19 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
       expect(said, code).toBe(catalogs[locale][`refusal.${code}` as keyof typeof en])
       expect(said, code).not.toContain('English')
     }
+  })
+
+  it.each([
+    'sales.sale_date_out_of_range',
+    'sales.exemption_basis_invalid',
+    'sales.price_list_currency',
+    'sales.price_list_unknown',
+    'numbering.year_invalid',
+  ])('says %s in Azerbaijani, not in the server\'s English (decision 174)', (code) => {
+    const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })
+
+    expect(result.current(problem(code, 'English title from the server.')).text).toBe(az[`refusal.${code}` as keyof typeof az])
+    expect(CODES).toContain(code)
   })
 
   it('words the same code differently in each language, so no locale keeps the English sentence by accident', () => {
@@ -119,5 +132,17 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     const { result } = renderHook(() => useInventoryFailure(), { wrapper: inLocale('az') })
 
     expect(result.current(new ForbiddenError('No.'))).toEqual({ text: az['inventory.forbidden'] })
+  })
+})
+
+describe('a warehouse with goods on the way (decision 174)', () => {
+  it('names the transfers that are still open', async () => {
+    const body = { title: 'English.', code: 'inventory.warehouse_has_open_transfers', documents: ['TR-2026-000007', 'TR-2026-000009'] }
+    const refused = await readProblem(
+      new Response(JSON.stringify(body), { status: 409, headers: { 'Content-Type': 'application/problem+json' } }),
+    )
+    const { result } = renderHook(() => useProblemDetail(), { wrapper: inLocale('az') })
+
+    expect(result.current(refused).text).toContain('TR-2026-000007, TR-2026-000009')
   })
 })

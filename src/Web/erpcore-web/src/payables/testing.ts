@@ -83,6 +83,8 @@ export function serveSuppliers({
 }: Server = {}) {
   const sent: Sent[] = []
   const reads: string[] = []
+  /** The query of each read of the payments, as it was asked. */
+  const pages: string[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -103,8 +105,15 @@ export function serveSuppliers({
           return answered(list())
         case '/api/payments/payables/s-1':
           return answered(payable())
-        case '/api/payments/supplier-payments':
-          return json({ rows: payments })
+        case '/api/payments/supplier-payments': {
+          // Pages as the server cuts them: the mark is where the next one starts.
+          pages.push(url.search)
+          const limit = Number(url.searchParams.get('limit') ?? payments.length)
+          const start = Number(url.searchParams.get('cursor') ?? 0)
+          const response = json({ rows: payments.slice(start, start + limit) })
+          if (start + limit < payments.length) response.headers.set('Next-Cursor', String(start + limit))
+          return response
+        }
         case '/api/payments/supplier-opening-debts':
           return json({ rows: debts() })
         case '/api/payments/tills':
@@ -120,7 +129,7 @@ export function serveSuppliers({
       }
     }),
   )
-  return { sent, reads }
+  return { sent, reads, pages }
 }
 
 /** The screen's text with the separators of a sum as plain spaces. */

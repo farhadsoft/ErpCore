@@ -188,6 +188,18 @@ internal sealed class OpeningDebtService(
                     OnLine(index, "customerId", "payments.customer_not_found", "This customer was not found."));
             }
 
+            // Whoever walked in never owes, offered or not (ERPCO-512). A customer is a shop's retail buyer from its first day or never.
+            if (party.RetailWarehouseId is not null)
+            {
+                var refusal = OnLine(
+                    index,
+                    "customerId",
+                    "payments.retail_buyer_no_debt",
+                    $"Line {index + 1}, {party.Name}: the retail buyer of a shop never owes. Choose a named customer, or take the line out.");
+                return Result.Failure<OpeningDebtsSaved>(
+                    refusal with { Extensions = new Dictionary<string, object?>(refusal.Extensions!) { ["customerName"] = party.Name } });
+            }
+
             if (!party.IsCustomer || !party.IsActive)
             {
                 return Result.Failure<OpeningDebtsSaved>(

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ReactNode } from 'react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InWindows } from '../documents/testingWindows'
 import az from '../locales/az.json'
 import { visibleNavigation } from '../navigation'
 import { resetUnsavedChanges } from '../unsaved'
@@ -226,7 +227,7 @@ describe('opening stock form', () => {
 
     const said = plain(screen.getByRole('alert'))
     expect(said).toContain(az['openingStock.fault.dateLate'])
-    expect(said).toContain('Sətir 2: vahidin maya dəyəri sıfırdan böyük')
+    expect(said).toContain('Sətir 2, Yağ filtri, YF-1: vahidin maya dəyəri «0». Sıfırdan böyük')
     expect(said).toContain('Sətir 3: «Detal» təkrarlanır (sətir 1)')
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(sent).toHaveLength(0)
@@ -338,7 +339,7 @@ describe('the opening stock menu item', () => {
 
   it('leaves a member without it at a page that says who may', () => {
     auth.permissions = ['inventory.read', 'inventory.write']
-    show(<StockDocuments kind="opening" />)
+    show(<InWindows><StockDocuments kind="opening" /></InWindows>)
     expect(screen.getByRole('alert').textContent).toBe(az['openingStock.forbidden'])
     expect(screen.queryByRole('table')).toBeNull()
   })
@@ -346,14 +347,16 @@ describe('the opening stock menu item', () => {
 
 describe('opening stock journal and document', () => {
   const openFirst = async () => {
-    show(<StockDocuments kind="opening" />)
+    show(<InWindows><StockDocuments kind="opening" /></InWindows>)
     fireEvent.click(await screen.findByRole('button', { name: 'IQ/2026/0001' }))
     await screen.findByRole('heading', { name: `${az['nav.item.openingStock']} IQ/2026/0001` })
   }
   const cancelButton = () => screen.queryByRole('button', { name: az['openingStock.cancel'] })
+  /** The window in front: the list stays mounted under a document's window, with states of its own. */
+  const front = () => within(document.querySelector<HTMLElement>('.window-pane:not([hidden])')!)
 
   it('says in the journal which document is cancelled', async () => {
-    show(<StockDocuments kind="opening" />)
+    show(<InWindows><StockDocuments kind="opening" /></InWindows>)
     const second = (await screen.findByRole('button', { name: 'IQ/2026/0002' })).closest('tr')!
     expect(plain(second)).toContain(az['journal.status.cancelled'])
   })
@@ -365,7 +368,7 @@ describe('opening stock journal and document', () => {
     expect(sent).toHaveLength(0)
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['openingStock.cancel'] }))
 
-    await waitFor(() => expect(screen.getByText(az['journal.status.cancelled'])).toBeTruthy())
+    await waitFor(() => expect(front().getByText(az['journal.status.cancelled'])).toBeTruthy())
     expect(sent).toEqual([{ path: '/api/inventory/opening-stock/d-1/cancel', body: null, key: expect.any(String) }])
 
     press(az['form.action.more'])
@@ -426,7 +429,7 @@ describe('opening stock journal and document', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['openingStock.cancel'] }))
 
     await waitFor(() => expect(plain(screen.getByRole('alert'))).toContain('Sətir 2: «Yağ filtri», «Əsas anbar»'))
-    expect(screen.getByText(az['sales.status.posted'])).toBeTruthy()
+    expect(front().getByText(az['sales.status.posted'])).toBeTruthy()
   })
 
   it('offers no cancel without the right', async () => {
@@ -435,7 +438,7 @@ describe('opening stock journal and document', () => {
     cleanup()
 
     auth.permissions = ['inventory.read']
-    show(<StockDocuments kind="opening" />)
+    show(<InWindows><StockDocuments kind="opening" /></InWindows>)
     expect(screen.queryByRole('button', { name: 'IQ/2026/0001' })).toBeNull()
   })
 })

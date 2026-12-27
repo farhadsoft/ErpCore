@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Http;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Audit.Contracts;
@@ -28,6 +29,7 @@ internal static class PriceFileEndpoints
                 return await ListExport.FileAsync(
                     "catalog.prices", file.Table, file.Table.Rows.Count, format, csv, new { asOf = file.On }, audit.RecordAsync, cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(CatalogPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads today's prices of every product, the file to fill in with new ones")

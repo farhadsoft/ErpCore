@@ -6,6 +6,9 @@ import { message } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import type { FieldErrors } from '../metadata/types'
 import { useAsked } from '../documents/useAsked'
+import { useRetailAdmin } from '../documents/useRetailAdmin'
+import { useRetailBuyers } from '../documents/useRetailBuyers'
+import { offerRetailBuyer } from '../sales/retail'
 import { useUnsavedChanges } from '../unsaved'
 import { saveWarehouse, type WarehouseInput } from './api'
 import { useInventoryFailure } from './useInventoryFailure'
@@ -39,8 +42,15 @@ export function WarehouseForm({
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [notice, setNotice] = useState<string | null>(null)
+  const { admin, nameFor } = useRetailAdmin()
+  const retail = useRetailBuyers()
+  const ownBuyer = warehouse ? retail.buyers.find((buyer) => buyer.warehouseId === warehouse.id) : undefined
+  const offered = ownBuyer?.offered === true
+  // Null while untouched: the tick then says what the company already has.
+  const [ticked, setTicked] = useState<boolean | null>(null)
+  const shop = ticked ?? offered
 
-  const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(warehouse))
+  const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(warehouse)) || shop !== offered
   useUnsavedChanges(changed)
 
   const missing = useAsked((['code', 'name'] as const).filter((name) => !draft[name].trim()).map((id) => ({ id })))
@@ -63,6 +73,17 @@ export function WarehouseForm({
       const next = await saveWarehouse(warehouse?.id ?? null, draft)
       setWarehouse(next)
       setDraft(inputOf(next))
+      // The buyer is a second call: a refusal of it leaves a saved warehouse, and the list still offers to make it.
+      if (shop !== offered) {
+        try {
+          await offerRetailBuyer(next.id, shop)
+          await retail.reload()
+          setTicked(null)
+        } catch (cause) {
+          setError(intl.formatMessage(message('retail.admin.buyerFailed'), { reason: inlineRefusal(reason(cause)) }))
+          return
+        }
+      }
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
       // A field's message is shown under the field, and only there; anything else above the form.
@@ -163,6 +184,24 @@ export function WarehouseForm({
             <input type="checkbox" checked={!draft.isActive} onChange={(event) => edit({ isActive: !event.target.checked })} />
             {intl.formatMessage(message('journal.notActive'))}
           </label>
+          {admin && (
+            <>
+              <label className="journal-toggle">
+                <input
+                  type="checkbox"
+                  checked={shop}
+                  onChange={(event) => {
+                    setNotice(null)
+                    setTicked(event.target.checked)
+                  }}
+                />
+                {intl.formatMessage(message('retail.admin.toggle'))}
+              </label>
+              {shop && !ownBuyer && nameFor(draft.name) && (
+                <p className="muted">{intl.formatMessage(message('retail.admin.willCreate'), { name: nameFor(draft.name) })}</p>
+              )}
+            </>
+          )}
         </fieldset>
       </form>
     </section>

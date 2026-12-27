@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -35,6 +36,7 @@ internal static class ProductReportEndpoints
                 var result = await reports.SalesAsync(query.Value, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.ProductSales(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.SalesReport)
             .WithSummary("Sales by product in one shop or all, returns and credit notes taken off");
 
@@ -71,6 +73,7 @@ internal static class ProductReportEndpoints
                         audit,
                         cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.SalesReport)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads Sales by product as CSV or XLSX");
@@ -92,6 +95,7 @@ internal static class ProductReportEndpoints
                 var result = await reports.IncomeAsync(query.Value, priceListId, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.ProductIncome(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.SalesReport)
             .RequirePermission(InventoryPermissions.CostRead)
             .WithSummary("Income by product: sales less their booked cost, or less a price list's prices on the day of sale");
@@ -131,6 +135,7 @@ internal static class ProductReportEndpoints
                         audit,
                         cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.SalesReport)
             .RequirePermission(InventoryPermissions.CostRead)
             .RequirePermission(ReportingPermissions.Export)

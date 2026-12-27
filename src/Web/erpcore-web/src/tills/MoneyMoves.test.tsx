@@ -25,11 +25,12 @@ afterEach(() => {
   session.warehouseIds = null
 })
 
-const open = (...permissions: string[]) => {
+const open = (...permissions: string[]) => openOn(undefined, ...permissions)
+function openOn(day: string | undefined, ...permissions: string[]) {
   session.permissions = ['payments.out', ...permissions]
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <Tills />
+      <Tills initialDate={day} />
     </IntlProvider>,
   )
 }
@@ -260,6 +261,31 @@ describe('the month of moves', () => {
   const owners = [ownerMoney('4'), ownerMoney('5', { direction: 'out', method: 'bank', warehouseId: null, amount: '20.00' })]
   const row = (number: string) => plain(screen.getByText(number).closest('tr'))
 
+  it('asks for the owner\u2019s money only after the transfers have come (ERPCO-738)', async () => {
+    serveTills({ transfers: moved, owner: owners })
+    const served = globalThis.fetch
+    const asked: string[] = []
+    let release = () => {}
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), window.location.origin).pathname
+      asked.push(path)
+      if (path === '/api/payments/transfers') {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      }
+      return served(input, init)
+    })
+    open()
+    await waitFor(() => expect(asked).toContain('/api/payments/transfers'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(asked).not.toContain('/api/payments/owner-money')
+
+    release()
+    await screen.findByText('PK/2026/1')
+    expect(asked).toContain('/api/payments/owner-money')
+  })
+
   it('adds up what the records did to the tills and to the bank', async () => {
     const { reads } = serveTills({ transfers: moved, owner: owners })
     open('payments.reverse')
@@ -329,6 +355,28 @@ describe('the month of moves', () => {
 
     expect(await screen.findByText('SP/2026/5')).toBeTruthy()
     expect(reads).toContain('/api/payments/transfers?from=2026-12-01&to=2026-12-31')
+  })
+
+  it('opens on the one day of a search hit, and reads the whole month when it is chosen', async () => {
+    const { reads } = serveTills({ transfers: [moved[0]] })
+    openOn('2026-12-01')
+    await screen.findByText('PK/2026/1')
+    expect(reads).toContain('/api/payments/transfers?from=2026-12-01&to=2026-12-01')
+
+    // The day and the month start on the same date.
+    fireEvent.change(screen.getByLabelText(az['move.period']), { target: { value: 'thisMonth' } })
+    await waitFor(() => expect(reads).toContain('/api/payments/transfers?from=2026-12-01&to=2026-12-31'))
+  })
+
+  it('shows a member of several shops the hit of another till than the first', async () => {
+    session.warehouseIds = ['w-1', 'w-2']
+    serveTills({
+      tills: () => ({ rows: TILLS.rows.slice(0, 2), total: null, bookBalance: null, currency: 'AZN' }),
+      owner: [ownerMoney('7', { warehouseId: 'w-2', warehouseName: 'Nərimanov' })],
+    })
+    openOn(TODAY)
+
+    expect(await screen.findByText('SP/2026/7')).toBeTruthy()
   })
 
   it.each([

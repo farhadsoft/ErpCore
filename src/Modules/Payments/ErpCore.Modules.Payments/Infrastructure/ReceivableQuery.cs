@@ -1,5 +1,6 @@
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Payments.Domain;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -58,6 +59,37 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             new Money(outstanding, gross.Currency),
             new Money(refundable, gross.Currency),
             Later(Later(Later(lastPayment, lastApplication), invoice.LatestCreditNoteDate), lastRefundUndo));
+    }
+
+    /// <summary>
+    /// What is paid on each of these invoices today, as <see cref="GetAsync"/> counts it (payments and the order's money used, less
+    /// refunds), in one batch. An invoice with no such row is absent.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<Guid, decimal>> PaidAsync(
+        IReadOnlyCollection<Guid> invoiceIds,
+        CancellationToken cancellationToken)
+    {
+        if (invoiceIds.Count == 0)
+        {
+            return new Dictionary<Guid, decimal>();
+        }
+
+        var received = await db.Payments.AsNoTracking()
+            .Where(payment => payment.InvoiceId != null && invoiceIds.Contains(payment.InvoiceId.Value))
+            .Select(payment => new { InvoiceId = payment.InvoiceId!.Value, payment.Amount })
+            .ToListAsync(cancellationToken);
+        var used = await db.AdvanceApplications.AsNoTracking()
+            .Where(row => invoiceIds.Contains(row.InvoiceId))
+            .Select(row => new { row.InvoiceId, row.Amount })
+            .ToListAsync(cancellationToken);
+        var givenBack = await db.Refunds.AsNoTracking()
+            .Where(refund => invoiceIds.Contains(refund.InvoiceId))
+            .Select(refund => new { refund.InvoiceId, Amount = -refund.Amount })
+            .ToListAsync(cancellationToken);
+
+        return received.Concat(used).Concat(givenBack)
+            .GroupBy(row => row.InvoiceId)
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Amount));
     }
 
     private static DateOnly? Later(DateOnly? one, DateOnly? other) => one is null || other > one ? other : one;
@@ -125,16 +157,10 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
                 new Money(outstanding, currency)));
         }
 
-        // A debt and the row that takes it back share one entry date, so a debt taken back owes nothing on any day. Payments made before
-        // it was taken back were undone first; between the payment's date and the undo's it is a credit balance, as the ledger has it.
-        var debts = await db.CustomerOpeningDebts.AsNoTracking()
-            .Where(debt => debt.EntryDate <= asOf)
-            .ToListAsync(cancellationToken);
-        var reversed = debts.Where(debt => debt.ReversesDebtId is not null).Select(debt => debt.ReversesDebtId!.Value).ToHashSet();
-        foreach (var debt in debts.Where(debt => debt.ReversesDebtId is null))
+        var debts = await OpeningDebtsAsync(asOf, cancellationToken);
+        foreach (var (debt, owed) in Owed(debts))
         {
             var currency = new Currency(debt.Currency);
-            var owed = reversed.Contains(debt.Id) ? 0m : debt.Amount;
             var paidAmount = paidDebts.GetValueOrDefault(debt.Id);
             if (owed == paidAmount)
             {
@@ -161,5 +187,88 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             [.. refunds.Select(refund => new OpenRefund(refund.Id.Value, refund.InvoiceId, refund.Amount))],
             [.. applications.Select(row => new OpenApplication(row.Id.Value, row.InvoiceId, row.Amount))],
             [.. debts.Select(debt => new OpenDebtRow(debt.Id.Value, debt.Amount))]);
+    }
+
+    public async Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+    {
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+
+        // What each invoice is owed before payments, then the money by invoice. The two are matched here and not in the database: they
+        // belong to two modules. Most invoices have one payment, so adding the payments up there first would only sort them for nothing.
+        var invoiced = await invoices.DebtsAsync(asOf, cancellationToken);
+        var paid = new Dictionary<Guid, decimal>(invoiced.Count);
+        var paidDebts = new Dictionary<CustomerOpeningDebtId, decimal>();
+        await foreach (var payment in db.Payments.AsNoTracking()
+            .Where(payment => payment.PaymentDate <= asOf)
+            .Select(payment => new { payment.InvoiceId, payment.OpeningDebtId, payment.Amount })
+            .AsAsyncEnumerable()
+            .WithCancellation(cancellationToken))
+        {
+            if (payment.InvoiceId is { } invoice)
+            {
+                paid[invoice] = paid.GetValueOrDefault(invoice) + payment.Amount;
+            }
+            else if (payment.OpeningDebtId is { } debt)
+            {
+                paidDebts[debt] = paidDebts.GetValueOrDefault(debt) + payment.Amount;
+            }
+        }
+
+        foreach (var used in await db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.Date <= asOf)
+            .Select(row => new { row.InvoiceId, row.Amount })
+            .ToListAsync(cancellationToken))
+        {
+            paid[used.InvoiceId] = paid.GetValueOrDefault(used.InvoiceId) + used.Amount;
+        }
+
+        foreach (var refund in await db.Refunds.AsNoTracking()
+            .Where(refund => refund.RefundDate <= asOf)
+            .Select(refund => new { refund.InvoiceId, refund.Amount })
+            .ToListAsync(cancellationToken))
+        {
+            paid[refund.InvoiceId] = paid.GetValueOrDefault(refund.InvoiceId) - refund.Amount;
+        }
+
+        var open = 0m;
+        var overdue = 0m;
+        foreach (var invoice in invoiced)
+        {
+            Count(invoice.Due, invoice.Owed - paid.GetValueOrDefault(invoice.InvoiceId));
+        }
+
+        foreach (var (debt, owed) in Owed(await OpeningDebtsAsync(asOf, cancellationToken)))
+        {
+            Count(debt.DueDate ?? debt.DocumentDate, owed - paidDebts.GetValueOrDefault(debt.Id));
+        }
+
+        return new ReceivableTotals(open, overdue);
+
+        void Count(DateOnly due, decimal outstanding)
+        {
+            if (outstanding <= 0m)
+            {
+                return;
+            }
+
+            open += outstanding;
+            overdue += due < asOf ? outstanding : 0m;
+        }
+    }
+
+    private Task<List<CustomerOpeningDebt>> OpeningDebtsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+        db.CustomerOpeningDebts.AsNoTracking().Where(debt => debt.EntryDate <= asOf).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The old debts among <paramref name="debts"/> and what each is owed before payments. A debt and the row that takes it back share
+    /// one entry date, so a debt taken back owes nothing on any day. Payments made before it was taken back were undone first; between
+    /// the payment's date and the undo's it is a credit balance, as the ledger has it.
+    /// </summary>
+    private static IEnumerable<(CustomerOpeningDebt Debt, decimal Owed)> Owed(IReadOnlyList<CustomerOpeningDebt> debts)
+    {
+        var reversed = debts.Where(debt => debt.ReversesDebtId is not null).Select(debt => debt.ReversesDebtId!.Value).ToHashSet();
+        return debts
+            .Where(debt => debt.ReversesDebtId is null)
+            .Select(debt => (debt, reversed.Contains(debt.Id) ? 0m : debt.Amount));
     }
 }

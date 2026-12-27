@@ -120,6 +120,32 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
     }
 
     [Fact]
+    public async Task The_audit_trail_hides_the_card_price_history_from_a_member_who_may_not_see_cost()
+    {
+        const string path = "/api/audit/entries?entityType=ProductCardPrice";
+        using var without = await MemberWithAsync(Reader);
+        using var with = await MemberWithAsync([.. Reader, "inventory.cost.read"]);
+
+        var hidden = await TextAsync(without, path);
+        Assert.DoesNotContain(Price, hidden, StringComparison.Ordinal);
+        Assert.Contains("***", hidden, StringComparison.Ordinal);
+        Assert.Contains(Price, await TextAsync(with, path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_price_history_has_no_cost_price_for_a_member_who_may_not_see_cost()
+    {
+        var path = $"/api/catalog/products/{_product}/price-history";
+        using var without = await MemberWithAsync(Reader);
+        using var with = await MemberWithAsync([.. Reader, "inventory.cost.read"]);
+
+        var hidden = await ReadAsync(without, path);
+        Assert.Equal(0, hidden.GetProperty("total").GetInt32());
+        Assert.Empty(hidden.GetProperty("rows").EnumerateArray());
+        Assert.Contains(Price, await TextAsync(with, path), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Only_the_admin_adds_a_price_type()
     {
         using var accountant = await AccountantAsync();

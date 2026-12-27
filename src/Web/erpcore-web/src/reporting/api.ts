@@ -1,7 +1,7 @@
 import { addDecimals } from '../journal/decimal'
 import { formatAmount, formatMoney, type DisplayFormat } from '../i18n/format'
 import { apiFetch } from '../auth/apiFetch'
-import { readProblem } from '../metadata/api'
+import { ProblemError, readProblem } from '../metadata/api'
 import type { MessageKey } from '../i18n/locale'
 import type { Split } from '../series/parts'
 
@@ -103,7 +103,6 @@ export interface StockReport {
   totalReserved: string | null
   totalFree: string | null
   nextCursor: string | null
-  reconciliation: Reconciliation | null
   onTheWayGroups?: WayTotal[]
   onTheWayTotal?: WayTotal | null
   /** False under a warehouse filter: the total above then leaves the goods on the way out. */
@@ -155,20 +154,54 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T
 }
 
+/** How long to wait before a further page is asked for again after a busy answer. */
+const BUSY_WAITS_MS = [2000, 5000, 10000]
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        reject(signal.reason)
+      },
+      { once: true },
+    )
+  })
+}
+
+/**
+ * A further page of a report: there is one only above the row cap of the whole report (`all=true`). Each page takes its own turn
+ * on the server (ERPCO-738), so a busy answer is asked again a few times: one of them must not lose the pages already read.
+ */
+async function readNextPage<T>(path: string, signal?: AbortSignal): Promise<T> {
+  for (const wait of BUSY_WAITS_MS) {
+    try {
+      return await read<T>(path, signal)
+    } catch (cause) {
+      if (!(cause instanceof ProblemError) || cause.code !== 'app.report_busy') throw cause
+      await pause(wait, signal)
+    }
+  }
+
+  return read<T>(path, signal)
+}
+
 /** The figures as of a date; without one, today. */
 export function getDashboard(signal?: AbortSignal, asOf?: string): Promise<Dashboard> {
   return read<Dashboard>(asOf ? `/api/reporting/dashboard?asOf=${asOf}` : '/api/reporting/dashboard', signal)
 }
 
-/** Every page of the sales report by customer: the server orders the rows by key, so a top list needs them all. */
+/** The whole sales report by customer, in one turn: the server orders the rows by key, so a top list needs them all. */
 export async function getSalesByCustomer(from: string, to: string, signal?: AbortSignal): Promise<SalesReport> {
-  const query = new URLSearchParams({ from, to, groupBy: 'customer' })
+  const query = new URLSearchParams({ from, to, groupBy: 'customer', all: 'true' })
   const report = await read<SalesReport>(`/api/reporting/sales?${query}`, signal)
   const rows = [...report.rows]
   let cursor = report.nextCursor
   while (cursor) {
     query.set('cursor', cursor)
-    const page = await read<SalesReport>(`/api/reporting/sales?${query}`, signal)
+    const page = await readNextPage<SalesReport>(`/api/reporting/sales?${query}`, signal)
     rows.push(...page.rows)
     cursor = page.nextCursor
   }
@@ -203,20 +236,33 @@ export function getSalesReport(
   return read<SalesReport>(`/api/reporting/sales?${salesQuery(from, to, groupBy, filter)}`, signal)
 }
 
-/** Every page of the report: a group must not show only some of its rows. The subtotals are complete on each page. */
-export async function getStockReport(query: URLSearchParams, signal?: AbortSignal): Promise<StockReport> {
+/**
+ * The whole report, in one turn: a group must not show only some of its rows. The subtotals are complete on each page. The comparison
+ * with the journal reads the whole history, so it is left out here and asked for once the rows are in (`getStockReconciliation`).
+ */
+export async function getStockReport(settings: URLSearchParams, signal?: AbortSignal): Promise<StockReport> {
+  const query = new URLSearchParams(settings)
+  query.set('reconciliation', 'false')
+  query.set('all', 'true')
   const report = await read<StockReport>(`/api/reporting/stock?${query}`, signal)
   const rows = [...report.rows]
   let cursor = report.nextCursor
   while (cursor) {
     const parameters = new URLSearchParams(query)
     parameters.set('cursor', cursor)
-    const page = await read<StockReport>(`/api/reporting/stock?${parameters}`, signal)
+    const page = await readNextPage<StockReport>(`/api/reporting/stock?${parameters}`, signal)
     rows.push(...page.rows)
     cursor = page.nextCursor
   }
 
   return { ...report, rows, nextCursor: null }
+}
+
+/** The company's stock value against the journal at a date; null without the right to see costs. */
+export async function getStockReconciliation(asOf: string, signal?: AbortSignal): Promise<Reconciliation | null> {
+  const query = asOf ? `?asOf=${asOf}` : ''
+  const answer = await read<{ reconciliation: Reconciliation | null }>(`/api/reporting/stock/reconciliation${query}`, signal)
+  return answer.reconciliation
 }
 
 /** The parameters of the receivables report and of its downloads: the date and the picked customer. */

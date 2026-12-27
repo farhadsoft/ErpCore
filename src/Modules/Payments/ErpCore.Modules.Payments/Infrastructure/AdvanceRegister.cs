@@ -45,6 +45,48 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
         ];
     }
 
+    /// <summary>
+    /// The first <paramref name="take"/> rows of a period behind <paramref name="after"/>, in the order of the payment list. None is
+    /// marked as undone: the list marks its own page.
+    /// </summary>
+    public async Task<IReadOnlyList<PaymentView>> PageAsync(
+        DateOnly? from,
+        DateOnly? to,
+        DataScope scope,
+        PaymentCursor? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        var rows = Of(scope);
+        if (from is { } start)
+        {
+            rows = rows.Where(row => row.Date >= start);
+        }
+
+        if (to is { } end)
+        {
+            rows = rows.Where(row => row.Date <= end);
+        }
+
+        var tied = new List<OrderAdvance>();
+        if (after is not null)
+        {
+            tied = [.. (await rows.Where(row => row.Date == after.Date && row.CreatedAt == after.CreatedAt).ToListAsync(cancellationToken))
+                .Where(row => row.Id.Value.CompareTo(after.Id) < 0)
+                .OrderByDescending(row => row.Id.Value)
+                .Take(take)];
+            rows = rows.Where(row => row.Date <= after.Date && (row.Date < after.Date || row.CreatedAt < after.CreatedAt));
+        }
+
+        tied.AddRange(await rows
+            .OrderByDescending(row => row.Date)
+            .ThenByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id)
+            .Take(take - tied.Count)
+            .ToListAsync(cancellationToken));
+        return await ViewsAsync(tied, cancellationToken);
+    }
+
     /// <summary>The rows dated <paramref name="day"/>, of one till or of all.</summary>
     public Task<IReadOnlyList<PaymentView>> OfDayAsync(DateOnly day, Guid? till, CancellationToken cancellationToken) =>
         ViewsAsync(At(till).Where(row => row.Date == day), cancellationToken);
@@ -136,9 +178,11 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
         ];
     }
 
-    private async Task<IReadOnlyList<PaymentView>> ViewsAsync(IQueryable<OrderAdvance> query, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<PaymentView>> ViewsAsync(IQueryable<OrderAdvance> query, CancellationToken cancellationToken) =>
+        await ViewsAsync(await query.ToListAsync(cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<PaymentView>> ViewsAsync(List<OrderAdvance> rows, CancellationToken cancellationToken)
     {
-        var rows = await query.ToListAsync(cancellationToken);
         var numbers = await orders.NumbersAsync([.. rows.Select(row => row.OrderId).Distinct()], cancellationToken);
         return [.. rows.Select(row => View(row, numbers.GetValueOrDefault(row.OrderId)))];
     }

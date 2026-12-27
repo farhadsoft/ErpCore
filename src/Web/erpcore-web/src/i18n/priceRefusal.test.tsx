@@ -73,13 +73,28 @@ describe('a price refusal in the app language', () => {
   })
 
   it('says which date has no price, in the company date format', async () => {
-    expect(await said(MISSING)).toContain('has no price for "Yağ filtri" on 2026-12-22.')
-    expect(await said(MISSING, 'az')).toContain('«Satış» qiymət növündə 22.12.2026 tarixinə «Yağ filtri» üçün qiymət yoxdur.')
+    expect(await said(MISSING)).toContain('has no price for "Yağ filtri" (P-1) on 2026-12-22.')
+    expect(await said(MISSING, 'az')).toContain('«Satış» qiymət növündə 22.12.2026 tarixinə «Yağ filtri» (P-1) üçün qiymət yoxdur.')
   })
 
   it('names both dates of a range, and one date when they are the same', async () => {
     expect(await said(DATE)).toBe('To add or change a line, the document date must be from 2026-12-22 to 2026-12-23.')
-    expect(await said({ ...DATE, to: DATE.from })).toBe('To add or change a line, the document date must be 2026-12-22.')
+    expect(await said({ ...DATE, to: DATE.from })).toBe(
+      'Your prices are limited, so the document date must be 2026-12-22. Change the date.',
+    )
+  })
+
+  it('says the date the document carries, and the product code of a price too low (decision 174)', async () => {
+    const today = { ...DATE, to: DATE.from, date: '2026-12-20' }
+
+    expect(await said(today)).toBe(
+      'Your prices are limited, so the document date must be 2026-12-22, not 2026-12-20. Change the date.',
+    )
+    expect(await said(today, 'az')).toContain('sənədin tarixi 22.12.2026 olmalıdır, 20.12.2026 yox.')
+    expect(await said({ ...BELOW, productCode: 'P-1' })).toBe('Your lowest price for “Yağ filtri” (P-1) is 7.125.')
+    for (const locale of ['uk', 'pl'] as const) {
+      expect(await said(today, locale), locale).not.toMatch(/[{}]/)
+    }
   })
 
   it.each(['az', 'en', 'uk', 'pl'] as const)('says all five codes in %s, never the server title or an empty placeholder', async (locale) => {
@@ -121,3 +136,28 @@ describe('a price refusal in the app language', () => {
     expect(priceOf({ ...DATE, extra: 'no' })).toEqual(DATE)
   })
 })
+
+describe('a counter sale refusal in the app language', () => {
+  const NAME = 'Nizami satışı'
+
+  it('names the retail buyer, and keeps the plain sentence without a name', async () => {
+    for (const code of ['sales.retail_buyer_other_shop', 'sales.retail_buyer_not_offered', 'payments.retail_buyer_no_debt'] as const) {
+      for (const locale of ['az', 'en', 'uk', 'pl'] as const) {
+        expect(await said({ code, customerName: NAME }, locale), `${code} ${locale}`).toContain(NAME)
+        expect(await said({ code }, locale), `${code} ${locale}`).toBe(catalogs[locale][`refusal.${code}`])
+      }
+    }
+  })
+
+  it('says which days a payment may carry, or the one day there is', async () => {
+    const code = 'sales.retail_payment_date_invalid'
+
+    expect(await said({ code, from: '2026-12-20', to: '2026-12-26' })).toMatch(/^Choose a payment date from .*20.* to .*26.*: /)
+    expect(await said({ code, from: '2026-12-26', to: '2026-12-26' })).toMatch(/^The payment date must be .*26.*: the invoice is dated today\.$/)
+  })
+
+  it('says what the retail buyer’s invoice still owes', async () => {
+    expect(await said({ code: 'payments.retail_buyer_full_amount_required', owed: '12.75' })).toContain('take all it still owes, 12.75.')
+  })
+})
+

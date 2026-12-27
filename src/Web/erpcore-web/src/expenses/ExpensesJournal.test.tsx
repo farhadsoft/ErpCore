@@ -315,7 +315,7 @@ describe('recording an expense', () => {
     type(dialog, az['payment.amount'], '35')
     submit(dialog)
 
-    expect(await alertIn(dialog)).toContain('Bu xərc maddəsi daha istifadə olunmur')
+    expect(await alertIn(dialog)).toContain(`«${az['expense.article.transport']}» xərc maddəsi daha istifadə olunmur.`)
     await waitFor(() => expect(within(dialog).getAllByRole('radio')).toHaveLength(1))
     submit(dialog)
     await waitFor(async () => expect(await alertIn(dialog)).toBe(az['expense.incomplete.article']))

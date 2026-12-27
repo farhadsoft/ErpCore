@@ -133,15 +133,16 @@ describe('open windows', () => {
     fireEvent.change(quantity, { target: { value: '9' } })
     const answer = (name: string) => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }))
 
-    closeTab('Satış sənədləri')
+    // The new invoice has a window of its own beside the list (decision 175).
+    closeTab('Yeni qaimə')
     answer('Qal')
-    expect(tabs()).toEqual(['Əsas', 'Satış sənədləri'])
+    expect(tabs()).toEqual(['Əsas', 'Satış sənədləri', 'Yeni qaimə'])
     expect(quantity.value).toBe('9')
 
-    closeTab('Satış sənədləri')
+    closeTab('Yeni qaimə')
     answer('Çıx')
-    expect(tabs()).toEqual(['Əsas'])
-    expect(screen.getByText('page:home')).toBeTruthy()
+    expect(tabs()).toEqual(['Əsas', 'Satış sənədləri'])
+    expect(currentTab()).toBe('Satış sənədləri')
   })
 })
 
@@ -161,7 +162,7 @@ describe('status bar and shortcuts', () => {
     await waitFor(() => expect(hints()).toContain(az['status.openRow']))
     expect(document.querySelector('.status-user')?.textContent).toBe('admin@demo.example.com')
 
-    // The new-document form stays in the same window, but nothing on it opens with Enter.
+    // The new document has a window of its own, and nothing on it opens with Enter.
     click('Yarat')
     await waitFor(() => expect(hints()).not.toContain(az['status.openRow']))
     expect(hints()).toContain(az['status.sections'])
@@ -210,7 +211,7 @@ describe('status bar and shortcuts', () => {
     renderApp()
     fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
     fireEvent.change(await screen.findByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '9' } })
-    closeTab('Satış sənədləri')
+    closeTab('Yeni qaimə')
     expect(screen.getByRole('alertdialog')).toBeTruthy()
 
     expect(press('Digit3', { altKey: true })).toBe(true)

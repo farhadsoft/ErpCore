@@ -15,6 +15,8 @@ public sealed class PriceSettingMigrationTests(PostgresFixture postgres) : IClas
 {
     private const string Before = "20261223083540_AddStandardPriceKind";
 
+    private const string BeforeCardPrices = "20261224181157_AddProductCharacteristics";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -66,6 +68,79 @@ public sealed class PriceSettingMigrationTests(PostgresFixture postgres) : IClas
             await DropDatabaseAsync(database);
             await DropRoleAsync(role);
         }
+    }
+
+    [Fact]
+    public async Task The_card_prices_there_are_become_history_without_a_time_and_a_new_one_stops_the_rollback()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, BeforeCardPrices, role);
+            var (tenant, list, product, line) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+            var (posted, unposted, unpostedLine) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+            await SqlAsync(
+                database,
+                Document(posted, "posted", "2026-03-01"),
+                Document(unposted, "unposted", "2026-04-01"),
+                $"INSERT INTO catalog.price_setting_lines (id, tenant_id, document_id, product_id, row_no) VALUES ('{line}', '{tenant}', '{posted}', '{product}', 1), ('{unpostedLine}', '{tenant}', '{unposted}', '{product}', 1)",
+                // The posted document stands on a card price of 4 and, in another list, on a price of another document; the unposted one put its price back.
+                Cell(line, list, "4", "NULL"),
+                Cell(line, Guid.CreateVersion7(), "5", $"'{unposted}'"),
+                Cell(unpostedLine, list, "6", "NULL"),
+                Item("7", "2026-02-01", "NULL"),
+                Item("8", "2026-03-01", $"'{posted}'"));
+
+            // The copy names a price list and a product that this throwaway company does not have.
+            await ExecuteAsync(postgres.MigrationsConnectionString, $"ALTER ROLE {role} SET session_replication_role = replica");
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(DatabaseConnection(database, role)));
+            await MigrateAsync(database, target: null, role);
+
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            await using (var read = new NpgsqlCommand("SELECT string_agg(valid_from || ' ' || unit_price::numeric(18,0) || ' ' || (set_at IS NULL AND set_by IS NULL), ', ' ORDER BY valid_from) FROM catalog.product_card_prices", owner))
+            {
+                Assert.Equal("2026-02-01 7 true, 2026-03-01 4 true", await read.ExecuteScalarAsync(Ct));
+            }
+
+            // Only copied rows: the rollback loses nothing. After a price of today's program it is refused.
+            await MigrateAsync(database, BeforeCardPrices, role);
+            await MigrateAsync(database, target: null, role);
+            await SqlAsync(database, $"INSERT INTO catalog.product_card_prices (id, tenant_id, price_list_id, product_id, valid_from, unit_price, set_at) VALUES (gen_random_uuid(), '{tenant}', '{list}', '{product}', '2026-05-01', 9, now())");
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeCardPrices, role));
+            Assert.Contains("catalog.product_card_prices_rollback_refused", refused.MessageText, StringComparison.Ordinal);
+            Assert.Equal(3L, await TestDatabase.CountAsync(owner, "SELECT count(*) FROM catalog.product_card_prices", Ct));
+
+            string Document(Guid id, string status, string date) =>
+                $"INSERT INTO catalog.price_setting_documents (id, tenant_id, status, number, document_date, comment, zero_prices_off, created_at, posted_at, updated_at, version) VALUES ('{id}', '{tenant}', '{status}', '{id}'::text::varchar(20), '{date}', '', true, now(), now(), now(), 1)";
+
+            string Cell(Guid owningLine, Guid priceList, string previous, string source) =>
+                $"INSERT INTO catalog.price_setting_cells (id, tenant_id, line_id, price_list_id, new_unit_price, had_previous_row, previous_unit_price, previous_source_document_id) VALUES (gen_random_uuid(), '{tenant}', '{owningLine}', '{priceList}', 8, true, {previous}, {source})";
+
+            string Item(string price, string date, string source) =>
+                $"INSERT INTO catalog.price_list_items (id, tenant_id, price_list_id, product_id, unit_price, valid_from, source_document_id) VALUES (gen_random_uuid(), '{tenant}', '{list}', '{product}', {price}, '{date}', {source})";
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    /// <summary>Rows written by the superuser with foreign keys and guards off.</summary>
+    private async Task SqlAsync(string database, params string[] statements)
+    {
+        await using var connection = new NpgsqlConnection(DatabaseConnection(database));
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(connection, "SET LOCAL session_replication_role = replica", Ct);
+        foreach (var statement in statements)
+        {
+            await TestDatabase.ExecuteAsync(connection, statement, Ct);
+        }
+
+        await transaction.CommitAsync(Ct);
     }
 
     private async Task MigrateAsync(string database, string? target, string username)

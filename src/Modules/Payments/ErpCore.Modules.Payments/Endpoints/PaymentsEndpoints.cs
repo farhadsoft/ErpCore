@@ -1,5 +1,8 @@
+using System.Buffers.Text;
 using System.Globalization;
+using System.Text;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Payments.Infrastructure;
@@ -111,18 +114,46 @@ internal static class PaymentsEndpoints
                 Guid? openingDebtId,
                 DateOnly? from,
                 DateOnly? to,
+                int? limit,
+                string? cursor,
+                HttpContext http,
                 IPaymentsService payments,
                 CancellationToken cancellationToken) =>
             {
-                var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId);
-                return result.IsSuccess
-                    ? Results.Ok(result.Value.Select(Response))
-                    : PaymentsProblems.Failure(result.Error!);
+                // Without a limit this answers as it did before paging: every row and no cursor.
+                if (limit is not { } size)
+                {
+                    var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId);
+                    return result.IsSuccess
+                        ? Results.Ok(result.Value.Select(Response))
+                        : PaymentsProblems.Failure(result.Error!);
+                }
+
+                if (!TryReadCursor(cursor, out var after))
+                {
+                    return PaymentsProblems.Failure(CursorInvalid);
+                }
+
+                var page = await payments.ListPageAsync(
+                    Math.Clamp(size, 1, PageLimit), after, cancellationToken, invoiceId, from, to, openingDebtId);
+                if (page.IsFailure)
+                {
+                    return PaymentsProblems.Failure(page.Error!);
+                }
+
+                if (page.Value.Next is { } next)
+                {
+                    http.Response.Headers["Next-Cursor"] = Cursor(next);
+                }
+
+                return Results.Ok(page.Value.Rows.Select(Response));
             })
+            // A page, one invoice's money, one old debt's or one day's (the till's day total) is small: none waits behind a report.
+            .HeavyRead(request => request.NamesOne("limit", "invoiceId", "openingDebtId") || request.AsksOneDay())
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the payments, refunds and order money of the company, newest first, optionally of one invoice or old debt")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `oldNumber` and `customerName` are null on every other row.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `oldNumber` and `customerName` are null on every other row. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
 
         group.MapGet("/day-totals", async (
                 string? date,
@@ -137,6 +168,29 @@ internal static class PaymentsEndpoints
             .ScopeRefused()
             .WithSummary("Reads the money recorded for one date, by method and by person")
             .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. The `kind` of a row is the payment list's. Money of a customer order counts on the day it was taken or given back. `paidFromAdvances` lists what invoices used of each order's money that day, less what was taken back (then negative); no total counts it, and `warehouseId` keeps the orders of that warehouse. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
+
+        group.MapGet("/unpaid-retail", async (
+                Guid? warehouseId,
+                IUnpaidRetailQuery unpaid,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await unpaid.ListAsync(warehouseId, cancellationToken);
+                return Results.Ok(new
+                {
+                    currency = result.Currency,
+                    total = DecimalText.Amount(result.Total),
+                    invoices = result.Invoices.Select(invoice => new
+                    {
+                        invoiceId = invoice.InvoiceId,
+                        number = invoice.Number,
+                        outstanding = DecimalText.Amount(invoice.Outstanding),
+                    }),
+                });
+            })
+            .RequirePermission(PaymentsPermissions.Read)
+            .ScopeRefused()
+            .WithSummary("Lists the unpaid sales to the retail buyers of the shops")
+            .WithDescription("Every posted invoice of a shop's retail buyer that owes money today, by number, with `total`, their sum in the company's base currency. `warehouseId` keeps the invoices of one shop. There is no date: an unpaid retail sale stays listed until it is paid. A retail sale is paid when it is posted, so it appears here after its payment was undone or the use of an order's money was taken back.");
 
         group.MapGet("/receivables/{invoiceId:guid}", async (
                 Guid invoiceId,
@@ -164,6 +218,47 @@ internal static class PaymentsEndpoints
             .WithDescription("`paid` is payments less refunds. `refundable` is the most that can be given back now; `latestDocumentDate` is the earliest date a refund by card or bank may carry.");
 
         return group;
+    }
+
+    /// <summary>The most rows one page of a money list holds.</summary>
+    internal const int PageLimit = 500;
+
+    internal static readonly Error CursorInvalid = new(
+        "payments.cursor_invalid",
+        "The cursor is not one this list returned. Leave it out to start from the newest row.");
+
+    internal static string Cursor(PaymentCursor cursor) =>
+        Base64Url.EncodeToString(Encoding.UTF8.GetBytes(
+            string.Create(CultureInfo.InvariantCulture, $"{cursor.Date.DayNumber}.{cursor.CreatedAt.UtcTicks}.{cursor.Id:N}")));
+
+    /// <summary>No text is the first page; false is a text that <see cref="Cursor"/> did not write.</summary>
+    internal static bool TryReadCursor(string? text, out PaymentCursor? cursor)
+    {
+        cursor = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        try
+        {
+            var parts = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(text)).Split('.');
+            if (parts.Length == 3
+                && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var day)
+                && day <= DateOnly.MaxValue.DayNumber
+                && long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+                && ticks <= DateTimeOffset.MaxValue.UtcTicks
+                && Guid.TryParseExact(parts[2], "N", out var id))
+            {
+                cursor = new PaymentCursor(DateOnly.FromDayNumber(day), new DateTimeOffset(ticks, TimeSpan.Zero), id);
+                return true;
+            }
+        }
+        catch (FormatException)
+        {
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -293,6 +388,7 @@ internal static class PaymentsProblems
                 or "payments.opening_debt_not_found" => StatusCodes.Status404NotFound,
             "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
             "payments.exceeds_outstanding"
+                or "payments.retail_buyer_full_amount_required"
                 or "payments.exceeds_overpaid"
                 or "payments.cash_above_taken"
                 or "payments.refund_later_document"
@@ -317,6 +413,7 @@ internal static class PaymentsProblems
                 or "payments.old_debts_country_unsupported"
                 or "payments.old_debts_vat_payer"
                 or "payments.opening_debt_duplicate"
+                or "payments.retail_buyer_no_debt"
                 or "payments.opening_debt_reversed"
                 or "payments.opening_debt_not_booked"
                 or "payments.opening_debt_has_payments"

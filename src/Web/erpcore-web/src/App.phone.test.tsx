@@ -101,7 +101,8 @@ describe('phone menu', () => {
     renderApp()
     click('Alış')
     let menu = openMenu()
-    fireEvent.click(openWindows(menu).getByRole('button', { name: 'Satış sənədləri' }))
+    // The list's row says what it is under its name.
+    fireEvent.click(openWindows(menu).getByRole('button', { name: 'Satış sənədləri Siyahı' }))
     expect(menuShown()).toBe(false)
     expect(screen.getByRole('button', { name: 'Satış' }).getAttribute('aria-current')).toBe('page')
 
@@ -117,7 +118,7 @@ describe('phone menu', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '9' } })
 
     const menu = openMenu()
-    fireEvent.click(openWindows(menu).getByRole('button', { name: az['nav.window.close'].replace('{name}', 'Satış sənədləri') }))
+    fireEvent.click(openWindows(menu).getByRole('button', { name: az['nav.window.close'].replace('{name}', 'Yeni qaimə') }))
 
     expect(menuShown()).toBe(false)
     expect(screen.getByRole('alertdialog')).toBeTruthy()

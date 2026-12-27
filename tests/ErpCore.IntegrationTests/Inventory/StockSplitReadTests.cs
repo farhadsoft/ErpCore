@@ -2,10 +2,12 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ErpCore.Infrastructure.Tenancy;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Reporting.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
 
 namespace ErpCore.IntegrationTests.Inventory;
@@ -172,6 +174,53 @@ public sealed class StockSplitReadTests(PostgresFixture postgres, SharedHost hos
         Assert.Equal(1, await OutOfStockAsync());
     }
 
+    /// <summary>The home page's read adds up in the database what the full report gives row by row (ERPCO-726).</summary>
+    [Fact]
+    public async Task The_summary_gives_the_figures_of_the_full_report_on_every_date()
+    {
+        var main = await _company.CreateWarehouseAsync();
+        var second = await _company.CreateWarehouseAsync("SECOND");
+        var held = await _company.CreateProductAsync("P-1");
+        var soldOut = await _company.CreateProductAsync("P-2");
+        var spoiled = await _company.CreateProductAsync("P-3");
+        var opened = await _company.CreateProductAsync("P-4");
+        await _company.CreateProductAsync("P-5");
+        var defective = await StateAsync("Defective", canBeSold: false);
+        var secondhand = await StateAsync("Second-hand", canBeSold: true);
+        await SwitchOnAsync();
+        var yesterday = _company.TodayPlus(-1);
+        await PostedAsync(Receipts, new
+        {
+            warehouseId = main,
+            documentDate = yesterday,
+            lines = new object[]
+            {
+                new { productId = held, quantity = "7", unitCost = "3.33" },
+                new { productId = soldOut, quantity = "4", unitCost = "10" },
+                new { productId = spoiled, quantity = "5", unitCost = "2.50" },
+                new { productId = opened, quantity = "6", unitCost = "1.10" },
+            },
+        });
+        await PostedAsync(Receipts, new { warehouseId = second, lines = new[] { new { productId = spoiled, quantity = "2", unitCost = "2.75" } } });
+        await PostedAsync(Issues, new { warehouseId = main, lines = new[] { new { productId = soldOut, quantity = "4" } } });
+        await ChangeStateAsync(main, spoiled, 5m, defective);
+        await ChangeStateAsync(second, spoiled, 2m, defective);
+        await ChangeStateAsync(main, opened, 6m, secondhand);
+        await PostedAsync(Transfers, new { warehouseId = main, targetWarehouseId = second, lines = new[] { new { productId = held, quantity = "2" } } });
+
+        // One movement from before the date was stored: it belongs to the UTC day it was recorded on.
+        await OwnerExecuteAsync(
+            "SET session_replication_role = replica; UPDATE inventory.stock_movements "
+            + $"SET movement_date = NULL, occurred_at = '{_company.TodayPlus(-3)} 23:30:00+00' "
+            + $"WHERE tenant_id = '{Tenant}' AND product_id = '{held}' AND kind = 'receipt'");
+
+        // Nothing yet; the old movement alone; the receipt; everything.
+        Assert.Equal((0m, 0, 0), await SameFiguresAsync(-4));
+        Assert.Equal((23.31m, 0, 0), await SameFiguresAsync(-3));
+        Assert.Equal((82.41m, 0, 0), await SameFiguresAsync(-1));
+        Assert.Equal((47.91m, 2, 1), await SameFiguresAsync(0));
+    }
+
     [Fact]
     public async Task The_split_needs_stock_read_and_stays_inside_the_members_locations()
     {
@@ -245,6 +294,34 @@ public sealed class StockSplitReadTests(PostgresFixture postgres, SharedHost hos
         Assert.Equal(quantity, Number(row.GetProperty("quantity")));
         Assert.False(row.TryGetProperty("parts", out _), row.GetRawText());
         Assert.False(row.TryGetProperty("sellableQuantity", out _), row.GetRawText());
+    }
+
+    /// <summary>The value, the products out of stock and the rows on the way, after checking that both reads agree on them.</summary>
+    private async Task<(decimal Value, int OutOfStock, int OnTheWay)> SameFiguresAsync(int days)
+    {
+        var asOf = DateOnly.Parse(_company.TodayPlus(days), CultureInfo.InvariantCulture);
+        await using var scope = OpenScope();
+        var stock = scope.ServiceProvider.GetRequiredService<IStockQuery>();
+        var full = await stock.AsOfAsync(asOf, Ct);
+        var summary = await stock.SummaryAsOfAsync(asOf, Ct);
+
+        var notSellable = (full.Parts ?? []).Where(part => !part.Part.CanBeSold).ToLookup(part => part.ProductId, part => part.Part.Quantity);
+        Assert.Equal(full.Value, summary.Value);
+        Assert.Equal(full.Value, (await stock.BooksAsOfAsync(asOf, Ct)).Value);
+        Assert.Equal(
+            full.Rows.GroupBy(row => row.ProductId).Count(product => product.Sum(row => row.Quantity) - notSellable[product.Key].Sum() <= 0m),
+            summary.OutOfStockProducts);
+        Assert.Equal(full.OnTheWay.Select(row => (row.Key, row.Quantity, row.Value)), summary.OnTheWay.Select(row => (row.Key, row.Quantity, row.Value)));
+        return (summary.Value.Amount, summary.OutOfStockProducts, summary.OnTheWay.Count);
+    }
+
+    private AsyncServiceScope OpenScope()
+    {
+        var scope = _harness.Factory.Services.CreateAsyncScope();
+        var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
+        tenantContext.Current = _company.Tenant;
+        tenantContext.UserId = Guid.CreateVersion7();
+        return scope;
     }
 
     private async Task<int> OutOfStockAsync() =>

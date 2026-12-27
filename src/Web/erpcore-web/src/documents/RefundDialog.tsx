@@ -16,6 +16,7 @@ import { showTyped } from './draft'
 import { TillField, useTill } from './TillField'
 import { useFailureText } from './useFailureText'
 import { useLostAnswer } from './useLostAnswer'
+import { isAbove, isNotPositive } from './money'
 
 const NOTHING = /^-?0*(\.0*)?$/
 
@@ -31,12 +32,14 @@ const DATE_REFUSALS = [
 const STALE = ['payments.exceeds_overpaid', 'payments.refund_date_early', 'payments.refund_later_document']
 
 /** `lost`: no answer came, so the money may have been given back. */
-type Refused = { at: 'amount' | 'date' | 'window'; code: string; said: Said; lost?: true }
+type Refused = { at: 'amount' | 'date' | 'window'; code: string; said: Said; lost?: true; /** The sentence carries the figure itself. */ told?: boolean }
 
 type Props = {
   invoiceId: string
   /** The invoice's shop: the till starts there. */
   warehouseId?: string | null
+  /** The invoice's number, for a refusal to name it. */
+  number?: string | null
   /** The document's keys: a refund repeated after a lost answer must reuse its key, also after the dialog was closed. */
   keys: ActionKeys
   onRefunded: () => void
@@ -44,7 +47,7 @@ type Props = {
 }
 
 /** Money given back to the buyer of a posted invoice; what may be given back is the server's figure. */
-export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose }: Props) {
+export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -113,12 +116,12 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
       await keys.run(`refund:${JSON.stringify(input)}`, (key) => createRefund(input, key))
       onRefunded()
     } catch (cause) {
-      if (!(await till.refused(cause))) await show(cause)
+      if (!(await till.refused(cause))) await show(cause, input.amount)
       setBusy(false)
     }
   }
 
-  async function show(cause: unknown) {
+  async function show(cause: unknown, typed: string) {
     const unknown = lost(cause, 'lost.checkList')
     if (unknown) {
       setRefused({ at: 'window', code: '', said: unknown, lost: true })
@@ -131,16 +134,28 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
     const code = (cause instanceof ProblemError && cause.code) || ''
     const at = AMOUNT_REFUSALS.includes(code) ? 'amount' : DATE_REFUSALS.includes(code) ? 'date' : 'window'
     // Someone else moved the money or a document since the window was opened. If it cannot be read, the old figures stay.
-    if (STALE.includes(code)) await getReceivable(invoiceId).then(setReceivable, () => undefined)
-    const said = reason(cause)
+    const next = STALE.includes(code) ? await getReceivable(invoiceId).catch(() => null) : null
+    if (next) setReceivable(next)
+    const above = code === 'payments.exceeds_overpaid' ? tooMuch(typed, next) : null
+    const said = above ? { ...reason(cause), text: above } : reason(cause)
     setRefused({
       at,
       code,
+      told: above !== null,
       said:
         at === 'window' && code !== 'payments.refund_later_document'
           ? inSentence(said, (text) => intl.formatMessage(message('refund.failed'), { reason: text }))
           : said,
     })
+  }
+
+  /** Which invoice may give back how much, and what was typed; null when that cannot be said truthfully. */
+  function tooMuch(typed: string, now: Receivable | null): string | null {
+    if (!number || now?.refundable === undefined) return null
+    if (isNotPositive(now.refundable)) return intl.formatMessage(message('moneyRefusal.nothingToRefund'), { number })
+    if (!isAbove(typed, now.refundable)) return null
+    const sum = (value: string) => formatMoney(value, now.currency, format)
+    return intl.formatMessage(message('moneyRefusal.overRefundable'), { number, most: sum(now.refundable), typed: sum(typed) })
   }
 
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -149,7 +164,7 @@ export function RefundDialog({ invoiceId, warehouseId, keys, onRefunded, onClose
 
   /** The figure that says how far the refused field may go. */
   function bound(): string | null {
-    if (!refused || !receivable) return null
+    if (!refused || !receivable || refused.told) return null
     if (refused.code === 'payments.exceeds_overpaid' && receivable.refundable !== undefined) {
       return intl.formatMessage(message('refund.atMost'), {
         amount: formatMoney(receivable.refundable, receivable.currency, format),

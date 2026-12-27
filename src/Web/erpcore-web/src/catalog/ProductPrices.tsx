@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
@@ -6,11 +6,14 @@ import { useShellKey } from '../components/shellKeys'
 import { useWindowState } from '../components/windowContext'
 import { DocumentDialog } from '../documents/DocumentDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate, formatQuantity } from '../i18n/format'
+import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { decimalPattern, normalizeDecimal } from '../metadata/fields'
+import { ProblemError } from '../metadata/api'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
-import { amount } from '../reporting/api'
+import { FaultText } from './priceSetting/PriceFaults'
+import { priceText } from './priceText'
+import { ProductPriceHistory } from './ProductPriceHistory'
 import { readProductPrices, setPrice, type ProductPrices as Prices } from './prices'
 import { useFormValidation } from '../components/formValidation'
 import { useCompanyDate } from '../today'
@@ -19,14 +22,25 @@ import { useVatPayerToday } from '../sales/useVatPayerToday'
 const PRICE = { name: 'unitPrice', type: 'number', label: { en: 'Price' }, precision: 4 } as const
 
 /** The "Qiymətlər" part of the product card: the price in force today in each price list, and a new price from a date. */
-export function ProductPrices({ productId }: { productId: string }) {
+export function ProductPrices({
+  productId,
+  openItem,
+}: {
+  productId: string
+  openItem?: (sectionId: string, itemId: string, recordId?: string) => void
+}) {
   const intl = useIntl()
   const validation = useFormValidation()
+  const titleId = useId()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
   const refusal = useRecordRefusal()
   const { visit } = useWindowState()
-  const mayWrite = can(useAuth().user, 'catalog.prices.post')
+  const { user } = useAuth()
+  const mayWrite = can(user, 'catalog.prices.post')
+  // The price documents' screen needs this right; without it a number is only text.
+  const openDocument =
+    openItem && can(user, 'catalog.write') ? (id: string) => openItem('sales', 'sales.priceSetting', id) : undefined
   const payer = useVatPayerToday()
   const [data, setData] = useState<Prices | null>(null)
   const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
@@ -88,18 +102,12 @@ export function ProductPrices({ productId }: { productId: string }) {
     }
   }
 
-  // A unit price may carry more decimals than money does: none of them is rounded away.
-  const price = (value: string) => {
-    const places = format.money.decimals
-    const kept = value.split('.')[1]?.replace(/0+$/, '').length ?? 0
-    return places !== 'auto' && kept > places ? formatQuantity(value, format) : amount(value, format)
-  }
-
+  const refusedPrice = saveError?.cause instanceof ProblemError ? saveError.cause.priceFaults?.[0] : undefined
   const columns: MessageKey[] = ['product.price.list', 'product.price.price', 'product.price.currency', 'product.price.from']
 
   return (
-    <section className="product-prices" aria-labelledby="product-prices-title">
-      <h3 id="product-prices-title">
+    <section className="product-prices" aria-labelledby={titleId}>
+      <h3 id={titleId}>
         {t('product.prices')}
         {data && ` (${data.prices.length})`}
       </h3>
@@ -144,7 +152,7 @@ export function ProductPrices({ productId }: { productId: string }) {
               {data.prices.map((line) => (
                 <tr key={line.list.id}>
                   <th scope="row">{line.list.name}</th>
-                  <td className="amount">{price(line.unitPrice)}</td>
+                  <td className="amount">{priceText(line.unitPrice, format)}</td>
                   <td>{line.list.currency}</td>
                   <td>{formatDate(line.validFrom, format)}</td>
                 </tr>
@@ -153,6 +161,7 @@ export function ProductPrices({ productId }: { productId: string }) {
           </table>
         </div>
       )}
+      {data && <ProductPriceHistory key={attempt} productId={productId} lists={data.lists} onOpenDocument={openDocument} />}
       {adding && data && (
         <DocumentDialog title={t('product.price.add')} onClose={() => setAdding(false)}>
           <form className="price-form dialog-fields" {...validation.form((event) => void submit(event))}>
@@ -177,7 +186,20 @@ export function ProductPrices({ productId }: { productId: string }) {
             </label>
             {saveError && (
               <p role="alert" className="error">
-                {refusal.text(saveError.cause)}
+                {refusedPrice ? (
+                  <FaultText
+                    fault={refusedPrice}
+                    onOpenDocument={
+                      openDocument &&
+                      ((id) => {
+                        setAdding(false)
+                        openDocument(id)
+                      })
+                    }
+                  />
+                ) : (
+                  refusal.text(saveError.cause)
+                )}
               </p>
             )}
             <div className="modal-actions">

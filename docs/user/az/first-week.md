@@ -38,7 +38,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![5-ci addım](../img/first-week/0208-08-techizatci.png)
 
-6. **Satış > Müştərilər**: Pərakəndə alıcı. **Ölkə** mütləqdir.
+6. **Satış > Müştərilər**: Pərakəndə alıcı. **Ölkə** mütləqdir. Bu plan əl ilə yaradılmış müştəri ilə gedir. Təsdiqləyərkən pulu da almaq üçün mağazanın öz pərakəndə alıcısından istifadə edin ([piştaxta satışı](counter-sale.md)).
 
    ![6-ci addım](../img/first-week/0208-09-alici.png)
 

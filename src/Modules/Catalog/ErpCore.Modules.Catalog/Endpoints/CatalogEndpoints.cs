@@ -129,7 +129,7 @@ internal static class CatalogEndpoints
             })
             .RequirePermission(CatalogPermissions.PricesPost)
             .WithSummary("Sets the net price of a product in a list from a date")
-            .WithDescription("The body is { productId, unitPrice, validFrom }; unitPrice is a decimal string, never a JSON number.");
+            .WithDescription("The body is { productId, unitPrice, validFrom }; unitPrice is a decimal string, never a JSON number. 409 catalog.price_setting.already_set when a posted price document has set the price of that list, product and date; `faults` names the document.");
 
         group.MapGet("/price-lists/{id:guid}/price", async (
                 Guid id,

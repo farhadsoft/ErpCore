@@ -23,7 +23,9 @@ import { Pager } from './Pager'
 import { PaymentEntry } from './PaymentEntry'
 import { PAYMENT_METHODS } from './paymentText'
 import { useJournal } from './useJournal'
+import { UnpaidRetailSummary } from './UnpaidRetailSummary'
 import { useMoneyDocuments } from './useMoneyDocuments'
+import { useUnpaidRetail } from './useUnpaidRetail'
 
 /** The date and the till asked for. An empty date is the company's today, an empty till every one of them. */
 export type DayChoice = { date: string; warehouseId: string }
@@ -114,6 +116,8 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
     'journal.forbidden',
   )
   const loaded = journal.rows[0]
+  // What owes now, not what was recorded on the date: it is shown whatever date is picked.
+  const unpaid = useUnpaidRetail(choice.warehouseId)
   const date = choice.date || (loaded?.totals.date ?? '')
   // In the drawing's words: nothing "failed to load" for a member who may not read it.
   if (journal.cause instanceof ForbiddenError) return <NoPermission text={t('journal.forbidden')} onRetry={journal.reload} />
@@ -136,6 +140,7 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
           </label>
         )}
       </div>
+      {unpaid && <UnpaidRetailSummary state={unpaid} anyDate />}
       <p className="day-note">
         {!choice.warehouseId && <strong>{t('dayTotal.allTills')} </strong>}
         {t('dayTotal.note')}

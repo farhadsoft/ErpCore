@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using ErpCore.IntegrationTests.Reporting;
 using ErpCore.IntegrationTests.Sales;
 using static ErpCore.IntegrationTests.Payments.RefundCompany;
 
@@ -145,6 +146,27 @@ public sealed class RefundLedgerTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task Money_given_back_beyond_what_was_owed_is_a_debt_in_the_report_and_on_the_home_page()
+    {
+        var invoice = await _company.InvoiceAsync();
+        var payment = await _company.PaidAsync(invoice, "100.00", Today.AddDays(-5));
+
+        // The API refuses such a refund, so the row is written as the owner: should one ever exist, the two pages still agree.
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        Assert.Equal(1, await TestDatabase.ExecuteAsync(
+            owner,
+            $"""
+             INSERT INTO payments.refunds (id, tenant_id, invoice_id, refund_date, method, amount, currency, warehouse_id, created_at, created_by)
+             SELECT gen_random_uuid(), tenant_id, invoice_id, '{Text(Today.AddDays(-2))}', method, 30.00, currency, warehouse_id, now(), created_by FROM payments.payments WHERE id = '{payment}'
+             """,
+            Ct));
+
+        Assert.Empty((await ReportAsync(Today.AddDays(-3))).GetProperty("rows").EnumerateArray());
+        var row = Assert.Single((await ReportAsync(Today)).GetProperty("rows").EnumerateArray());
+        Assert.Equal(30.00m, SalesHarness.Amount(row.GetProperty("total")));
+    }
+
+    [Fact]
     public async Task No_entry_of_a_payment_a_refund_or_an_undo_is_reversed_by_hand_and_an_invoices_entry_still_is()
     {
         var invoice = await TrackedAsync(() => _company.InvoiceAsync());
@@ -204,7 +226,12 @@ public sealed class RefundLedgerTests(PostgresFixture postgres, RefundHost host)
         return row;
     }
 
-    private Task<JsonElement> ReportAsync(DateOnly asOf) => _company.ReadAsync($"/api/reporting/receivables?asOf={Text(asOf)}");
+    private async Task<JsonElement> ReportAsync(DateOnly asOf)
+    {
+        var report = await _company.ReadAsync($"/api/reporting/receivables?asOf={Text(asOf)}");
+        await HomeDebts.AssertAgreeAsync(_company.Sales.Client, Text(asOf), report);
+        return report;
+    }
 
     private async Task AssertOwedAsync(DateOnly asOf, decimal owed)
     {

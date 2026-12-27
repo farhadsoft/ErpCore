@@ -25,6 +25,7 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
   const [chosen, setChosen] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<Said | null>(null)
   const reason = useFailureText()
+  const intl = useIntl()
   const { user } = useAuth()
 
   useEffect(() => {
@@ -55,12 +56,18 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
   /** Whether the field now says why the request was refused; if not, the window has to. */
   async function refused(cause: unknown): Promise<boolean> {
     if (!(cause instanceof ProblemError) || !cause.code || !TILL_REFUSALS.includes(cause.code)) return false
+    const refusedName = shown ? tills.find((till) => till.id === value)?.name : undefined
     // The tills changed since the window was opened. If they cannot be read again, the ones on screen stay.
     const next = await listWarehouses().then(active, () => tills)
     setTills(next)
     if (cause.code === 'payments.till_invalid') setChosen('')
     if (!asks(next)) return false
-    setRefusal(reason(cause))
+    const said = reason(cause)
+    setRefusal(
+      cause.code === 'payments.till_invalid' && refusedName
+        ? { ...said, text: intl.formatMessage(message('moneyRefusal.till'), { till: refusedName }) }
+        : said,
+    )
     return true
   }
 

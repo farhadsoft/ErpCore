@@ -173,3 +173,14 @@ export function inputOf(draft: Draft, version?: number, book?: SeriesBook): Invo
 export function snapshot(draft: Draft): string {
   return JSON.stringify(inputOf(draft))
 }
+
+/**
+ * A saved form's text with the warehouse and the customer filled where it had none, so a new form that starts with its shop and
+ * the shop's buyer does not count as changed. `customerOf` answers for the warehouse the text ends with.
+ */
+export function withShop(saved: string, warehouseId: string, customerOf: (warehouseId: string) => string | undefined): string {
+  const form = JSON.parse(saved) as { customerId: string; warehouseId: string }
+  form.warehouseId ||= warehouseId
+  form.customerId ||= customerOf(form.warehouseId) ?? ''
+  return JSON.stringify(form)
+}

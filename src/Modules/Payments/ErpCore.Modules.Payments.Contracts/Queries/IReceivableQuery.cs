@@ -14,7 +14,16 @@ public interface IReceivableQuery
     /// date on, the company's start date.
     /// </summary>
     Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>What the open items of <see cref="OpenItemsAsync"/> that are owed to the company add up to, without the items themselves.</summary>
+    Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// What customers owe at a date and the part of it past its due date (the issue date without one). A customer's credit balance is not
+/// taken off: only items with something left to pay count.
+/// </summary>
+public sealed record ReceivableTotals(decimal Open, decimal Overdue);
 
 /// <summary>
 /// The three parts of the balance, all in the company's base currency. <see cref="Paid"/> is net: payments and the order's advance money

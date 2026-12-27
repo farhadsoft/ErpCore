@@ -12,6 +12,9 @@ public interface IPartyQuery
     /// </summary>
     Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
+    /// <summary>Those of <paramref name="ids"/> that are a shop's retail buyer in the current company, offered or not, in one read.</summary>
+    Task<IReadOnlySet<Guid>> RetailBuyersAmongAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
     /// <summary>
     /// At most <paramref name="limit"/> parties of the current company in <paramref name="role"/> whose name or tax id contains
     /// <paramref name="text"/>, case-insensitively, by name. The global search box reads its customers and suppliers here.

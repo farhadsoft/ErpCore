@@ -15,6 +15,19 @@ public interface IStockQuery
     Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
 
     /// <summary>
+    /// What a comparison of the stock at the end of <paramref name="asOf"/> with the ledger needs, over the same movements as
+    /// <see cref="AsOfAsync"/>. It names every movement and sale the ledger should hold, so it is read apart from the rows.
+    /// </summary>
+    Task<StockBooks> BooksAsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The company's stock at the end of <paramref name="asOf"/> in a few figures, added up in the database: the same value, goods on
+    /// the way and products sold out as <see cref="AsOfAsync"/> gives, without its rows and without what only its reconciliation
+    /// needs. For a reader that shows totals, the home page.
+    /// </summary>
+    Task<StockSummary> SummaryAsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Whether the parts of the balances by goods state (plan 58) add up to the balances, company-wide and as they are now. Null when
     /// the company has not switched goods states on and holds no part.
     /// </summary>
@@ -32,9 +45,18 @@ public sealed record StockBalanceDto(decimal Quantity, Money AverageCost, Money 
 /// The stock of a company at one date. <see cref="Parts"/> says how much of <see cref="Rows"/> is of a series or in a state other
 /// than New (plan 58), and is null when none is. <see cref="Value"/> is what the company's goods cost: the sum of the movement costs, which
 /// equals the balance table's total (<c>StockCostingTests</c> pins that invariant), plus the cost of the goods on the way
-/// (<see cref="OnTheWay"/>), which are in no warehouse's <see cref="Rows"/>. <see cref="NotPostedValue"/> is the value of what the
-/// ledger never posts itself — transfers, apart from the goods still on the way — so a report can tell a real difference from a
-/// known one.
+/// (<see cref="OnTheWay"/>), which are in no warehouse's <see cref="Rows"/>.
+/// </summary>
+public sealed record StockAsOfReport(
+    IReadOnlyList<StockAsOfRow> Rows,
+    Money Value,
+    IReadOnlyList<StockOnTheWayRow> OnTheWay,
+    IReadOnlyList<StockAsOfPart>? Parts = null);
+
+/// <summary>
+/// The stock of a company at one date as the ledger has to know it. <see cref="Value"/> is that of <see cref="StockAsOfReport"/>.
+/// <see cref="NotPostedValue"/> is the value of what the ledger never posts itself — transfers, apart from the goods still on the way — so a
+/// report can tell a real difference from a known one.
 /// <see cref="CountMovements"/> are the count adjustments that carried a cost: the ledger posts them, but those recorded before it did
 /// have no entry and never get one, so the report tells them from the ones still in flight by their time.
 /// <see cref="PostableMovements"/> are the movements the ledger's stock rule should have posted (a warehouse receipt or issue that did
@@ -42,15 +64,19 @@ public sealed record StockBalanceDto(decimal Quantity, Money AverageCost, Money 
 /// <see cref="SalesDocuments"/> are the invoices and credit notes whose movements carried a cost: the ledger books that cost with the
 /// document's own entry, so the reconciliation waits for that entry.
 /// </summary>
-public sealed record StockAsOfReport(
-    IReadOnlyList<StockAsOfRow> Rows,
+public sealed record StockBooks(
     Money Value,
     Money NotPostedValue,
     IReadOnlyList<PostableMovement> PostableMovements,
     IReadOnlyList<CountMovement> CountMovements,
-    IReadOnlyList<StockOnTheWayRow> OnTheWay,
-    IReadOnlyList<Guid> SalesDocuments,
-    IReadOnlyList<StockAsOfPart>? Parts = null);
+    IReadOnlyList<Guid> SalesDocuments);
+
+/// <summary>
+/// The stock of a company at one date in totals. <see cref="Value"/> is that of <see cref="StockAsOfReport"/>, the goods on the way
+/// included. <see cref="OutOfStockProducts"/> counts the products that ever moved and now hold nothing that may be sold, in all
+/// warehouses together; goods on the way are in none of them. <see cref="OnTheWay"/> names no series and no state.
+/// </summary>
+public sealed record StockSummary(Money Value, int OutOfStockProducts, IReadOnlyList<StockOnTheWayRow> OnTheWay);
 
 /// <summary>
 /// What one row of goods on the way is: the warehouse they are going to, the product, and whether they are going back there, to the

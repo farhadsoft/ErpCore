@@ -53,20 +53,27 @@ type Props = {
   currency: string
   version: number
   onReverse: (move: Move) => void
+  /** The one day shown at first (a search hit); the months stay a choice away. */
+  initialDate?: string
 }
 
 /** The money moved and the owner's money of this month or the last, with what each sum did to the tills and the bank. */
-export function MoneyMoves({ till, today, whole, currency, version, onReverse }: Props) {
+export function MoneyMoves({ till, today, whole, currency, version, onReverse, initialDate }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const { user } = useAuth()
   const reason = useReason('journal.forbidden')
   const label = (key: MessageKey) => intl.formatMessage(message(key))
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]>('thisMonth')
-  const range = periodRange({ kind: 'preset', preset: period }, today)
+  const [period, setPeriod] = useState<(typeof PERIODS)[number] | 'day'>(initialDate ? 'day' : 'thisMonth')
+  const range =
+    period === 'day'
+      ? { from: initialDate ?? null, to: initialDate ?? null }
+      : periodRange({ kind: 'preset', preset: period }, today)
   const shop = till?.warehouseId ?? null
-  const read = useRead(`moves:${till ? (shop ?? 'none') : 'all'}:${range.from}:${version}`, async (signal) => {
-    const [transfers, owner] = await Promise.all([listTransfers(range, shop, signal), listOwnerMoney(range, shop, signal)])
+  const read = useRead(`moves:${till ? (shop ?? 'none') : 'all'}:${range.from}:${range.to}:${version}`, async (signal) => {
+    // One after the other: both wait in the line of large reads, where a company has only a few places (ERPCO-738).
+    const transfers = await listTransfers(range, shop, signal)
+    const owner = await listOwnerMoney(range, shop, signal)
     return [
       ...transfers.map((row): Move => ({ ...row, kind: 'transfer' })),
       ...owner.map((row): Move => ({ ...row, kind: 'owner' })),
@@ -94,7 +101,8 @@ export function MoneyMoves({ till, today, whole, currency, version, onReverse }:
       <div className="journal-filters">
         <label className="till-choice">
           {label('move.period')}
-          <select value={period} onChange={(event) => setPeriod(event.target.value as (typeof PERIODS)[number])}>
+          <select value={period} onChange={(event) => setPeriod(event.target.value as (typeof PERIODS)[number] | 'day')}>
+            {initialDate && <option value="day">{formatDate(initialDate, format)}</option>}
             {PERIODS.map((value) => (
               <option key={value} value={value}>
                 {label(`journal.period.${value}`)}

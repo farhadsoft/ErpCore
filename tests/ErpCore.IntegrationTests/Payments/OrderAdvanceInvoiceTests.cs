@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Reporting;
 using ErpCore.IntegrationTests.Sales;
 using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
 using static ErpCore.IntegrationTests.Payments.RefundCompany;
@@ -396,7 +397,12 @@ public sealed class OrderAdvanceInvoiceTests(PostgresFixture postgres, RefundHos
 
     private Task<JsonElement> ReceivableAsync(Guid invoice) => ReadAsync($"/api/payments/receivables/{invoice}");
 
-    private Task<JsonElement> ReportAsync(string asOf) => ReadAsync($"/api/reporting/receivables?asOf={asOf}");
+    private async Task<JsonElement> ReportAsync(string asOf)
+    {
+        var report = await ReadAsync($"/api/reporting/receivables?asOf={asOf}");
+        await HomeDebts.AssertAgreeAsync(_sales.Client, asOf, report);
+        return report;
+    }
 
     private async Task<JsonElement> ReadAsync(string path)
     {

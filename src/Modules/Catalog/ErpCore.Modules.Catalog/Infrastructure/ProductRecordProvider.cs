@@ -35,6 +35,24 @@ internal sealed class ProductRecordProvider(
     /// <summary>The product's group. The list filter on it reads the group and every subgroup below it.</summary>
     private const string GroupField = "group";
 
+    /// <summary>
+    /// The list's filters, search and sort read the table's own columns, so that a product's object is built only when it passes.
+    /// A company's custom value of the same name as article or group overrides it in the object, so it does here too.
+    /// </summary>
+    private static readonly RecordColumns Columns = new(
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = "f_code",
+            ["name"] = "f_name",
+            ["article"] = "f_article",
+            [GroupField] = "f_group",
+            ["kind"] = "f_kind",
+            ["unit"] = "f_unit",
+            ["vatRate"] = "f_vat_rate",
+            ["isActive"] = "f_is_active",
+        },
+        "f_custom");
+
     private const string UniqueCodeIndex = "ux_products_tenant_code";
 
     /// <summary>The company's rates in force on the day of the first check: a file of rows is checked against one reading of them.</summary>
@@ -81,12 +99,21 @@ internal sealed class ProductRecordProvider(
                        'isActive', is_active)
                    || jsonb_strip_nulls(jsonb_build_object('article', article, 'group', group_id::text))
                    || custom AS data,
-                   version, created_at, updated_at, deletion_marked
+                   version, created_at, updated_at, deletion_marked,
+                   code AS f_code,
+                   name AS f_name,
+                   COALESCE(custom ->> 'article', article) AS f_article,
+                   COALESCE(custom ->> 'group', group_id::text) AS f_group,
+                   kind AS f_kind,
+                   unit_code AS f_unit,
+                   vat_rate_code AS f_vat_rate,
+                   is_active::text AS f_is_active,
+                   custom AS f_custom
               FROM catalog.products
             """;
 
         spec = await WithSubgroupsAsync(spec, ct);
-        var (sql, parameters) = RecordSql.Build(Source, [], spec, fieldTypes, take);
+        var (sql, parameters) = RecordSql.Build(Source, [], spec, fieldTypes, take, Columns);
         var rows = await db.Database.SqlQueryRaw<ProductRow>(sql, parameters).ToListAsync(ct);
         return [.. rows.Select(row => new RecordSnapshot(
             row.Id,

@@ -16,6 +16,7 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 | The warehouse's list of orders with goods left to send, without prices or customers (`GET /api/sales/orders/transferable`) | DONE | `SalesService.Transfers.cs`, `LocationScopeTable.cs`; `OrderTransferTests.cs`; screen: **Warehouse > Send for orders** (`inventory/OrderShipments.tsx`, `OrderShipments.test.tsx`) |
 | An order says what is paid, moved and sold | DONE (list columns and a line under the order's title; not checked in a browser) | `SalesService.States.cs`, `Domain/OrderStates.cs`; `OrderStatesTests.cs`, `OrderStateTests.cs`; web `OrderStates.test.tsx`; [details](#18-what-an-order-says-is-paid-moved-and-sold) |
 | Sales invoices: create, read, update draft, post with gapless number and stock issue | DONE | API in `SalesEndpoints.cs` (`InvoicePostingTests.cs`, `InvoiceImmutabilityTests.cs`, `PostingRulesTests.cs`, `ExemptInvoiceTests.cs`); screen: `src/Web/erpcore-web/src/documents/InvoiceForm.tsx` with the Goods and Additional tabs, Save, Post, Post and close (`InvoiceForm.test.tsx`, 18 tests) (PR #231). A draft cannot be deleted on screen; it can be marked for deletion |
+| Counter sale: an invoice for the retail buyer of a shop is posted together with its whole payment (workflow 19) | DONE (screens; not checked in a browser) | `SalesService.RetailSale.cs`, Payments `PaymentRecording.cs`; `CounterSaleTests.cs`, `CounterSaleOrderTests.cs`; web `documents/RetailPayDialog.tsx`, `documents/InvoiceForm.tsx`, `journal/RetailListPay.tsx`, `journal/CatalogJournals.tsx`, `inventory/WarehouseForm.tsx`; `documents/RetailSale.test.tsx`, `journal/RetailShops.test.tsx`; [user page](../user/en/counter-sale.md) |
 | Sales documents journal (**Sales > Sales documents**) | DONE | `src/Web/erpcore-web/src/journal/DocumentJournal.tsx`, `documents/SalesDocuments.tsx`: status, number, date, customer, warehouse, amount, currency, order link; select, open, Copy, Post, Print; period, filter and column popovers (the hidden columns are kept in the browser per user and view, `journal/columns.ts`); 50 rows per page, newest first (`DocumentJournal.test.tsx`) (PR #230). Replaces the read-only `InvoicesPage.tsx` of PR #170 |
 | Invoice and credit-note PDF download (`GET /api/sales/invoices/{id}/pdf`) | DONE | API in `SalesEndpoints.cs` (`InvoicePdfTests.cs`); screen: **Print** in the journal and **Print: Invoice** on a posted invoice, fetched through `apiFetch` and saved under the server's `Content-Disposition` name, always the last path segment only (`sales/api.ts` `pdfFileName`, `download.ts`; `sales/api.test.ts`) |
 | Invoice totals preview (`POST /api/sales/invoices/preview`): net, VAT and gross without saving | DONE | `SalesEndpoints.cs` (`InvoicePreviewTests.cs`, PR #244); the invoice and order forms show these figures while you type (`src/Web/erpcore-web/src/documents/InvoiceForm.tsx`, `OrderForm.tsx`; PR #260) |
@@ -82,7 +83,7 @@ Role needed: `sales.read` to see documents, `sales.write` to create and save, `s
 1. Sign in. The app opens **Sales > Sales documents** (az **Satış > Satış sənədləri**).
 2. Result: the journal lists invoices newest first, 50 at a time; the arrows under the table turn the pages. **Sales > Returns** lists credit notes in the same journal, read-only.
 3. Click a row to select it; click the number, double-click or press Enter to open it. **Copy** opens a new invoice filled from the selected one, **Post** posts a selected draft after a confirmation, **Print** downloads the PDF of a selected posted document. A disabled button says why.
-4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`).
+4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`). When choosing a product on a line, tick **Show stock** to add a column with the quantity on hand in the document's warehouse; the button on a row (or → on the highlighted row) lists the other warehouses. The tick is off at first and is remembered in the browser. The same tick is on every document with product lines; a price list shows the total of all warehouses (`stockColumn.tsx`).
 5. Amount, VAT and Total come from the server while you type (preview); **Save** stores the draft. The screen calculates no money itself. **Post** or **Post and close** saves unsaved changes, then posts after a confirmation, with an `Idempotency-Key`.
 6. **Close** (Esc) asks before leaving unsaved changes. Another section, menu item or the **ErpCore** name also asks first; **Stay** keeps the form (PR #253, `App.tsx`, `App.unsaved.test.tsx`).
 
@@ -327,6 +328,34 @@ Tests: `OrderStatesTests.cs` (Sales unit), `OrderStateTests.cs`.
 
 Hiding `paid` cannot be tried with a starter role: each one that has `sales.read` also has `payments.read`, and no API creates a role. Only the test covers it (`OrderStateTests.cs`, `StarterRoles.cs`).
 
+### 19. Sell at the counter
+
+On screen ([user page](../user/en/counter-sale.md)):
+
+1. An administrator (`identity.company.manage`) makes the shop's retail buyer: **Warehouse > Warehouses**, **Create** in the **Retail buyer** column; or the tick on the warehouse form; or **+ Create** under the customer box of a new invoice (`CatalogJournals.tsx`, `WarehouseForm.tsx`, `InvoiceForm.tsx`). **Result:** one read-only customer card for that warehouse.
+2. A seller (`sales.write`, `sales.post`, `payments.write`) opens a new invoice and chooses the warehouse. **Result:** the shop's buyer fills in (`InvoiceForm.tsx`). A new customer order does not fill it in (`OrderForm.tsx`).
+3. **Post** opens the payment window. **Post and record payment** or Ctrl+Enter posts; Enter alone does nothing (`RetailPayDialog.tsx`). **Result:** the invoice is posted and owes nothing.
+
+By API:
+
+1. Offer the retail buyer of the shop: `PUT /api/parties/retail-buyers/{warehouseId}` with `{"offered": true}` (`identity.company.manage`).
+2. Create an invoice for that buyer from the same warehouse.
+3. Post it with its payment: `POST /api/sales/invoices/{id}/post` with `{"payment": {"method": "cash", "amount": "100.00"}}`, an `Idempotency-Key`, and the rights `sales.post` and `payments.write`. **Expected:** the invoice is posted and owes nothing.
+4. The same without `payment` answers `409 sales.retail_buyer_full_payment_required`; with another amount `409 sales.retail_payment_must_equal_total`. Nothing is saved.
+
+An invoice of an order uses the money held on the order first; the payment is exactly the rest. If the payment was undone later, the ordinary payment route takes the whole debt again and refuses a part.
+
+## How to test it in the UI (counter sale)
+
+1. Sign in as an Admin. Open **Warehouse > Warehouses** and press **Create** in the **Retail buyer** column of a shop that has stock. **Expected:** "Created: Retail buyer, <shop>".
+2. Open **Sales > Sales documents > Create** and choose that warehouse. **Expected:** the customer fills in with the shop's retail buyer.
+3. Add a product and press **Post and close**. **Expected:** the **Payment receipt** window, with the amount filled in and **Method** on **Cash**.
+4. Press Enter. **Expected:** nothing happens.
+5. Change the amount to a smaller one. **Expected:** a message under the field and the post button is off.
+6. Put the amount back and press Ctrl+Enter. **Expected:** the list; open the invoice and it reads **Paid in full**.
+7. On it, **Create based on > Return (credit note)**, **Goods return**, **Save**, **Post**. Close the return to go back to the invoice. **Expected:** **To give back to the buyer** and **Give money back**.
+8. Press **Give money back**, type the amount and confirm. **Expected:** "The money returned is recorded."
+
 ## How to test order states in the UI
 
 Written from the code and `OrderStates.test.tsx`; not checked in a browser. Needs a member with `sales.read` and `payments.read`.
@@ -494,7 +523,7 @@ Role needed: `sales.write`. These steps follow the code; they were not run in a 
 
 1. Call `GET /api/sales/orders/export` and `GET /api/sales/invoices/export` (`sales.read`) with the list's filters and `format=csv` or `format=xlsx`.
 2. You also need `reporting.export` (starter roles: Admin and Accountant).
-3. Result: each call returns one file for one list and writes its own audit entry. The orders file has a **Number** column and the invoices file an **Order number** column. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). 100,000 rows or more answers `413 reporting.export_too_large`.
+3. Result: each call returns one file for one list and writes its own audit entry. The orders file has a **Number** column and the invoices file an **Order number** column. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). The orders file answers `413 reporting.export_too_large` at 100,000 rows or more. The invoices file holds at most 20,000 documents; more answers `413 sales.invoice_export_too_large` with how many were found: choose a shorter period.
 
 On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and search text) and **Sales documents** / **Returns** (period, search text, status, warehouse) (`components/ListExportLinks.tsx`). How to test: sign in as Admin, open one of these lists, press **CSV**; expected: a file downloads. A Sales or Warehouse user sees no buttons. Details: [API appendix](../user/en/api-appendix.md#download-lists-csv--xlsx). Tests: `tests/ErpCore.IntegrationTests/Reporting/ListExportTests.cs`.
 

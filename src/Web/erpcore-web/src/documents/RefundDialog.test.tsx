@@ -52,10 +52,12 @@ async function open({
   receivable = () => json(200, owes()),
   refund = () => json(201, { id: 'ref-1' }),
   warehouses = () => json(200, TWO),
+  number,
 }: {
   receivable?: () => Response
   refund?: () => Response
   warehouses?: () => Response
+  number?: string
 } = {}) {
   const api = stubApi({
     [`GET ${RECEIVABLE}`]: receivable,
@@ -63,7 +65,7 @@ async function open({
     [`POST ${REFUNDS}`]: refund,
   })
   const refunded = vi.fn()
-  wrap(<RefundDialog invoiceId="i-1" warehouseId="w-1" keys={new ActionKeys()} onRefunded={refunded} onClose={() => undefined} />)
+  wrap(<RefundDialog invoiceId="i-1" number={number} warehouseId="w-1" keys={new ActionKeys()} onRefunded={refunded} onClose={() => undefined} />)
   const dialog = await screen.findByRole('dialog', { name: 'Pulu qaytar' })
   await waitFor(() => expect(dialog.querySelector('.dialog-summary')).not.toBeNull())
   await act(async () => {
@@ -194,6 +196,20 @@ describe('the money-back window', () => {
     expect(amount(dialog).getAttribute('aria-describedby')).toBe(text.closest('.field-refusal')!.id)
     await waitFor(() => expect(document.activeElement).toBe(amount(dialog)))
     expect(dialog.querySelector('.dialog-summary-total')?.textContent).toMatch(/20,00/)
+  })
+
+  // Decision 174: which invoice, the most and what was typed, said once.
+  it.each([
+    ['20.00', 'FS-7: ən çoxu 20,00\u00a0₼ qaytarmaq olar, siz 59,00\u00a0₼ yazmısınız. Daha kiçik məbləğ yazın.'],
+    ['0.00', 'FS-7 üzrə alıcıya qaytarılmalı məbləğ yoxdur.'],
+  ])('names the invoice when more was typed than may be given back, %s by now', async (refundable, said) => {
+    let now = owes()
+    const { dialog } = await open({ number: 'FS-7', receivable: () => json(200, now), refund: refusal('payments.exceeds_overpaid') })
+    now = owes({ refundable })
+    set(amount(dialog), '59')
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText(said, { normalizer: (value) => value })
+    expect(dialog.querySelector('.field-refusal')?.textContent).not.toContain('Ən çoxu:')
   })
 
   it('says under the date that it is too early, with the earliest one', async () => {

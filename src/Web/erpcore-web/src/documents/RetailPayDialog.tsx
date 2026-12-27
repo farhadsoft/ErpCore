@@ -1,0 +1,214 @@
+import { useCallback, useState, type KeyboardEvent } from 'react'
+import { useIntl } from 'react-intl'
+import { ProblemText } from '../components/ProblemText'
+import { EmployeeSelect } from '../employees/EmployeePicker'
+import type { EmployeeChoice } from '../employees/useEmployeeChoice'
+import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
+import { formatMoney } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import type { Said } from '../i18n/useProblemTitle'
+import { addDecimals } from '../journal/decimal'
+import { normalizeDecimal } from '../metadata/fields'
+import type { PaymentMethod } from '../sales/payments'
+import type { PostPayment } from '../sales/retail'
+import { useCompanyToday, useOwnDayOnly } from '../today'
+import { DecimalInput } from './DecimalInput'
+import { DocumentDialog } from './DocumentDialog'
+import { priceMoney } from '../catalog/priceText'
+import { showTyped } from './draft'
+import { above } from './useOrderMoney'
+
+const ZERO = /^-?0*(\.0*)?$/
+
+/** A refusal that is about the money, so the window keeps it; `toPay` is the figure the server holds now. */
+export type PayRefusal = { said: Said; toPay?: string }
+
+/**
+ * The payment taken as a retail invoice is posted (ERPCO-512): the shop's buyer owes nothing, so the whole amount is taken here.
+ * Plain Enter does nothing in this window; the button and Ctrl+Enter post.
+ */
+export function RetailPayDialog({
+  customer,
+  shop,
+  issueDate,
+  currency,
+  total,
+  advance,
+  toPay,
+  note,
+  employee,
+  warehouseId,
+  onPost,
+  onClose,
+}: {
+  customer: string
+  /** The shop the money goes to: the document's warehouse. */
+  shop: string
+  issueDate: string
+  currency: string
+  total: string
+  /** Money held on the order this invoice is made from. */
+  advance?: string
+  /** What is left to pay; null when the member may not see an order's money. */
+  toPay: string | null
+  /** What posting does, as the ordinary question says it. */
+  note: MessageKey
+  employee: EmployeeChoice
+  warehouseId: string
+  /** Null once the screen has dealt with the answer. */
+  onPost: (payment: PostPayment) => Promise<PayRefusal | null>
+  onClose: () => void
+}) {
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const label = (key: MessageKey) => intl.formatMessage(message(key))
+  const [date, setDate] = useState('')
+  const today = useCompanyToday((answer) => setDate((typed) => typed || answer))
+  const ownDay = useOwnDayOnly(today)
+  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [due, setDue] = useState(toPay)
+  const [amount, setAmount] = useState(toPay ?? total)
+  const [error, setError] = useState<Said | null>(null)
+  const [busy, setBusy] = useState(false)
+  // The keys are heard from inside, and no field is focused: a phone would open its keyboard, and Enter on a button would post.
+  const takeFocus = useCallback((node: HTMLDivElement | null) => node?.focus(), [])
+
+  const typed = normalizeDecimal(amount.trim())
+  const apart = due === null || !typed ? null : addDecimals([typed, `-${due}`])
+  const mismatch: MessageKey | null =
+    apart === null || ZERO.test(apart) ? null : apart.startsWith('-') ? 'retail.pay.tooLittle' : 'retail.pay.tooMuch'
+  const held = advance !== undefined && above(advance)
+
+  async function post() {
+    // The money is on its way: a second press must not send it again.
+    if (busy || mismatch) return
+    if (!date || !typed) {
+      setError({ text: label('payment.incomplete') })
+      return
+    }
+    setError(null)
+    setBusy(true)
+    const refused = await onPost({ method, amount: typed, date })
+    if (!refused) return
+    if (refused.toPay !== undefined) {
+      setDue(refused.toPay)
+      setAmount(refused.toPay)
+    }
+    setError(refused.said)
+    setBusy(false)
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) void post()
+  }
+
+  // While the money is on its way the window stays: a refusal it keeps must have somewhere to be said.
+  return (
+    <DocumentDialog title={label('payment.title')} onClose={() => (busy ? undefined : onClose())}>
+      <div ref={takeFocus} tabIndex={-1} className="retail-pay" onKeyDown={onKeyDown}>
+        <dl className="dialog-summary">
+          <div>
+            <dt>{label('form.field.customer')}</dt>
+            <dd className="wraps">{customer}</dd>
+          </div>
+          {method !== 'bank' && (
+            <div>
+              <dt>{label('payment.till')}</dt>
+              <dd className="wraps">{shop}</dd>
+            </div>
+          )}
+          <div className={held ? undefined : 'dialog-summary-total'}>
+            <dt>{label('structure.gross')}</dt>
+            <dd>
+              <MoneyText amount={total} currency={currency} />
+            </dd>
+          </div>
+          {held && (
+            <>
+              <div>
+                <dt>{label('order.money.fromHeld')}</dt>
+                <dd>
+                  <MoneyText amount={`-${advance}`} currency={currency} />
+                </dd>
+              </div>
+              {due !== null && (
+                <div className="dialog-summary-total">
+                  <dt>{label('order.money.toPay')}</dt>
+                  <dd>
+                    <MoneyText amount={due} currency={currency} />
+                  </dd>
+                </div>
+              )}
+            </>
+          )}
+        </dl>
+        <div className="dialog-fields">
+          <label>
+            {label('payment.date')}
+            <input
+              type="date"
+              min={issueDate}
+              max={today || undefined}
+              {...ownDay}
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+            />
+          </label>
+          <label>
+            {label('payment.method')}
+            <select value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)}>
+              <option value="cash">{label('journal.method.cash')}</option>
+              <option value="card">{label('journal.method.card')}</option>
+              <option value="bank">{label('journal.method.bank')}</option>
+            </select>
+          </label>
+          <label>
+            {label('payment.amount')}
+            <DecimalInput
+              label={label('payment.amount')}
+              value={amount}
+              invalid={mismatch !== null}
+              describedBy={mismatch ? 'retail-pay-mismatch' : undefined}
+              show={(wire) => showTyped(wire, format)}
+              onChange={(next) => {
+                setAmount(next)
+                setError(null)
+              }}
+            />
+          </label>
+          {mismatch && (
+            <p id="retail-pay-mismatch" role="alert" className="field-error">
+              {intl.formatMessage(message(mismatch), {
+                typed: priceMoney(typed ?? '', currency, format),
+                due: formatMoney(due ?? '', currency, format),
+              })}
+            </p>
+          )}
+          <EmployeeSelect choice={employee} warehouseId={warehouseId} label="retail.pay.takenBy" />
+        </div>
+        <p className="dialog-note under">{label(note)}</p>
+        {error && (
+          <p role="alert" className="error">
+            <ProblemText said={error} />
+          </p>
+        )}
+        <div className="modal-actions">
+          <span className="dialog-hint">
+            <kbd>Tab</kbd> {label('dialog.tabHint')}
+          </span>
+          <button type="button" className="journal-button primary" disabled={busy || mismatch !== null} onClick={() => void post()}>
+            {label('retail.pay.post')}
+            <kbd aria-hidden="true">Ctrl+Enter</kbd>
+          </button>
+          <button type="button" className="journal-button" disabled={busy} onClick={onClose}>
+            {label('journal.confirm.cancel')}
+            <kbd aria-hidden="true">Esc</kbd>
+          </button>
+        </div>
+      </div>
+    </DocumentDialog>
+  )
+}

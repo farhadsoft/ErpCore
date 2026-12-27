@@ -35,6 +35,8 @@ internal sealed record SalesReportQuery(
 /// warehouse and product plus the subtotals of the chosen group. The filters narrow the rows and the totals, never the reconciliation.
 /// <see cref="WithCost"/> says the caller may read costs; without it the report carries no money figure at all, only quantities.
 /// <see cref="WithParts"/> asks for the split by series and state, and is set only for a caller who may read stock.
+/// <see cref="WithReconciliation"/> is off for a reader that asks for the comparison with the ledger apart, or not at all: it reads
+/// the whole history, and the rows need not wait for it.
 /// </summary>
 internal sealed record StockReportQuery(
     DateOnly AsOf,
@@ -45,7 +47,8 @@ internal sealed record StockReportQuery(
     string? ProductContains = null,
     bool WithReserved = false,
     bool WithCost = false,
-    bool WithParts = false)
+    bool WithParts = false,
+    bool WithReconciliation = true)
 {
     public bool Filtered => WarehouseId is not null || !string.IsNullOrWhiteSpace(ProductContains);
 }
@@ -84,6 +87,9 @@ internal sealed record SalesReportView(
 internal sealed record SalesRow(string Key, string Label, decimal Net, decimal Vat, decimal Gross, decimal? Quantity, string? Unit = null);
 
 internal sealed record SalesTotals(decimal Net, decimal Vat, decimal Gross, decimal? Quantity, string? Unit = null);
+
+/// <summary>The comparison of the stock with the ledger at a date; null for a caller who may not read costs.</summary>
+internal sealed record StockReconciliationView(DateOnly AsOf, ReconciliationView? Reconciliation, StockPartsCheck? PartsCheck);
 
 /// <remarks>The money figures and the reconciliation are null for a caller who may not read costs, never zero.</remarks>
 internal sealed record StockReportView(

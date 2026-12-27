@@ -6,6 +6,7 @@ import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /*
  * Without sales.write the server refuses every create, save and deletion mark of a sales invoice or order, so the screens
@@ -83,7 +84,11 @@ describe('the sales invoice list and sales.write', () => {
   it('offers no Create, Copy, Post or deletion mark to a reader, by button or by key', async () => {
     session.permissions = READER
     const server = api()
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
     await selectRow()
 
     for (const name of ['Yarat', 'Kopyala', 'Təsdiqlə', 'Silinməyə işarələ']) expect(button(name), name).toBeNull()
@@ -97,7 +102,11 @@ describe('the sales invoice list and sales.write', () => {
   it('does not tell a reader to press Create on an empty list', async () => {
     session.permissions = READER
     api({ 'GET /api/sales/invoices': () => json(200, []) })
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
 
     await screen.findByText('Hələ sənəd yoxdur.')
 
@@ -107,7 +116,11 @@ describe('the sales invoice list and sales.write', () => {
   it('offers them with it', async () => {
     session.permissions = WRITER
     api()
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
     await selectRow()
 
     for (const name of ['Yarat', 'Kopyala', 'Təsdiqlə', 'Silinməyə işarələ']) expect(button(name), name).not.toBeNull()
@@ -116,7 +129,11 @@ describe('the sales invoice list and sales.write', () => {
   it('offers no Post with sales.write alone, and the rest stays', async () => {
     session.permissions = UNPOSTING
     api()
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
     await selectRow()
 
     expect(button('Təsdiqlə')).toBeNull()
@@ -126,7 +143,11 @@ describe('the sales invoice list and sales.write', () => {
   it('still offers Post with sales.post alone', async () => {
     session.permissions = [...READER, 'sales.post']
     api()
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
     await selectRow()
 
     expect(button('Təsdiqlə')).not.toBeNull()
@@ -138,7 +159,11 @@ describe('the returns list and sales.write', () => {
   it('offers no deletion mark on a draft return without it', async () => {
     session.permissions = [...READER, 'sales.credit']
     api({ 'GET /api/sales/invoices': () => json(200, [{ ...invoiceRow, kind: 'credit_note' }]) })
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
     await selectRow()
 
     expect(button('Silinməyə işarələ')).toBeNull()
@@ -151,7 +176,7 @@ describe('the customer order journal and sales.write', () => {
   it('offers no deletion mark without it, by button or by key', async () => {
     session.permissions = READER
     const server = api()
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     await selectRow()
 
     expect(button('Silinməyə işarələ')).toBeNull()
@@ -164,7 +189,7 @@ describe('the customer order journal and sales.write', () => {
   it('offers it with it', async () => {
     session.permissions = WRITER
     api()
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     await selectRow()
 
     expect(button('Silinməyə işarələ')).not.toBeNull()
@@ -175,7 +200,7 @@ describe('the customer order journal and sales.write', () => {
 
 describe('a draft customer order and sales.write', () => {
   async function open() {
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.doubleClick((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
     await screen.findByRole('heading', { name: /^Sifariş/ })
   }
@@ -190,7 +215,7 @@ describe('a draft customer order and sales.write', () => {
     expect(screen.queryByRole('button', { name: /Əsasında yarat/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Sətir əlavə et/ })).toBeNull()
     // Still the draft it was, not an invoiced order.
-    expect(screen.getByText('Qaralama')).toBeTruthy()
+    expect(screen.getByText('Qaralama', { selector: '.document-status' })).toBeTruthy()
     expect(screen.queryByText(/qaimə yaradılıb/i)).toBeNull()
 
     press('s', { code: 'KeyS', ctrlKey: true })

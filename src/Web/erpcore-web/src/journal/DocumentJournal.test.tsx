@@ -803,13 +803,13 @@ describe('DocumentJournal', () => {
   it.each([
     [
       'az',
-      'Sənəd təsdiqlənmədi: Yağ 5W-30 (P-2): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.',
+      'Sənəd təsdiqlənmədi (sətir 2): Yağ 5W-30 (P-2): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.',
       'Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.',
       `Dəstək üçün: inventory.insufficient_stock · ${TRACE}`,
     ],
     [
       'en',
-      'The document was not posted: Not enough stock of Yağ 5W-30 (P-2): 2 Litre available, 5 Litre requested.',
+      'The document was not posted (line 2): Not enough stock of Yağ 5W-30 (P-2): 2 Litre available, 5 Litre requested.',
       'Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.',
       `For support: inventory.insufficient_stock · ${TRACE}`,
     ],
@@ -827,6 +827,21 @@ describe('DocumentJournal', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it.each([
+    ['az', 'Qaralama qaimə (27.12.2026), Acme MMC: «Əsas anbar» anbarında Yağ 5W-30 (P-2) 2 Litr var, 5 Litr tələb olunur.'],
+    ['en', 'Draft invoice of 2026-12-27, Acme MMC: warehouse “Əsas anbar” has 2 Litre of Yağ 5W-30 (P-2); 5 Litre requested.'],
+  ] as const)('names the sale in %s when the server sends it (decision 174)', async (locale, sentence) => {
+    await refusedPost(
+      {
+        ...shortage, productId: 'p-2', productCode: 'P-2', productName: 'Yağ 5W-30', available: '2.0000', requested: '5.0000',
+        issueDate: '2026-12-27', warehouseName: 'Əsas anbar', customerName: 'Acme MMC',
+      },
+      locale,
+    )
+
+    expect(sentenceOf()).toContain(sentence)
+  })
+
   it('asks a member who may not receive goods to ask someone who may (GH #1139)', async () => {
     signedIn.permissions = ['sales.read', 'sales.post']
     await refusedPost({ ...shortage, traceId }, 'en')
@@ -838,7 +853,7 @@ describe('DocumentJournal', () => {
     await refusedPost({ title: 'Server title.', code: 'sales.product_invalid', errors: { '/lines/1/productId': ['Server field.'] }, traceId })
 
     expect(sentenceOf()).toBe(
-      'Sənəd təsdiqlənmədi (sətir 2): Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.',
+      'Sənəd təsdiqlənmədi (sətir 2): Yağ 5W-30: Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.',
     )
     expect(part('.problem-next')).toBeUndefined()
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['dialog.ok'] }))

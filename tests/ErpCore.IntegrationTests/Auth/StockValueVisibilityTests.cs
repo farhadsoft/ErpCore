@@ -38,6 +38,12 @@ public sealed class StockValueVisibilityTests(PostgresFixture postgres, Permissi
         Assert.Equal("21.94", Assert.Single(full.GetProperty("rows").EnumerateArray()).GetProperty("value").GetString());
         Assert.Equal(JsonValueKind.Object, full.GetProperty("reconciliation").ValueKind);
 
+        const string check = "/api/reporting/stock/reconciliation";
+        Assert.Equal(JsonValueKind.Object, (await JsonAsync(Admin, check)).GetProperty("reconciliation").ValueKind);
+        var bareCheck = await JsonAsync(member.Browser, check);
+        Assert.Equal(["asOf", "reconciliation"], bareCheck.EnumerateObject().Select(field => field.Name));
+        Assert.True(NoFigure(bareCheck, "reconciliation"), $"check: {bareCheck}");
+
         var plain = await JsonAsync(member.Browser, path);
         Assert.True(NoFigure(plain, "totalValue"), $"total: {plain}");
         Assert.True(NoFigure(plain, "reconciliation"), $"reconciliation: {plain}");

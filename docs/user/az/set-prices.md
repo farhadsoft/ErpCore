@@ -65,8 +65,16 @@ Qiymət növünün adını dəyişmək və onu silmək olmur.
 - Hər qiymət növü üzrə **bu gün** qüvvədə olan bir qiymət: qiymət, valyuta və başlama tarixi.
 - Gələcək tarixli qiymət saxlanılır, amma kartda yalnız həmin tarixdən görünür.
 - Qiyməti dəyişmək üçün yeni tarixlə yeni qiymət əlavə edin. Bu gündən gec olmayan ən son başlama tarixli qiymət keçərlidir.
-- Eyni qiymət növü və eyni tarix üçün yenidən saxlamaq həmin qiyməti əvəz edir.
+- Eyni qiymət növü və eyni tarix üçün yenidən saxlamaq kartda qoyulmuş qiyməti əvəz edir. Təsdiqlənmiş [qiymət təyini sənədinin](#qiymət-təyini-sənədi) qoyduğu qiymət əvəz olunmur: mesaj sənədi göstərir, əvvəlcə onun təsdiqini ləğv edin.
 - Qiyməti silmək düyməsi yoxdur. [Qiymət təyini sənədinin](#qiymət-təyini-sənədi) təsdiqini ləğv edəndə onun yazdığı qiymətlər götürülür.
+
+### Qiymət tarixçəsi
+
+Qiymətlərin altında **Qiymət tarixçəsi** məhsula qoyulmuş bütün qiymətləri göstərir, ən yeni başlama tarixi əvvəldə: başlama tarixi, **Təsdiq vaxtı**, sənəd (açmaq üçün nömrəsinə basın) və ya **Məhsul kartı**, hər qiymət növü üzrə qiymət və **Təsdiqlədi**.
+
+- **qüvvədə olan** yazısı bu gün keçərli olan qiymətin altındadır.
+- Təsdiqi ləğv edilmiş sənəd siyahıda solğun və **Ləğv edilib** işarəsi ilə qalır.
+- Bu versiyadan əvvəl kartda qoyulmuş qiymətin vaxtı və müəllifi yoxdur və hər başlama tarixi üzrə yalnız son qiymət məlumdur. Maya qiymətlərinin tarixçəsi üçün `inventory.cost.read` lazımdır.
 
 ## Qiymət təyini sənədi
 
@@ -74,7 +82,7 @@ Bu sənəd bir dəfəyə çoxlu məhsul və qiymət növü üçün yeni qiymət 
 
 ### Sənədlərin siyahısı
 
-**Satış > Qiymətlərin təyin edilməsi** bəndini açın. Siyahıda **Nömrə**, **Tarix**, **Qiymət növləri** (sayı), **Məhsul sayı**, **Daxil edən** və **Şərh** görünür. Siyahı **Bu rüb** üçün açılır; başqa sənədləri görmək üçün dövrü və ya **Vəziyyət** seçimini dəyişin. Qaralamanın hələ nömrəsi yoxdur.
+**Satış > Qiymətlərin təyin edilməsi** bəndini açın. Siyahıda **Nömrə**, **Tarix**, **Qiymət növləri** (sayı), **Məhsul sayı**, **Daxil edən** və **Şərh** görünür. Siyahı **Bu rüb** üçün açılır; başqa sənədləri görmək üçün dövrü və ya **Vəziyyət** seçimini dəyişin. Qaralamanın hələ nömrəsi yoxdur. Sənəd öz pəncərəsində açılır: siyahıdan, yeni, kopyalanmış və ya fayldan yüklənmiş olanda, başqa sənəddəki və ya məhsul kartındakı keçiddən (bax [naviqasiya](navigation.md); `PriceSetting.tsx`, `PriceSetting.test.tsx`).
 
 ### Sənəd yaratmaq
 
@@ -84,7 +92,28 @@ Bu sənəd bir dəfəyə çoxlu məhsul və qiymət növü üçün yeni qiymət 
 4. Hər sətirdə məhsul seçin. Hər qiymət növü üzrə **Cari** (sənədin tarixinə qüvvədə olan qiymət) və **Yeni** görünür.
 5. Yeni qiymətləri ƏDV-siz yazın, ən çox 4 onluq rəqəm. Boş xana heç nəyi dəyişmir. Məhsul yalnız bir sətirdə ola bilər.
 6. **Sıfır qiymətləri yazma** əvvəldən işarəlidir: yazılan 0 onda yazılmır. 0 qiymət təyin etmək üçün işarəni götürün.
-7. Qaralama saxlamaq üçün **Yadda saxla**, ya da **Təsdiqlə** / **Təsdiqlə və bağla** basın. Təsdiq sizdən razılıq istəyir. O, əvvəlcə yazdıqlarınızı saxlayır, sonra qiymətləri yazır və sənədə nömrə verir.
+7. Qaralama saxlamaq üçün **Yadda saxla**, ya da **Təsdiqlə** / **Təsdiqlə və bağla** basın. Yazdıqlarınız saxlanılır, qiymətlər yoxlanılır, sonra sizdən razılıq istənilir. **Bəli** basandan sonra qiymətlər yazılır və sənədə nömrə verilir. **Xeyr** bassanız, saxlanmış qaralama qalır.
+
+#### Sənəd təsdiqlənməyəndə
+
+Səhv varsa, heç nə yazılmır və sənədin üstündəki siyahı bütün səhvləri birdən göstərir: sətir, məhsul, qiymət növü və nə etməli. Xanasına keçmək üçün sətrə basın. Düzəldilən səhv siyahıdan çıxır; sonra yenidən təsdiqləyin.
+
+| Səhv | Nə etməli |
+|---|---|
+| Başqa təsdiqlənmiş sənəd eyni məhsul, qiymət növü və tarix üçün qiyməti artıq qoyub | Xananı boşaldın və ya sətri çıxarın, ya da göstərilən sənədi açıb təsdiqini ləğv edin |
+| Məhsul silinməyə işarələnib | Sətri çıxarın və ya məhsuldan işarəni götürün |
+| Qiymət düzgün deyil | 0-dan başlayaraq, ən çox 4 onluq rəqəmlə qiymət yazın |
+| Qiymət növü şirkətin valyutasında deyil | Qiymət növünü sənəddən çıxarın |
+| Tarix bu gündən əvvəldir | Bu günü və ya sonrakı tarixi seçin ([keçmiş tarixlər](#keçmiş-tarixlər)) |
+
+#### Təsdiqdən əvvəl xəbərdarlıqlar
+
+Sual iki xəbərdarlıq göstərə bilər. Onlar sizi dayandırmır: düzəltmək üçün sətrə basın, belə saxlamaq üçün **Bəli** basın.
+
+- **Maya dəyərindən aşağı qiymət**: **Satış** və ya **Topdan** qiyməti **Maya** qiymətindən aşağıdır. Bunu yalnız `inventory.cost.read` icazəsi olanlar görür.
+- **Topdan qiymət satış qiymətindən bahadır**: **Topdan** qiyməti **Satış** qiymətindən yuxarıdır.
+
+Sənədin təyin etmədiyi qiymət sənədin tarixinə qiymət növlərindən götürülür və **qüvvədə olan** kimi işarələnir. Qiymətləri yoxlamaq alınmayıbsa, sual bunu deyir; **Yenidən yoxla** basın və ya xəbərdarlıqsız təsdiqləyin.
 
 ### Sətirləri doldurmaq
 
@@ -121,6 +150,8 @@ O, yazılmış qiymətə, xana boşdursa cari qiymətə tətbiq olunur. Nəticə
 
 Sənədin yazdığı qiymətlər götürülür və əvvəlki qiymətlər qayıdır. Təsdiqlənmiş satış sənədlərindəki qiymətlər dəyişmir. Sənədi yenidən təsdiqləmək olmur. Siyahıda o, **Ləğv edilib** kimi görünür.
 
+Təsdiqlənmiş sənəddəki **Növbəti sənəd** ondan sonra təsdiqlənmiş və eyni məhsullardan birinə eyni qiymət növündə qiymət qoymuş ilk sənədə aparır.
+
 Aşağıdakı hallarda ləğv rədd edilir və heç nə dəyişmir:
 
 - sənədin qiymətlərindən biri sonradan eyni məhsul, qiymət növü və tarix üçün başqa sənədlə və ya məhsul kartında dəyişdirilib. Ekran həmin qiymətləri göstərir;
@@ -135,6 +166,29 @@ Susmaya görə qiymət bu gündən əvvəl başlaya bilməz (gün UTC ilə hesab
 - Qiymət sənədi jurnala heç nə yazmır, ona görə **Dövr bu tarixədək bağlıdır** onu dayandırmır: keçmiş tarixlərə icazə verilibsə, sənəd bağlı ayın tarixi ilə ola bilər və həmin qiymət növü ilə müqayisədə **Məhsul üzrə gəlir** həmin tarixdən növbəti qiymətə qədərki satışlar üzrə dəyişir.
 - Maya dəyərini görmək icazəsi olmayan üzv **Maya** sütununu görmür. Saxlayanda oradakı qiymətlər qalır. Belə üzv həmin sütunu olan sənədi təsdiqləyə və ya təsdiqini ləğv edə bilməz. Belə üzvün köçürdüyü qaralamada **Maya** sütunu olmur.
 - Qaralama sizdə açıq olarkən başqası onu dəyişibsə, təsdiqlənmir. Son halını yoxlayıb yenidən təsdiqləyin.
+
+## İnterfeysdə necə yoxlamaq olar
+
+Bu addımlar koda və testlərə (`ProductPrices.test.tsx`, `PriceSetting.test.tsx`) əsaslanır. Brauzerdə icra edilməyib. `catalog.prices.post` və `inventory.cost.read` olan Admin ilə işləyin.
+
+**Qiymət tarixçəsi**
+
+1. **Satış > Məhsullar** bəndini və qiyməti olan məhsulu açın. **Qiymətlər** blokunun altında **Qiymət tarixçəsi (n)** məhsulun qiymətlərini göstərir. Qiyməti olmayan məhsulda tarixçə görünmür.
+2. **Satış > Qiymətlərin təyin edilməsi** bəndini açın, **Yarat** basın, bu günün tarixini saxlayın, həmin məhsulu seçin və yeni **Satış** qiyməti yazın. **Təsdiqlə**, sonra **Bəli** basın.
+3. Məhsulu yenidən açın. **Gözlənilən nəticə:** birinci sətir yeni sənədin sətridir: başlama tarixi, **Təsdiq vaxtı**, sənədin nömrəsi düymə kimi, hər qiymət növü üzrə qiymət və **Təsdiqlədi** altında sizin adınız. **qüvvədə olan** yazısı bu gün keçərli olan qiymətin altındadır.
+4. Nömrəyə basın. **Gözlənilən nəticə:** sənəd öz pəncərəsində açılır.
+5. Sənədin təsdiqini ləğv edin. **Gözlənilən nəticə:** onun sətri solğun və **Ləğv edilib** işarəsi ilə qalır; əvvəlki qiymət yenidən **qüvvədə olan** olur.
+
+**Təsdiqlənməyən qiymət sənədi**
+
+1. Artıq təsdiqlənmiş sənəddəki ilə eyni məhsul, eyni qiymət növü və eyni tarix üçün qaralama düzəldin və həmin xanaya qiymət yazın. Həmin tarixə qiyməti olmayan ikinci bir məhsul da əlavə edib onun qiymətini yazın. **Təsdiqlə** basın.
+2. **Gözlənilən nəticə:** sual verilmir. Sənədin üstündə "Sənəd təsdiqlənmədi. Heç nə yazılmadı. Səhvlər: 1", sonra sətir, məhsul, qiymət növü və "Satış qiyməti … tarixinə artıq qoyulub, … (nömrə)" və nə etməli yazılır.
+3. Səhvə basın. **Gözlənilən nəticə:** kursor həmin xanaya keçir. Xananı təmizləyib yenidən **Təsdiqlə** basın: sual gəlir.
+
+**Xəbərdarlıq**
+
+1. Qaralamada **Satış** qiymətini **Maya** qiymətindən aşağı yazın və **Təsdiqlə** basın.
+2. **Gözlənilən nəticə:** sual sətirlə birlikdə **Maya dəyərindən aşağı qiymət** göstərir. Düzəltmək üçün sətrə basın, ya da belə saxlamaq üçün **Bəli**. `inventory.cost.read` olmayan üzv belə xəbərdarlıq görmür.
 
 ## Qiymət faylı
 
@@ -176,6 +230,7 @@ Sətirlərdəki qiymətlər ƏDV-sizdir. Endirim (%) sətirdə ayrıca daxil edi
 |---|---|
 | "Qiymət növü yoxdur. Əvvəlcə Qiymət növləri bölməsində yaradın." | Şirkət üçün standart qiymət növləri yaradıla bilməyib. Serverin növbəti işə salınması onları yaradır; ya da Admindən [qiymət növü yaratmağı](#qiymət-növü-yaratmaq) xahiş edin. |
 | "Bu gün qüvvədə olan qiymət yoxdur." | Bugünkü və ya əvvəlki tarixli qiymət əlavə edin. |
+| "… Satış qiyməti … tarixinə artıq qoyulub, …" | Təsdiqlənmiş sənəd eyni məhsul, qiymət növü və tarix üçün qiymət qoyub. Sənədi nömrəsi ilə açıb [təsdiqini ləğv edin](#təsdiqi-ləğv-etmək) və ya başqa tarix seçin. |
 
 ## Əlaqəli səhifələr
 

@@ -1,6 +1,8 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Reporting.Application;
 using ErpCore.Modules.Sales.Contracts;
 using Microsoft.AspNetCore.Authorization;
@@ -11,9 +13,9 @@ using Microsoft.AspNetCore.Routing;
 namespace ErpCore.Modules.Reporting.Endpoints;
 
 /// <summary>
-/// <c>GET /api/search?q=</c>: at most five customers, suppliers, products and sales documents whose name, tax id, code or number
-/// contains the text. Any signed-in member may ask; each kind needs its own module's read permission, and a kind the caller may not
-/// read is absent from the answer, as a dashboard tile is. A member limited to locations finds the sales documents of those only.
+/// <c>GET /api/search?q=</c>: at most five hits of each kind of record and document whose number, name, tax id or code contains the
+/// text. Any signed-in member may ask; each kind needs its own list's permission, and a member limited to locations finds what their
+/// lists show them.
 /// </summary>
 internal static class SearchEndpoints
 {
@@ -23,22 +25,21 @@ internal static class SearchEndpoints
                 string? q,
                 HttpContext context,
                 IAuthorizationService authorization,
-                IDataScope dataScope,
                 GlobalSearch search,
                 CancellationToken cancellationToken) =>
             {
-                // Sales documents belong to a shop: a member limited to locations finds only their shops' ones (GH #620).
-                var locations = await dataScope.GetAsync(cancellationToken);
                 var scope = new SearchScope(
                     await authorization.HasPermissionAsync(context.User, PartiesPermissions.Read),
                     await authorization.HasPermissionAsync(context.User, CatalogPermissions.Read),
                     await authorization.HasPermissionAsync(context.User, SalesPermissions.Read),
-                    locations.IsRestricted ? locations.WarehouseIds : null);
+                    await authorization.HasPermissionAsync(context.User, InventoryPermissions.Read),
+                    await authorization.HasPermissionAsync(context.User, PaymentsPermissions.Out),
+                    await authorization.HasPermissionAsync(context.User, PaymentsPermissions.ShopExpense));
                 var result = await search.SearchAsync(q, scope, cancellationToken);
                 return result.IsSuccess ? Results.Json(Wire(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
             .RequireAuthorization()
-            .WithSummary("Customers, suppliers, products and sales documents matching the text, as far as the caller may read them");
+            .WithSummary("Customers, suppliers, products and documents matching the text, as far as the caller may read them");
 
         return group;
     }
@@ -76,13 +77,14 @@ internal static class SearchEndpoints
                     id = document.Id,
                     kind = document.Kind,
                     number = document.Number,
-                    issueDate = ReportingWire.Date(document.IssueDate),
-                    customerId = document.CustomerId,
-                    buyerName = document.BuyerName,
+                    date = ReportingWire.Date(document.Date),
+                    name = document.Name,
+                    reference = document.Reference,
                 })
                 .ToList();
         }
 
+        body["more"] = view.More;
         return body;
     }
 

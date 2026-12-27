@@ -73,6 +73,9 @@ internal sealed class InvoiceReads
             return invoice is not null && reads.Change is { } change ? change(invoice, _calls) : invoice;
         }
 
+        public Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
+            real.GetManyAsync(invoiceIds, cancellationToken);
+
         public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             real.PostedAsync(from, until, cancellationToken);
 
@@ -80,12 +83,17 @@ internal sealed class InvoiceReads
             DateOnly? from, DateOnly? until, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
             real.PostedLinesAsync(from, until, warehouseIds, cancellationToken);
 
-        public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
-            string text,
-            int limit,
-            IReadOnlyCollection<Guid>? warehouseIds,
-            CancellationToken cancellationToken) =>
-            real.SearchByNumberAsync(text, limit, warehouseIds, cancellationToken);
+        public Task<IReadOnlyList<PostedTotalInfo>> PostedTotalsAsync(PostedTotalsQuery query, CancellationToken cancellationToken) =>
+            real.PostedTotalsAsync(query, cancellationToken);
+
+        public Task<IReadOnlyList<PostedNetInfo>> PostedNetsAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
+            real.PostedNetsAsync(from, until, cancellationToken);
+
+        public Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
+            real.NetByMonthAsync(from, until, cancellationToken);
+
+        public Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
+            real.DebtsAsync(until, cancellationToken);
 
         public Task<IReadOnlySet<Guid>> InWarehousesAsync(
             IReadOnlyCollection<Guid> invoiceIds,

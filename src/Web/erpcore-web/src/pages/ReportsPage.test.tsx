@@ -43,7 +43,6 @@ const bodies = (reconciliation: Reconciliation, groupBy: string) => ({
     groups: [{ id: '2', name: 'Əsas anbar', quantity: '1', value: '1.00' }],
     totalQuantity: '1',
     totalValue: '1.00',
-    reconciliation,
   },
   receivables: {
     rows: [],
@@ -59,6 +58,7 @@ function stubReports(reconciliation: Reconciliation = matching, status = 200) {
       const url = new URL(String(input), 'http://localhost')
       const [, , , report] = url.pathname.split('/')
       if (url.pathname === '/api/inventory/warehouses') return new Response('[]', { status: 200 })
+      if (url.pathname === '/api/reporting/stock/reconciliation') return new Response(JSON.stringify({ reconciliation }), { status: 200 })
       const all = bodies(reconciliation, url.searchParams.get('groupBy') ?? 'customer')
       const body = status === 200 ? all[report as keyof typeof all] : { title: 'Xəta', code: 'reports.failed' }
       return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } })
@@ -99,6 +99,24 @@ describe('the Reports page in Azerbaijani', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+  })
+
+  it.each(['app.report_busy', 'app.report_too_large'] as const)('says a report refused as %s in a whole sentence of its own', async (code) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ title: 'Server words', code }), { status: 503, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    )
+    open()
+
+    const alert = await screen.findByText(az[`refusal.${code}`])
+    expect(alert.textContent).toBe(az[`refusal.${code}`])
+    // Busy is a quiet hint with a retry; too much data is a fault that asking again would not cure (ERPCO-746).
+    const busy = code === 'app.report_busy'
+    expect(alert.closest('[role]')!.getAttribute('role')).toBe(busy ? 'status' : 'alert')
+    expect(Boolean(alert.closest('.state-banner'))).toBe(busy)
+    expect(screen.queryByRole('button', { name: az['journal.retry'] }) !== null).toBe(busy)
   })
 
   it('writes a sales quantity with its unit, and a dash where units differ', async () => {
@@ -186,6 +204,19 @@ describe('the Reports page in Azerbaijani', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(az[key].replace('{reason}', 'Xəta') + retry))
   })
 
+  it('says in words that a report is on its way, also above the one on screen (ERPCO-746)', async () => {
+    stubReports()
+    open()
+    await screen.findByRole('columnheader', { name: az['reports.column.customer'] })
+    expect(screen.queryByText(az['dashboard.loading'])).toBeNull()
+
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(az['reports.generate']) }))
+
+    expect((await screen.findByText(az['dashboard.loading'])).getAttribute('role')).toBe('status')
+    expect(screen.getByRole('columnheader', { name: az['reports.column.customer'] })).toBeTruthy()
+  })
+
   it('reads a failed report again on "Try again"', async () => {
     stubReports(matching, 500)
     open()
@@ -213,6 +244,7 @@ describe('the stock tab against the journal (GH #42)', () => {
     open()
     tab('reports.tab.stock')
     await screen.findByRole('cell', { name: 'Çay' })
+    await waitFor(() => expect(screen.queryByText(az['reports.stock.ledger.checking'])).toBeNull())
   }
 
   const spoken = () => screen.queryAllByRole('status').map((element) => element.textContent?.replaceAll('\u00a0', ' '))
@@ -355,5 +387,55 @@ describe('the Reports page offers only what the member may use (GH #1004)', () =
     expect(screen.queryByRole('navigation', { name: 'Hesabat' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Çap' })).toBeNull()
     expect(links()).toEqual([])
+  })
+})
+
+describe('a shop’s retail buyer in the receivables (ERPCO-512)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const customer = (customerId: string, customerName: string, current: string, creditBalance = '0.00') => ({
+    customerId,
+    customerName,
+    current,
+    days1To30: '0.00',
+    days31To60: '0.00',
+    days61To90: '0.00',
+    over90: '0.00',
+    creditBalance,
+    total: current,
+  })
+
+  it('is marked when an invoice is unpaid, and nobody else is', async () => {
+    const report = {
+      rows: [
+        customer('r-1', 'Pərakəndə alıcı, Nizami', '59.00'),
+        // Only owed money back: nothing of this shop's is unpaid.
+        customer('r-2', 'Pərakəndə alıcı, Gənclik', '0.00', '5.00'),
+        customer('c-1', 'Bakı MMC', '100.00'),
+      ],
+      totals: bodies(matching, 'customer').receivables.totals,
+      reconciliation: matching,
+    }
+    const buyers = ['r-1', 'r-2'].map((id) => ({ id, name: id, warehouseId: id, offered: true }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        if (url.pathname === '/api/reporting/receivables') return new Response(JSON.stringify(report), { status: 200 })
+        if (url.pathname === '/api/parties/retail-buyers') return new Response(JSON.stringify(buyers), { status: 200 })
+        const all = bodies(matching, 'customer')
+        return new Response(JSON.stringify(url.pathname === '/api/reporting/sales' ? all.sales : []), { status: 200 })
+      }),
+    )
+    open()
+    tab('reports.tab.receivables')
+
+    const row = async (name: string) => (await screen.findByRole('cell', { name: new RegExp(name) })).closest('tr')!
+    await waitFor(async () => expect((await row('Nizami')).textContent).toContain(az['retail.unpaid.mark']))
+    expect((await row('Gənclik')).textContent).not.toContain(az['retail.unpaid.mark'])
+    expect((await row('Bakı MMC')).textContent).not.toContain(az['retail.unpaid.mark'])
   })
 })

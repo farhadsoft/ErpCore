@@ -7,6 +7,8 @@ import { PaymentsJournal } from './RegisterJournals'
 vi.setConfig({ testTimeout: 15_000 })
 
 const session = { permissions: ['payments.read', 'payments.reverse'] as string[] }
+/** The customer of the one invoice; `r-1` is a shop's retail buyer. */
+const invoice = { customerId: 'c-1' }
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-me', permissions: session.permissions } }) }))
 
 const TODAY = '2026-12-24'
@@ -50,10 +52,18 @@ function api(rows: object[], reverse: (attempt: number) => Response = () => json
       }
       if (url.pathname === '/api/payments/payments') {
         reads++
-        return json(list)
+        // Pages as the server cuts them: the mark is where the next one starts.
+        const limit = Number(url.searchParams.get('limit') ?? list.length)
+        const start = Number(url.searchParams.get('cursor') ?? 0)
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+        if (start + limit < list.length) headers['Next-Cursor'] = String(start + limit)
+        return new Response(JSON.stringify(list.slice(start, start + limit)), { status: 200, headers })
       }
       if (url.pathname === '/api/identity/company/calendar') return json({ today: TODAY })
-      if (url.pathname === '/api/sales/invoices/i-1') return json({ id: 'i-1', number: 'FV/2026/0012', customerName: 'Alıcı' })
+      if (url.pathname === '/api/sales/invoices/i-1')
+        return json({ id: 'i-1', number: 'FV/2026/0012', customerName: 'Alıcı', customerId: invoice.customerId })
+      if (url.pathname === '/api/parties/retail-buyers')
+        return json([{ id: 'r-1', name: 'Pərakəndə alıcı, Nizami', warehouseId: 'w-1', offered: true }])
       return json([])
     }),
   )
@@ -93,6 +103,7 @@ const problem = (status: number, code: string) => json({ title: 'Refused', code 
 
 beforeEach(() => {
   session.permissions = ['payments.read', 'payments.reverse']
+  invoice.customerId = 'c-1'
 })
 afterEach(() => {
   cleanup()
@@ -139,6 +150,21 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     fireEvent.click(original)
     expect(why()).toBe(az['refusal.payments.already_reversed'])
     expect(screen.queryByText(az['journal.reverse.done'])).toBeNull()
+  })
+
+  it('after an undo on a later page starts again at the newest rows, on the undo', async () => {
+    api(Array.from({ length: 51 }, (_, n) => row(`p-${n}`)))
+    show()
+    await rows(50)
+    fireEvent.click(screen.getByRole('button', { name: az['records.pager.next'] }))
+    const dialog = await open()
+    await fill(dialog)
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    const [undo] = await rows(50)
+    expect(undo.getAttribute('aria-current')).toBe('true')
+    expect(undo.textContent).toContain(az['journal.entry.reversal'])
   })
 
   it('takes money given back to the refunds route and shows the amount without its minus', async () => {
@@ -315,5 +341,34 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     dialog = await screen.findByRole('dialog')
     await waitFor(() => expect(dateOf(dialog).value).toBe(TODAY))
     expect(within(dialog).queryByText(az['journal.reverse.earlierYear'])).toBeNull()
+  })
+})
+
+describe('undo of the money of a retail sale (ERPCO-512)', () => {
+  beforeEach(() => {
+    session.permissions = ['payments.read', 'payments.reverse', 'parties.read']
+  })
+
+  it('warns that the invoice will be unpaid', async () => {
+    invoice.customerId = 'r-1'
+    api([row('p-1')])
+    show()
+    const dialog = await open()
+
+    expect(await within(dialog).findByText(az['retail.undo.warning'])).toBeTruthy()
+  })
+
+  it.each([
+    ['a named customer’s payment', 'c-1', {}],
+    ['money given back to a retail buyer', 'r-1', { kind: 'refund', amount: '-450.00' }],
+  ])('does not warn for %s', async (_, customerId, extra) => {
+    invoice.customerId = customerId
+    api([row('p-1', extra)])
+    show()
+    await screen.findAllByText('FV/2026/0012')
+    const dialog = await open()
+
+    expect(dialog.textContent).toContain('FV/2026/0012')
+    expect(within(dialog).queryByText(az['retail.undo.warning'])).toBeNull()
   })
 })

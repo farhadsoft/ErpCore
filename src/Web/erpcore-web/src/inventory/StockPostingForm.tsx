@@ -3,6 +3,8 @@ import { FormattedMessage, useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
 import { can, onlyWarehouse } from '../auth/session'
+import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
+import { useWindowState } from '../components/windowContext'
 import { withTrace } from './withTrace'
 import { productText } from '../catalog/productText'
 import { LeaveDialog } from '../components/LeaveDialog'
@@ -29,8 +31,10 @@ import { ActionKeys } from '../sales/actionKeys'
 import { getCompany } from '../settings/api'
 import { useUnsavedChanges } from '../unsaved'
 import { postStock, type DocumentKind, type PostedStock, type PostingInput } from './api'
+import { StockDocumentView } from './StockDocumentView'
 import { LineCode, QuantityEntry } from './LineProduct'
 import { useInventoryFailure } from './useInventoryFailure'
+import { focusCell, refusedRows, type StockCell } from './stockRows'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { Banner } from '../components/states'
@@ -61,9 +65,12 @@ type Choice = { id: string; label: string }
 type Fault =
   | { id: string; kind: 'gap'; name: string }
   | { id: string; kind: 'sameWarehouse' | 'dateLate' | 'dateEarly' | 'futureDate' | 'oldDate' }
-  | { id: string; kind: 'quantity' | 'unitCost'; line: number; key: string }
+  | { id: string; kind: 'quantity' | 'unitCost'; line: number; key: string; typed: string }
   | { id: string; kind: 'duplicate'; line: number; key: string; first: number; product: string }
   | { id: string; kind: 'switchedOff'; line: number; key: string; series: string }
+
+/** One line of the list of what to put right; with a cell, a click goes to it. */
+type ToFix = { id: string; text: string; cell?: StockCell }
 
 /** Where a link from a document leads: a section of the menu and an item in it. */
 export type OpenItem = (sectionId: string, itemId: string, recordId?: string) => void
@@ -133,12 +140,30 @@ type FormProps = { kind: DocumentKind; onClose: () => void; openItem?: OpenItem 
  */
 export function StockPostingForm({ kind, onClose, openItem }: FormProps) {
   const [document, setDocument] = useState(0)
+  const here = useDocumentWindow()
+  const { visit } = useWindowState()
+  // What was recorded here, and how often the window had been shown by then.
+  const [stored, setStored] = useState<{ id: string; visit: number } | null>(null)
+  // In a window, a new document has a window of its own, and the recorded one keeps this one (decision 175).
+  const onNew = () => (here ? here.open({ type: kind, id: null }) : setDocument((n) => n + 1))
+  // The form says what was posted until the window is left. Shown again, it is the stored document, with its actions.
+  if (here && stored && visit > stored.visit)
+    return <StockDocumentView kind={kind} id={stored.id} openItem={openItem} onCreate={onNew} onClose={onClose} />
   return (
-    <PostingEditor key={document} kind={kind} openItem={openItem} onNew={() => setDocument((n) => n + 1)} onClose={onClose} />
+    <PostingEditor
+      key={document}
+      kind={kind}
+      openItem={openItem}
+      onNew={onNew}
+      onClose={onClose}
+      onRecorded={(id) => setStored({ id, visit })}
+    />
   )
 }
 
-function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: () => void }) {
+type EditorProps = FormProps & { onNew: () => void; onRecorded: (id: string) => void }
+
+function PostingEditor({ kind, onNew, onClose, openItem, onRecorded }: EditorProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
@@ -170,7 +195,8 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   const [busy, setBusy] = useState(false)
   // A receipt's costs are in the company's own currency; without it they print with none.
   const [currency, setCurrency] = useState('')
-  const [error, setError] = useState<Said | null>(null)
+  // `cells`: the lines a refusal speaks of, in the order of its list.
+  const [error, setError] = useState<(Said & { cells?: StockCell[] }) | null>(null)
   // A refusal for lack of stock is a banner: nothing was posted, and the figures are in its sentence.
   const [short, setShort] = useState(false)
   // `posted`: recorded now; `recorded`: the server says it already was; `forbidden`: this user may not post. Each ends the form.
@@ -246,7 +272,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       setMoved([])
       setError(null)
     }
-    if (!short) return
+    if (!short && !error?.cells) return
     setShort(false)
     setError(null)
   }
@@ -347,13 +373,13 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       }
       if (!line.quantity) gap(`quantity:${key}`, atLine('posting.quantity', n))
       else if (!DECIMAL.test(line.quantity) || !/[1-9]/.test(line.quantity)) {
-        found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n, key })
+        found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n, key, typed: lines[index].quantity.trim() })
       }
       if (!costed) return
       if (!line.unitCost) gap(`unitCost:${key}`, atLine('posting.unitCost', n))
       // Opening stock has no free goods: its cost is above zero.
       else if (!DECIMAL.test(line.unitCost) || (opening && !/[1-9]/.test(line.unitCost))) {
-        found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n, key })
+        found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n, key, typed: lines[index].unitCost.trim() })
       }
     })
     if (transfer && target.id !== '' && target.id === warehouse.id) found.push({ id: 'sameWarehouse', kind: 'sameWarehouse' })
@@ -362,45 +388,73 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
 
   const wrong = useAsked(faults())
   const gaps = wrong.left.flatMap((fault) => (fault.kind === 'gap' ? [fault.name] : []))
-  const linesWith = (kind: 'quantity' | 'unitCost') =>
-    wrong.left.flatMap((fault) => (fault.kind === kind ? [fault.line] : [])).join(', ')
-  const lacking = [
-    gaps.length > 0 && intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }),
-    wrong.left.some((fault) => fault.kind === 'sameWarehouse') && text('posting.sameWarehouse'),
-    wrong.left.some((fault) => fault.kind === 'futureDate') && text('refusal.inventory.date_in_future'),
-    wrong.left.some((fault) => fault.kind === 'oldDate') && text('refusal.inventory.date_before_floor'),
-    linesWith('quantity') && intl.formatMessage(message('posting.quantity.invalid'), { lines: linesWith('quantity') }),
-    linesWith('unitCost') && intl.formatMessage(message('posting.unitCost.invalid'), { lines: linesWith('unitCost') }),
-    ...wrong.left.flatMap((fault) =>
-      fault.kind === 'switchedOff' ? [intl.formatMessage(message('series.switchedOff'), { series: fault.series })] : [],
-    ),
+  /** "Line 2, Sugar, P-1": how a list names a row, with what the row holds where a product is chosen. */
+  const rowOf = (key: string) => {
+    const index = lines.findIndex((line) => line.key === key)
+    const line = lines[index]
+    const product = line?.productId ? productText({ name: line.productLabel, code: line.code ?? null, unit: null }, '') : ''
+    return { line: index + 1, product, hasProduct: product ? 'yes' : 'no' }
+  }
+  const sentence = (id: MessageKey, key: string, values?: Record<string, string>) =>
+    intl.formatMessage(message(id), { ...rowOf(key), ...values })
+  // Everything to put right at once; a fault of a line has its own entry (decision 174).
+  const toFix: ToFix[] = [
+    ...(gaps.length > 0 ? [{ id: 'gaps', text: intl.formatMessage(message('form.required'), { fields: gaps.join(', ') }) }] : []),
+    ...wrong.left.flatMap((fault): ToFix[] => {
+      const { id } = fault
+      switch (fault.kind) {
+        case 'sameWarehouse':
+          return [{ id, text: text('posting.sameWarehouse') }]
+        case 'futureDate':
+          return [{ id, text: text('refusal.inventory.date_in_future') }]
+        case 'oldDate':
+          return [{ id, text: text('refusal.inventory.date_before_floor') }]
+        case 'dateLate':
+          return [{ id, text: text('openingStock.fault.dateLate') }]
+        case 'dateEarly':
+          return [{ id, text: text('openingStock.fault.dateEarly') }]
+        case 'quantity':
+          return [
+            {
+              id,
+              text: sentence('stockRefusal.quantity', fault.key, { typed: fault.typed }),
+              cell: { key: fault.key, field: 'quantity' },
+            },
+          ]
+        case 'unitCost':
+          return [
+            {
+              id,
+              text: sentence(opening ? 'stockRefusal.openingCost' : 'stockRefusal.unitCost', fault.key, { typed: fault.typed }),
+              cell: { key: fault.key, field: 'unitCost' },
+            },
+          ]
+        case 'duplicate':
+          return [
+            {
+              id,
+              text: intl.formatMessage(message('openingStock.fault.duplicate'), { ...fault }),
+              cell: { key: fault.key, field: 'productId' },
+            },
+          ]
+        case 'switchedOff':
+          return [
+            {
+              id,
+              text: sentence('stockRefusal.named', fault.key, {
+                reason: intl.formatMessage(message('series.switchedOff'), { series: fault.series }),
+              }),
+              cell: { key: fault.key, field: 'productId' },
+            },
+          ]
+        default:
+          return []
+      }
+    }),
   ]
-    .filter(Boolean)
-    .join('. ')
-  // Opening stock lists what to put right, one line each, and marks the field.
-  const toFix = opening
-    ? [
-        ...(gaps.length > 0 ? [intl.formatMessage(message('form.required'), { fields: gaps.join(', ') })] : []),
-        ...wrong.left.flatMap((fault) => {
-          switch (fault.kind) {
-            case 'dateLate':
-              return [text('openingStock.fault.dateLate')]
-            case 'dateEarly':
-              return [text('openingStock.fault.dateEarly')]
-            case 'quantity':
-              return [intl.formatMessage(message('openingStock.fault.quantity'), { line: fault.line })]
-            case 'unitCost':
-              return [intl.formatMessage(message('openingStock.fault.unitCost'), { line: fault.line })]
-            case 'duplicate':
-              return [intl.formatMessage(message('openingStock.fault.duplicate'), { ...fault })]
-            case 'switchedOff':
-              return [intl.formatMessage(message('series.switchedOff'), { series: fault.series })]
-            default:
-              return []
-          }
-        }),
-      ]
-    : []
+  // With no row to go to, a receipt, issue or transfer says it all in one sentence; opening stock always lists.
+  const listed = opening || toFix.some((fault) => fault.cell)
+  const bad = (kind: 'quantity' | 'unitCost', key: string) => wrong.left.some((fault) => fault.kind === kind && fault.key === key)
   const noteAt = (kind: 'quantity' | 'unitCost', key: string) => {
     if (!opening || !wrong.left.some((fault) => fault.kind === kind && fault.key === key)) return null
     const typed = normalizeDecimal(lines.find((line) => line.key === key)?.[kind].trim() ?? '')
@@ -415,8 +469,13 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     return fault === 'missing' && wrong.left.some((found) => found.id === `series:${line.key}`) ? text('series.missing') : null
   }
   const lateDate = opening && wrong.left.some((fault) => fault.kind === 'dateLate')
-  const alert = error ?? (lacking && !opening ? { text: lacking } : null)
+  const alert = error && { ...error, items: error.cells?.map((cell) => sentence('stockRefusal.row', cell.key)) ?? error.items }
   const [holdRefusal, showRefusal] = useShownRefusal(error)
+
+  function goToRow(index: number) {
+    const cell = error?.cells?.[index]
+    if (cell) focusCell(form.current, cell)
+  }
 
   /** Asks before posting; an incomplete document is told what it lacks instead. */
   function ask(action: 'post' | 'postClose') {
@@ -440,8 +499,10 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
     const body = input()
     try {
       // A retry of the same content replays the stored answer; changed content takes a new key and meets the source key instead.
-      setAnswer(await keys.run(JSON.stringify(body), (idempotencyKey) => postStock(kind, body, idempotencyKey)))
+      const result = await keys.run(JSON.stringify(body), (idempotencyKey) => postStock(kind, body, idempotencyKey))
+      setAnswer(result)
       setEnd('posted')
+      if (result.documentId && !close) onRecorded(result.documentId)
     } catch (cause) {
       if (cause instanceof ProblemError && cause.code === 'inventory.already_posted') {
         setEnd('recorded')
@@ -471,7 +532,8 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
             journal: text(TITLES[kind]),
           }),
         )
-        setError(withTrace(failed, cause))
+        const cells = refusedRows(cause, lines)
+        setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}) })
       }
     }
     sending.current = false
@@ -485,6 +547,13 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
   const recorded = posted || end === 'recorded'
   // Where this document is listed once it is recorded: its own journal.
   const journal = { journal: text(TITLES[kind]) }
+  // Recorded, the window is that document's: opening it from the journal shows this window.
+  useDocumentName(answer?.documentId ?? null, {
+    number: answer?.number,
+    party: supplier.label || warehouse.label || undefined,
+    date: date ?? (chosenDate ? formatDate(chosenDate, format) : undefined),
+    posted: recorded,
+  })
 
   // After the render that shows it posted, so the window no longer counts as unsaved work when it is closed.
   useEffect(() => {
@@ -597,12 +666,25 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
           onCancel={() => setConfirming(null)}
         />
       )}
-      {toFix.length > 0 && !error && (
+      {toFix.length > 0 && !error && !listed && (
+        <p role="alert" className="error" ref={holdRefusal}>
+          {toFix.map((fault, i) => (i < toFix.length - 1 ? fault.text.replace(/\.$/, '') : fault.text)).join('. ')}
+        </p>
+      )}
+      {toFix.length > 0 && !error && listed && (
         <div role="alert" className="error refusal-list" ref={holdRefusal}>
           <p>{text('openingStock.fix')}</p>
           <ul>
-            {toFix.map((sentence) => (
-              <li key={sentence}>{sentence}</li>
+            {toFix.map(({ id, text: said, cell }) => (
+              <li key={id}>
+                {cell ? (
+                  <button type="button" onClick={() => focusCell(form.current, cell)}>
+                    {said}
+                  </button>
+                ) : (
+                  said
+                )}
+              </li>
             ))}
           </ul>
         </div>
@@ -637,14 +719,14 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
       )}
       {alert &&
         moved.length === 0 &&
-        (short && error ? (
+        (short ? (
           <Banner role="alert" ref={holdRefusal}>
-            <ProblemText said={alert} />
+            <ProblemText said={alert} onItem={goToRow} />
           </Banner>
         ) : (
-          <p role="alert" className="error" ref={holdRefusal}>
-            <ProblemText said={alert} />
-          </p>
+          <div role="alert" className="error form-refusal" ref={holdRefusal}>
+            <ProblemText said={alert} onItem={alert.cells && goToRow} />
+          </div>
         ))}
       {end === 'recorded' && (
         <p role="alert" className="error">
@@ -840,9 +922,9 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
               const amount = amounts[index]
               const series = book.get(line.productId)
               return (
-                <tr key={line.key} {...table.rowProps(line.key)}>
+                <tr key={line.key} {...table.rowProps(line.key)} data-refused={error?.cells?.some((cell) => cell.key === line.key) || undefined}>
                   <td data-card="index">{n}</td>
-                  <td data-card="title" data-label={text('form.line.product')}>
+                  <td data-card="title" data-field="productId" data-label={text('form.line.product')}>
                     <ReferenceSelect
                       entity="product"
                       only={STOCKED}
@@ -851,6 +933,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                       label={line.productLabel}
                       disabled={locked}
                       forLine
+                      stockAt={{ warehouseId: warehouse.id, needed: transfer || kind === 'issue' ? line.quantity : undefined }}
                       onChange={(productId, productLabel, row) =>
                         editLine(line.key, {
                           productId,
@@ -882,13 +965,13 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                     )}
                     {moved.includes(line.key) && <small className="field-note">{text(onTheWay ? 'openingStock.note.notReceived' : 'openingStock.note.moved')}</small>}
                   </td>
-                  <td className="amount" data-label={text('posting.quantity')}>
+                  <td className="amount" data-field="quantity" data-label={text('posting.quantity')}>
                     <QuantityEntry unit={line.unit}>
                       {(unitId) => (
                         <DecimalInput
                           label={atLine('posting.quantity', n)}
                           describedBy={unitId}
-                          invalid={badQuantity !== null}
+                          invalid={bad('quantity', line.key)}
                           value={line.quantity}
                           disabled={locked}
                           show={shown}
@@ -899,10 +982,10 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
                     {badQuantity && <small className="field-note">{badQuantity}</small>}
                   </td>
                   {costed && (
-                    <td className="amount" data-label={text('posting.unitCost')}>
+                    <td className="amount" data-field="unitCost" data-label={text('posting.unitCost')}>
                       <DecimalInput
                         label={atLine('posting.unitCost', n)}
-                        invalid={badUnitCost !== null}
+                        invalid={bad('unitCost', line.key)}
                         value={line.unitCost}
                         disabled={locked}
                         show={shown}

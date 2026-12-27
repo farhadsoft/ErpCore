@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { ForbiddenError } from '../auth/apiFetch'
 import { can } from '../auth/session'
+import { useDocuments } from '../components/documentWindows'
 import { ExportLinks } from '../components/ExportLinks'
 import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
 import { usePhone } from '../components/usePhone'
@@ -22,7 +23,6 @@ import {
   type DifferencePage,
   type DifferenceRow,
 } from './differences'
-import { StockDocumentView } from './StockDocumentView'
 import { isPositive, REASONS } from './transit'
 import { TransitMarks } from './TransitMark'
 import { useInventoryFailure } from './useInventoryFailure'
@@ -69,7 +69,7 @@ export function TransferDifferences() {
   const [toWarehouseId, setToWarehouseId] = useState('')
   const [product, setProduct] = useState<Picked>(NOTHING_PICKED)
   const [reason, setReason] = useState('')
-  const [viewing, setViewing] = useState<string | null>(null)
+  const documents = useDocuments()
   const [generation, setGeneration] = useState(0)
   const [shown, setShown] = useState<Shown | null>(null)
   const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
@@ -98,12 +98,24 @@ export function TransferDifferences() {
     const abort = new AbortController()
     const request = new URLSearchParams(query)
     request.set('limit', String(PAGE))
-    listDifferences(request, abort.signal).then(
-      (page) => {
+    // Read again on return to the window, the report comes back as long as it was, not cut back to its first page.
+    const wanted = shown?.query === query ? shown.rows.length : 0
+    const read = async () => {
+      let page = await listDifferences(request, abort.signal)
+      const rows = [...page.items]
+      while (page.nextCursor && rows.length < wanted && !abort.signal.aborted) {
+        request.set('cursor', page.nextCursor)
+        page = await listDifferences(request, abort.signal)
+        rows.push(...page.items)
+      }
+      return { page, rows }
+    }
+    read().then(
+      ({ page, rows }) => {
         if (abort.signal.aborted) return
         setError(null)
         setMore('idle')
-        setShown({ query, page, rows: page.items, next: page.nextCursor })
+        setShown({ query, page, rows, next: page.nextCursor })
       },
       (cause: unknown) => {
         if (abort.signal.aborted) return
@@ -123,8 +135,6 @@ export function TransferDifferences() {
     'product',
     rows.map((row) => row.productId),
   )
-
-  if (viewing) return <StockDocumentView kind="transfer" id={viewing} onClose={() => setViewing(null)} />
 
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const missing = t('sales.missing')
@@ -163,7 +173,7 @@ export function TransferDifferences() {
     )
 
   const documentButton = (row: DifferenceRow) => (
-    <button type="button" className="journal-number plain" onClick={() => setViewing(row.documentId)}>
+    <button type="button" className="journal-number plain" onClick={() => documents.open({ type: 'transfer', id: row.documentId })}>
       {row.number || missing}
     </button>
   )

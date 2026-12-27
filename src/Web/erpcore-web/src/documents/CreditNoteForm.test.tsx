@@ -183,6 +183,113 @@ describe('CreditNoteForm', () => {
   })
 })
 
+describe('a credit note names what it will not take (decision 174)', () => {
+  const second = { ...goods, id: 'l-3', lineNo: 3, productId: 'p-3', productName: 'Ayran' }
+  const figures = (first: string, then: string) =>
+    posted({
+      lines: [
+        { ...goods, creditableQuantity: first, currentUnitPrice: '8.25' },
+        service,
+        { ...second, creditableQuantity: then, currentUnitPrice: '8.25' },
+      ],
+    })
+  const faults = () => within(screen.getByRole('alert')).getAllByRole('listitem').map((item) => item.textContent)
+  const box = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name })
+
+  it('lists every wrong line at once with its number, product, typed value and limit, and goes to the one clicked', async () => {
+    const api = await openCreditNote({
+      'GET /api/sales/invoices/i-1': () => json(200, figures('2', '0.000')),
+      [`POST ${CREATE}`]: () => json(201, note),
+    })
+    type('Qaytarılan miqdar 1', '5')
+    type('Qaytarılan miqdar 3', '1')
+
+    save()
+
+    expect(faults()).toEqual([
+      'Sətir 1: Süd 1 L Qaytarılan: 5. Bu sətirdə cəmi 2 qalıb. 2 və ya daha az yazın.',
+      'Sətir 3: Ayran Bu sətirdə kreditləşdiriləcək miqdar qalmayıb. Xananı boşaldın.',
+    ])
+    expect(api.sent('POST', CREATE)).toHaveLength(0)
+    await waitFor(() => expect(document.activeElement).toBe(box('Qaytarılan miqdar 1')))
+    expect(box('Qaytarılan miqdar 3').getAttribute('aria-invalid')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Sətir 3: Ayran' }))
+    await waitFor(() => expect(document.activeElement).toBe(box('Qaytarılan miqdar 3')))
+
+    // Each goes as its value is corrected, and the corrected note is sent.
+    type('Qaytarılan miqdar 3', '')
+    expect(faults()).toHaveLength(1)
+    type('Qaytarılan miqdar 1', '2')
+    expect(screen.queryByRole('alert')).toBeNull()
+    save()
+    await waitFor(() => expect(api.sent('POST', CREATE)).toHaveLength(1))
+  })
+
+  it('says why a new price will not do, and which price it has to be below', async () => {
+    const api = await openCreditNote({ 'GET /api/sales/invoices/i-1': () => json(200, figures('2', '2')) })
+    fireEvent.click(screen.getByRole('radio', { name: az['credit.kind.price'] }))
+    type('Yeni qiymət 1', '8,25')
+    type('Yeni qiymət 3', '1,00001')
+
+    save()
+
+    expect(faults()).toEqual([
+      expect.stringMatching(/^Sətir 1: Süd 1 L Yeni qiymət: 8,25\. Cari qiymətdən \(8[.,]25\) aşağı qiymət yazın\./),
+      'Sətir 3: Ayran Yeni qiymət: 1,00001. Vergüldən sonra ən çoxu 4 rəqəm yazın.',
+    ])
+    expect(api.sent('POST', CREATE)).toHaveLength(0)
+  })
+
+  it('reads the invoice again when another note took the quantity meanwhile, and names the line', async () => {
+    let taken = false
+    const api = await openCreditNote({
+      'GET /api/sales/invoices/i-1': () => json(200, figures(taken ? '0.5' : '2', '2')),
+      [`POST ${CREATE}`]: () => {
+        taken = true
+        return json(409, { title: 'Refused.', code: 'sales.credit_exceeds_invoiced' })
+      },
+    })
+    type('Qaytarılan miqdar 1', '2')
+
+    save()
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('cəmi 0,5 qalıb'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(api.sent('POST', CREATE)).toHaveLength(1)
+  })
+
+  it('leaves the cursor alone when a refusal follows a corrected fault', async () => {
+    await openCreditNote({
+      'GET /api/sales/invoices/i-1': () => json(200, figures('2', '2')),
+      [`POST ${CREATE}`]: () => json(409, { title: 'Refused.', code: 'sales.line_invalid' }),
+    })
+    type('Qaytarılan miqdar 1', '9')
+    save()
+    const box = screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' })
+    await waitFor(() => expect(document.activeElement).toBe(box))
+
+    type('Qaytarılan miqdar 1', '1')
+    box.blur()
+    save()
+
+    await screen.findByRole('alertdialog', { name: 'Xəta' })
+    expect(document.activeElement).not.toBe(box)
+  })
+
+  it('never prints the server’s line id where the figures do not explain the refusal', async () => {
+    await openCreditNote({
+      [`POST ${CREATE}`]: () => json(409, { title: 'Line 0192 of the invoice cannot be credited any more.', code: 'sales.line_invalid' }),
+    })
+    type('Qaytarılan miqdar 1', '1')
+
+    save()
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    expect(dialog.textContent).toContain(az['refusal.sales.line_invalid'])
+    expect(dialog.textContent).not.toContain('0192')
+  })
+})
+
 describe('a credit note draft', () => {
   it('is posted from its own form, after the confirmation', async () => {
     const api = stubApi({

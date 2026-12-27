@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Catalog.Application;
@@ -17,6 +18,9 @@ internal interface IPriceSettingService
     Task<Result<PriceSettingView>> UpdateAsync(Guid id, PriceSettingInput input, CancellationToken cancellationToken);
 
     Task<Result> DeleteAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>What a post of the draft would be refused for, and the two warnings about its prices (decision 171). Nothing is written.</summary>
+    Task<Result<PriceCheckView>> CheckAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
     /// Posts a draft: writes its prices into the lists, takes the number, and freezes the document (GH #775 PR B2).
@@ -71,7 +75,31 @@ internal sealed record PriceSettingView(
     DateTimeOffset? UnpostedAt,
     int Version,
     IReadOnlyList<PriceSettingListView> Lists,
-    IReadOnlyList<PriceSettingLineView> Lines);
+    IReadOnlyList<PriceSettingLineView> Lines,
+    PriceSettingNextView? Next);
+
+/// <summary>The first document posted after a posted one that has a price of the same product in the same list (decision 172).</summary>
+internal sealed record PriceSettingNextView(Guid Id, string Number);
+
+/// <summary>
+/// The check before a post. <c>BelowCost</c> is absent for a caller without the cost permission, so the answer does not hint at it.
+/// </summary>
+internal sealed record PriceCheckView(
+    IReadOnlyList<PriceFault> Faults,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PriceWarning>? BelowCost,
+    IReadOnlyList<PriceWarning> WholesaleAboveSale);
+
+/// <summary>A price of one row that is odd beside another: below the cost price, or a wholesale price above the sales price.</summary>
+internal sealed record PriceWarning(
+    int Row,
+    Guid ProductId,
+    string ProductCode,
+    string ProductName,
+    PriceWarningPrice Price,
+    PriceWarningPrice Other);
+
+/// <summary>A compared price; <c>InForce</c> says it is not the document's own but the one in force on the document's date.</summary>
+internal sealed record PriceWarningPrice(Guid PriceListId, string PriceListName, string Price, bool InForce);
 
 internal sealed record PriceSettingListView(Guid PriceListId, string Name, int Position);
 

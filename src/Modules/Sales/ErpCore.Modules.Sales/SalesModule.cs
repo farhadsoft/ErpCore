@@ -27,6 +27,7 @@ public sealed class SalesModule : IModule
         services.AddScoped<ISalesService, SalesService>();
         services.AddScoped<PriceFloorCheck>();
         services.AddScoped<ISalesInvoiceQuery, SalesInvoiceQuery>();
+        services.AddScoped<ISalesSearchQuery, SalesSearchQuery>();
         services.AddScoped<ICustomerOrderQuery, CustomerOrderQuery>();
         services.AddScoped<ISalesOrderNumbers, SalesOrderNumbers>();
         services.AddScoped<IProductUsageQuery, SalesProductUsage>();

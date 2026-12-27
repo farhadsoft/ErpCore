@@ -23,6 +23,7 @@ public sealed class CatalogInventoryGrantsTests(PostgresFixture postgres) : ICla
         ("catalog.price_lists", NoDelete),
         ("catalog.product_barcodes", ReadWrite),
         ("catalog.price_list_items", ReadWrite),
+        ("catalog.product_card_prices", "INSERT,SELECT"),
         ("inventory.warehouses", NoDelete),
         ("inventory.stock_balances", NoDelete),
         ("inventory.settings", NoDelete),

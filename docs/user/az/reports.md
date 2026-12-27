@@ -18,6 +18,60 @@
 
 Çap olunan səhifədə başlıq, həmin sətir və cədvəl olur. Yuxarı panel, pəncərələr zolağı, yan menyu, hesabat tabları, parametrlər və düymələri, aşağıdakı sətir və yeniləmə bildirişi çap olunmur. Ekran tünd mövzuda olsa da, çap açıq mövzuda çıxır.
 
+## Böyük hesabatlar növbə ilə hazırlanır
+
+Hesabat serverin yaddaşında qurulur. Ona görə tətbiq **bir vaxtda bir böyük hesabat** hazırlayır, serverdəki bütün şirkətlər üçün. Qalanları gəldikləri sıra ilə gözləyir.
+
+**Nə gözləyir:** üç hesabat və anbarın jurnalla müqayisəsi, **Məhsul üzrə satış**, **Məhsul üzrə gəlir**, **Dövriyyə-qalıq cədvəli**, **Əsas göstəricilər**dəki rəqəmlər, bütöv oxunan pul siyahıları (xərclər, köçürmələr, sahibkarın pulu, təchizatçılara borcunuz, saxlanılan avanslar, köhnə borclar) və siyahıların bütün **CSV** və **XLSX** yükləmələri. **Hesab kartı**, **Jurnala yazılmayan əməliyyatlar** və səhifə-səhifə gələn müştəri və təchizatçı ödənişləri siyahıları gözləmir.
+
+**Satış gözləmir.** O, bu növbəyə heç vaxt düşmür. Kassirin satış zamanı oxuduqları da: bir günün ödənişləri və ya xərcləri, bir qaimənin ödənişləri, bir müştərinin köhnə borcları və mağazanın öz xərcləri. **Kassa** ekranı (**Pul vəsaitləri**, pul ödəmək icazəsi olanlar üçün) fərqlidir: kassanın bu ayki nağd xərcləri və **Köçürmələr və sahibkarın pulu** siyahısı növbə gözləyir.
+
+### Gözləyərkən
+
+**Əsas göstəricilər**də və hesabatlarda ekranda **Göstəricilər hesablanır…** yazılır. **Əsas göstəricilər**də bu, rəqəmlərin çıxacağı yerdədir, menyu işləyir. Hesabatda rəqəmlərin üstündə dayanır. Üç hesabatda **Yarat**, **Əsas göstəricilər**də isə **Yenilə** düyməsini heç nəyi dəyişmədən yenidən basanda köhnə rəqəmlər onun altında qalır. **Məhsul üzrə satış**, **Məhsul üzrə gəlir** və **Dövriyyə-qalıq cədvəli**ndə isə yeniləri gələnə qədər gizlənir. Pul siyahısında bu yazılmır (boz yüklənmə zolaqları görünür), yükləmədə isə fayl və ya bildiriş gələnə qədər heç nə görünmür. Geri sayım və növbə nömrəsi yoxdur.
+
+### Məşğuldur
+
+Sorğu ən çoxu 30 saniyə gözləyir. Ən çoxu 8 sorğu gözləyir, onların da ən çoxu 3-ü bir şirkətdən olur. Yer tapmayan və ya növbəsi çatmayan sorğuda sarı rəngdə yazılır:
+
+> **Başqa böyük hesabat hazırlanır. Bir az sonra yenidən cəhd edin.**
+
+Bu, xəta deyil və heç nə itmir. Bir azdan **Yenidən cəhd et** basın.
+
+- **Əsas göstəricilər**də bunu yalnız rəqəmlərin yeri yazır. Menyu və **Diqqət tələb edir** işləyir. Rəqəmlər artıq var idisə, **Dövr** və **Yenilə** qalır.
+- **Anbar** tabında sətirlər gələ, jurnalla müqayisə isə rədd edilə bilər. Onda **Anbarın dəyərini jurnalla müqayisə etmək alınmadı:** və səbəb yazılır. Sətirlər yerində qalır.
+- Yükləmədə bu cümlə **Bir az gözləyin** başlıqlı pəncərədə çıxır. **Tamam** basın, sonra **CSV** və ya **XLSX** düyməsini yenidən basın.
+
+Bu üç rəqəmi administratorunuz dəyişə bilər: [Large reports](../../self-hosting.md#large-reports) (ingiliscə).
+
+### Məlumat çox böyükdür
+
+Bir hesabata serverdə olandan çox yaddaş lazım ola bilər. Mesaj qırmızı rəngdə çıxır:
+
+> **Bir hesabat üçün məlumat çox böyükdür. Daha qısa dövr seçin və ya filtr əlavə edin.**
+
+**Yenidən cəhd et** düyməsi yoxdur, çünki eyni sorğu eyni cavabı verir. Daha az məlumat istəyin:
+
+| Ekran | Nəyi daraltmaq olar |
+|---|---|
+| **Satış** | **Başlanğıc** və **Son** (daha qısa dövr); **Müştəri**; **Məhsul** |
+| **Anbar** | **Parametrlər…**: **Anbar**, **Məhsul adının hissəsi** |
+| **Debitor borcları** | **Müştəri** |
+| **Məhsul üzrə satış**, **Məhsul üzrə gəlir** | **Başlanğıc** və **Son**; **Anbar**; **Məhsul axtar** |
+| **Dövriyyə-qalıq cədvəli** | dövr |
+
+Buradakı filtrlərin hamısı eyni dərəcədə kömək etmir. **Anbar** hesabatında **Anbar** və **Məhsul adının hissəsi**, **Debitor borcları**nda **Müştəri**, **Məhsul üzrə satış** və **Məhsul üzrə gəlir**də isə **Məhsul axtar** yalnız cavabı kiçildir: proqram yenə əvvəlcə hər şeyi oxuyur. Ona görə mesaj qala bilər. Onda administratora deyin.
+
+Filtrlərin çoxu dəyişən kimi hesabatı yeniləyir. **Anbar**da **Parametrlər…** pəncərədəki **Yarat** basılanda tətbiq olunur. Yükləmə ekrandakı filtrləri işlədir.
+
+**Əsas göstəricilər**də filtr yoxdur. Onun mesajı belədir: **Göstəriciləri burada hesablamaq üçün məlumat çox böyükdür. Hesabatlar bölməsindən lazım olan hesabatı açın və dövr və ya filtrlə daraldın.**
+
+**Qaimə siyahısının yükləməsinə** (**Satış sənədləri** və **Qaytarmalar**) ən çoxu 20 000 sənəd sığır. Daha çox olanda pəncərə neçəsinin tapıldığını yazır, məsələn: **25.000 qaimə tapıldı, bir yükləməyə isə ən çox 20.000 sığır. Daha qısa dövr seçin.** İki qısa dövr eyni sətirləri verir.
+
+Nadir halda çox böyük bir hesabat yenə tətbiqi dayandıra bilər. Onda Docker onu yenidən işə salır. Hesabatı yenidən istəməzdən əvvəl daraldın.
+
+Mənbə: `HeavyReadGate.cs`, `HeavyReadMiddleware.cs`, `HeavyRead()` ilə işarələnmiş marşrutlar, `SalesExportEndpoints.cs`, `ReportService.cs`, `ProductReports.cs`, `DashboardPage.tsx`, `ReportsPage.tsx`, `ExportLinks.tsx`; [self-hosting: Large reports](../../self-hosting.md#large-reports).
+
 ## Müştəri və ya məhsul seçimi
 
 **Satış** tabında iki məcburi olmayan xana var: **Müştəri** və **Məhsul**. **Debitor borcları** tabında **Müştəri** xanası var. Boş xanada **Hamısı** yazılır: bu, filtr olmadığını bildirir (bütün müştərilər və ya bütün məhsullar). Satış tabındakı müştəri ilə Debitor borcları tabındakı müştəri ayrıca seçilir.
@@ -83,7 +137,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    ![](../img/reports/05-export-buttons.png)
 
-   Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Klik linkin ünvanına keçmir: tətbiq faylı əvvəlcə özü alır, sonra serverin verdiyi adla yükləmələr qovluğuna saxlayır (`src/Web/erpcore-web/src/components/ExportLinks.tsx`). Yükləmə rədd edilsə və ya alınmasa, hesabatda qalırsınız və mesaj çıxır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**, **Bunu ixrac etmək üçün icazəniz yoxdur.** və ya **Faylı yükləmək mümkün olmadı.** Eyni fayl hələ alınarkən ikinci klik heç nə etmir. Ctrl, Cmd, Shift və ya Alt ilə klik brauzerin öhdəsinə qalır: o, linki özü açır, məsələn yeni tabda; service worker `/api`-ni şəbəkəyə buraxır (PR #169), ona görə həmin sorğu serverə çatır.
+   Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Klik linkin ünvanına keçmir: tətbiq faylı əvvəlcə özü alır, sonra serverin verdiyi adla yükləmələr qovluğuna saxlayır (`src/Web/erpcore-web/src/components/ExportLinks.tsx`). Yükləmə rədd edilsə və ya alınmasa, hesabatda qalırsınız və mesaj çıxır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**, **Bunu ixrac etmək üçün icazəniz yoxdur.**, **Faylı yükləmək mümkün olmadı.** və ya [böyük hesabatlar](#böyük-hesabatlar-növbə-ilə-hazırlanır) barədə iki cümlədən biri. Eyni fayl hələ alınarkən ikinci klik heç nə etmir. Ctrl, Cmd, Shift və ya Alt ilə klik brauzerin öhdəsinə qalır: o, linki özü açır, məsələn yeni tabda; service worker `/api`-ni şəbəkəyə buraxır (PR #169), ona görə həmin sorğu serverə çatır.
 
 6. **Qaimə PDF-i.** **Satış > Satış sənədləri**ni açın, **təsdiqlənmiş** sətri seçib **Çap** basın, ya da qaiməni açıb **Çap: Qaimə** basın ([satış sənədləri](sales-documents.md)). Fayl `GET /api/sales/invoices/{id}/pdf` ünvanından gəlir (`sales.read` icazəsi). Aşağıdakı şəkildə AZ demo şirkətinin **FV/2026/0014** demo qaiməsinin yuxarı hissəsi görünür. Çap olunan sözlər interfeys dilindən yox, şirkətin ölkəsindən asılıdır: Azərbaycandakı şirkət üçün Azərbaycan dilində, Ukrayna, Polşa və Almaniya üçün həmin ölkənin dilində, qalan ölkələr üçün ingiliscə. Şəkil bu dəyişiklikdən əvvəl çəkilib və köhnə mətni göstərir:
 
@@ -104,7 +158,9 @@ Serverin göndərdiyi vəziyyətə görə cədvəlin üstündə banner çıxa bi
 - "N əməliyyat jurnala yazılmadı — jurnaldakı yazılış xətalarına baxın" — **Hesabatlar > Jurnala yazılmayan əməliyyatlar** səhifəsinə baxın ([aşağıda](#jurnala-yazılmayan-əməliyyatlar)).
 - "Subuçot ilə jurnal arasında fərq: X AZN" — **Satış** və **Debitor borcları** tablarında subuçot ilə jurnal arasında X fərq var. Məbləğlər şirkətin valyutasında göstərilir; AZN nümunədir.
 
-**Anbar** tabında filtrsiz hesabat anbarın dəyərini jurnalla belə müqayisə edir:
+**Anbar** tabında əvvəlcə sətirlər görünür, jurnalla müqayisə onlardan sonra gəlir. O gələnə qədər sətirdə "Anbarın dəyəri jurnalla müqayisə edilir…" yazılır. Müqayisə alınmasa, bunu bildirən mesaj və **Yenidən cəhd et** düyməsi çıxır; sətirlər yerində qalır.
+
+Filtrsiz hesabat anbarın dəyərini jurnalla belə müqayisə edir:
 - "Anbarın dəyəri jurnalla üst-üstə düşür: X AZN" — fərq yoxdur.
 - "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı inventarizasiyadandır. İnventarizasiyanın nəticəsi artıq anbar qalığında var; bu fərq jurnalda yoxdur, bu imkan əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar isə jurnala heç vaxt yazılmır: mühasibinizə bildirin.
 - "Anbar ilə jurnal arasında fərq: X AZN" — fərqin hamısının və ya bir hissəsinin səbəbi burada görünmür. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, mühasibinizə bildirin.
@@ -185,6 +241,8 @@ Eyni səhifədəki ikinci siyahıdır. Həmişə boş olmalıdır. Orada 15 dəq
 | `reporting.request_invalid` (400) | "Hesabat yüklənmədi: A grouping is period, customer or product." | Qruplaşdırma dəyəri yanlışdır (API-də). |
 | 403 | "Bu hesabata baxmaq icazəniz yoxdur." | Tabın icazəsi yoxdur (Satış rolunda Anbar və Debitor borcları yoxdur). |
 | 403 (yükləmə) | "Bunu ixrac etmək üçün icazəniz yoxdur." | `reporting.export` icazəsi yoxdur. |
+| `app.report_busy` (503) | "Başqa böyük hesabat hazırlanır. Bir az sonra yenidən cəhd edin." | [Bir az gözləyib yenidən cəhd edin](#məşğuldur). |
+| `app.report_too_large` (503) | "Bir hesabat üçün məlumat çox böyükdür. Daha qısa dövr seçin və ya filtr əlavə edin." | [Daha az məlumat istəyin](#məlumat-çox-böyükdür). |
 
 ## Əlaqəli səhifələr
 

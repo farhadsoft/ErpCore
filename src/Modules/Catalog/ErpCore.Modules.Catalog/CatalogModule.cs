@@ -34,6 +34,7 @@ public sealed class CatalogModule : IModule
         services.AddScoped<IVatPolicyQuery, VatPolicyQuery>();
         services.AddScoped<IVatRateSettingsService, VatRateSettingsService>();
         services.AddScoped<IProductQuery, ProductQuery>();
+        services.AddScoped<IPriceDocumentSearchQuery, PriceDocumentSearchQuery>();
         services.AddScoped<IPriceListQuery, PriceListQuery>();
         services.AddScoped<ICostPriceListQuery, CostPriceListQuery>();
         services.AddScoped<StandardPriceTypes>();
@@ -51,6 +52,8 @@ public sealed class CatalogModule : IModule
             nameof(PriceSettingCell),
             [nameof(PriceSettingCell.NewUnitPrice), nameof(PriceSettingCell.PreviousUnitPrice)],
             InventoryPermissions.CostRead));
+        services.AddSingleton(new AuditFieldMask(nameof(ProductCardPrice), [nameof(ProductCardPrice.UnitPrice)], InventoryPermissions.CostRead));
+        services.AddScoped<IProductPriceHistory, ProductPriceHistory>();
         services.AddScoped<ProductGroupService>();
         services.AddScoped<IProductGroupService>(provider => provider.GetRequiredService<ProductGroupService>());
         services.AddScoped<IProductVatRateService, ProductVatRateService>();

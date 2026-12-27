@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetUnsavedChanges } from '../unsaved'
 import { SalesDocuments } from './SalesDocuments'
 import { json, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
@@ -42,7 +43,11 @@ describe('the sales journal', () => {
           lines: [{ id: 'ol-1', lineNo: 1, productId: 'p-1', quantity: '2.000', unitPrice: '10.00', discountPercent: '0' }],
         }),
     })
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
 
     fireEvent.click(await screen.findByRole('button', { name: 'Sifariş' }))
     await screen.findByRole('heading', { name: /^Sifariş/ })

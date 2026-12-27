@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
@@ -6,16 +6,20 @@ import { unitName } from '../catalog/unitName'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatQuantity } from '../i18n/format'
-import { message } from '../i18n/locale'
+import { formatQuantity, trimZeros } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { addDecimals } from '../journal/decimal'
+import { ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import type { ActionKeys } from '../sales/actionKeys'
-import { createCreditNote, type CreditKind, type CreditNoteInput, type InvoiceDetail } from '../sales/api'
+import { createCreditNote, getInvoice, type CreditKind, type CreditNoteInput, type InvoiceDetail, type InvoiceLine } from '../sales/api'
+import { isPositive } from '../sales/orderSend'
 import { useUnsavedChanges } from '../unsaved'
 import { SeriesText } from '../series/SeriesText'
 import { DecimalInput } from './DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
 import { showTyped } from './draft'
+import { useAsked } from './useAsked'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
 import { ProblemText } from '../components/ProblemText'
@@ -25,6 +29,18 @@ import { EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 
 const KINDS: CreditKind[] = ['return', 'price']
+
+/** The refusals the figures on screen explain once they are read again: another note may have been posted since. */
+const FIGURES = ['sales.line_invalid', 'sales.credit_exceeds_invoiced', 'sales.credit_price_invalid', 'sales.credit_stale']
+
+/** What was typed as sent (`2,5` → `2.5`, `4.` → `4`); null when it is not a number of 0 or more. */
+function numberOf(typed: string): string | null {
+  const wire = normalizeDecimal(typed.trim()).replace(/^\./, '0.').replace(/\.$/, '')
+  return /^\d+(\.\d+)?$/.test(wire) ? wire : null
+}
+
+/** Whether `a` is more than `b`, both as the server or `numberOf` write them. */
+const more = (a: string, b: string) => isPositive(addDecimals([a, b.startsWith('-') ? b.slice(1) : `-${b}`]) ?? '0')
 
 /**
  * A new credit note for a posted invoice. The user says what is corrected (a quantity returned, or a lower unit price); every
@@ -63,15 +79,82 @@ export function CreditNoteForm({
   const changed = Object.values(typed).some((value) => value.trim() !== '')
   useUnsavedChanges(changed)
 
+  // The invoice read again after a refusal: what its lines can still take may have changed meanwhile.
+  const [fresh, setFresh] = useState<InvoiceDetail | null>(null)
+  const source = fresh ?? invoice
   // Only goods come back to the warehouse; a service is corrected by its price.
-  const lines = kind === 'return' ? invoice.lines.filter((line) => line.productKind !== 'service') : invoice.lines
+  const creditable = (shown: InvoiceDetail) =>
+    kind === 'return' ? shown.lines.filter((line) => line.productKind !== 'service') : shown.lines
+  const lines = creditable(source)
   const slot = (lineId: string) => `${kind}:${lineId}`
+
+  const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+
+  /** Why the server would not take this value on this line, in the order it looks (decision 174); null when it would. */
+  function wrongWith(line: InvoiceLine, entered: string): string | null {
+    const wire = numberOf(entered)
+    const left = line.creditableQuantity ?? null
+    const nothingLeft = left !== null && !isPositive(left)
+    const typedText = entered.slice(0, 40)
+    if (kind === 'return') {
+      if (wire === null || !isPositive(wire)) return t('lineRefusal.quantity', { typed: typedText })
+      if (nothingLeft) return t('credit.fault.nothingLeft')
+      if (left !== null && more(wire, left))
+        return t('credit.fault.above', { typed: typedText, left: formatQuantity(left, format) })
+      return null
+    }
+    if (nothingLeft) return t('credit.fault.nothingLeft')
+    if (wire === null) return t('lineRefusal.unitPrice', { typed: typedText })
+    if ((trimZeros(wire).split('.')[1]?.length ?? 0) > 4) return t('credit.fault.priceDecimals', { typed: typedText })
+    const current = line.currentUnitPrice
+    if (current && !more(current, wire))
+      return t('credit.fault.priceNotLower', { typed: typedText, current: showTyped(current, format) })
+    return null
+  }
+
+  const faultsOf = (shown: InvoiceDetail) =>
+    creditable(shown).flatMap((line) => {
+      const entered = (typed[slot(line.id)] ?? '').trim()
+      const reason = entered === '' ? null : wrongWith(line, entered)
+      return reason === null ? [] : [{ id: slot(line.id), line, reason }]
+    })
+  // All of them at once, after a press; each goes when its value is corrected.
+  const asked = useAsked(faultsOf(source))
+  const faults = asked.left
+
+  /** The row a press or a click goes to; an object, so that the same row is gone to again. */
+  const [goTo, setGoTo] = useState<{ lineId: string } | null>(null)
+  useEffect(() => {
+    if (busy || !goTo) return
+    const box = form.current?.querySelector<HTMLInputElement>(`tr[data-line="${goTo.lineId}"] input`)
+    box?.focus()
+    box?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+  }, [goTo, busy])
+
+  const nameOf = (line: InvoiceLine) => {
+    const name = line.productName ?? t('sales.missing')
+    return line.characteristic ? t('series.ofProduct', { product: name, series: line.characteristic }) : name
+  }
+
+  /** Says every wrong line and goes to the first; true when there is none. */
+  function check(shown: InvoiceDetail) {
+    const found = faultsOf(shown)
+    if (asked.ask(found)) {
+      // Else a later refusal would take the cursor back to the line gone to before.
+      setGoTo(null)
+      return true
+    }
+    setGoTo({ lineId: found[0].line.id })
+    return false
+  }
 
   async function onSave() {
     setError(null)
+    const sound = check(source)
     const filled = lines
-      .map((line) => ({ invoiceLineId: line.id, value: normalizeDecimal((typed[slot(line.id)] ?? '').trim()) }))
-      .filter((line) => line.value !== '')
+      .map((line) => ({ invoiceLineId: line.id, entered: (typed[slot(line.id)] ?? '').trim() }))
+      .filter((line) => line.entered !== '')
+      .map(({ invoiceLineId, entered }) => ({ invoiceLineId, value: numberOf(entered) ?? entered }))
     if (!issueDate) {
       setError({ text: intl.formatMessage(message('form.required'), { fields: intl.formatMessage(message('form.field.issueDate')) }) })
       return
@@ -80,6 +163,7 @@ export function CreditNoteForm({
       setError({ text: intl.formatMessage(message(kind === 'return' ? 'credit.required.return' : 'credit.required.price')) })
       return
     }
+    if (!sound) return
     const input: CreditNoteInput = {
       issueDate,
       kind,
@@ -92,7 +176,13 @@ export function CreditNoteForm({
       const note = await keys.run(`credit:${invoice.id}:${JSON.stringify(input)}`, (key) => createCreditNote(invoice.id, input, key))
       onCreated(note.id)
     } catch (cause) {
-      setError(inSentence(reason(cause), (said) => saveFailure(intl, said)))
+      const now =
+        cause instanceof ProblemError && FIGURES.includes(cause.code ?? '')
+          ? await getInvoice(invoice.id).catch(() => null)
+          : null
+      if (now) setFresh(now)
+      // The newer figures say which lines and why; where they do not, the refusal's own sentence does.
+      if (!now || check(now)) setError(inSentence(reason(cause), (said) => saveFailure(intl, said)))
       setBusy(false)
     }
   }
@@ -158,6 +248,24 @@ export function CreditNoteForm({
           </p>
         )}
 
+        {faults.length > 0 && (
+          <div role="alert" className="error refusal-list price-faults">
+            <p>
+              <strong>{saveFailure(intl, t('lineRefusal.several'))}</strong>
+            </p>
+            <ul>
+              {faults.map((fault) => (
+                <li key={fault.id} aria-current={goTo?.lineId === fault.line.id || undefined}>
+                  <button type="button" className="fault-where" onClick={() => setGoTo({ lineId: fault.line.id })}>
+                    {t('lineRefusal.item', { line: fault.line.lineNo, reason: nameOf(fault.line) })}
+                  </button>{' '}
+                  <span id={`credit-fault-${fault.line.id}`}>{fault.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* On a phone each line is a card, so that the box to type in is never off the screen (GH #930). */}
         <div className="records">
           <table className="document-lines" data-cards>
@@ -175,7 +283,7 @@ export function CreditNoteForm({
             </thead>
             <tbody>
               {lines.map((line) => (
-                <tr key={line.id}>
+                <tr key={line.id} data-line={line.id}>
                   <td data-card="index">{line.lineNo}</td>
                   <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
                     {line.productName}
@@ -202,6 +310,8 @@ export function CreditNoteForm({
                       key={kind}
                       label={`${column} ${line.lineNo}`}
                       value={typed[slot(line.id)] ?? ''}
+                      invalid={faults.some((fault) => fault.line.id === line.id)}
+                      describedBy={faults.some((fault) => fault.line.id === line.id) ? `credit-fault-${line.id}` : undefined}
                       show={(wire) => (kind === 'return' ? formatQuantity(wire, format) : showTyped(wire, format))}
                       onChange={(value) => setTyped((current) => ({ ...current, [slot(line.id)]: value }))}
                     />
@@ -212,7 +322,7 @@ export function CreditNoteForm({
           </table>
         </div>
       </fieldset>
-      {kind === 'return' && lines.length < invoice.lines.length && (
+      {kind === 'return' && lines.length < source.lines.length && (
         <p className="muted">{intl.formatMessage(message('credit.goodsOnly'))}</p>
       )}
       <p className="muted">{intl.formatMessage(message('credit.amounts'))}</p>

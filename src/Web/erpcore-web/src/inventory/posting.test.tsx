@@ -379,8 +379,8 @@ describe('stock posting forms (ERPCO-249)', () => {
     fireEvent.click(post())
 
     const wrong = screen.getByRole('alert').textContent
-    expect(wrong).toContain('sıfırdan böyük')
-    expect(wrong).toContain('maya dəyəri sıfır və ya müsbət')
+    expect(wrong).toContain('Sətir 1, Süd 1 L: miqdar «0». Sıfırdan böyük rəqəm yazın')
+    expect(wrong).toContain('vahidin maya dəyəri «1,23456». 0 və ya müsbət rəqəm yazın')
     expect(dialog()).toBeNull()
     expect(calls).toHaveLength(0)
   })

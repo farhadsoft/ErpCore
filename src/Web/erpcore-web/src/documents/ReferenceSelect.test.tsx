@@ -85,7 +85,7 @@ describe('ReferenceSelect quick matches', () => {
     const field = open()
     fireEvent.change(field, { target: { value: 'a' } })
     await screen.findByRole('listbox')
-    fireEvent.keyDown(field, { key: 'ArrowDown' })
+    // The first row is highlighted already (ERPCO-752): one ↓ is the second.
     fireEvent.keyDown(field, { key: 'ArrowDown' })
     fireEvent.keyDown(field, { key: 'Enter' })
     expect(chosen).toHaveBeenLastCalledWith('p-2', 'Armud')
@@ -133,7 +133,7 @@ describe('ReferenceSelect arrows keep the highlighted row in view', () => {
     const field = open()
     fireEvent.change(field, { target: { value: 'a' } })
     await screen.findByRole('listbox')
-    fireEvent.keyDown(field, { key: 'ArrowDown' })
+    // The first row is highlighted already (ERPCO-752): one ↓ is the second.
     fireEvent.keyDown(field, { key: 'ArrowDown' })
     expect(scrolled).toHaveBeenLastCalledWith('Armud', { block: 'nearest' })
   })

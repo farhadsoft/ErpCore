@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Application;
 using ErpCore.Modules.Audit.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -45,6 +46,7 @@ internal static class AuditEndpoints
             .RequirePermission(AuditPermissions.EntriesRead)
             .WithDescription(ListDescription);
         group.MapGet("/entries/export", ExportAsync)
+            .HeavyRead()
             .RequirePermission(AuditPermissions.EntriesRead)
             .WithSummary("Downloads the filtered audit trail as CSV or XLSX")
             .WithDescription(ExportDescription);

@@ -39,6 +39,9 @@ internal interface ISalesService
 
     Task<Result<IReadOnlyList<InvoiceView>>> ListInvoicesAsync(InvoiceFilter filter, CancellationToken cancellationToken);
 
+    /// <summary>How many documents the filter matches; no row is read, and the cursor and the limit do not count.</summary>
+    Task<Result<int>> CountInvoicesAsync(InvoiceFilter filter, CancellationToken cancellationToken);
+
     Task<Result<InvoiceView>> GetInvoiceAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
@@ -64,9 +67,15 @@ internal interface ISalesService
 
     /// <summary>
     /// Numbers the document, moves the stock, snapshots the parties and publishes the event the ledger posts from.
-    /// <paramref name="version"/> is the draft's as the caller saw it: a draft changed since is refused.
+    /// <paramref name="version"/> is the draft's as the caller saw it: a draft changed since is refused. <paramref name="payment"/> is for
+    /// an invoice of a shop's retail buyer, which is posted only when nothing is left to pay; the caller holds the right to record it.
     /// </summary>
-    Task<Result<InvoiceView>> PostAsync(Guid invoiceId, Guid? employeeId, int? version, CancellationToken cancellationToken);
+    Task<Result<InvoiceView>> PostAsync(
+        Guid invoiceId,
+        Guid? employeeId,
+        int? version,
+        InvoicePaymentInput? payment,
+        CancellationToken cancellationToken);
 
     /// <summary>The company's price lists, for the list a document names.</summary>
     Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken);
@@ -77,6 +86,12 @@ internal interface ISalesService
     /// </summary>
     Task<Result<PriceLookup>> LookUpPricesAsync(Guid priceListId, IReadOnlyList<Guid> productIds, DateOnly on, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// The payment sent with the posting of a counter sale; without a date the company's today. <paramref name="CallerReadsPayments"/> is
+/// whether a refusal may tell the caller how the amount compares with what is left to pay when the sale is refused for its date anyway.
+/// </summary>
+internal sealed record InvoicePaymentInput(string Method, decimal Amount, DateOnly? Date, bool CallerReadsPayments = false);
 
 /// <summary>
 /// The prices found in one list, in its currency, keyed by product id. <paramref name="Lowest"/> is the lowest price the signed-in member

@@ -4,7 +4,7 @@ import { ProblemError } from '../metadata/api'
 import { getInvoice } from '../sales/api'
 
 /** What a payment's row says about its invoice. */
-export type InvoiceRef = { number: string | null; customer: string | null }
+export type InvoiceRef = { number: string | null; customer: string | null; customerId?: string }
 
 /** A refusal (403) or a missing invoice (404) will answer the same next time; anything else may pass. */
 const isFinal = (cause: unknown) =>
@@ -46,7 +46,11 @@ export function useInvoiceRefs(ids: readonly string[]): Readonly<Record<string, 
           fresh.slice(start, start + 6).map(async (id) => {
             try {
               const invoice = await getInvoice(id, signal)
-              found[id] = { number: invoice.number, customer: invoice.buyerName ?? invoice.customerName ?? null }
+              found[id] = {
+                number: invoice.number,
+                customer: invoice.buyerName ?? invoice.customerName ?? null,
+                customerId: invoice.customerId,
+              }
             } catch (cause) {
               if (!isFinal(cause)) asked.current.delete(id)
             }

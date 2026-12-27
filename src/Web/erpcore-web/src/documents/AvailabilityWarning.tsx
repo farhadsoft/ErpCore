@@ -13,9 +13,18 @@ import { shortStockAdvice } from './postRefusal'
  * and a user who may not read stock sees nothing. It asks once per mount: the form unmounts it while there are unsaved changes.
  *
  * Two cases (GH #814): the warehouse holds less than the document asks, or it holds enough but other documents reserved part
- * of it. `unitOf` is the form's: the server's lines carry no unit.
+ * of it. `unitOf` is the form's: the server's lines carry no unit. Once posting was `refused` for stock, the warning no longer says
+ * that it will be.
  */
-export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; unitOf: (productId: string) => string | null }) {
+export function AvailabilityWarning({
+  invoiceId,
+  unitOf,
+  refused = false,
+}: {
+  invoiceId: string
+  unitOf: (productId: string) => string | null
+  refused?: boolean
+}) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const { user } = useAuth()
@@ -61,7 +70,11 @@ export function AvailabilityWarning({ invoiceId, unitOf }: { invoiceId: string; 
           <p className="warning-title">{text('form.availability.short.title')}</p>
           {items('form.availability.short.line', short)}
           <p>
-            {text('form.availability.short.outcome')}{' '}
+            {!refused && (
+              <>
+                {text('form.availability.short.outcome')}{' '}
+              </>
+            )}
             {text(short.every((line) => line.characteristicId) ? 'series.shortAdvice' : shortStockAdvice(can(user, 'inventory.write')))}
           </p>
         </div>

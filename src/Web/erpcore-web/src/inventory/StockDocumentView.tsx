@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ProductName } from '../catalog/ProductName'
 import { productText } from '../catalog/productText'
+import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
 import { Banner, LoadError, LockedNotice, Skeleton } from '../components/states'
+import { useWindowState } from '../components/windowContext'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
 import { EmployeeDialogs } from '../employees/EmployeePicker'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
@@ -29,6 +31,7 @@ import { TransferView } from './TransferView'
 import { OrderLink } from './OrderLink'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useWarehouses } from './useWarehouses'
+import { useWindowUnsaved } from '../unsaved'
 
 const TITLES: Record<DocumentKind, MessageKey> = {
   receipt: 'nav.item.goodsReceipt',
@@ -62,6 +65,15 @@ export function StockDocumentView({ kind, id, onClose, onCreate, openItem }: Pro
   const [failed, setFailed] = useState<{ reason: string; cause: unknown } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const section = useRef<HTMLElement>(null)
+  const format = useDisplayFormat()
+  const documentWindow = useDocumentWindow()
+  const unsaved = useWindowUnsaved()
+  useDocumentName(id, {
+    number: loaded?.number,
+    party: loaded?.supplierName ?? undefined,
+    date: loaded ? formatDate(loaded.documentDate, format) : undefined,
+    posted: true,
+  })
 
   useEffect(() => {
     const abort = new AbortController()
@@ -73,6 +85,27 @@ export function StockDocumentView({ kind, id, onClose, onCreate, openItem }: Pro
     // The failure text reads the locale; a language change must not reload the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, attempt])
+
+  // A window shown again may hold what has since changed: goods received, or cancelled from another place (decision 122).
+  const { visit } = useWindowState()
+  const readAt = useRef(visit)
+  const apply = useEffectEvent((next: StockDocument) => {
+    if (!unsaved() && JSON.stringify(next) !== JSON.stringify(loaded)) setLoaded(next)
+  })
+  const reread = useEffectEvent((signal: AbortSignal) => {
+    if (!documentWindow || !loaded || unsaved()) return
+    getStockDocument(id, signal).then(
+      (next) => !signal.aborted && apply(next),
+      () => undefined, // what is on screen stays, and the next action says what is wrong
+    )
+  })
+  useEffect(() => {
+    if (readAt.current === visit) return
+    readAt.current = visit
+    const abort = new AbortController()
+    reread(abort.signal)
+    return () => abort.abort()
+  }, [visit])
 
   useDocumentKeys(section, { close: onClose })
 

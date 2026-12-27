@@ -40,6 +40,24 @@ describe('the payments to suppliers', () => {
     for (const part of ['TO/2026/1', '10.12.2026', 'Alfa MMC', 'Gənclik', '800,00']) expect(text(row)).toContain(part)
   })
 
+  it('asks for fifty at a time and turns to those behind the mark', async () => {
+    const payments = Array.from({ length: 51 }, (_, index) => supplierPayment(`p-${index}`, { number: `TO/2026/${index + 1}` }))
+    const { pages } = serveSuppliers({ payments })
+    show()
+
+    await rows(50)
+    expect(screen.getByText('50+ qeyd')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: az['records.pager.next'] }))
+
+    const [last] = await rows(1)
+    expect(text(last)).toContain('TO/2026/51')
+    expect(screen.getByText('51 qeyd')).toBeTruthy()
+    expect(pages.map((search) => new URLSearchParams(search)).map((query) => [query.get('limit'), query.get('cursor')])).toEqual([
+      ['50', null],
+      ['50', '50'],
+    ])
+  })
+
   it("takes a payment back on the payment's own date, not today", async () => {
     const { sent } = serveSuppliers({
       payments: [supplierPayment('p-1')],

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../../locales/az.json'
 import { resetUnsavedChanges } from '../../unsaved'
 import { PriceSetting } from './PriceSetting'
+import { InWindows } from '../../documents/testingWindows'
 
 // A query by role walks the whole accessibility tree, which takes several times as long on a machine busy with other work.
 vi.setConfig({ testTimeout: 20_000 })
@@ -61,7 +62,9 @@ function stubServer(load: () => Response | Promise<Response>) {
 function show() {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <PriceSetting />
+      <InWindows>
+        <PriceSetting />
+      </InWindows>
     </IntlProvider>,
   )
 }

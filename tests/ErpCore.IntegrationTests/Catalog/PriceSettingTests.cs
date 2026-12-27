@@ -185,7 +185,7 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
-    public async Task A_single_price_waits_for_the_company_price_lock_and_then_succeeds()
+    public async Task A_single_price_waits_for_the_company_price_lock_and_then_sees_the_row_a_document_wrote()
     {
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
         await using var held = await owner.BeginTransactionAsync(Ct);
@@ -195,7 +195,7 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
             await take.ExecuteNonQueryAsync(Ct);
         }
 
-        // A row of a document appears while the writer waits: only a read made after the lock sees it, and the write must clear its source.
+        // A row of a document appears while the writer waits: only a read made after the lock sees it, and refuses.
         var path = $"/api/catalog/price-lists/{_retail}/items";
         var draft = (await CreateAsync(Body(null, [_retail], "1"))).GetProperty("id").GetGuid();
         // One explicit date for the request and the inserted row, so the test does not depend on the hour of the day.
@@ -212,12 +212,14 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
 
         await held.CommitAsync(Ct);
 
-        Assert.Equal(HttpStatusCode.OK, (await write).StatusCode);
+        var answered = await write;
+        Assert.Equal(HttpStatusCode.Conflict, answered.StatusCode);
+        Assert.Equal("catalog.price_setting.already_set", Code(await answered.Content.ReadAsStringAsync(Ct)));
         Assert.Equal(
             1,
             await TestDatabase.CountAsync(
                 owner,
-                $"SELECT count(*) FROM catalog.price_list_items WHERE price_list_id = '{_retail}' AND product_id = '{_product}' AND unit_price = 3.5 AND source_document_id IS NULL",
+                $"SELECT count(*) FROM catalog.price_list_items WHERE price_list_id = '{_retail}' AND product_id = '{_product}' AND unit_price = 1 AND source_document_id = '{draft}'",
                 Ct));
     }
 
@@ -360,7 +362,7 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
-    public async Task A_single_price_replacing_a_row_that_a_document_wrote_clears_its_source()
+    public async Task A_single_price_does_not_replace_a_row_that_a_document_wrote()
     {
         var path = $"/api/catalog/price-lists/{_retail}/items";
         var draft = (await CreateAsync(Body(null, [_retail], "1"))).GetProperty("id").GetGuid();
@@ -372,15 +374,10 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
             Ct);
         Assert.Equal(1, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.price_list_items WHERE source_document_id = '{draft}'", Ct));
 
-        Assert.Equal(HttpStatusCode.OK, (await BffHarness.PutJsonAsync(Admin, path, new { productId = _product, unitPrice = "2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await BffHarness.PutJsonAsync(Admin, path, new { productId = _product, unitPrice = "2" })).StatusCode);
 
-        Assert.Equal(0, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.price_list_items WHERE source_document_id = '{draft}'", Ct));
-        Assert.Equal(
-            1,
-            await TestDatabase.CountAsync(
-                owner,
-                $"SELECT count(*) FROM catalog.price_list_items WHERE price_list_id = '{_retail}' AND product_id = '{_product}' AND unit_price = 2 AND source_document_id IS NULL",
-                Ct));
+        Assert.Equal(1, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.price_list_items WHERE source_document_id = '{draft}' AND unit_price = 1", Ct));
+        Assert.Equal(1, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.product_card_prices WHERE product_id = '{_product}'", Ct));
     }
 
     [Fact]

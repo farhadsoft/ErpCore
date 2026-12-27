@@ -64,6 +64,8 @@ services:
     image: postgres:17
     # terse and panic keep row values and statement text out of the database's own log: an error line keeps its code and constraint.
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
+    # Parallel queries pass rows through /dev/shm. Docker's 64 MB is too little for the large reports, which then answer 500.
+    shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

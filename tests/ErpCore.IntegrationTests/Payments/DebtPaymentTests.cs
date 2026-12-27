@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Reporting;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Contracts;
@@ -323,6 +324,7 @@ public sealed class DebtPaymentTests(PostgresFixture postgres, RefundHost host) 
     private static async Task AssertRowAsync(SalesHarness company, DateOnly asOf, Guid customer, string total, string credit = "0.00")
     {
         var report = await ReadAsync(company, $"/api/reporting/receivables?asOf={Text(asOf)}");
+        await HomeDebts.AssertAgreeAsync(company.Client, Text(asOf), report);
         var row = Assert.Single(report.GetProperty("rows").EnumerateArray());
         var totals = report.GetProperty("totals");
         Assert.Equal(

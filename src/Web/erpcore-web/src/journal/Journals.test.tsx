@@ -192,7 +192,11 @@ describe('journals on existing APIs (ERPCO-247)', () => {
       currency: 'AZN',
     }))
     const api = stubApi((url) => {
-      if (url.pathname === '/api/payments/payments') return json(payments)
+      if (url.pathname === '/api/payments/payments') {
+        if (url.searchParams.has('cursor')) return json(payments.slice(50))
+        const headers = { 'Content-Type': 'application/json', 'Next-Cursor': 'k-2' }
+        return new Response(JSON.stringify(payments.slice(0, 50)), { status: 200, headers })
+      }
       const id = url.pathname.split('/').at(-1)!
       const answer =
         id === 'gone' ? json({ title: 'Not found' }, 404) : json({ number: `No ${id}`, buyerName: 'Demo MMC' })
@@ -207,10 +211,15 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     expect(cells(bodyRows()[0])).toEqual(['06.12.2026', 'No inv-0', 'Demo MMC', 'Ödəniş', 'Nağd', '1 234,50 ₼', '—'])
     expect(cells(bodyRows()[1]).slice(1, 3)).toEqual(['—', '—'])
     expect(api.asked('/api/sales/invoices/inv-50')).toHaveLength(0)
+    expect(screen.getByText('50+ sənəd')).toBeTruthy()
 
     fireEvent.click(button(az['records.pager.next']))
     await waitFor(() => expect(screen.getByText('No inv-50')).toBeTruthy())
-    expect(api.asked('/api/payments/payments')).toHaveLength(1)
+    expect(bodyRows()).toHaveLength(1)
+    expect(screen.getByText('51 sənəd')).toBeTruthy()
+    expect(screen.getByText('51–51')).toBeTruthy()
+    // Fifty rows are asked for, then those behind the mark the first answer carried.
+    expect(api.asked('/api/payments/payments').map((url) => url.search)).toEqual(['?limit=50', '?limit=50&cursor=k-2'])
     // Every invoice once, in the first batch or the last: saving one batch must not ask again for those still on their way, and
     // the one that is gone is not asked for again either.
     const ids = payments.map((payment) => payment.invoiceId)

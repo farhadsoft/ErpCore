@@ -57,6 +57,7 @@ internal static class LocationScopeTable
         "GET /reporting/sales/export",
         "GET /reporting/stock",
         "GET /reporting/stock/export",
+        "GET /reporting/stock/reconciliation",
 
         // Opening stock is entered once per company, by whoever sets it up; day totals are refused until the web part of GH #620.
         "POST /inventory/opening-stock",
@@ -66,6 +67,7 @@ internal static class LocationScopeTable
         "POST /inventory/opening-stock/import/apply",
         "GET /inventory/opening-stock/import/template",
         "GET /payments/day-totals",
+        "GET /payments/unpaid-retail",
         "POST /payments/expense-articles",
         "PUT /payments/expense-articles/{id:guid}",
 
@@ -190,6 +192,7 @@ internal static class LocationScopeTable
         "GET /catalog/price-setting/current-prices",
         "GET POST /catalog/price-setting/documents",
         "DELETE GET PUT /catalog/price-setting/documents/{id:guid}",
+        "GET /catalog/price-setting/documents/{id:guid}/check",
         "POST /catalog/price-setting/documents/{id:guid}/post",
         "POST /catalog/price-setting/documents/{id:guid}/unpost",
         "GET /catalog/price-setting/file",
@@ -208,6 +211,7 @@ internal static class LocationScopeTable
         "PUT /catalog/products/{id:guid}/characteristics/{valueId:guid}",
         "GET PUT /catalog/products/{id:guid}/characteristic-tracking",
         "POST /catalog/products/{id:guid}/mark-for-deletion",
+        "GET /catalog/products/{id:guid}/price-history",
         "POST /catalog/products/{id:guid}/unmark-for-deletion",
         "GET PUT /catalog/settings/product-code",
         "GET /catalog/settings/product-code/preview",

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatPercent, formatQuantity, formatTrimmedQuantity } from '../i18n/format'
+import { formatPercent, formatTrimmedQuantity, trimZeros } from '../i18n/format'
 import { message } from '../i18n/locale'
 import { NO_SERIES } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
@@ -27,11 +27,9 @@ type Props = {
   currency: string | null
   readOnly: boolean
   /** What the last refusal pointed at: its row and field are marked. */
-  refused?: Refused | null
+  refused?: Refused | Refused[] | null
   /** The company is not a VAT payer: no amount without VAT and no VAT column, one total per line. */
   vatFree?: boolean
-  /** Quantities and discounts without their idle zeros (the order's, GH #813). */
-  trimmed?: boolean
   onChange: (lines: LineDraft[]) => void
   /** What else changes on a line when a product is chosen on it (the price list's price). */
   onProduct?: (line: LineDraft, productId: string) => Partial<LineDraft>
@@ -43,15 +41,19 @@ type Props = {
   moved?: (index: number) => { moved: string; inTransit: string } | null
   /** The series of the products on the lines, and the warehouse whose stock they are chosen from. */
   series?: { book: SeriesBook; warehouseId: string }
+  /** The document's warehouse, whose stock a product may be chosen from; none for a document that moves no goods. */
+  stockWarehouseId?: string
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, vatFree, trimmed, onChange, onProduct, priceHint, progress, moved, series } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, progress, moved, series, stockWarehouseId } = props
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
-  const figure = trimmed ? formatTrimmedQuantity : formatQuantity
+  // What the server keeps with four decimals is read without its idle zeros: "1" and "22,00", not "1,0000" (GH #813).
+  const figure = (wire: string) => formatTrimmedQuantity(wire, format)
+  const price = (wire: string) => showTyped(trimZeros(wire), format)
 
   const editLine = (key: string, patch: Partial<LineDraft>) =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)))
@@ -115,19 +117,22 @@ export function DocumentLines(props: Props) {
           {lines.map((line, index) => {
             const priced = amounts(line)
             const unit = unitOfLine(line)
-            const marked = refused && refused.field !== 'date' && refused.key === line.key ? refused.field : null
-            const invalid = (field: RefusedField) => marked === field || undefined
+            const marked = [refused ?? []].flat().flatMap((one) => (one.field !== 'date' && one.key === line.key ? [one.field] : []))
+            const invalid = (field: RefusedField) => marked.includes(field) || undefined
             const note = priceHint?.(line)
             const done = progress?.(index)
             const sent = moved?.(index)
             const kept = series?.book.get(line.productId)
             return (
-              <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked ?? undefined}>
+              <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked[0]}>
                 <td data-card="index">{index + 1}</td>
-                <td data-card="title" data-label={intl.formatMessage(message('form.line.product'))}>
+                <td data-card="title" data-field="productId" data-label={intl.formatMessage(message('form.line.product'))}>
                   <ReferenceSelect
                     entity="product"
                     forLine
+                    stockAt={
+                      stockWarehouseId === undefined ? undefined : { warehouseId: stockWarehouseId, needed: line.quantity }
+                    }
                     ariaLabel={`${intl.formatMessage(message('form.line.product'))} ${index + 1}`}
                     value={line.productId}
                     label={line.productLabel}
@@ -159,61 +164,61 @@ export function DocumentLines(props: Props) {
                             field: intl.formatMessage(message('series.label')),
                             line: index + 1,
                           })}
-                          invalid={marked === 'characteristicId'}
+                          invalid={marked.includes('characteristicId')}
                           onChange={(value) => editLine(line.key, { series: value })}
                         />
                       )}
                 </td>
-                <td className="amount" data-quantity={line.key} data-label={intl.formatMessage(message('form.line.quantity'))}>
+                <td className="amount" data-quantity={line.key} data-field="quantity" data-label={intl.formatMessage(message('form.line.quantity'))}>
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.quantity'))} ${index + 1}`}
                     value={line.quantity}
                     disabled={readOnly}
                     invalid={invalid('quantity')}
-                    show={(wire) => figure(wire, format)}
+                    show={figure}
                     onChange={(quantity) => editLine(line.key, { quantity })}
                   />
                 </td>
                 {moved && (
                   <td className="amount" data-label={intl.formatMessage(message('order.send.col.moved'))}>
-                    {sent ? figure(sent.moved, format) : missing}
+                    {sent ? figure(sent.moved) : missing}
                   </td>
                 )}
                 {moved && (
                   <td className="amount" data-label={intl.formatMessage(message('order.send.col.transit'))}>
-                    {sent ? figure(sent.inTransit, format) : missing}
+                    {sent ? figure(sent.inTransit) : missing}
                   </td>
                 )}
                 {progress && (
                   <td className="amount" data-label={intl.formatMessage(message('order.line.sold'))}>
-                    {done ? figure(done.sold, format) : missing}
+                    {done ? figure(done.sold) : missing}
                   </td>
                 )}
                 {progress && (
                   <td className="amount" data-label={intl.formatMessage(message('order.line.open'))}>
-                    <strong>{done ? figure(done.open, format) : missing}</strong>
+                    <strong>{done ? figure(done.open) : missing}</strong>
                   </td>
                 )}
                 <td data-label={intl.formatMessage(message('form.line.unit'))}>{unit ? unitName(intl, unit) : missing}</td>
-                <td className="amount" data-label={intl.formatMessage(message('form.line.price'))}>
+                <td className="amount" data-field="unitPrice" data-label={intl.formatMessage(message('form.line.price'))}>
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.price'))} ${index + 1}`}
                     value={line.unitPrice}
                     disabled={readOnly}
                     invalid={invalid('unitPrice')}
-                    show={(wire) => showTyped(wire, format)}
+                    show={price}
                     onChange={(unitPrice) => editLine(line.key, { unitPrice, unlisted: undefined })}
                   />
                   {note && <div className="muted">{note}</div>}
-                  {line.server?.newUnitPrice && <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: showTyped(line.server.newUnitPrice, format) })}</div>}
+                  {line.server?.newUnitPrice && <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: price(line.server.newUnitPrice) })}</div>}
                 </td>
-                <td className="amount" data-label={intl.formatMessage(message('form.line.discount'))}>
+                <td className="amount" data-field="discountPercent" data-label={intl.formatMessage(message('form.line.discount'))}>
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.discount'))} ${index + 1}`}
                     value={line.discountPercent}
                     disabled={readOnly}
                     invalid={invalid('discountPercent')}
-                    show={(wire) => figure(wire, format)}
+                    show={figure}
                     onChange={(discountPercent) => editLine(line.key, { discountPercent })}
                   />
                 </td>

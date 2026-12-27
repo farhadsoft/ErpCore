@@ -1,4 +1,4 @@
-using ErpCore.Infrastructure.Records;
+using System.Linq.Expressions;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.Modules.Sales.Domain;
 using ErpCore.SharedKernel;
@@ -12,34 +12,50 @@ namespace ErpCore.Modules.Sales.Infrastructure;
 /// </summary>
 internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
 {
-    public async Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken)
+    public async Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) =>
+        (await GetManyAsync([invoiceId], cancellationToken)).SingleOrDefault();
+
+    public async Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(
+        IReadOnlyCollection<Guid> invoiceIds,
+        CancellationToken cancellationToken)
     {
-        var id = new InvoiceId(invoiceId);
-        var invoice = await db.Invoices.AsNoTracking()
-            .FirstOrDefaultAsync(
-                entity => entity.Id == id && entity.Kind == InvoiceKind.Invoice && entity.Status == InvoiceStatus.Posted,
-                cancellationToken);
-        if (invoice is null)
+        ArgumentNullException.ThrowIfNull(invoiceIds);
+        if (invoiceIds.Count == 0)
         {
-            return null;
+            return [];
         }
 
-        // One read, so the sum and the latest date always speak of the same notes.
-        var notes = await db.Invoices.AsNoTracking()
-            .Where(note => note.CorrectsInvoiceId == id
-                && note.Kind == InvoiceKind.CreditNote
-                && note.Status == InvoiceStatus.Posted)
-            .Select(note => new { note.GrossAmount, note.IssueDate })
+        var ids = invoiceIds.Select(id => new InvoiceId(id)).ToArray();
+        var invoices = await db.Invoices.AsNoTracking()
+            .Where(entity => ids.Contains(entity.Id) && entity.Kind == InvoiceKind.Invoice && entity.Status == InvoiceStatus.Posted)
             .ToListAsync(cancellationToken);
-        var currency = new Currency(invoice.Currency);
-        return new InvoiceBalanceInfo(
-            invoice.Id.Value,
-            invoice.Number!,
-            invoice.CustomerId,
-            new Money(invoice.GrossAmount, currency),
-            new Money(notes.Sum(note => note.GrossAmount), currency),
-            notes.Max(note => (DateOnly?)note.IssueDate),
-            invoice.WarehouseId == Guid.Empty ? null : invoice.WarehouseId);
+        if (invoices.Count == 0)
+        {
+            return [];
+        }
+
+        // One read, so each invoice's sum and latest date speak of the same notes.
+        var corrected = ids.Select(id => (InvoiceId?)id).ToArray();
+        var notes = (await db.Invoices.AsNoTracking()
+                .Where(note => corrected.Contains(note.CorrectsInvoiceId)
+                    && note.Kind == InvoiceKind.CreditNote
+                    && note.Status == InvoiceStatus.Posted)
+                .Select(note => new { note.CorrectsInvoiceId, note.GrossAmount, note.IssueDate })
+                .ToListAsync(cancellationToken))
+            .ToLookup(note => note.CorrectsInvoiceId!.Value);
+
+        return [.. invoices.Select(invoice =>
+        {
+            var currency = new Currency(invoice.Currency);
+            return new InvoiceBalanceInfo(
+                invoice.Id.Value,
+                invoice.Number!,
+                invoice.CustomerId,
+                new Money(invoice.GrossAmount, currency),
+                new Money(notes[invoice.Id].Sum(note => note.GrossAmount), currency),
+                notes[invoice.Id].Max(note => (DateOnly?)note.IssueDate),
+                invoice.WarehouseId == Guid.Empty ? null : invoice.WarehouseId);
+        })];
     }
 
     public async Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(
@@ -150,6 +166,204 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
             row.line.ProductKind))];
     }
 
+    public async Task<IReadOnlyList<PostedTotalInfo>> PostedTotalsAsync(PostedTotalsQuery query, CancellationToken cancellationToken)
+    {
+        var lines = PostedRows(query.From, query.Until);
+        if (query.CustomerId is { } customer)
+        {
+            lines = lines.Where(line => line.CustomerId == customer);
+        }
+
+        if (query.ProductId is { } product)
+        {
+            lines = lines.Where(line => line.ProductId == product);
+        }
+
+        if (query.WarehouseIds is { } warehouseIds)
+        {
+            var shops = warehouseIds.ToArray();
+            lines = lines.Where(line => shops.Contains(line.WarehouseId));
+        }
+
+        switch (query.By)
+        {
+            case PostedTotalsBy.Customer:
+                var customers = await AddUpAsync(
+                    lines,
+                    line => new { line.CustomerId, line.Currency, line.UnitCode, Counted = line.Quantity != 0m },
+                    cancellationToken);
+                return [.. customers.Select(sum => sum.ToTotal(
+                    null, sum.Key.CustomerId, null, null, sum.Key.Currency, sum.Key.UnitCode, sum.Key.Counted))];
+
+            case PostedTotalsBy.Product:
+                var products = await AddUpAsync(
+                    lines,
+                    line => new { line.ProductId, line.ProductName, line.Currency, line.UnitCode, Counted = line.Quantity != 0m },
+                    cancellationToken);
+                var names = await LatestNamesAsync(
+                    lines,
+                    products.Select(sum => (sum.Key.ProductId, sum.Key.ProductName)).Distinct().ToLookup(row => row.ProductId, row => row.ProductName),
+                    cancellationToken);
+                return [.. products.Select(sum => sum.ToTotal(
+                    null, null, sum.Key.ProductId, names[sum.Key.ProductId], sum.Key.Currency, sum.Key.UnitCode, sum.Key.Counted))];
+
+            default:
+                var months = await AddUpAsync(
+                    lines,
+                    line => new { line.IssueDate.Year, line.IssueDate.Month, line.Currency, line.UnitCode, Counted = line.Quantity != 0m },
+                    cancellationToken);
+                return [.. months.Select(sum => sum.ToTotal(
+                    new DateOnly(sum.Key.Year, sum.Key.Month, 1), null, null, null, sum.Key.Currency, sum.Key.UnitCode, sum.Key.Counted))];
+        }
+    }
+
+    public async Task<IReadOnlyList<PostedNetInfo>> PostedNetsAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken)
+    {
+        var documents = await PostedRows(from, until)
+            .GroupBy(line => new { line.InvoiceId, line.Currency })
+            .Select(document => new
+            {
+                document.Key,
+                Net = document.Sum(line => line.IsCredit ? -line.Net : line.Net),
+                Valued = document.Count(line => line.Gross != 0m),
+            })
+            .ToListAsync(cancellationToken);
+        return [.. documents.Select(document =>
+            new PostedNetInfo(document.Key.InvoiceId.Value, document.Key.Currency, document.Net, document.Valued > 0))];
+    }
+
+    /// <summary>The posted lines of a period with the few fields the sums need; nothing is read until they are added up.</summary>
+    private IQueryable<PostedRow> PostedRows(DateOnly from, DateOnly until)
+    {
+        // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        return from line in db.InvoiceLines.AsNoTracking()
+               join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
+               where invoice.Status == InvoiceStatus.Posted && invoice.IssueDate >= @from && invoice.IssueDate <= until
+               select new PostedRow
+               {
+                   InvoiceId = invoice.Id,
+                   IssueDate = invoice.IssueDate,
+                   LineNo = line.LineNo,
+                   IsCredit = invoice.Kind == InvoiceKind.CreditNote,
+                   CustomerId = invoice.CustomerId,
+                   WarehouseId = invoice.WarehouseId,
+                   Currency = invoice.Currency,
+                   ProductId = line.ProductId,
+                   ProductName = line.ProductName,
+                   UnitCode = line.UnitCode,
+                   // As in PostedLinesAsync: a price change moves no goods.
+                   Quantity = invoice.CreditKind == CreditKind.Price ? 0m : line.Quantity,
+                   Net = line.NetAmount,
+                   Vat = line.VatAmount,
+                   Gross = line.GrossAmount,
+               };
+    }
+
+    private static Task<List<Sum<TKey>>> AddUpAsync<TKey>(
+        IQueryable<PostedRow> lines,
+        Expression<Func<PostedRow, TKey>> key,
+        CancellationToken cancellationToken) =>
+        lines
+            .GroupBy(key)
+            .Select(group => new Sum<TKey>(
+                group.Key,
+                group.Sum(line => line.IsCredit ? -line.Quantity : line.Quantity),
+                group.Sum(line => line.IsCredit ? -line.Net : line.Net),
+                group.Sum(line => line.IsCredit ? -line.Vat : line.Vat),
+                group.Sum(line => line.IsCredit ? -line.Gross : line.Gross),
+                group.Count(line => line.Vat != 0m)))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>The name of each product; one sold under several names is asked for again and takes the name on its latest line.</summary>
+    private static async Task<Dictionary<Guid, string>> LatestNamesAsync(
+        IQueryable<PostedRow> lines,
+        ILookup<Guid, string> names,
+        CancellationToken cancellationToken)
+    {
+        var latest = names.ToDictionary(product => product.Key, product => product.First());
+        var renamed = names.Where(product => product.Skip(1).Any()).Select(product => product.Key).ToArray();
+        if (renamed.Length == 0)
+        {
+            return latest;
+        }
+
+        var found = await lines
+            .Where(line => renamed.Contains(line.ProductId))
+            .GroupBy(line => line.ProductId)
+            .Select(product => product
+                .OrderByDescending(line => line.IssueDate)
+                .ThenByDescending(line => line.InvoiceId)
+                .ThenByDescending(line => line.LineNo)
+                .Select(line => new { line.ProductId, line.ProductName })
+                .First())
+            .ToListAsync(cancellationToken);
+        foreach (var product in found)
+        {
+            latest[product.ProductId] = product.ProductName;
+        }
+
+        return latest;
+    }
+
+    public async Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken)
+    {
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+
+        // The lines are added up, not the documents' own totals: the sales report adds up lines, and the two must agree.
+        var months = await (
+            from line in db.InvoiceLines.AsNoTracking()
+            join invoice in db.Invoices.AsNoTracking() on line.InvoiceId equals invoice.Id
+            where invoice.Status == InvoiceStatus.Posted && invoice.IssueDate >= @from && invoice.IssueDate <= until
+            group new { invoice.Kind, line.NetAmount } by new { invoice.IssueDate.Year, invoice.IssueDate.Month, invoice.Currency } into month
+            select new
+            {
+                month.Key,
+                Net = month.Sum(row => row.Kind == InvoiceKind.CreditNote ? -row.NetAmount : row.NetAmount),
+            })
+            .ToListAsync(cancellationToken);
+
+        return [.. months.Select(month => new MonthlyNet(new DateOnly(month.Key.Year, month.Key.Month, 1), month.Key.Currency, month.Net))];
+    }
+
+    public async Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken)
+    {
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        var posted = db.Invoices.AsNoTracking()
+            .Where(invoice => invoice.Status == InvoiceStatus.Posted && invoice.IssueDate <= until);
+
+        // One read, so an invoice and its credit notes are of one moment.
+        var documents = await posted
+            .Select(document => new
+            {
+                document.Id,
+                document.Kind,
+                document.CorrectsInvoiceId,
+                Due = document.DueDate ?? document.IssueDate,
+                document.GrossAmount,
+            })
+            .ToListAsync(cancellationToken);
+
+        var credited = new Dictionary<InvoiceId, decimal>();
+        foreach (var note in documents.Where(document => document.Kind == InvoiceKind.CreditNote))
+        {
+            if (note.CorrectsInvoiceId is { } corrected)
+            {
+                credited[corrected] = credited.GetValueOrDefault(corrected) + note.GrossAmount;
+            }
+        }
+
+        return
+        [
+            .. documents
+                .Where(document => document.Kind == InvoiceKind.Invoice)
+                .Select(document => new InvoiceDebtInfo(
+                    document.Id.Value,
+                    document.Due,
+                    document.GrossAmount - credited.GetValueOrDefault(document.Id))),
+        ];
+    }
+
     public async Task<IReadOnlySet<Guid>> InWarehousesAsync(
         IReadOnlyCollection<Guid> invoiceIds,
         IReadOnlyCollection<Guid> warehouseIds,
@@ -169,41 +383,41 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
         return found.Select(id => id.Value).ToHashSet();
     }
 
-    public async Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
-        string text,
-        int limit,
-        IReadOnlyCollection<Guid>? warehouseIds,
-        CancellationToken cancellationToken)
+    private sealed class PostedRow
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var pattern = LikePattern.Contains(text.Trim());
+        public InvoiceId InvoiceId { get; init; }
 
-        // Most recently created first (version-7 GUIDs order by creation), not by issue date or posting.
-        var numbered = db.Invoices
-            .AsNoTracking()
-            .Where(invoice => invoice.Number != null && EF.Functions.ILike(invoice.Number, pattern, "\\"));
+        public DateOnly IssueDate { get; init; }
 
-        // Before the limit, so a member's own hits are not crowded out by another shop's.
-        if (warehouseIds is not null)
-        {
-            var shops = warehouseIds.ToArray();
-            numbered = numbered.Where(invoice => shops.Contains(invoice.WarehouseId));
-        }
+        public int LineNo { get; init; }
 
-        var documents = await numbered
-            .OrderByDescending(invoice => invoice.Id)
-            .Take(limit)
-            .Select(invoice => new { invoice.Id, invoice.Kind, invoice.Number, invoice.IssueDate, invoice.CustomerId, invoice.BuyerName })
-            .ToListAsync(cancellationToken);
-        return
-        [
-            .. documents.Select(document => new DocumentSearchHit(
-                document.Id.Value,
-                document.Kind == InvoiceKind.CreditNote ? SalesDocumentKinds.CreditNote : SalesDocumentKinds.Invoice,
-                document.Number!,
-                document.IssueDate,
-                document.CustomerId,
-                document.BuyerName)),
-        ];
+        public bool IsCredit { get; init; }
+
+        public Guid CustomerId { get; init; }
+
+        public Guid WarehouseId { get; init; }
+
+        public required string Currency { get; init; }
+
+        public Guid ProductId { get; init; }
+
+        public required string ProductName { get; init; }
+
+        public required string UnitCode { get; init; }
+
+        public decimal Quantity { get; init; }
+
+        public decimal Net { get; init; }
+
+        public decimal Vat { get; init; }
+
+        public decimal Gross { get; init; }
+    }
+
+    private sealed record Sum<TKey>(TKey Key, decimal Quantity, decimal Net, decimal Vat, decimal Gross, int WithVat)
+    {
+        public PostedTotalInfo ToTotal(
+            DateOnly? month, Guid? customerId, Guid? productId, string? productName, string currency, string unitCode, bool counted) =>
+            new(month, customerId, productId, productName, currency, unitCode, counted, Quantity, Net, Vat, Gross, WithVat > 0);
     }
 }

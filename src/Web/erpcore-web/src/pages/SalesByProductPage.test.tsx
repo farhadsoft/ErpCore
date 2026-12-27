@@ -83,6 +83,13 @@ describe('Sales by product', () => {
     session.permissions = ['*']
   })
 
+  it('says in words that the report is on its way (ERPCO-746)', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    show()
+
+    expect((await screen.findByRole('status')).textContent).toBe(en['dashboard.loading'])
+  })
+
   it('shows this month with the amount without VAT, the VAT and the total with it, and a return in red', async () => {
     const server = stub()
     show()

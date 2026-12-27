@@ -18,6 +18,60 @@ The three reports, **Trial balance** and **Account card** have one layout: the p
 
 The printed page holds the title, the summary line and the table. The top bar, the window strip, the side menu, the report tabs, the parameters with their buttons, the status line and the update banner are left out. It prints in the light theme, also when the screen is dark.
 
+## Large reports wait their turn
+
+A report is built in the server's memory. So the app makes **one large report at a time**, for all companies on the server. The others wait in the order they came.
+
+**What waits:** the three reports and the stock comparison with the journal, **Sales by product**, **Income by product**, **Trial balance**, the figures on **Key figures**, the lists of money that are read whole (expenses, transfers, the owner's money, what you owe suppliers, advances held, old debts) and every **CSV** or **XLSX** download of a list. **Account card**, **Posting failures** and the lists of payment receipts and payments to suppliers, which come in pages, do not wait.
+
+**Selling does not wait.** It never stands in this queue. Nor does what a cashier reads during a sale: the payments or expenses of one day, the payments of one invoice, the old debts of one customer, and a shop's own expenses. The **Tills** screen (**Cash and bank**, for those who may pay money out) is different: the month's cash expenses of a till and the list **Moves and owner's money** wait their turn.
+
+### While you wait
+
+On **Key figures** and in a report the screen says **The figures are being worked out...** On **Key figures** it stands where the figures come, and the menu works. In a report it stands above the figures. When you press **Generate** in one of the three reports, or **Refresh** on **Key figures**, without changing anything, the old figures stay under it. On **Sales by product**, **Income by product** and **Trial balance** they are hidden until the new ones arrive. A list of money does not say this (it shows grey loading lines), and a download shows nothing until the file or a message comes. There is no countdown and no place number.
+
+### Busy
+
+A request waits for at most 30 seconds. At most 8 requests wait, and at most 3 of them from one company. A request that finds no place, or whose turn does not come, shows in yellow:
+
+> **Another large report is running. Try again in a moment.**
+
+This is not a fault, and nothing is lost. Press **Try again** after a moment.
+
+- On **Key figures** only the figures say so. The menu and **Needs attention** work. If you already had figures, **Period** and **Refresh** stay.
+- On the **Stock** tab the rows can arrive while the comparison with the journal is refused. The line then says **The stock value could not be compared with the journal:** and the reason. The rows stay.
+- For a download, a window titled **Please wait** shows the sentence. Press **OK**, then press **CSV** or **XLSX** again later.
+
+Your administrator can change the three numbers: [Large reports](../../self-hosting.md#large-reports).
+
+### Too much data
+
+One report can need more memory than the server has. The message is red:
+
+> **This is too much data for one report. Choose a shorter period or add a filter.**
+
+There is no **Try again**, because the same request gives the same answer. Ask for less:
+
+| Screen | What you can narrow |
+|---|---|
+| **Sales** | **From** and **To** (a shorter period); **Customer**; **Product** |
+| **Stock** | **Settings…**: **Warehouse**, **Product name contains** |
+| **Receivables** | **Customer** |
+| **Sales by product**, **Income by product** | **From** and **To**; **Warehouse**; **Find a product** |
+| **Trial balance** | the period |
+
+Not every filter here helps the same. **Warehouse** and **Product name contains** on **Stock**, **Customer** on **Receivables**, and **Find a product** on **Sales by product** and **Income by product** only make the answer smaller: the app still reads everything first. So the message can stay. Then tell your administrator.
+
+Most filters reload the report as soon as you change them. On **Stock**, **Settings…** applies when you press **Generate** in the window. A download uses the same filters as the screen.
+
+**Key figures** has no filter. Its message is: **There is too much data to work out the figures here. Open the report you need under Reports and narrow it by period or filter.**
+
+**Invoice list downloads** (from **Sales documents** and **Returns**) hold at most 20,000 documents. With more, a window says how many were found, for example: **25,000 invoices were found, and one download holds at most 20,000. Choose a shorter period.** Two shorter periods give the same rows.
+
+In a rare case one very large report can still stop the app. Docker then starts it again. Narrow the report before you ask for it again.
+
+Source: `HeavyReadGate.cs`, `HeavyReadMiddleware.cs`, the routes marked `HeavyRead()`, `SalesExportEndpoints.cs`, `ReportService.cs`, `ProductReports.cs`, `DashboardPage.tsx`, `ReportsPage.tsx`, `ExportLinks.tsx`; [self-hosting: Large reports](../../self-hosting.md#large-reports).
+
 ## Choosing a customer or a product
 
 The **Sales** tab has two optional boxes, **Customer** and **Product**. The **Receivables** tab has **Customer**. An empty box shows **All** and means no filter: all customers, or all products. The Sales customer and the Receivables customer are separate choices.
@@ -83,7 +137,7 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
    ![](../img/reports/05-export-buttons.png)
 
-   Clicking one downloads the file — for example `sales-2026-12-01-2026-12-09-customer.csv` — and the tab stays on the report. The click does not open the link: the app fetches the file and then saves it to your downloads (`src/Web/erpcore-web/src/components/ExportLinks.tsx`), under the name the server gives it. If the download is refused or fails, you stay on the report and a message appears: **The export has 100 000 rows or more. Narrow the filter and try again.**, **You do not have permission to export this.** or **The file could not be downloaded.** A second click while the same file is still being fetched does nothing. A click with Ctrl, Cmd, Shift or Alt is left to the browser, which follows the link itself, for example into a new tab; the service worker leaves `/api` to the network (PR #169), so that request reaches the server.
+   Clicking one downloads the file — for example `sales-2026-12-01-2026-12-09-customer.csv` — and the tab stays on the report. The click does not open the link: the app fetches the file and then saves it to your downloads (`src/Web/erpcore-web/src/components/ExportLinks.tsx`), under the name the server gives it. If the download is refused or fails, you stay on the report and a message appears: **The export has 100 000 rows or more. Narrow the filter and try again.**, **You do not have permission to export this.**, **The file could not be downloaded.** or one of the two sentences about [large reports](#large-reports-wait-their-turn). A second click while the same file is still being fetched does nothing. A click with Ctrl, Cmd, Shift or Alt is left to the browser, which follows the link itself, for example into a new tab; the service worker leaves `/api` to the network (PR #169), so that request reaches the server.
 
 6. **The invoice PDF.** Open **Sales > Sales documents**, select a **posted** row and press **Print**, or open the invoice and press **Print: Invoice** ([sales documents](sales-documents.md)). The file comes from `GET /api/sales/invoices/{id}/pdf` (`sales.read` permission). The screenshot below shows the top of demo invoice **FV/2026/0014** of the AZ demo company. The printed words follow the company's country, not the interface language: Azerbaijani for a company in Azerbaijan, Ukrainian, Polish or German for those countries, English for any other. The screenshot was taken before this change and still shows the old wording:
 
@@ -104,7 +158,9 @@ A banner may appear above the table, in the app language, depending on the state
 - "N postings failed — see the ledger's posting failures" — N postings failed; see **Reports > Posting failures** ([below](#posting-failures)).
 - "Sub-ledger and ledger differ by X AZN" — on the **Sales** and **Receivables** tabs, there is a difference of X between the sub-ledger and the ledger. The amounts show your company's currency; AZN is an example.
 
-On the **Stock** tab an unfiltered report compares the stock value with the journal:
+On the **Stock** tab the rows appear first, and the comparison with the journal follows. Until it is there the line says "Comparing the stock value with the journal…". If it cannot be made, a message says so and offers **Try again**; the rows stay.
+
+An unfiltered report compares the stock value with the journal:
 - "Stock value matches the journal: X AZN" — there is no difference.
 - "The difference of X AZN comes from stock counts" — a count explains all of it. The count is already in the stock figures; the journal does not record the difference, and counts posted before this was added are never booked, so tell your accountant.
 - "Stock and journal differ by X AZN" — the cause of all or part of it is not shown. Open the report again in a few minutes; if it stays, tell your accountant.
@@ -185,6 +241,8 @@ Stock counts are listed with a limit:
 | `reporting.request_invalid` (400) | "The report could not be loaded: A grouping is period, customer or product." | The grouping value is wrong (in the API). |
 | 403 | "You do not have permission to read this report." | The tab's permission is missing (the Sales role has no Stock or Receivables). |
 | 403 (download) | "You do not have permission to export this." | The `reporting.export` permission is missing. |
+| `app.report_busy` (503) | "Another large report is running. Try again in a moment." | [Wait a moment and try again](#busy). |
+| `app.report_too_large` (503) | "This is too much data for one report. Choose a shorter period or add a filter." | [Ask for less](#too-much-data). |
 
 ## Related pages
 

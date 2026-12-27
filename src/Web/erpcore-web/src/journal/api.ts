@@ -97,7 +97,19 @@ export type Payment = OrderOfMoney & DebtOfMoney & {
   reason?: string | null
 }
 
-/** The endpoint has no paging: one answer carries every payment of the period. */
+/** One page of the list, newest first; the start of the next page comes in the `Next-Cursor` header. */
+export async function listPaymentPage(
+  range: PeriodRange,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<JournalPage<Payment>> {
+  const query = { from: range.from, to: range.to, limit: PAGE_SIZE, cursor }
+  const response = await apiFetch(withQuery('/api/payments/payments', query), { signal })
+  if (!response.ok) throw await readProblem(response)
+  return { rows: (await response.json()) as Payment[], next: response.headers.get('Next-Cursor') }
+}
+
+/** Without a limit one answer carries every payment of the period: the day total reads its own day this way. */
 export async function listPayments(range: PeriodRange, signal: AbortSignal): Promise<JournalPage<Payment>> {
   const rows = await getJson<Payment[]>(
     withQuery('/api/payments/payments', { from: range.from, to: range.to }),
@@ -139,6 +151,15 @@ export type DayTotals = MoneyFigures & {
   /** What invoices used of the orders' money that day, less what was taken back; no total counts it. */
   paidFromAdvances: { total: string; orders: OrderAmount[] }
 }
+
+export type UnpaidRetail = {
+  currency: string
+  total: string
+  invoices: { invoiceId: string; number: string; outstanding: string }[]
+}
+
+export const getUnpaidRetail = (warehouseId: string, signal: AbortSignal) =>
+  getJson<UnpaidRetail>(withQuery('/api/payments/unpaid-retail', { warehouseId }), signal)
 
 /** An empty `date` is the company's today; an empty `warehouseId` is every till. */
 export const getDayTotals = (date: string, warehouseId: string, signal: AbortSignal) =>

@@ -3,7 +3,7 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '../locales/en.json'
 import { resetUnsavedChanges } from '../unsaved'
-import { EntityPage } from '../pages/EntityPage'
+import { RecordCard } from '../pages/RecordCard'
 import { held, json, SERIES, STOCK, VOILE, type Sent } from './testing'
 
 const member = vi.hoisted(() => ({ user: {} as Record<string, unknown> }))
@@ -101,7 +101,7 @@ function serve(options: Options = {}) {
 async function renderCard() {
   render(
     <IntlProvider locale="en" messages={en} defaultLocale="en">
-      <EntityPage entity="product" initialRecordId={VOILE} />
+      <RecordCard entity="product" id={VOILE} onClose={() => {}} onCopy={() => {}} />
     </IntlProvider>,
   )
   await screen.findByRole('heading', { level: 2, name: 'Voile VL-280' })

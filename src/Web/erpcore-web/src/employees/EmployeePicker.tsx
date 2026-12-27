@@ -44,7 +44,16 @@ function shortNames(names: string[]): string[] {
 }
 
 /** The labelled field: a wide screen's header, and the return form. */
-export function EmployeeSelect({ choice, warehouseId = '' }: { choice: EmployeeChoice; warehouseId?: string }) {
+export function EmployeeSelect({
+  choice,
+  warehouseId = '',
+  label = 'employee.label',
+}: {
+  choice: EmployeeChoice
+  warehouseId?: string
+  /** What a window calls the employee, when it is not "employee". */
+  label?: MessageKey
+}) {
   const intl = useIntl()
   if (!hasNames(choice)) return null
   const { chosen, people } = choice
@@ -59,7 +68,7 @@ export function EmployeeSelect({ choice, warehouseId = '' }: { choice: EmployeeC
 
   return (
     <label className="field-employee">
-      {intl.formatMessage(message('employee.label'))}
+      {intl.formatMessage(message(label))}
       <select value={(listed && chosen?.id) || ''} onChange={(event) => choice.choose(event.target.value)}>
         {!listed && <option value="">{chosen?.name ?? '—'}</option>}
         {here.length > 0 && others.length > 0 ? (

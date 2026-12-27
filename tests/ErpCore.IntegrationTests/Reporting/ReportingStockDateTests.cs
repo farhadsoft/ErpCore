@@ -89,6 +89,13 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
         Assert.Equal("warehouse", split.GetProperty("groupBy").GetString());
         Assert.Equal(2, split.GetProperty("groups").GetArrayLength());
 
+        // Paged by one row, and the whole report in one answer when it is asked for.
+        var page = await ReadAsync($"/api/reporting/stock?{day}&groupBy=warehouse&limit=1");
+        Assert.Single(page.GetProperty("rows").EnumerateArray());
+        var whole = await ReadAsync($"/api/reporting/stock?{day}&groupBy=warehouse&limit=1&all=true");
+        Assert.Equal(2, whole.GetProperty("rows").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, whole.GetProperty("nextCursor").ValueKind);
+
         var byProduct = await ReadAsync($"/api/reporting/stock?{day}&groupBy=product&warehouseId={branch}");
         var group = Assert.Single(byProduct.GetProperty("groups").EnumerateArray());
         Assert.Equal(3m, Amount(group, "quantity"));

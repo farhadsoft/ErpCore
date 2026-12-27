@@ -84,13 +84,24 @@ describe('the old debts of customers', () => {
     fill(group, 2, { ...SECOND, date: '2026-12-01', amount: '0' })
     save(group)
 
-    const said = (await within(group).findByRole('alert')).textContent
-    expect(said).toMatch(/Sətir 2/)
-    expect(said).toContain(az['refusal.payments.opening_debt_date_invalid'])
+    // All that is wrong at once, each with the customer, what was typed and what to do.
+    const alert = await within(group).findByRole('alert')
+    const [date, amount] = within(alert).getAllByRole('listitem')
+    expect(within(alert).getAllByRole('listitem')).toHaveLength(2)
+    expect(date.textContent).toMatch(/^Sətir 2: c-2, FS-61 Sənədin tarixi: 01\.12\.2026\..*01\.01\.2000 ilə 30\.11\.2026/)
+    expect(amount.textContent).toMatch(/^Sətir 2: c-2, FS-61 Məbləğ: 0\./)
+    // The cursor is on the first of them, and a press on the second goes to its field.
+    await waitFor(() => expect(document.activeElement).toBe(box(group, az['opening.debt.documentDate'], 2)))
+    fireEvent.click(within(amount).getByRole('button'))
+    await waitFor(() => expect(document.activeElement).toBe(box(group, az['opening.debt.amount'], 2)))
     expect(box(group, az['opening.debt.documentDate'], 2).getAttribute('aria-invalid')).toBe('true')
     expect(box(group, az['opening.debt.amount'], 2).getAttribute('aria-invalid')).toBe('true')
     expect(box(group, az['opening.debt.amount'], 1).getAttribute('aria-invalid')).toBeNull()
     expect(sent).toHaveLength(0)
+
+    // A corrected value takes its entry away, and the other stays.
+    fireEvent.change(box(group, az['opening.debt.amount'], 2), { target: { value: '320' } })
+    expect(within(alert).getAllByRole('listitem')).toHaveLength(1)
   })
 
   it('marks the field of the line the server refused, counted among the lines that were sent', async () => {
@@ -106,7 +117,10 @@ describe('the old debts of customers', () => {
     fill(group, 2, SECOND)
     save(group)
 
-    expect((await within(group).findByRole('alert')).textContent).toMatch(/Sətir 2/)
+    const said = (await within(group).findByRole('alert')).textContent
+    expect(said).toContain('Sətir 2: c-2, FS-61')
+    expect(said).toContain(az['refusal.payments.opening_debt_duplicate'])
+    await waitFor(() => expect(document.activeElement).toBe(box(group, az['opening.debt.number'], 2)))
     expect(box(group, az['opening.debt.number'], 2).getAttribute('aria-invalid')).toBe('true')
     expect((box(group, az['opening.debt.number'], 2) as HTMLInputElement).value).toBe('FS-61')
   })

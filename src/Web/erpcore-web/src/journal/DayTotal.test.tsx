@@ -82,7 +82,7 @@ function api({ day = DAY, status = 200, tills = true, names = true, marks = true
         return status === 200
           ? json({ ...day, date: url.searchParams.get('date') ?? TODAY })
           : json({ title: 'Forbidden' }, status)
-      if (url.pathname === '/api/payments/payments') return marks ? json(url.search ? LISTED : []) : json({}, 500)
+      if (url.pathname === '/api/payments/payments') return marks ? json(url.searchParams.has('from') ? LISTED : []) : json({}, 500)
       if (url.pathname === '/api/inventory/warehouses')
         return tills
           ? json([
@@ -256,7 +256,7 @@ describe('day total', () => {
     await screen.findByText(az['dayTotal.empty'])
     expect(tables()).toHaveLength(1)
     expect(lines(tables()[0]).at(-1)).toEqual(['Cəmi', '0,00 ₼', '0,00 ₼', '0,00 ₼', '0,00 ₼'])
-    expect(server.asked.filter((path) => path.startsWith('/api/payments/payments?'))).toEqual([])
+    expect(server.asked.filter((path) => path.startsWith('/api/payments/payments?from='))).toEqual([])
   })
 
   it('says there is no access, and shows no filter, to a member who may not read money', async () => {

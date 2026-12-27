@@ -8,7 +8,7 @@ import en from '../locales/en.json'
 import pl from '../locales/pl.json'
 import uk from '../locales/uk.json'
 import { resetUnsavedChanges } from '../unsaved'
-import { StockDocuments } from './StockDocuments'
+import { StockDocumentView } from './StockDocumentView'
 
 /* ERPCO-713: cancel a posted goods receipt. */
 
@@ -100,7 +100,7 @@ const show = (locale: Language = 'az') =>
   render(
     <IntlProvider locale={locale} messages={LANGUAGES[locale]} defaultLocale="en">
       <main>
-        <StockDocuments kind="receipt" initialId="d-1" />
+        <StockDocumentView kind="receipt" id="d-1" onClose={() => {}} />
       </main>
     </IntlProvider>,
   )
@@ -224,7 +224,8 @@ const lack = [
   { productName: 'Yağ filtri', unit: 'C62', received: '24.0000', available: '10.0000' },
   { productName: 'Detal', unit: 'C62', received: '100.0000', available: '0.0000' },
 ]
-const named = [{ productName: 'Yağ filtri' }, { productName: 'Detal' }]
+// A product name often holds a comma of its own.
+const named = [{ productName: 'Yağ filtri, 1,6 l' }, { productName: 'Detal' }]
 
 /** The line that says how short one product is. */
 const short = (locale: Language, product: string, received: string, available: string) => {
@@ -246,7 +247,7 @@ const plainRefusal = (code: string): Refusal => [
 const namingRefusal = (code: 'inventory.cancel_counted_after' | 'inventory.cancel_no_value'): Refusal => [
   code,
   { products: named },
-  (locale) => fill(LANGUAGES[locale][`refusalFacts.${code}`], { products: 'Yağ filtri, Detal' }),
+  (locale) => fill(LANGUAGES[locale][`refusalFacts.${code}`], { products: 'Yağ filtri, 1,6 l; Detal' }),
 ]
 
 const REFUSALS: Refusal[] = [

@@ -196,6 +196,35 @@ internal sealed class PriceSettingService(
         return Result.Success();
     }
 
+    public async Task<Result<PriceCheckView>> CheckAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var document = await db.PriceSettingDocuments.AsNoTracking()
+            .FirstOrDefaultAsync(entity => entity.Id == new PriceSettingDocumentId(id), cancellationToken);
+        if (document is null)
+        {
+            return Result.Failure<PriceCheckView>(NotFound);
+        }
+
+        if (document.Status != PriceSettingStatus.Draft)
+        {
+            return Result.Failure<PriceCheckView>(NotDraft);
+        }
+
+        // Without the cost permission the cost list is not in the document at all, as everywhere else.
+        var hidden = await HiddenListIdsAsync(cancellationToken);
+        var stored = await PriceDocumentCheck.LoadAsync(db, document, cancellationToken);
+        var content = stored with
+        {
+            Lists = [.. stored.Lists.Where(list => !hidden.Contains(list.PriceListId.Value))],
+            Cells = [.. stored.Cells.Where(cell => !hidden.Contains(cell.PriceListId.Value))],
+        };
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var utc = clock.UtcNow.UtcDateTime;
+        var findings = await PriceDocumentCheck.FindAsync(db, content, profile, new DateOnly(utc.Year, utc.Month, utc.Day), cancellationToken);
+        var (belowCost, aboveSale) = await PriceDocumentCheck.WarnAsync(db, content, await cost.CanReadAsync(cancellationToken), cancellationToken);
+        return Result.Success(new PriceCheckView(findings.Faults, belowCost, aboveSale));
+    }
+
     public async Task<Result<PriceSettingView>> PostAsync(Guid id, int? version, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -233,79 +262,27 @@ internal sealed class PriceSettingService(
         var now = clock.UtcNow;
         var utc = now.UtcDateTime;
         var utcToday = new DateOnly(utc.Year, utc.Month, utc.Day);
-        var lists = await db.PriceSettingLists.Where(list => list.DocumentId == document.Id).OrderBy(list => list.Position).ToListAsync(cancellationToken);
-        var lines = await db.PriceSettingLines.Where(line => line.DocumentId == document.Id).OrderBy(line => line.RowNo).ToListAsync(cancellationToken);
-        var lineIds = lines.Select(line => line.Id).ToList();
-        var cells = await db.PriceSettingCells.Where(cell => lineIds.Contains(cell.LineId)).ToListAsync(cancellationToken);
-        if (lists.Any(list => hidden.Contains(list.PriceListId.Value)) || cells.Any(cell => hidden.Contains(cell.PriceListId.Value)))
+        var content = await PriceDocumentCheck.LoadAsync(db, document, cancellationToken);
+        if (content.Lists.Any(list => hidden.Contains(list.PriceListId.Value)) || content.Cells.Any(cell => hidden.Contains(cell.PriceListId.Value)))
         {
             return Result.Failure<PriceSettingView>(CostForbidden);
         }
 
-        if (lists.Count == 0 || !cells.Any(cell => Writes(document, cell)))
+        if (content.Lists.Count == 0 || !content.Cells.Any(content.Writes))
         {
-            return Result.Failure<PriceSettingView>(Invalid("/", "A document needs at least one price list and one price to be posted."));
+            return Result.Failure<PriceSettingView>(Invalid(
+                "/",
+                "The document has no price to post. Choose a price list and enter at least one price; a zero is not posted while zero prices are off."));
         }
 
-        var checkedLists = await CheckListsAsync(lists, profile, cancellationToken);
-        if (checkedLists is not null)
+        var (faults, written, existing) = await PriceDocumentCheck.FindAsync(db, content, profile, utcToday, cancellationToken);
+        if (faults.Count > 0)
         {
-            return Result.Failure<PriceSettingView>(checkedLists);
+            return Result.Failure<PriceSettingView>(PriceFaults.Refusal(faults));
         }
 
-        var productIds = lines.Select(line => line.ProductId).ToList();
-        var products = (await db.Products.AsNoTracking().Where(product => productIds.Contains(product.Id)).ToListAsync(cancellationToken))
-            .ToDictionary(product => product.Id);
-        var cellsByLine = cells.ToLookup(cell => cell.LineId);
-        var position = lists.ToDictionary(list => list.PriceListId, list => list.Position);
-        var written = new List<(PriceSettingLine Line, PriceSettingCell Cell)>();
-        for (var i = 0; i < lines.Count; i++)
-        {
-            if (!products.TryGetValue(lines[i].ProductId, out var product) || product.DeletionMarked)
-            {
-                return Result.Failure<PriceSettingView>(Invalid($"/lines/{i}/productId", "The product no longer exists or is marked for deletion."));
-            }
-
-            var j = 0;
-            foreach (var cell in cellsByLine[lines[i].Id].Where(cell => cell.NewUnitPrice is not null).OrderBy(cell => position.GetValueOrDefault(cell.PriceListId)))
-            {
-                var price = cell.NewUnitPrice!.Value;
-                if (price < 0 || price > PriceValue.Max || decimal.Round(price, 4) != price)
-                {
-                    return Result.Failure<PriceSettingView>(Invalid(
-                        $"/lines/{i}/cells/{j}/newUnitPrice",
-                        "A price is from 0 to 99999999999999.9999 with at most 4 decimals."));
-                }
-
-                if (Writes(document, cell))
-                {
-                    written.Add((lines[i], cell));
-                }
-
-                j++;
-            }
-        }
-
-        // The date rule is the UTC day, as on the card; the setting is read here, after the lock.
-        if (document.DocumentDate < utcToday)
-        {
-            var allowed = (await db.PriceSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken))?.AllowPastDates ?? false;
-            if (!allowed)
-            {
-                return Result.Failure<PriceSettingView>(new Error(
-                    "catalog.price_date_past",
-                    "A price cannot start before today unless the company allows past dates.",
-                    new Dictionary<string, IReadOnlyList<string>> { ["/documentDate"] = ["A price cannot start before today unless the company allows past dates."] }));
-            }
-        }
-
-        // Cells and their previous values are written while the header is still a draft: the child guards refuse them afterwards.
-        var listIds = written.Select(pair => pair.Cell.PriceListId).Distinct().ToList();
-        var writtenProducts = written.Select(pair => pair.Line.ProductId).Distinct().ToList();
-        var existing = (await db.PriceListItems
-                .Where(item => listIds.Contains(item.PriceListId) && writtenProducts.Contains(item.ProductId) && item.ValidFrom == document.DocumentDate)
-                .ToListAsync(cancellationToken))
-            .ToDictionary(item => (item.PriceListId, item.ProductId));
+        // Cells and their previous values are written while the header is still a draft: the child guards refuse them afterwards. A row
+        // replaced here was set on the product card: one another document wrote is refused above (decision 173).
         foreach (var (line, cell) in written)
         {
             var price = cell.NewUnitPrice!.Value;
@@ -365,9 +342,8 @@ internal sealed class PriceSettingService(
             return Result.Failure<PriceSettingView>(NotPosted);
         }
 
-        var lines = await db.PriceSettingLines.AsNoTracking().Where(line => line.DocumentId == document.Id).OrderBy(line => line.RowNo).ToListAsync(cancellationToken);
-        var lineIds = lines.Select(line => line.Id).ToList();
-        var cells = await db.PriceSettingCells.AsNoTracking().Where(cell => lineIds.Contains(cell.LineId)).ToListAsync(cancellationToken);
+        var content = await PriceDocumentCheck.LoadAsync(db, document, cancellationToken);
+        var (lines, cells) = (content.Lines, content.Cells);
         if (cells.Any(cell => hidden.Contains(cell.PriceListId.Value)))
         {
             return Result.Failure<PriceSettingView>(CostForbidden);
@@ -376,7 +352,7 @@ internal sealed class PriceSettingService(
         var written = new List<(int Row, PriceSettingLine Line, PriceSettingCell Cell)>();
         for (var i = 0; i < lines.Count; i++)
         {
-            written.AddRange(cells.Where(cell => cell.LineId == lines[i].Id && Writes(document, cell)).Select(cell => (i, lines[i], cell)));
+            written.AddRange(cells.Where(cell => cell.LineId == lines[i].Id && content.Writes(cell)).Select(cell => (i, lines[i], cell)));
         }
 
         var listIds = written.Select(pair => pair.Cell.PriceListId).Distinct().ToList();
@@ -467,30 +443,6 @@ internal sealed class PriceSettingService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
-    }
-
-    /// <summary>A cell writes a price when it holds one, and a zero only when the document does not switch zero prices off.</summary>
-    private static bool Writes(PriceSettingDocument document, PriceSettingCell cell) =>
-        cell.NewUnitPrice is { } price && (price != 0 || !document.ZeroPricesOff);
-
-    private async Task<Error?> CheckListsAsync(List<PriceSettingList> lists, TenantProfile? profile, CancellationToken cancellationToken)
-    {
-        var ids = lists.Select(list => list.PriceListId).ToList();
-        var found = await db.PriceLists.AsNoTracking().Where(list => ids.Contains(list.Id)).ToDictionaryAsync(list => list.Id, cancellationToken);
-        for (var i = 0; i < lists.Count; i++)
-        {
-            if (!found.TryGetValue(lists[i].PriceListId, out var list))
-            {
-                return Invalid($"/priceListIds/{i}", "No price list has that id.");
-            }
-
-            if (profile is not null && !string.Equals(list.Currency, profile.BaseCurrency.Code, StringComparison.Ordinal))
-            {
-                return Invalid($"/priceListIds/{i}", "A price list is in the company's base currency to take a price document.");
-            }
-        }
-
-        return null;
     }
 
     /// <summary>The next PRS number of the posting day's UTC year, on this context's open transaction; the year's first post creates the series.</summary>
@@ -779,6 +731,11 @@ internal sealed class PriceSettingService(
             cellsByLine[line.Id]
                 .Select(cell => new PriceSettingCellView(cell.PriceListId.Value, cell.NewUnitPrice is { } price ? PriceValue.Format(price) : null))
                 .ToList())).ToList();
+        var productByLine = lines.ToDictionary(line => line.Id, line => line.ProductId);
+        var next = document.Status != PriceSettingStatus.Posted ? null : await NextAsync(
+            document,
+            [.. cells.Where(cell => cell.NewUnitPrice != 0 || !document.ZeroPricesOff).Select(cell => (productByLine[cell.LineId], cell.PriceListId))],
+            cancellationToken);
         return new PriceSettingView(
             document.Id.Value,
             document.Number,
@@ -792,7 +749,50 @@ internal sealed class PriceSettingService(
             document.UnpostedAt,
             document.Version,
             lists,
-            views);
+            views,
+            next);
+    }
+
+    /// <summary>
+    /// Worked out on every read, so nothing is written into a posted document. The later documents with one of the lists and one of the
+    /// products come first, then their prices one document at a time up to the first match, mostly the first one: joining the prices of
+    /// two documents of 20 000 in the database took over 20 seconds.
+    /// </summary>
+    private async Task<PriceSettingNextView?> NextAsync(
+        PriceSettingDocument document,
+        HashSet<(ProductId Product, PriceListId List)> written,
+        CancellationToken cancellationToken)
+    {
+        var productIds = written.Select(price => price.Product).Distinct().ToList();
+        var listIds = written.Select(price => price.List).Distinct().ToList();
+        var later = await db.PriceSettingDocuments.AsNoTracking()
+            .Where(other => other.Status == PriceSettingStatus.Posted && other.PostedAt > document.PostedAt)
+            .Where(other => db.PriceSettingLists.Any(list => list.DocumentId == other.Id && listIds.Contains(list.PriceListId)))
+            .Where(other => db.PriceSettingLines.Any(line => line.DocumentId == other.Id && productIds.Contains(line.ProductId)))
+            .OrderBy(other => other.PostedAt)
+            .ThenBy(other => other.Id)
+            .Select(other => new { other.Id, other.Number, other.ZeroPricesOff })
+            .ToListAsync(cancellationToken);
+        foreach (var other in later)
+        {
+            var products = await db.PriceSettingLines.AsNoTracking()
+                .Where(line => line.DocumentId == other.Id && productIds.Contains(line.ProductId))
+                .ToDictionaryAsync(line => line.Id, line => line.ProductId, cancellationToken);
+            var lineIds = products.Keys.ToList();
+            var prices = await db.PriceSettingCells.AsNoTracking()
+                .Where(cell => lineIds.Contains(cell.LineId)
+                    && listIds.Contains(cell.PriceListId)
+                    && cell.NewUnitPrice != null
+                    && (cell.NewUnitPrice != 0 || !other.ZeroPricesOff))
+                .Select(cell => new { cell.LineId, cell.PriceListId })
+                .ToListAsync(cancellationToken);
+            if (prices.Any(price => written.Contains((products[price.LineId], price.PriceListId))))
+            {
+                return new PriceSettingNextView(other.Id.Value, other.Number!);
+            }
+        }
+
+        return null;
     }
 
     private static Error Invalid(string path, string message) =>

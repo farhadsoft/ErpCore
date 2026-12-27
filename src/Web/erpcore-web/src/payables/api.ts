@@ -1,6 +1,7 @@
 import { apiFetch } from '../auth/apiFetch'
-import { getJson, withQuery } from '../journal/api'
+import { getJson, PAGE_SIZE, withQuery } from '../journal/api'
 import type { PeriodRange } from '../journal/period'
+import type { JournalPage } from '../journal/useJournal'
 import { readProblem } from '../metadata/api'
 
 /* What the company owes its suppliers and what it pays them (`/api/payments`). Every amount is a decimal string. */
@@ -98,8 +99,18 @@ export const readPayable = (supplierId: string, signal: AbortSignal) =>
 export const paySupplier = (input: SupplierPaymentInput, idempotencyKey: string) =>
   post<SupplierPayment>('/api/payments/supplier-payments', input, idempotencyKey)
 
-export const listSupplierPayments = async (range: PeriodRange, signal: AbortSignal) =>
-  (await getJson<{ rows: SupplierPayment[] }>(withQuery('/api/payments/supplier-payments', range), signal)).rows
+/** One page of the list, newest first; the start of the next page comes in the `Next-Cursor` header. */
+export async function listSupplierPaymentPage(
+  range: PeriodRange,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<JournalPage<SupplierPayment>> {
+  const query = { from: range.from, to: range.to, limit: PAGE_SIZE, cursor }
+  const response = await apiFetch(withQuery('/api/payments/supplier-payments', query), { signal })
+  if (!response.ok) throw await readProblem(response)
+  const { rows } = (await response.json()) as { rows: SupplierPayment[] }
+  return { rows, next: response.headers.get('Next-Cursor') }
+}
 
 export const reverseSupplierPayment = (id: string, input: { date: string; reason: string }, idempotencyKey: string) =>
   post<SupplierPayment>(`/api/payments/supplier-payments/${path(id)}/reverse`, input, idempotencyKey)

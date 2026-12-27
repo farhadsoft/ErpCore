@@ -27,6 +27,7 @@ public sealed class PartiesModule : IModule
         services.AddPermissions(PartiesPermissions.All);
         services.AddScoped<IPartyService, PartyService>();
         services.AddScoped<IPartyQuery, PartyQuery>();
+        services.AddScoped<IPartyNameQuery, PartyQuery>();
         services.AddScoped<IPartyGroupService, PartyGroupService>();
         services.AddScoped<IRetailBuyerService, RetailBuyerService>();
         services.AddScoped<IRetailBuyerNaming, RetailBuyerService>();

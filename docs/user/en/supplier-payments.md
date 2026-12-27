@@ -90,11 +90,11 @@ API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
 **Cash and bank > Payments to suppliers.** Needs `payments.out`.
 
-The list opens on **This month**; change the period above it. Columns: **Number**, **Date**, **Supplier**, **Paid from** (with the shop for cash), **Amount**, **Status**. The status says whether the books have the row: **Posted**, **Not in the journal yet** or **Posting failed**, and marks reversals.
+The list opens on **This month**; change the period above it. Columns: **Number**, **Date**, **Supplier**, **Paid from** (with the shop for cash), **Amount**, **Status**. The status says whether the books have the row: **Posted**, **Not in the journal yet** or **Posting failed**, and marks reversals. It shows 50 rows at a time, newest first; the arrows under the list bring the next ones.
 
 Today's payments also show in the till's day, under **Cash and bank > Tills**, as **Paid to suppliers**.
 
-API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`).
+API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; `limit` 1-500 and `cursor` for pages, the next one in the `Next-Cursor` header).
 
 ## Opening debts to suppliers
 
@@ -139,7 +139,7 @@ Use a test company that is not a VAT payer and has its start date set, and sign 
 
 - A payment that names one receipt. A printed receipt.
 - A VAT payer: the input VAT has no place yet.
-- Cancelling a goods receipt: today only an opening stock document can be cancelled.
+- Cancelling a goods receipt whose debt is paid: reverse the payment first ([cancel a wrong goods receipt](cancel-goods-receipt.md)).
 
 ## Sources
 

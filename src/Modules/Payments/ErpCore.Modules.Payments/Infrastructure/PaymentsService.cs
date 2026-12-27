@@ -169,6 +169,20 @@ internal sealed class PaymentsService(
                 $"The invoice owes {balance.Outstanding.Amount:0.00} and the payment is {input.Amount:0.00}."));
         }
 
+        // Whoever walked in never owes: after an undo the invoice takes all it owes again, or nothing (ERPCO-512).
+        if (input.Amount != balance.Outstanding.Amount
+            && (await parties.GetAsync(write.CustomerId, cancellationToken))?.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PaymentView>(new Error(
+                "payments.retail_buyer_full_amount_required",
+                $"{write.Number} owes {balance.Outstanding.Amount:0.00} and the payment is {input.Amount:0.00}. An invoice for the retail buyer of a shop is paid in full: take the whole amount.",
+                Extensions: new Dictionary<string, object?>
+                {
+                    ["number"] = write.Number,
+                    ["owed"] = DecimalText.Amount(balance.Outstanding.Amount),
+                }));
+        }
+
         var payment = Payment.Record(
             write.TenantId,
             invoiceId,
@@ -588,6 +602,108 @@ internal sealed class PaymentsService(
         DateOnly? to = null,
         Guid? openingDebtId = null)
     {
+        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId);
+
+        // Joined to the whole table and not to the filtered rows: an undo dated outside the period still marks its row.
+        var recorded = await payments.ToListAsync(cancellationToken);
+        var undone = await payments
+            .Join(
+                db.Payments.AsNoTracking(),
+                payment => (PaymentId?)payment.Id,
+                reversal => reversal.ReversesPaymentId,
+                (payment, reversal) => new { payment.Id, ReversedBy = reversal.Id })
+            .ToDictionaryAsync(pair => pair.Id, pair => pair.ReversedBy.Value, cancellationToken);
+        var givenBack = await refunds.ToListAsync(cancellationToken);
+        var undoneRefunds = await refunds
+            .Join(
+                db.Refunds.AsNoTracking(),
+                refund => (RefundId?)refund.Id,
+                reversal => reversal.ReversesRefundId,
+                (refund, reversal) => new { refund.Id, ReversedBy = reversal.Id })
+            .ToDictionaryAsync(pair => pair.Id, pair => pair.ReversedBy.Value, cancellationToken);
+
+        var rows = recorded
+            .Select(payment => View(payment) with { ReversedById = undone.TryGetValue(payment.Id, out var by) ? by : null })
+            .Concat(givenBack.Select(refund => View(refund) with { ReversedById = undoneRefunds.TryGetValue(refund.Id, out var by) ? by : null }));
+
+        // A payment or refund belongs to the shop of its invoice, and a payment of an old debt to the shop of its till. This list is not
+        // paged, so filtering what was read filters what is counted; ListPageAsync filters before it cuts.
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var own = await invoices.InWarehousesAsync(
+                [.. recorded.Select(payment => payment.InvoiceId).OfType<Guid>().Concat(givenBack.Select(refund => refund.InvoiceId)).Distinct()],
+                scope.WarehouseIds,
+                cancellationToken);
+            rows = rows.Where(row => row.InvoiceId is { } invoice
+                ? own.Contains(invoice)
+                : row.WarehouseId is { } shop && scope.Allows(shop));
+        }
+
+        // Asked for one invoice or old debt, the list holds its money only: an order's money belongs to neither.
+        if (invoiceId is null && openingDebtId is null)
+        {
+            rows = rows.Concat(await advances.ListAsync(from, to, scope, cancellationToken));
+        }
+
+        return Result.Success(await NamedAsync(
+            [.. rows.OrderByDescending(row => row.PaymentDate).ThenByDescending(row => row.CreatedAt)],
+            cancellationToken));
+    }
+
+    public async Task<Result<PaymentPage>> ListPageAsync(
+        int size,
+        PaymentCursor? after,
+        CancellationToken cancellationToken,
+        Guid? invoiceId = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        Guid? openingDebtId = null)
+    {
+        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId);
+        var scope = await dataScope.GetAsync(cancellationToken);
+        var wanted = size + 1;
+
+        // A member limited to shops sees only some of what is read, and the shop of an invoice is Sales' to say: read on until the page
+        // and the row that proves there is another one are full. One more row of each kind is enough for the merge below.
+        var chunk = scope.IsRestricted ? Math.Max(wanted, ScopedChunk) : wanted;
+        var paid = await FirstAsync(
+            (cursor, take) => PaymentsBehindAsync(payments, cursor, take, cancellationToken),
+            read => InScopeAsync(read, payment => payment.InvoiceId, payment => payment.WarehouseId, scope, cancellationToken),
+            payment => new PaymentCursor(payment.PaymentDate, payment.CreatedAt, payment.Id.Value),
+            after,
+            wanted,
+            chunk);
+        var givenBack = await FirstAsync(
+            (cursor, take) => RefundsBehindAsync(refunds, cursor, take, cancellationToken),
+            read => InScopeAsync(read, refund => refund.InvoiceId, refund => refund.WarehouseId, scope, cancellationToken),
+            refund => new PaymentCursor(refund.RefundDate, refund.CreatedAt, refund.Id.Value),
+            after,
+            wanted,
+            chunk);
+        IReadOnlyList<PaymentView> ofOrders = invoiceId is null && openingDebtId is null
+            ? await advances.PageAsync(from, to, scope, after, wanted, cancellationToken)
+            : [];
+
+        var found = paid.Select(View)
+            .Concat(givenBack.Select(View))
+            .Concat(ofOrders)
+            .OrderByDescending(row => row.PaymentDate)
+            .ThenByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id)
+            .Take(wanted)
+            .ToList();
+        var rows = found.Take(size).ToList();
+        var next = found.Count > size ? new PaymentCursor(rows[^1].PaymentDate, rows[^1].CreatedAt, rows[^1].Id) : null;
+        return Result.Success(new PaymentPage(await NamedAsync(await MarkedAsync(rows, cancellationToken), cancellationToken), next));
+    }
+
+    /// <summary>How many rows a member limited to shops is read at a time.</summary>
+    private const int ScopedChunk = 500;
+
+    /// <summary>The payments and the refunds the filters of the list ask for, before the member's shops are applied.</summary>
+    private (IQueryable<Payment> Payments, IQueryable<Refund> Refunds) Asked(Guid? invoiceId, DateOnly? from, DateOnly? to, Guid? openingDebtId)
+    {
         var payments = db.Payments.AsNoTracking();
         var refunds = db.Refunds.AsNoTracking();
         if (openingDebtId is { } debtId)
@@ -615,51 +731,138 @@ internal sealed class PaymentsService(
             refunds = refunds.Where(refund => refund.RefundDate <= end);
         }
 
-        // Joined to the whole table and not to the filtered rows: an undo dated outside the period still marks its row.
-        var recorded = await payments.ToListAsync(cancellationToken);
-        var undone = await payments
-            .Join(
-                db.Payments.AsNoTracking(),
-                payment => (PaymentId?)payment.Id,
-                reversal => reversal.ReversesPaymentId,
-                (payment, reversal) => new { payment.Id, ReversedBy = reversal.Id })
-            .ToDictionaryAsync(pair => pair.Id, pair => pair.ReversedBy.Value, cancellationToken);
-        var givenBack = await refunds.ToListAsync(cancellationToken);
-        var undoneRefunds = await refunds
-            .Join(
-                db.Refunds.AsNoTracking(),
-                refund => (RefundId?)refund.Id,
-                reversal => reversal.ReversesRefundId,
-                (refund, reversal) => new { refund.Id, ReversedBy = reversal.Id })
-            .ToDictionaryAsync(pair => pair.Id, pair => pair.ReversedBy.Value, cancellationToken);
+        return (payments, refunds);
+    }
 
-        var rows = recorded
-            .Select(payment => View(payment) with { ReversedById = undone.TryGetValue(payment.Id, out var by) ? by : null })
-            .Concat(givenBack.Select(refund => View(refund) with { ReversedById = undoneRefunds.TryGetValue(refund.Id, out var by) ? by : null }));
-
-        // A payment or refund belongs to the shop of its invoice, and a payment of an old debt to the shop of its till. The list is not
-        // paged, so filtering what was read filters what is counted.
-        var scope = await dataScope.GetAsync(cancellationToken);
-        if (scope.IsRestricted)
+    /// <summary>The first <paramref name="wanted"/> rows behind <paramref name="after"/> that the member may see, or all there are.</summary>
+    private static async Task<List<T>> FirstAsync<T>(
+        Func<PaymentCursor?, int, Task<List<T>>> behind,
+        Func<List<T>, Task<List<T>>> seen,
+        Func<T, PaymentCursor> place,
+        PaymentCursor? after,
+        int wanted,
+        int chunk)
+    {
+        var found = new List<T>();
+        while (found.Count < wanted)
         {
-            var own = await invoices.InWarehousesAsync(
-                [.. recorded.Select(payment => payment.InvoiceId).OfType<Guid>().Concat(givenBack.Select(refund => refund.InvoiceId)).Distinct()],
-                scope.WarehouseIds,
-                cancellationToken);
-            rows = rows.Where(row => row.InvoiceId is { } invoice
-                ? own.Contains(invoice)
-                : row.WarehouseId is { } shop && scope.Allows(shop));
+            var read = await behind(after, chunk);
+            found.AddRange(await seen(read));
+            if (read.Count < chunk)
+            {
+                break;
+            }
+
+            after = place(read[^1]);
         }
 
-        // Asked for one invoice or old debt, the list holds its money only: an order's money belongs to neither.
-        if (invoiceId is null && openingDebtId is null)
+        return [.. found.Take(wanted)];
+    }
+
+    private static async Task<List<Payment>> PaymentsBehindAsync(
+        IQueryable<Payment> payments,
+        PaymentCursor? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        // Rows entered in the same moment as the last one shown are told apart by their id here, not in the query.
+        var tied = new List<Payment>();
+        if (after is not null)
         {
-            rows = rows.Concat(await advances.ListAsync(from, to, scope, cancellationToken));
+            tied = [.. (await payments.Where(payment => payment.PaymentDate == after.Date && payment.CreatedAt == after.CreatedAt).ToListAsync(cancellationToken))
+                .Where(payment => payment.Id.Value.CompareTo(after.Id) < 0)
+                .OrderByDescending(payment => payment.Id.Value)
+                .Take(take)];
+            payments = payments.Where(payment => payment.PaymentDate <= after.Date && (payment.PaymentDate < after.Date || payment.CreatedAt < after.CreatedAt));
         }
 
-        return Result.Success(await NamedAsync(
-            [.. rows.OrderByDescending(row => row.PaymentDate).ThenByDescending(row => row.CreatedAt)],
-            cancellationToken));
+        tied.AddRange(await payments
+            .OrderByDescending(payment => payment.PaymentDate)
+            .ThenByDescending(payment => payment.CreatedAt)
+            .ThenByDescending(payment => payment.Id)
+            .Take(take - tied.Count)
+            .ToListAsync(cancellationToken));
+        return tied;
+    }
+
+    private static async Task<List<Refund>> RefundsBehindAsync(
+        IQueryable<Refund> refunds,
+        PaymentCursor? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        var tied = new List<Refund>();
+        if (after is not null)
+        {
+            tied = [.. (await refunds.Where(refund => refund.RefundDate == after.Date && refund.CreatedAt == after.CreatedAt).ToListAsync(cancellationToken))
+                .Where(refund => refund.Id.Value.CompareTo(after.Id) < 0)
+                .OrderByDescending(refund => refund.Id.Value)
+                .Take(take)];
+            refunds = refunds.Where(refund => refund.RefundDate <= after.Date && (refund.RefundDate < after.Date || refund.CreatedAt < after.CreatedAt));
+        }
+
+        tied.AddRange(await refunds
+            .OrderByDescending(refund => refund.RefundDate)
+            .ThenByDescending(refund => refund.CreatedAt)
+            .ThenByDescending(refund => refund.Id)
+            .Take(take - tied.Count)
+            .ToListAsync(cancellationToken));
+        return tied;
+    }
+
+    /// <summary>The rows of the member's shops: by the invoice, and for a payment of an old debt, which has none, by the till.</summary>
+    private async Task<List<T>> InScopeAsync<T>(
+        List<T> rows,
+        Func<T, Guid?> invoiceOf,
+        Func<T, Guid?> tillOf,
+        DataScope scope,
+        CancellationToken cancellationToken)
+    {
+        if (!scope.IsRestricted)
+        {
+            return rows;
+        }
+
+        var own = await invoices.InWarehousesAsync(
+            [.. rows.Select(invoiceOf).OfType<Guid>().Distinct()],
+            scope.WarehouseIds,
+            cancellationToken);
+        return [.. rows.Where(row => invoiceOf(row) is { } invoice ? own.Contains(invoice) : tillOf(row) is { } shop && scope.Allows(shop))];
+    }
+
+    /// <summary>Puts on each row of a page the undo that took it back, whatever page or period that one is on.</summary>
+    private async Task<IReadOnlyList<PaymentView>> MarkedAsync(List<PaymentView> rows, CancellationToken cancellationToken)
+    {
+        var paid = rows.Where(row => row.Kind == PaymentKinds.Payment).Select(row => (PaymentId?)new PaymentId(row.Id)).ToList();
+        var givenBack = rows.Where(row => row.Kind == PaymentKinds.Refund).Select(row => (RefundId?)new RefundId(row.Id)).ToList();
+        var ofOrders = rows.Where(row => row.Kind is PaymentKinds.Advance or PaymentKinds.AdvanceRefund).Select(row => (OrderAdvanceId?)new OrderAdvanceId(row.Id)).ToList();
+
+        var undone = new Dictionary<Guid, Guid>();
+        foreach (var pair in await db.Payments.AsNoTracking()
+            .Where(undo => paid.Contains(undo.ReversesPaymentId))
+            .Select(undo => new { undo.ReversesPaymentId, undo.Id })
+            .ToListAsync(cancellationToken))
+        {
+            undone[pair.ReversesPaymentId!.Value.Value] = pair.Id.Value;
+        }
+
+        foreach (var pair in await db.Refunds.AsNoTracking()
+            .Where(undo => givenBack.Contains(undo.ReversesRefundId))
+            .Select(undo => new { undo.ReversesRefundId, undo.Id })
+            .ToListAsync(cancellationToken))
+        {
+            undone[pair.ReversesRefundId!.Value.Value] = pair.Id.Value;
+        }
+
+        foreach (var pair in await db.OrderAdvances.AsNoTracking()
+            .Where(undo => ofOrders.Contains(undo.ReversesId))
+            .Select(undo => new { undo.ReversesId, undo.Id })
+            .ToListAsync(cancellationToken))
+        {
+            undone[pair.ReversesId!.Value.Value] = pair.Id.Value;
+        }
+
+        return [.. rows.Select(row => undone.TryGetValue(row.Id, out var by) ? row with { ReversedById = by } : row)];
     }
 
     public async Task<Result<DayTotals>> DayTotalsAsync(string? date, Guid? warehouseId, CancellationToken cancellationToken)
@@ -871,7 +1074,7 @@ internal sealed class PaymentsService(
         var employee = await EmployeeStamp.ResolveAsync(employees, namedEmployee, cancellationToken);
         return employee.IsFailure
             ? Result.Failure<MoneyWrite>(employee.Error!)
-            : Result.Success(new MoneyWrite(writer.TenantId, writer.Actor, invoice.Gross.Currency, writer.TimeZone, till.Value, employee.Value));
+            : Result.Success(new MoneyWrite(writer.TenantId, writer.Actor, invoice.Gross.Currency, invoice.CustomerId, invoice.Number, writer.TimeZone, till.Value, employee.Value));
     }
 
     /// <summary>The date a refund is written with, or the first date rule it breaks. A refund is never dated before what it gives back.</summary>
@@ -1066,7 +1269,7 @@ internal sealed class PaymentsService(
     private sealed record Writer(TenantId TenantId, Guid Actor, Currency BaseCurrency, string TimeZone);
 
     /// <summary>What a payment or a refund of an invoice knows once its request is accepted and before it takes the lock.</summary>
-    private sealed record MoneyWrite(TenantId TenantId, Guid Actor, Currency Currency, string TimeZone, Guid? Till, EmployeeSummary Employee);
+    private sealed record MoneyWrite(TenantId TenantId, Guid Actor, Currency Currency, Guid CustomerId, string Number, string TimeZone, Guid? Till, EmployeeSummary Employee);
 
     /// <summary>What an undo knows once its request is accepted.</summary>
     internal sealed record UndoRequest(TenantId TenantId, Guid Actor, DateOnly Date, string Reason);

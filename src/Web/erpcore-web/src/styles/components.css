@@ -207,7 +207,8 @@
 /* "Close" and "Close all others": at the end of the strip, over the tabs that scroll under it. */
 .window-list {
   box-sizing: border-box;
-  width: 320px;
+  /* As drawn: a window's second line reads whole beside its unsaved mark (ERPCO-739). */
+  width: min(380px, calc(100vw - 16px));
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-2);
   background: var(--surface);
@@ -286,6 +287,26 @@
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* A window's name with its kind under it: a document says which customer it is for, a list says it is one. */
+.window-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.window-row-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.window-row-detail {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  font-weight: 400;
 }
 
 .window-row-state {
@@ -1648,6 +1669,42 @@ fieldset.form-body {
   justify-self: start;
 }
 
+/* The customer box with the shop rule's line under it (ERPCO-512): the label keeps the columns of the other fields. */
+.document-fields > .retail-customer {
+  row-gap: 0;
+}
+
+.document-fields > .retail-customer > label {
+  display: contents;
+  text-align: end;
+}
+
+.document-fields > .retail-customer > label > * {
+  text-align: start;
+}
+
+.document-fields .retail-hint {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--text-13);
+}
+
+.document-fields .retail-hint:not(:empty) {
+  margin-block-start: 2px;
+}
+
+.document-fields .retail-customer > .retail-create {
+  grid-column: 2;
+  text-align: start;
+}
+
+/* A shop's buyer is named after the shop: on a wide screen the box takes two columns, so the name is not cut (ERPCO-512). */
+@media (min-width: 1024px) {
+  .document-fields > .retail-customer.retail-wide {
+    grid-column: span 2;
+  }
+}
+
 /* The order an invoice was made from: its number, then the button that opens it (ERPCO-584). */
 .document-fields .order-link {
   display: flex;
@@ -1797,6 +1854,11 @@ fieldset.form-body {
 /* The row a refusal points at (GH #841); its field has the red border of every refused input. */
 .document-lines tbody tr[data-refused] > td:first-child {
   box-shadow: inset 3px 0 0 var(--error);
+}
+
+/* A refused save that lists several lines is a block, spaced as the one-sentence refusal is. */
+.form-refusal {
+  margin-block: 1em;
 }
 
 .document-lines tbody tr[aria-current='true'] {
@@ -2335,6 +2397,15 @@ fieldset.form-body {
   text-align: start;
 }
 
+/* A list with no room under its field opens above it, and never past the window's edge (ERPCO-739, listPlacement.ts). */
+.picker > [data-up] {
+  inset-block: auto calc(100% + var(--space-1));
+}
+
+.picker > [role='listbox'] {
+  max-height: min(16rem, var(--list-room, 16rem));
+}
+
 .picker [role='option'] {
   padding: var(--space-1) var(--space-3);
   cursor: pointer;
@@ -2349,6 +2420,9 @@ fieldset.form-body {
 .picker-pop {
   position: absolute;
   z-index: 20;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--list-room, none);
   inset-block-start: calc(100% + var(--space-1));
   inset-inline-start: 0;
   width: max(100%, min(32rem, 90vw));
@@ -2360,8 +2434,14 @@ fieldset.form-body {
   text-align: start;
 }
 
+/* Only the rows give up height: the heading and the keys below stay on the screen. */
+.picker-pop > :not([role='listbox']) {
+  flex: none;
+}
+
 .picker .picker-pop [role='listbox'] {
   position: static;
+  flex: 0 1 auto;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -2391,8 +2471,112 @@ fieldset.form-body {
 }
 
 .picker-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-1) var(--space-3);
   border-block-start: 1px solid var(--rule);
+}
+
+/* The "Show stock" tick and its column (decision 177). */
+.picker-pop.with-stock {
+  width: max(100%, min(44rem, 90vw));
+}
+
+.picker-pop.with-stock .picker-head,
+.picker .picker-pop.with-stock [role='option'] {
+  grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem 7rem 6rem;
+}
+
+.picker-pop .stock-cell,
+.selection-rows :is(th.amount, td.stock-cell) {
+  text-align: end;
+}
+
+.selection-rows td.stock-open {
+  text-align: center;
+}
+
+.picker-pop .stock-open {
+  text-align: center;
+}
+
+.picker-pop .stock-detail {
+  grid-column: 1 / -1;
+}
+
+.stock-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-13);
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stock-figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  color: var(--warning-fg);
+}
+
+.stock-bar {
+  display: inline-block;
+  width: 3rem;
+  height: 0.75rem;
+  border-radius: var(--radius-1);
+  background: var(--rule);
+}
+
+.stock-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 28px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-1);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.stock-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 28rem;
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-inline-start: 2px solid var(--rule-strong);
+  font-weight: 400;
+}
+
+.stock-detail > span {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.stock-note {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+/* A phone says which warehouse above the rows; a computer says it at the head of the column. */
+.stock-place {
+  display: none;
 }
 
 /* The selection window of a reference field (ERPCO-270): dark title bar, tools, rows, footer, edge to edge. */
@@ -2504,7 +2688,7 @@ fieldset.form-body {
   cursor: pointer;
 }
 
-.selection-rows tbody tr:nth-child(even) {
+.selection-rows tbody tr:nth-child(even of :not(.stock-opened)) {
   background: var(--panel);
 }
 
@@ -2549,7 +2733,8 @@ fieldset.form-body {
 
 /* No keys to name on a phone or a touch screen. */
 @media (max-width: 600px), (pointer: coarse) {
-  .selection-hints {
+  .selection-hints,
+  .picker-foot:not(:has(.stock-tick)) {
     display: none;
   }
 }
@@ -3733,7 +3918,7 @@ tr.total .stock-states {
   background: var(--surface);
 }
 
-.product-card .card-form > :is(.list-toolbar, .error, .form-errors) {
+.product-card .card-form > :is(.list-toolbar, .state-locked, .error, .form-errors) {
   grid-column: 1 / -1;
 }
 
@@ -3835,6 +4020,89 @@ tr.total .stock-states {
   margin: 0 0 var(--space-2);
   font-size: 15px;
   font-weight: 600;
+}
+
+.price-history {
+  margin-block-start: var(--space-4);
+}
+
+.price-history :is(.in-force, .price-history-off) {
+  color: var(--ink-3);
+}
+
+.price-history tr.muted :is(td, .link-button) {
+  color: var(--ink-3);
+}
+
+.price-history td.amount .in-force {
+  display: block;
+}
+
+/* Many faults or warnings scroll inside their own frame, so the document and the answers stay on the screen. */
+.price-faults,
+.price-warnings {
+  max-block-size: 40vh;
+  overflow-y: auto;
+}
+
+/* The fault list as drawn: a framed box, one ruled row per fault, the one last gone to tinted (ERPCO-739). */
+.price-faults {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--red);
+  border-inline-start-width: 4px;
+  border-radius: var(--radius-1);
+  background: var(--red-tint);
+}
+
+.price-faults ul {
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+}
+
+.price-faults li {
+  padding: var(--space-1) 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+.price-faults li[aria-current] {
+  background: var(--amber-tint);
+}
+
+.price-faults .fault-where {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.price-warnings {
+  border: 1px solid var(--warning-border);
+  border-inline-start-width: 4px;
+}
+
+.price-warnings ul {
+  padding: 0;
+  list-style: none;
+}
+
+.price-warnings li + li {
+  margin-block-start: var(--space-1);
+}
+
+.price-warnings .warning-group + .warning-group {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--warning-border);
+}
+
+.price-warnings .link-button {
+  font-weight: 600;
+}
+
+.warned-price {
+  margin-inline-end: var(--space-3);
+}
+
+.next-document {
+  margin-block: var(--space-2);
 }
 
 .product-prices-bar {
@@ -4223,6 +4491,8 @@ tr.total .stock-states {
   padding: 0;
   border: 0;
   background: none;
+  /* The plain button's inset frame is not a link's (ERPCO-739). */
+  box-shadow: none;
   color: inherit;
   font: inherit;
   font-weight: 600;
@@ -4864,11 +5134,6 @@ tr.total .stock-states {
 .payables-link {
   color: var(--accent);
   text-decoration: underline;
-}
-
-.supplier-back {
-  justify-self: start;
-  margin-block-end: var(--space-2);
 }
 
 .opening-suppliers {

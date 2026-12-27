@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InWindows } from '../documents/testingWindows'
 import en from '../locales/en.json'
 import type { DifferencePage, DifferenceRow } from './differences'
 import { TransferDifferences } from './TransferDifferences'
@@ -89,6 +90,10 @@ beforeEach(() => {
       if (url.pathname === '/api/identity/company/calendar') return json({ today: '2026-12-26' })
       if (url.pathname === '/api/inventory/warehouses') return json(warehouses)
       if (url.pathname === '/api/inventory/transfer-differences') return json(report(url))
+      if (url.pathname.startsWith('/api/inventory/documents/')) {
+        const document = { id: 'd-1', kind: 'transfer', number: 'TR-7', documentDate: '2026-12-20', status: 'posted', comment: null }
+        return json({ ...document, warehouseId: 'w-main', targetWarehouseId: 'w-shop', lines: [] })
+      }
       return json([])
     }),
   )
@@ -104,7 +109,9 @@ afterEach(() => {
 const show = () =>
   render(
     <IntlProvider locale="en" messages={en}>
-      <TransferDifferences />
+      <InWindows>
+        <TransferDifferences />
+      </InWindows>
     </IntlProvider>,
   )
 
@@ -190,5 +197,27 @@ describe('transfer differences and losses', () => {
 
     expect(await rowOf('TR-8')).toBeTruthy()
     expect(asked().get('cursor')).toBe('r-1')
+  })
+
+  it('comes back with the rows it had loaded after a transfer opened from it is closed (decision 175)', async () => {
+    report.mockImplementation((url) =>
+      url.searchParams.get('cursor')
+        ? { ...page(true), items: [writtenOff(true)], nextCursor: null }
+        : { ...page(true), items: [takenBack(true)], nextCursor: 'r-1' },
+    )
+    show()
+    await rowOf('TR-7')
+    fireEvent.click(screen.getByRole('button', { name: /^Show 1 more/ }))
+    await rowOf('TR-8')
+
+    fireEvent.click(screen.getByRole('button', { name: 'TR-7' }))
+    const asks = report.mock.calls.length
+    // The window has its own "Close" while it loads, and another once the transfer is read.
+    await screen.findByRole('heading', { name: /TR-7/ })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${en['form.close']}`) }))
+
+    // Read again on return, both pages of it.
+    await waitFor(() => expect(report.mock.calls.length).toBe(asks + 2))
+    expect(screen.getByRole('button', { name: 'TR-8' })).toBeTruthy()
   })
 })

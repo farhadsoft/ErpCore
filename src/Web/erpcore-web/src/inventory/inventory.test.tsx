@@ -3,6 +3,7 @@ import axe from 'axe-core'
 import type { ReactNode } from 'react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InWindows } from '../documents/testingWindows'
 import az from '../locales/az.json'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { StockCounts } from './StockCounts'
@@ -110,7 +111,9 @@ async function yes() {
   await vi.waitFor(() => expect(confirm.disabled).toBe(false))
   fireEvent.click(confirm)
 }
-const bodyRows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr'))
+// A count's window lies over its list: the rows that count are those of the window in front.
+const bodyRows = () =>
+  Array.from((document.querySelector('.window-pane:not([hidden])') ?? document.body).querySelectorAll<HTMLTableRowElement>('tbody tr'))
 const cells = (row: HTMLElement) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent?.replace(/\s/g, ' '))
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const violations = async () =>
@@ -130,7 +133,7 @@ const COUNTS = '/api/inventory/counts'
 const quantity = `${az['count.counted']} (sətir 1)`
 
 async function openNewCount() {
-  show(<StockCounts />)
+  show(<InWindows><StockCounts /></InWindows>)
   await screen.findByText(az['journal.empty.rows'])
   fireEvent.click(button(az['journal.action.create']))
 }
@@ -145,7 +148,7 @@ async function fillCount() {
 }
 
 async function openStoredCount() {
-  show(<StockCounts />)
+  show(<InWindows><StockCounts /></InWindows>)
   await waitFor(() => expect(bodyRows()).toHaveLength(1))
   fireEvent.click(within(bodyRows()[0]).getByRole('button'))
   await screen.findByRole('button', { name: az['form.close'] })
@@ -160,7 +163,7 @@ beforeEach(() => resetUnsavedChanges())
 describe('stock count journal (ERPCO-249)', () => {
   it('lists counts with the warehouse name, line count and status, and filters on the server', async () => {
     const api = stubApi({ [`GET ${COUNTS}`]: () => json(200, [summary]) })
-    show(<StockCounts />)
+    show(<InWindows><StockCounts /></InWindows>)
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
     await waitFor(() => expect(cells(bodyRows()[0])[3]).toBe('Əsas anbar'))
@@ -187,7 +190,7 @@ describe('stock count journal (ERPCO-249)', () => {
           headers: { 'Content-Type': 'application/json', 'Next-Cursor': 'k-2' },
         }),
     })
-    show(<StockCounts />)
+    show(<InWindows><StockCounts /></InWindows>)
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
     expect(cells(bodyRows()[0]).slice(1, 3)).toEqual(['SY-000003', '22.12.2026'])
@@ -199,7 +202,7 @@ describe('stock count journal (ERPCO-249)', () => {
 
   it('says so when the user may not read counts', async () => {
     stubApi({ [`GET ${COUNTS}`]: () => json(403, {}) })
-    show(<StockCounts />)
+    show(<InWindows><StockCounts /></InWindows>)
 
     expect((await screen.findByRole('alert')).textContent).toContain(az['journal.forbidden'])
     expect(screen.queryByText(az['journal.empty.rows'])).toBeNull()
@@ -207,7 +210,7 @@ describe('stock count journal (ERPCO-249)', () => {
 
   it('has no accessibility violations', async () => {
     stubApi({ [`GET ${COUNTS}`]: () => json(200, [summary]) })
-    show(<StockCounts />)
+    show(<InWindows><StockCounts /></InWindows>)
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
 
     expect(await violations()).toEqual([])
@@ -252,7 +255,10 @@ describe('stock count form (ERPCO-249)', () => {
 
     fireEvent.click(button(az['form.action.save']))
 
-    expect(screen.getByRole('alert').textContent).toContain('sıfır və ya müsbət')
+    const alert = screen.getByRole('alert')
+    fireEvent.click(within(alert).getByRole('button', { name: /^Sətir 1, Süd 1 L, SD-1: faktiki miqdar «-3». Sıfır və ya müsbət/ }))
+    expect(document.activeElement).toBe(screen.getByLabelText(quantity))
+    expect(screen.getByLabelText(quantity).getAttribute('aria-invalid')).toBe('true')
     expect(api.sent('POST', COUNTS)).toHaveLength(0)
   })
 
@@ -535,6 +541,32 @@ describe('stock count form (ERPCO-249)', () => {
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(az['refusal.inventory.count_stale']))
     expect(bodyRows()[0].dataset.refused).toBe('quantity')
+  })
+
+  it('names the row of a refused post by the stored count’s line order, not the order on screen', async () => {
+    const lines = [
+      { id: 'l-1', productId: 'p-1', countedQuantity: '7.0000', expectedQuantity: null, difference: null },
+      { id: 'l-2', productId: 'p-2', countedQuantity: '1.0000', expectedQuantity: null, difference: null },
+    ]
+    stubApi({
+      [`GET ${COUNTS}`]: () => json(200, [summary]),
+      [`GET ${COUNTS}/c-1`]: () => json(200, { ...draftCount, version: 1, lines }),
+      // The saved count lists its lines by product: here the second one on screen comes first.
+      [`PUT ${COUNTS}/c-1/lines`]: () => json(200, { ...draftCount, version: 2, lines: [lines[1], lines[0]] }),
+      [`POST ${COUNTS}/c-1/post`]: () =>
+        json(422, {
+          title: "The product 'Kağız A4' is a service and has no stock.",
+          code: 'inventory.product_not_stocked',
+          errors: { '/lines/0/productId': ['A service product has no stock.'] },
+        }),
+    })
+    await openStoredCount()
+    fireEvent.click(button(az['journal.action.post']))
+    await yes()
+
+    expect(await screen.findByRole('button', { name: 'Sətir 2: Kağız A4' })).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain(az['refusal.inventory.product_not_stocked'])
+    expect(bodyRows().map((row) => row.dataset.refused)).toEqual([undefined, 'quantity'])
   })
 
   it('asks before leaving unsaved work', async () => {

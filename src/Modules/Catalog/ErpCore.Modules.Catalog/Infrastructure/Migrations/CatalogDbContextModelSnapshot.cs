@@ -544,6 +544,56 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                     b.ToTable("product_barcodes", "catalog");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductCardPrice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<DateTimeOffset?>("SetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("set_at");
+
+                    b.Property<Guid?>("SetBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("set_by");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_card_prices");
+
+                    b.HasIndex("TenantId", "PriceListId")
+                        .HasDatabaseName("ix_product_card_prices_tenant_id_price_list_id");
+
+                    b.HasIndex("TenantId", "ProductId")
+                        .HasDatabaseName("ix_product_card_prices_tenant_id_product_id");
+
+                    b.ToTable("product_card_prices", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_card_prices_price", "unit_price >= 0");
+                        });
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductCharacteristic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -802,6 +852,25 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_product_barcodes_products_product_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductCardPrice", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.PriceList", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PriceListId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_card_prices_price_lists_tenant_id_price_list_id");
+
+                    b.HasOne("ErpCore.Modules.Catalog.Domain.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_card_prices_products_tenant_id_product_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ProductCharacteristic", b =>

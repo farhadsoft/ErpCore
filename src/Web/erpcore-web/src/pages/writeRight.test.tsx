@@ -1,11 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import { SalesOrders } from '../documents/SalesOrders'
 import { StockCounts } from '../inventory/StockCounts'
 import { Warehouses } from '../inventory/Warehouses'
+import type { CardType } from '../components/windows'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from './EntityPage'
+import { RecordCard } from './RecordCard'
 
 // A screen offers a write only with the right the server asks for (GH #943, GH #894): without it there is no button and no
 // key for Create, Copy, Save, Add price or the deletion mark, and the product card's fields cannot be edited. The warehouse,
@@ -109,7 +112,11 @@ describe.each(LISTS)('the %s list and the write right %s', (entity, permission) 
   it('offers no Create, Copy or deletion mark without it, by button or by key', async () => {
     session.permissions = without(permission)
     stub()
-    show(<EntityPage entity={entity} />)
+    show(
+      <InWindows>
+        <EntityPage entity={entity} />
+      </InWindows>,
+    )
 
     fireEvent.click((await screen.findByText('Alma')).closest('tr')!)
 
@@ -129,7 +136,11 @@ describe.each(LISTS)('the %s list and the write right %s', (entity, permission) 
   it('offers them with it', async () => {
     session.permissions = [permission]
     stub()
-    show(<EntityPage entity={entity} />)
+    show(
+      <InWindows>
+        <EntityPage entity={entity} />
+      </InWindows>,
+    )
 
     fireEvent.click((await screen.findByText('Alma')).closest('tr')!)
 
@@ -141,7 +152,11 @@ describe.each(LISTS)('the %s list and the write right %s', (entity, permission) 
 it('offers no Create on an empty list without the right', async () => {
   session.permissions = without('catalog.write')
   stub([])
-  show(<EntityPage entity="product" />)
+  show(
+    <InWindows>
+      <EntityPage entity="product" />
+    </InWindows>,
+  )
 
   await screen.findByText(say('records.empty'))
 
@@ -151,7 +166,11 @@ it('offers no Create on an empty list without the right', async () => {
 
 describe('the product card and catalog.write', () => {
   async function card() {
-    show(<EntityPage entity="product" initialRecordId="p-1" />)
+    show(
+      <InWindows first={{ type: 'product', id: 'p-1' }}>
+        <EntityPage entity="product" />
+      </InWindows>,
+    )
     await screen.findByRole('heading', { level: 2, name: 'Alma' })
     // The price list is read after the card: without it there is no Add price for anyone.
     await screen.findByText(say('product.price.none'))
@@ -212,7 +231,11 @@ describe('the product card and catalog.write', () => {
 it.each(['customer', 'supplier'])('offers no Copy on the %s card without parties.write', async (entity) => {
   session.permissions = without('parties.write')
   stub()
-  show(<EntityPage entity={entity} initialRecordId="p-1" />)
+  show(
+      <InWindows first={{ type: entity as CardType, id: 'p-1' }}>
+        <EntityPage entity={entity} />
+      </InWindows>,
+    )
 
   await screen.findByRole('heading', { level: 2, name: 'Alma' })
 
@@ -221,7 +244,7 @@ it.each(['customer', 'supplier'])('offers no Copy on the %s card without parties
 
 describe.each([
   ['warehouses', <Warehouses key="w" />, 'Mərkəz'],
-  ['stocktaking', <StockCounts key="s" />, null],
+  ['stocktaking', <InWindows key="s"><StockCounts /></InWindows>, null],
 ] as const)('the %s journal and inventory.write', (_, node, row) => {
   async function journal() {
     show(node)
@@ -287,7 +310,7 @@ describe('the warehouse form and inventory.write', () => {
 
 describe('a draft stock count and inventory.write', () => {
   async function open() {
-    show(<StockCounts />)
+    show(<InWindows><StockCounts /></InWindows>)
     fireEvent.doubleClick((await screen.findByRole('cell', { name: 'Mərkəz' })).closest('tr')!)
     await screen.findByRole('heading', { level: 2, name: say('nav.item.stocktaking') })
   }
@@ -302,7 +325,9 @@ describe('a draft stock count and inventory.write', () => {
     expect(screen.queryByRole('textbox', { name: new RegExp(say('count.counted')) })).toBeNull()
     expect(screen.queryByRole('combobox', { name: new RegExp(say('form.line.product')) })).toBeNull()
     // It is still the draft it was: not shown as posted, with no book quantity or difference.
-    expect(screen.getByText(say('sales.status.draft'))).toBeTruthy()
+    // The list under the count's window has a draft of its own: the word that counts is the form's.
+    const form = within(document.querySelector<HTMLElement>('.window-pane:not([hidden])')!)
+    expect(form.getByText(say('sales.status.draft'))).toBeTruthy()
     expect(screen.queryByText(say('count.readonly'))).toBeNull()
     expect(screen.queryByRole('columnheader', { name: say('count.difference') })).toBeNull()
     expect(await screen.findByRole('cell', { name: /^3/ })).toBeTruthy()
@@ -332,7 +357,11 @@ describe('a draft stock count and inventory.write', () => {
 
 describe.each(['customer', 'supplier'])('the %s card, its addresses and contacts and parties.write', (entity) => {
   async function open() {
-    show(<EntityPage entity={entity} initialRecordId="p-1" />)
+    show(
+      <InWindows first={{ type: entity as CardType, id: 'p-1' }}>
+        <EntityPage entity={entity} />
+      </InWindows>,
+    )
     await screen.findByRole('cell', { name: 'Nizami 10' })
     await screen.findByRole('cell', { name: 'Aysel' })
   }
@@ -380,7 +409,7 @@ describe.each(['customer', 'supplier'])('the %s card, its addresses and contacts
 
 describe('the record form of an own entity and metadata.records.write', () => {
   async function open() {
-    show(<EntityPage entity="vehicle" initialRecordId="p-1" />)
+    show(<RecordCard entity="vehicle" id="p-1" onClose={() => {}} onCopy={() => {}} />)
     await screen.findByRole('textbox', { name: 'Ad' })
   }
 
@@ -406,7 +435,7 @@ describe('the record form of an own entity and metadata.records.write', () => {
 
 describe('the sales order journal and sales.write', () => {
   async function journal() {
-    show(<SalesOrders />)
+    show(<InWindows><SalesOrders /></InWindows>)
     await screen.findByRole('toolbar')
   }
 

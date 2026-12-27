@@ -43,11 +43,7 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
             : null;
 
-        // A movement belongs to its stored date, the company's, which is the date the ledger posts it on. One recorded before the
-        // date was stored belongs to the UTC day of occurred_at, as its ledger entry does.
-        var cutoff = new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var movements = db.Movements.AsNoTracking().Where(movement => movement.MovementDate <= asOf
-            || (movement.MovementDate == null && movement.OccurredAt < cutoff));
+        var movements = MovementsUpTo(asOf);
 
         var totals = await movements
             .GroupBy(movement => new { movement.WarehouseId, movement.ProductId })
@@ -66,40 +62,8 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             rows.Add(new StockAsOfRow(total.WarehouseId.Value, total.ProductId, total.Quantity, new Money(total.Value, currency)));
         }
 
-        // The kind the ledger never posts itself: a transfer nets to zero inside one company.
-        var notPosted = await movements
-            .Where(movement => movement.Kind == StockMovementKinds.Transfer)
-            .SumAsync(movement => movement.TotalCost, cancellationToken);
-
-        // The movements the ledger's stock rule should have posted: a receipt, receipt cancellation, issue, opening or its cancellation
-        // that did not come from a sales document and that carried a cost. The rule posts nothing for a zero-value movement (free goods,
-        // an issue off a zero-cost balance) and the ledger writes no entry for an empty posting, so counting one here would show a posting
-        // in flight forever.
-        var postable = await movements
-            .Where(movement => (movement.Kind == StockMovementKinds.Receipt || movement.Kind == StockMovementKinds.ReceiptCancel
-                    || movement.Kind == StockMovementKinds.Issue
-                    || movement.Kind == StockMovementKinds.Opening || movement.Kind == StockMovementKinds.OpeningCancel)
-                && movement.TotalCost != 0m
-                && (movement.SourceKey == null || !movement.SourceKey.StartsWith("sales:")))
-            .Select(movement => new { movement.Id, movement.TotalCost })
-            .ToListAsync(cancellationToken);
-
-        // The sales documents whose movements carried a cost: the ledger books it with the document's own entry.
-        var sold = await movements
-            .Where(movement => movement.SourceKey != null && movement.SourceKey.StartsWith("sales:"))
-            .GroupBy(movement => movement.SourceKey!)
-            .Where(group => group.Sum(movement => movement.TotalCost) != 0m)
-            .Select(group => group.Key)
-            .ToListAsync(cancellationToken);
-
-        // Counts are listed apart from the postable movements: one recorded before counts were posted has no entry and never will.
-        var counts = await movements
-            .Where(movement => movement.Kind == StockMovementKinds.CountAdjustment && movement.TotalCost != 0m)
-            .Select(movement => new { movement.Id, movement.TotalCost, movement.OccurredAt })
-            .ToListAsync(cancellationToken);
-
         // Sent and not yet arrived: in no warehouse's rows, still the company's. The sent movement took the cost out and nothing has
-        // put it back, so it is added to the value and no longer counts among what the ledger never posts.
+        // put it back, so it is added to the value.
         var (onTheWay, onTheWayApart) = await OnTheWayAsync(asOf, currency, cancellationToken);
         var onTheWayValue = onTheWay.Sum(row => row.Value.Amount);
 
@@ -139,13 +103,121 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
         return new StockAsOfReport(
             rows,
             new Money(rows.Sum(row => row.Value.Amount) + onTheWayValue, currency),
-            new Money(notPosted + onTheWayValue, currency),
+            onTheWay,
+            parts.Count == 0 ? null : parts);
+    }
+
+    public async Task<StockBooks> BooksAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+    {
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        var currency = await BaseCurrencyAsync(cancellationToken);
+
+        // One picture, as in AsOfAsync: the value and the movements it is made of.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
+
+        var movements = MovementsUpTo(asOf);
+
+        // Beside the whole value, the kind the ledger never posts itself: a transfer nets to zero inside one company.
+        var totals = await movements
+            .GroupBy(_ => 1)
+            .Select(company => new
+            {
+                Value = company.Sum(movement => movement.TotalCost),
+                Transfers = company.Sum(movement => movement.Kind == StockMovementKinds.Transfer ? movement.TotalCost : 0m),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        // The movements the ledger's stock rule should have posted: a receipt, receipt cancellation, issue, opening or its cancellation
+        // that did not come from a sales document and that carried a cost. The rule posts nothing for a zero-value movement (free goods,
+        // an issue off a zero-cost balance) and the ledger writes no entry for an empty posting, so counting one here would show a posting
+        // in flight forever.
+        var postable = await movements
+            .Where(movement => (movement.Kind == StockMovementKinds.Receipt || movement.Kind == StockMovementKinds.ReceiptCancel
+                    || movement.Kind == StockMovementKinds.Issue
+                    || movement.Kind == StockMovementKinds.Opening || movement.Kind == StockMovementKinds.OpeningCancel)
+                && movement.TotalCost != 0m
+                && (movement.SourceKey == null || !movement.SourceKey.StartsWith("sales:")))
+            .Select(movement => new { movement.Id, movement.TotalCost })
+            .ToListAsync(cancellationToken);
+
+        // The sales documents whose movements carried a cost: the ledger books it with the document's own entry.
+        var sold = await movements
+            .Where(movement => movement.SourceKey != null && movement.SourceKey.StartsWith("sales:"))
+            .GroupBy(movement => movement.SourceKey!)
+            .Where(group => group.Sum(movement => movement.TotalCost) != 0m)
+            .Select(group => group.Key)
+            .ToListAsync(cancellationToken);
+
+        // Counts are listed apart from the postable movements: one recorded before counts were posted has no entry and never will.
+        var counts = await movements
+            .Where(movement => movement.Kind == StockMovementKinds.CountAdjustment && movement.TotalCost != 0m)
+            .Select(movement => new { movement.Id, movement.TotalCost, movement.OccurredAt })
+            .ToListAsync(cancellationToken);
+
+        // The goods on the way are the company's, so they are in the value and no longer among what the ledger never posts.
+        var (onTheWay, _) = await OnTheWayAsync(asOf, currency, cancellationToken);
+        var onTheWayValue = onTheWay.Sum(row => row.Value.Amount);
+
+        return new StockBooks(
+            new Money((totals?.Value ?? 0m) + onTheWayValue, currency),
+            new Money((totals?.Transfers ?? 0m) + onTheWayValue, currency),
             [.. postable.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))],
             [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))],
-            onTheWay,
             // sales:invoice:{id} and sales:credit:{id}. A key typed by hand, before such keys were refused, may name no document.
-            [.. sold.Select(key => Guid.TryParse(key.AsSpan(key.LastIndexOf(':') + 1), out var id) ? id : (Guid?) null).OfType<Guid>()],
-            parts.Count == 0 ? null : parts);
+            [.. sold.Select(key => Guid.TryParse(key.AsSpan(key.LastIndexOf(':') + 1), out var id) ? id : (Guid?) null).OfType<Guid>()]);
+    }
+
+    public async Task<StockSummary> SummaryAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+    {
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        var currency = await BaseCurrencyAsync(cancellationToken);
+
+        // One picture, as in AsOfAsync: a transfer sent between the two reads would be missing from both or counted twice.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
+
+        // Goods in no state are New, which may be sold. A state that cannot be read counts as not sellable, as in StockPartNames.
+        var sellable = await db.States.AsNoTracking()
+            .Where(state => state.CanBeSold)
+            .Select(state => (StockStateId?) state.Id)
+            .ToListAsync(cancellationToken);
+        var totals = await MovementsUpTo(asOf)
+            .GroupBy(movement => movement.ProductId)
+            .Select(product => new
+            {
+                Value = product.Sum(movement => movement.TotalCost),
+                Sellable = product.Sum(movement =>
+                    movement.StateId == null || sellable.Contains(movement.StateId)
+                        ? movement.Quantity
+                        : 0m),
+            })
+            .GroupBy(_ => 1)
+            .Select(company => new
+            {
+                Value = company.Sum(product => product.Value),
+                OutOfStock = company.Count(product => product.Sellable <= 0m),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        var (onTheWay, _) = await OnTheWayAsync(asOf, currency, cancellationToken);
+        return new StockSummary(
+            new Money((totals?.Value ?? 0m) + onTheWay.Sum(row => row.Value.Amount), currency),
+            totals?.OutOfStock ?? 0,
+            onTheWay);
+    }
+
+    /// <summary>
+    /// The movements of the days up to <paramref name="asOf"/>. A movement belongs to its stored date, the company's, which is the date
+    /// the ledger posts it on. One recorded before the date was stored belongs to the UTC day of occurred_at, as its ledger entry does.
+    /// </summary>
+    private IQueryable<StockMovement> MovementsUpTo(DateOnly asOf)
+    {
+        var cutoff = new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        return db.Movements.AsNoTracking().Where(movement => movement.MovementDate <= asOf
+            || (movement.MovementDate == null && movement.OccurredAt < cutoff));
     }
 
     /// <summary>

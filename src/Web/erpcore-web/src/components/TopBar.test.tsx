@@ -48,7 +48,7 @@ function renderBar(options: { locale?: Locale; themeChoice?: ThemeChoice; signed
   const view = render(
     <LocaleProvider initialLocale={locale} initialMessages={locale === 'az' ? { ...en, ...az } : en} storage={storage}>
       <main>
-        <TopBar user={signedIn ? user : null} themeChoice={themeChoice} onChooseTheme={onChooseTheme} onHome={onHome} onOpenRecord={onOpenRecord} onAssistant={onAssistant} />
+        <TopBar user={signedIn ? user : null} themeChoice={themeChoice} onChooseTheme={onChooseTheme} onHome={onHome} menuTree={[]} onOpenRecord={onOpenRecord} onAssistant={onAssistant} />
         <Probe />
       </main>
     </LocaleProvider>,

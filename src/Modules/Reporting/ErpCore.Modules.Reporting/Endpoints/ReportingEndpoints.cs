@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -30,12 +31,13 @@ internal static class ReportingEndpoints
                 Guid? productId,
                 int? limit,
                 string? cursor,
+                bool? all,
                 ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 CancellationToken cancellationToken) =>
             {
-                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken));
+                var query = SalesQuery(from, to, groupBy, customerId, productId, ReportingWire.Limit(limit, all), cursor, await profiles.TodayAsync(clock, cancellationToken));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
@@ -44,8 +46,10 @@ internal static class ReportingEndpoints
                 var result = await reports.SalesAsync(query.Value, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.Sales(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.SalesReport)
-            .WithSummary("Sales by period, customer or product, with its reconciliation to the ledger");
+            .WithSummary("Sales by period, customer or product, with its reconciliation to the ledger")
+            .WithDescription("The rows come in pages of at most 500: pass `nextCursor` back as `cursor`. With `all=true` one answer holds every row, up to the row cap of an export, and `limit` is ignored.");
 
         group.MapGet("/sales/export", async (
                 string? from,
@@ -79,6 +83,7 @@ internal static class ReportingEndpoints
                         audit,
                         cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.SalesReport)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the sales report as CSV or XLSX");
@@ -89,29 +94,54 @@ internal static class ReportingEndpoints
                 Guid? warehouseId,
                 string? product,
                 bool? split,
+                bool? reconciliation,
                 HttpContext context,
                 IAuthorizationService authorization,
                 int? limit,
                 string? cursor,
+                bool? all,
                 ITenantProfileQuery profiles,
                 IClock clock,
                 IReportService reports,
                 ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
-                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit), cursor, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken),
+                var query = StockQuery(asOf, groupBy, warehouseId, product, ReportingWire.Limit(limit, all), cursor, await profiles.TodayAsync(clock, cancellationToken), await costs.CanReadAsync(cancellationToken),
                     await SplitAsync(split, context, authorization));
                 if (query.IsFailure)
                 {
                     return ReportingProblems.Failure(query.Error!);
                 }
 
-                var result = await reports.StockAsync(query.Value, cancellationToken);
+                var result = await reports.StockAsync(query.Value with { WithReconciliation = reconciliation ?? true }, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.Stock(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.StockReport)
             .WithSummary("Stock on hand at a date, with its reconciliation to the ledger")
-            .WithDescription("With `split=true` and inventory.read, a row of which some is of a series or not New also has `parts` (characteristic, state, canBeSold and quantity, adding up to the row) and `sellableQuantity`, the quantity in states that may be sold, reservations not taken off. Totals are unchanged.");
+            .WithDescription("With `split=true` and inventory.read, a row of which some is of a series or not New also has `parts` (characteristic, state, canBeSold and quantity, adding up to the row) and `sellableQuantity`, the quantity in states that may be sold, reservations not taken off. Totals are unchanged. With `reconciliation=false` the comparison with the ledger is left out (null) and the rows come sooner; ask `/stock/reconciliation` for it. With `all=true` one answer holds every row, up to the row cap of an export, and `limit` is ignored.");
+
+        group.MapGet("/stock/reconciliation", async (
+                string? asOf,
+                ITenantProfileQuery profiles,
+                IClock clock,
+                IReportService reports,
+                ICostAccess costs,
+                CancellationToken cancellationToken) =>
+            {
+                var date = ReportingWire.AsOf(asOf, await profiles.TodayAsync(clock, cancellationToken));
+                if (date.IsFailure)
+                {
+                    return ReportingProblems.Failure(date.Error!);
+                }
+
+                var result = await reports.StockReconciliationAsync(date.Value, await costs.CanReadAsync(cancellationToken), cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.StockReconciliation(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .HeavyRead()
+            .RequirePermission(ReportingPermissions.StockReport)
+            .WithSummary("The comparison of the stock value with the ledger at a date, as the stock report gives it")
+            .WithDescription("The whole company's, whatever the report is filtered by. `reconciliation` is null without inventory.cost.read.");
 
         group.MapGet("/stock/export", async (
                 string? asOf,
@@ -137,7 +167,8 @@ internal static class ReportingEndpoints
                     return ReportingProblems.Failure(query.Error!);
                 }
 
-                var result = await reports.StockAsync(query.Value, cancellationToken);
+                // The file has no line for the comparison with the ledger, so it is not worked out.
+                var result = await reports.StockAsync(query.Value with { WithReconciliation = false }, cancellationToken);
                 return result.IsFailure
                     ? ReportingProblems.Failure(result.Error!)
                     : await FileAsync(
@@ -157,6 +188,7 @@ internal static class ReportingEndpoints
                         audit,
                         cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.StockReport)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the stock report as CSV or XLSX")
@@ -181,6 +213,7 @@ internal static class ReportingEndpoints
                 var result = await reports.ReceivablesAsync(query.Value, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.Receivables(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.ReceivablesReport)
             .WithSummary("Open receivables aged by due date, with their reconciliation to the ledger");
 
@@ -213,6 +246,7 @@ internal static class ReportingEndpoints
                         audit,
                         cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.ReceivablesReport)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the receivables report as CSV or XLSX");
@@ -244,6 +278,7 @@ internal static class ReportingEndpoints
                 var result = await reports.DashboardAsync(query, cancellationToken);
                 return result.IsSuccess ? Results.Ok(ReportingWire.Dashboard(result.Value)) : ReportingProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(ReportingPermissions.Dashboard)
             .WithSummary("The home dashboard: sales, receivables and stock, as far as the caller may read them");
 

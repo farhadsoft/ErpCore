@@ -165,6 +165,9 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             payment.Property(entity => entity.EmployeeName).HasMaxLength(100);
             payment.HasIndex(entity => new { entity.TenantId, entity.OpeningDebtId })
                 .HasDatabaseName("ix_payments_tenant_debt");
+            // The payment list is read newest first, one page at a time.
+            payment.HasIndex(entity => new { entity.TenantId, entity.PaymentDate, entity.CreatedAt })
+                .HasDatabaseName("ix_payments_tenant_date");
 
             // ux_payments_link, which an undo is held to, is on generated columns the model does not map: see AddDebtPayments.
             payment.HasIndex(entity => new { entity.TenantId, entity.ReversesPaymentId })

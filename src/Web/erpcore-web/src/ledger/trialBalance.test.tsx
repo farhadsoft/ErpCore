@@ -96,6 +96,25 @@ describe('trial balance (ERPCO-253)', () => {
     expect(api.asked()[0].search).toBe('?from=2026-12-01&to=2026-12-31')
   })
 
+  it('says in its own words that another large report is running, and offers to try again', async () => {
+    stubApi(() => json({ title: 'Server words', code: 'app.report_busy' }, 503))
+    show()
+
+    const said = await screen.findByText(az['refusal.app.report_busy'])
+    expect(said.textContent).toBe(az['refusal.app.report_busy'])
+    expect(said.closest('[role]')!.getAttribute('role')).toBe('status')
+    expect(said.closest('.state-banner')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: az['journal.retry'] })).toBeTruthy()
+  })
+
+  it('says in words that the report is on its way', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    show()
+
+    expect((await screen.findByRole('status')).textContent).toBe(az['dashboard.loading'])
+  })
+
   it('sends the chosen period', async () => {
     const api = stubApi(() => json(report()))
     show()

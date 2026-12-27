@@ -87,6 +87,27 @@ describe('text typed in a reference field and not clicked in the list (GH #913)'
     return chose
   }
 
+  it('drops the typed text on the Escape after the list, and says nothing as the same key leaves the box', async () => {
+    const chose = vi.fn()
+    // As in a document's line table: an Escape the box leaves alone moves the focus on, within the same key press.
+    wrap(
+      <div onKeyDown={(event) => event.key === 'Escape' && screen.getByRole('button', { name: 'Təsdiqlə' }).focus()}>
+        <Shop onChoice={chose} />
+      </div>,
+    )
+    const field = await type('mağ')
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(screen.queryByRole('option')).toBeNull()
+    expect(field.value).toBe('mağ')
+
+    fireEvent.keyDown(field, { key: 'Escape' })
+
+    expect(field.value).toBe('')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    expect(screen.queryByText(/Seçilməyib/)).toBeNull()
+    expect(chose).not.toHaveBeenCalled()
+  })
+
   it('takes the entry whose whole code was typed', async () => {
     const chose = setup()
     const field = await type('a-10')
@@ -210,5 +231,74 @@ describe('text typed in a reference field and not clicked in the list (GH #913)'
     expect(field.value).toBe('10')
     expect(chose).not.toHaveBeenCalled()
     expect(screen.queryByText(/Seçilməyib/)).toBeNull()
+  })
+})
+
+describe('Enter takes the row the list highlights while typing (ERPCO-752)', () => {
+  afterEach(cleanup)
+
+  const row = (id: string, name: string) => ({ id, label: name, cells: [name] })
+  // What a search answers: everything that holds the text, in the order given, up to the limit asked for.
+  const listing = (rows: ReturnType<typeof row>[]) => (query: string, limit: number) =>
+    Promise.resolve(rows.filter((one) => one.label.toLowerCase().includes(query.toLowerCase())).slice(0, limit))
+
+  async function typed(rows: ReturnType<typeof row>[], text: string, freeText?: boolean) {
+    const change = vi.fn()
+    wrap(
+      <LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} freeText={freeText} search={listing(rows)} onChange={change} />,
+    )
+    const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Anbar' })
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: text } })
+    await screen.findAllByRole('option')
+    return { field, change }
+  }
+  const highlighted = () => screen.queryByRole('option', { selected: true })?.textContent
+  const chosen = (change: ReturnType<typeof vi.fn>) => waitFor(() => expect(change).toHaveBeenCalled()).then(() => change.mock.calls.at(-1)?.[0])
+
+  it('takes the only row a part of a name finds', async () => {
+    const { field, change } = await typed([row('w-1', '28 May küçəsində mağaza')], '28 May')
+
+    expect(highlighted()).toBe('28 May küçəsində mağaza')
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await chosen(change)).toBe('w-1')
+  })
+
+  it('highlights the whole name that was typed, not the row listed first', async () => {
+    const { field, change } = await typed([row('w-10', 'Mağaza 10'), row('w-1', 'Mağaza 1')], 'Mağaza 1')
+
+    expect(highlighted()).toBe('Mağaza 1')
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await chosen(change)).toBe('w-1')
+  })
+
+  const many = [...Array.from({ length: 10 }, (_, n) => row(`x-${n}`, `Mağaza 1${n}`)), row('w-1', 'Mağaza 1')]
+
+  it('takes the typed entry also when a full list does not show it (GH #913)', async () => {
+    const { field, change } = await typed(many, 'Mağaza 1')
+
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await chosen(change)).toBe('w-1')
+  })
+
+  it('takes the row the arrows moved to, on a full list too', async () => {
+    const { field, change } = await typed(many, 'Mağaza 1')
+
+    fireEvent.keyDown(field, { key: 'ArrowDown' })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await chosen(change)).toBe('x-1')
+  })
+
+  it('highlights nothing in a box whose text is itself the value', async () => {
+    const { field, change } = await typed([row('w-1', 'Mağaza 1')], 'Mağ', true)
+
+    expect(highlighted()).toBeUndefined()
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(change).not.toHaveBeenCalled()
   })
 })

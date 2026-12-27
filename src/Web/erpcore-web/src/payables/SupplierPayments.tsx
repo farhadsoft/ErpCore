@@ -12,21 +12,24 @@ import { PeriodPopover } from '../journal/JournalFilters'
 import { JournalView, type JournalColumn } from '../journal/JournalView'
 import { ALL_TIME, periodRange, THIS_MONTH, type PeriodChoice } from '../journal/period'
 import { ReverseForm } from '../journal/ReverseForm'
-import { useJournal, useReason } from '../journal/useJournal'
+import { pagerOf, seenCount, useJournal, useReason } from '../journal/useJournal'
 import { ActionKeys } from '../sales/actionKeys'
 import { useCompanyDate } from '../today'
-import { listSupplierPayments, reverseSupplierPayment, type SupplierPayment } from './api'
+import { listSupplierPaymentPage, reverseSupplierPayment, type SupplierPayment } from './api'
 
 /** The payments made to suppliers, and taking a wrong one back. */
-export function SupplierPayments() {
+export function SupplierPayments({ initialDate }: { initialDate?: string }) {
   const intl = useIntl()
   const reason = useReason('journal.forbidden')
   // "This month" has no bounds until the company's date is known: the list waits for it instead of asking for every year.
   const { today, error: dateError, retry } = useCompanyDate()
-  const [period, setPeriod] = useState<PeriodChoice>(THIS_MONTH)
+  // `initialDate` opens the list on that one day (a search hit).
+  const [period, setPeriod] = useState<PeriodChoice>(
+    initialDate ? { kind: 'range', from: initialDate, to: initialDate } : THIS_MONTH,
+  )
   const label = (key: MessageKey) => intl.formatMessage(message(key))
 
-  if (!today && period.kind === 'preset') {
+  if (!today) {
     return (
       <section className="records journal" aria-busy={!dateError}>
         <div className="journal-heading">
@@ -65,7 +68,7 @@ function Entries({ today, period, onPeriod }: EntriesProps) {
 
   const journal = useJournal<SupplierPayment>(
     JSON.stringify(range),
-    async (_cursor, signal) => ({ rows: await listSupplierPayments(range, signal), next: null }),
+    (cursor, signal) => listSupplierPaymentPage(range, cursor, signal),
     'journal.forbidden',
   )
   // Only a row on screen can be acted on.
@@ -101,8 +104,7 @@ function Entries({ today, period, onPeriod }: EntriesProps) {
       <JournalView
         title="nav.item.supplierPayments"
         count="journal.count.records"
-        // Every payment of the period is here, so the count is exact.
-        seen={String(journal.rows.length)}
+        seen={seenCount(journal)}
         actions={
           reverses
             ? {
@@ -148,6 +150,7 @@ function Entries({ today, period, onPeriod }: EntriesProps) {
         error={journal.error}
         cause={journal.cause}
         onRetry={journal.reload}
+        pager={pagerOf(journal)}
         filtered={range.from !== null || range.to !== null}
         onClear={() => onPeriod(ALL_TIME)}
         empty={{ none: 'supplierPayments.none', filtered: 'supplierPayments.noneInPeriod' }}

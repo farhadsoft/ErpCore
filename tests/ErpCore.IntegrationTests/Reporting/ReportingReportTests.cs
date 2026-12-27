@@ -58,6 +58,21 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
     }
 
     [Fact]
+    public async Task With_all_the_whole_report_is_one_answer()
+    {
+        const string report = "/api/reporting/sales?from=2026-01-01&to=2026-02-28&groupBy=product";
+        var paged = await JsonAsync(report);
+        var rows = paged.GetProperty("rows").GetArrayLength();
+        var first = await JsonAsync($"{report}&limit=1");
+        Assert.Single(first.GetProperty("rows").EnumerateArray());
+
+        var whole = await JsonAsync($"{report}&limit=1&all=true");
+
+        Assert.Equal(rows, whole.GetProperty("rows").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, whole.GetProperty("nextCursor").ValueKind);
+    }
+
+    [Fact]
     public async Task Sales_by_period_puts_the_credit_note_in_its_own_month()
     {
         var january = await JsonAsync("/api/reporting/sales?from=2026-01-01&to=2026-01-31&groupBy=period");
@@ -121,6 +136,35 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         Assert.True(reconciliation.GetProperty("matches").GetBoolean());
         Assert.Equal(30.00m, Amount(reconciliation, "subLedger"));
         Assert.Equal(30.00m, Amount(reconciliation, "ledger"));
+    }
+
+    [Theory]
+    [InlineData("2025-12-31")]
+    [InlineData("2026-01-31")]
+    [InlineData("2026-02-14")]
+    [InlineData("2026-02-20")]
+    [InlineData("2026-12-31")]
+    [InlineData("2027-01-15")]
+    public async Task The_home_page_says_the_same_as_the_receivables_and_the_sales_by_month(string asOf)
+    {
+        await HomeDebts.AssertAgreeAsync(golden.Sales.Client, asOf, await JsonAsync($"/api/reporting/receivables?asOf={asOf}"));
+
+        var day = DateOnly.Parse(asOf, System.Globalization.CultureInfo.InvariantCulture);
+        var month = new DateOnly(day.Year, day.Month, 1);
+        var report = await JsonAsync(
+            $"/api/reporting/sales?from={month.AddMonths(-11):yyyy-MM-dd}&to={month.AddMonths(1).AddDays(-1):yyyy-MM-dd}&groupBy=period");
+        var sold = report.GetProperty("rows").EnumerateArray().ToDictionary(row => row.GetProperty("key").GetString()!, row => Amount(row, "net"));
+
+        var sales = (await JsonAsync($"/api/reporting/dashboard?asOf={asOf}")).GetProperty("sales");
+        var expected = Enumerable.Range(-11, 12)
+            .Select(offset => $"{month.AddMonths(offset):yyyy-MM}")
+            .Select(key => (key, sold.GetValueOrDefault(key)))
+            .ToList();
+        Assert.Equal(
+            expected,
+            sales.GetProperty("trend").EnumerateArray().Select(point => (point.GetProperty("month").GetString()!, Amount(point, "amount"))));
+        Assert.Equal(expected[^1].Item2, Amount(sales, "thisMonth"));
+        Assert.Equal(expected[^2].Item2, Amount(sales, "lastMonth"));
     }
 
     [Fact]
@@ -531,6 +575,7 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
     private static async Task<decimal> OutstandingAsync(SalesHarness company, string asOf)
     {
         var report = await ReadAsync(company.Client, $"/api/reporting/receivables?asOf={asOf}");
+        await HomeDebts.AssertAgreeAsync(company.Client, asOf, report);
         var rows = report.GetProperty("rows").EnumerateArray().ToList();
         return rows.Count == 0 ? 0m : Amount(rows[0], "total");
     }
@@ -559,6 +604,7 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
                 new { invoiceId = invoice, paymentDate = "2026-02-09", method = "bank", amount = "10.00" })).StatusCode));
 
         var early = await ReadAsync(company.Client, "/api/reporting/receivables?asOf=2026-02-09");
+        await HomeDebts.AssertAgreeAsync(company.Client, "2026-02-09", early);
         Assert.Empty(early.GetProperty("rows").EnumerateArray());
         var reconciliation = early.GetProperty("reconciliation");
         Assert.False(reconciliation.GetProperty("matches").GetBoolean());

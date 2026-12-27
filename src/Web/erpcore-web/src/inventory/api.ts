@@ -202,6 +202,7 @@ export async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, o
  * costs to this user leaves them out.
  */
 export type PostedStock = {
+  documentId?: string | null
   number?: string | null
   documentDate?: string | null
   employeeName?: string | null

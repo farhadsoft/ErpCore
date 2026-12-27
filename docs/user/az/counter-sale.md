@@ -1,0 +1,118 @@
+# Piştaxta satışı: bir addımda satmaq və pulu almaq
+
+## Məqsəd
+
+Mağazada alıcı pulu dərhal ödəyir və adını demir. ErpCore belə satışlar üçün hər mağazaya bir müştəri saxlayır: mağazanın **pərakəndə alıcısı**. Pərakəndə alıcının qaiməsi təsdiqlənəndə ödəniş də qeyd olunur. Qaimə, anbar hərəkəti və ödəniş ya birlikdə saxlanılır, ya da heç biri.
+
+Burada **mağaza** pərakəndə alıcısı olan anbardır. Anbarın **Növ** xanası (**Anbar** və ya **Mağaza**) yalnız addır və bunu etmir.
+
+ErpCore fiskal çek vermir.
+
+## Kim nə edə bilər
+
+| Nə üçün | Nə lazımdır |
+|---|---|
+| mağazanın pərakəndə alıcısını yaratmaq, dayandırmaq, qaytarmaq | `identity.company.manage` (ilkin rol Administrator) |
+| piştaxtadan satmaq | `sales.write`, `sales.post` və `payments.write` (Administrator, Mühasib, Satış və Satıcı-menecer rolları) |
+| malı geri qəbul etmək | `sales.credit` və `sales.post` (həmin dörd rol) |
+| pulu qaytarmaq | `payments.refund` (həmin dörd rol) |
+
+## Mağazanın pərakəndə alıcısını yaratmaq (hər mağaza üçün bir dəfə)
+
+Bunu yalnız mağazalar üçün edin. Üç yol var.
+
+**Anbarlar siyahısından**
+
+1. **Anbar > Anbarlar** bəndini açın.
+2. **Pərakəndə alıcı** sütununda mağazanın sətrindəki **Yarat** düyməsini basın. "Yaradıldı: Pərakəndə alıcı, <mağaza>" görünür. Aktiv olmayan anbarda düymə yoxdur.
+
+**Anbarın formasından**
+
+1. Anbarı açın və ya yeni anbar üçün **Yarat** basın.
+2. **Mağazadır: pərakəndə alıcı olsun** xanasını işarələyin. Forma hansı adın yaradılacağını yazır.
+3. **Yadda saxla** basın.
+
+Forma anbarın saxlanıldığını, pərakəndə alıcısının isə saxlanılmadığını yazırsa, anbar artıq var. Səbəbi oxuyun, sonra siyahıda onun sətrindəki **Yarat** düyməsini basın.
+
+**Yeni qaimədən**
+
+1. Yeni qaimə açın və **Anbar** seçin. **Müştəri** xanasını boş saxlayın.
+2. **+ “Pərakəndə alıcı, <mağaza>” yarat** basın. Alıcı yaradılır və qaiməyə yazılır.
+
+Alıcının adı şirkətin ölkəsindən asılıdır: Azərbaycan üçün "Pərakəndə alıcı, <mağaza>", Ukrayna üçün ukraynaca, Polşa üçün polyakca, qalan bütün ölkələr (Almaniya da) üçün ingiliscə "Retail buyer, <mağaza>". Anbarın adını dəyişəndə o da dəyişir. Onun kartı dəyişdirilmir: ünvan, əlaqə şəxsi və VÖEN yazılmır.
+
+**Satışı dayandırmaq.** Anbarı açın, işarəni götürün və **Yadda saxla** basın. Müştəri kartı qalır. Alıcını qaytarmaq üçün xananı yenidən işarələyin.
+
+## Piştaxtadan satmaq
+
+1. **Satış > Satış sənədləri** bəndini açıb **Yarat** (Ins) basın.
+2. **Anbar** seçin: öz mağazanız. Onun pərakəndə alıcısı **Müştəri** xanasına özü yazılır. Şirkətdə yalnız bir aktiv anbar varsa və ya siz bir anbarla məhdudlaşdırılmısınızsa, hər ikisi əvvəlcədən dolu ola bilər.
+3. **Mallar** tabında malları əlavə edin. Mağazada nə qədər olduğunu görmək üçün məhsul seçilən yerdə **Qalığı göstər** xanasını işarələyin (`inventory.read` tələb olunur).
+4. **Təsdiqlə** və ya **Təsdiqlə və bağla** (Ctrl+Enter) basın. Adi sual əvəzinə **Ödəniş qəbzi** pəncərəsi açılır.
+5. Pəncərəni yoxlayın:
+   - **Müştəri**, **Kassa** (mağaza; **Bank** üçün göstərilmir) və **Qaimə üzrə yekun məbləğ**;
+   - **Tarix**: bu gün. Qaimənin tarixindən bu günədək gün seçmək olar. Yalnız bəzi anbarlarla məhdud üzv yalnız bu günü seçə bilər.
+   - **Üsul**: **Nağd**, **Kart** və ya **Bank**. Əvvəlcə **Nağd** seçilidir;
+   - **Məbləğ**: ödənilməli məbləğ artıq yazılıb;
+   - **Pulu götürən**: pulu alan işçi (seçiləsi işçi olanda göstərilir).
+6. **Təsdiqlə və ödənişi qeyd et** düyməsini və ya Ctrl+Enter basın. Tək Enter heç nə etmir ki, satış təsadüfən təsdiqlənməsin.
+
+Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından çıxıb, pul isə mağazanın kassasında (nağd və kart) və ya bankdadır. **Ləğv et** (Esc) heç nə təsdiqləmir və pul qeyd etmir.
+
+**Qaimədə müştəri xanası anbarla necə dəyişir**
+
+- Anbarı dəyişəndə pərakəndə alıcı və ya boş xana yeni mağazaya uyğunlaşır. Mağaza olmayan anbar seçiləndə pərakəndə alıcı olan xana boşalır. Bir mağazanın alıcısı başqasınınkı ilə əvəz olunanda ekran "Alıcı anbarla birlikdə dəyişdi." yazır.
+- Özünüz seçdiyiniz adlı müştəri qalır.
+- Müştəri siyahısında əvvəlcə bu mağazanın pərakəndə alıcısı durur. Başqa mağazaların alıcıları siyahıda yoxdur.
+- Alıcı borc və ya öz adına qaimə istəyirsə, həmin müştərini seçin. Onda qaimə adi qaydada, ödəniş pəncərəsi olmadan təsdiqlənir.
+
+**Qaimələr siyahısından.** Mağazanın pərakəndə alıcısına olan qaralamanı seçib **Təsdiqlə** basın. Eyni ödəniş pəncərəsi açılır.
+
+**Müştəri sifarişindən.** Yeni sifarişdə pərakəndə alıcı özü yazılmır: onu müştəri siyahısından seçin. Sifarişdən yaradılan qaimə sifarişin müştərisini saxlayır. Sifarişdə pul saxlanılırsa, qaiməni təsdiqləyəndə pəncərədə **Sifarişdəki puldan** və **Ödənilməli** də göstərilir, siz yalnız qalanı alırsınız. Ödəniləcək heç nə qalmayıbsa, bunun əvəzinə adi sual çıxır.
+
+## Nəyə imtina edilir və nə etməli
+
+Satışa imtina ediləndə heç nə təsdiqlənmir və pul qeyd olunmur.
+
+| Nə baş verib | Nə etməli |
+|---|---|
+| Məbləğ ödənilməli məbləğdən azdır | Tam məbləği alın. Pərakəndə alıcıya borcla satış olmur: borc üçün adlı müştəri seçin |
+| Məbləğ ödənilməli məbləğdən çoxdur | Düz ödənilməli məbləği yazın. Qalığı əldə qaytarın; o, qeyd edilmir |
+| Pəncərə açıq ikən ödənilməli məbləğ dəyişib | Pəncərə yeni məbləği göstərir. Yoxlayın və yenidən təsdiqləyin |
+| Ödəniş tarixi qaimənin tarixindən əvvəl və ya bu gündən sonradır | Bu aralıqdan gün seçin |
+| Ödəniş tarixi bağlanmış dövrdədir | Açıq dövrdən tarix seçin |
+| Qaiməni təsdiqləyə bilirsiniz, amma ödəniş qeyd etmək hüququnuz yoxdur | Hüququ olan işçiyə müraciət edin və ya adlı müştəri seçin |
+| Pərakəndə alıcı başqa mağazanındır | **“…” seçin** düyməsi təklif olunursa, bu mağazanın alıcısını götürmək üçün onu basın. Əks halda alıcının anbarını seçin, sifarişdən yaradılmamış qaimədə isə başqa müştəri də seçə bilərsiniz |
+| Pərakəndə alıcı və ya onun anbarı söndürülüb | Administrator onu yenidən açsın və ya başqa müştəri seçin |
+| Anbarda kifayət qədər qalıq yoxdur | Miqdarı azaldın və ya malı mağazaya mədaxil edin, sonra yenidən təsdiqləyin |
+| Serverdən cavab gəlmədi | Yenidən cəhd etməzdən əvvəl qaimələr siyahısını yoxlayın. Heç nəyi dəyişmədən düyməni yenidən bassanız, ikinci dəfə qeydə alınmır |
+
+Proqramın başqa yerlərində:
+
+- Bir mağazanın pərakəndə alıcısının sifarişi yalnız həmin mağazanın anbarı ilə saxlanılır və onun üzrə pul yalnız orada qəbul edilir.
+- Pərakəndə alıcının heç vaxt borcu olmur, ona görə ona [köhnə borc](old-debts.md) yazılmır.
+- Pərakəndə qaimənin ödənişinə [əks yazılış](sales-documents.md#səhv-daxil-edilmiş-yazılışın-əks-yazılışı) edilibsə, qaimə üzrə yenidən borc yaranır. Yeni ödənişi **Əsasında yarat > Ödəniş qəbzi** ilə, borcun tam məbləği qədər qeyd edin; hissə-hissə ödənişə imtina edilir.
+- Belə satış ödənilməmiş qaldıqca **Hesabatlar > Debitor borcları** hesabatında və **Ödəniş qəbzləri** səhifəsinin **Günün yekunu** tabında onların sayı, məbləği və nömrələri göstərilir, hansı tarix seçilsə də. Günün yekununda kassa seçiləndə o mağazanın satışları qalır. Bəzi mağazalarla məhdudlaşdırılmış istifadəçi bu sətri görmür.
+
+## Qaytarma: malı geri qəbul etmək və pulu qaytarmaq
+
+**1. Malı geri qəbul etmək**
+
+1. **Satış > Satış sənədləri** bəndini açıb alıcının qaiməsini açın. Onu nömrəsinə, tarixinə və anbarına görə tapın.
+2. **Əsasında yarat** basıb **Qaytarma (kredit qaiməsi)** seçin.
+3. **Malın qaytarılması** seçin və hər sətirdə qaytarılan miqdarı yazın.
+4. **Yadda saxla**, sonra **Təsdiqlə** basın. Burada ödəniş pəncərəsi yoxdur.
+
+**2. Pulu qaytarmaq**
+
+1. Qaiməyə qayıtmaq üçün qaytarmanı bağlayın və ya qaiməni yenidən açın. **Alıcıya qaytarılmalı:** və məbləğ göstərilir.
+2. **Pulu qaytar** basın.
+3. Alıcının ödədiyi **Üsul**u seçin. Alıcı kartla ödəyibsə də, əvvəlcə **Nağd** seçili olur.
+4. Ekran soruşursa, **Kassa** seçin və **Məbləğ** yazın. Xana boş açılır.
+5. **Pulu qaytar** basın (burada Enter də işləyir). "Pulun qaytarılması qeydə alındı." görünür.
+
+Kartla və ya bankla ödənilmiş pul eyni üsulla qaytarılır. Nağd alınandan artıq nağd qaytarmaq üçün `payments.reverse` lazımdır (Administrator və Mühasib). Qalan qaydalar [Alıcıya pul qaytarmaq](sales-documents.md#alıcıya-pul-qaytarmaq) bölməsindədir.
+
+## Əlaqəli səhifələr
+
+- [sales-documents.md](sales-documents.md), [several-shops.md](several-shops.md), [tills.md](tills.md)

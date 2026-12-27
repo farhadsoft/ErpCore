@@ -60,8 +60,14 @@ internal static class SalesProblems
                 or "sales.date_not_today"
                 or "identity.employee_inactive"
                 or "sales.vat_status_changed"
+                or "sales.payment_not_allowed_on_posted"
+                or "sales.retail_buyer_other_shop"
+                or "sales.retail_buyer_not_offered"
+                or "sales.retail_buyer_full_payment_required"
+                or "sales.retail_payment_must_equal_total"
+                or "sales.retail_nothing_to_pay"
                 or "sales.print_form_not_allowed" => StatusCodes.Status409Conflict,
-            "sales.credit_required" or "sales.credit_price_required" => StatusCodes.Status403Forbidden,
+            "sales.credit_required" or "sales.credit_price_required" or "sales.payment_right_required" => StatusCodes.Status403Forbidden,
             "sales.sender_unconfirmed" or "sales.owner_unconfirmed" => StatusCodes.Status403Forbidden,
             "sales.send_rate_limited" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest,

@@ -20,6 +20,9 @@ internal sealed record SupplierPaymentFilter(DateOnly? From, DateOnly? To, Guid?
 
 internal sealed record SupplierPaymentView(MoveDetails Details, Guid SupplierId, string SupplierName, MoneyPlace Place);
 
+/// <summary>One page of the payments to suppliers; <see cref="Next"/> is null on the last one.</summary>
+internal sealed record SupplierPaymentPage(IReadOnlyList<SupplierPaymentView> Rows, PaymentCursor? Next);
+
 /// <summary>Whom the company owes. <see cref="Suppliers"/> does not count the row of goods nobody was named for.</summary>
 internal sealed record PayablesView(decimal Total, int Suppliers, IReadOnlyList<PayableRow> Rows, string Currency);
 
@@ -65,4 +68,8 @@ internal interface ISupplierPaymentService
     Task<Result<SupplierPaymentView>> ReverseAsync(ReversalInput input, CancellationToken cancellationToken);
 
     Task<Result<IReadOnlyList<SupplierPaymentView>>> ListAsync(SupplierPaymentFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>The rows of <see cref="ListAsync"/> behind <paramref name="after"/>, at most <paramref name="size"/> of them.</summary>
+    Task<Result<SupplierPaymentPage>> ListPageAsync(
+        SupplierPaymentFilter filter, int size, PaymentCursor? after, CancellationToken cancellationToken);
 }

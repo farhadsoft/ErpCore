@@ -7,6 +7,7 @@ import { CountsJournal } from '../journal/CountsJournal'
 import { DocumentJournal } from '../journal/DocumentJournal'
 import { MovementsJournal, OrdersJournal, PaymentsJournal } from '../journal/RegisterJournals'
 import az from '../locales/az.json'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from '../pages/EntityPage'
 
 const session = vi.hoisted(() => ({ permissions: ['*'] }))
@@ -135,7 +136,11 @@ const screens: Array<{
   ].map(([entity, read]) => ({
     name: `${entity} records`,
     read,
-    node: <EntityPage entity={entity} />,
+    node: (
+      <InWindows>
+        <EntityPage entity={entity} />
+      </InWindows>
+    ),
     list: `/api/metadata/records/${entity}`,
     path: `/api/metadata/records/${entity}/export`,
   })),
@@ -275,19 +280,23 @@ describe('CSV and XLSX on the lists (ERPCO-253)', () => {
     )
   })
 
-  it('takes the sort of the record list, and drops it when the list comes back unsorted', async () => {
+  it('takes the sort of the record list, and keeps it over a visit to a card window (decision 175)', async () => {
     stubApi()
-    show(<EntityPage entity="customer" />)
+    show(
+      <InWindows>
+        <EntityPage entity="customer" />
+      </InWindows>,
+    )
     await downloads()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Kod' }))
     fireEvent.click(screen.getByRole('button', { name: /^Kod/ }))
     expect(await downloads()).toEqual(both('/api/metadata/records/customer/export', { sort: '-code' }))
 
-    // The list starts unsorted again after a visit to the form; the file follows the list on screen.
+    // The list stays as it was under the card's window, so the file still follows its sort.
     open(az['journal.action.create'])
-    open(az['product.close'])
-    expect(await downloads()).toEqual(both('/api/metadata/records/customer/export'))
+    fireEvent.click(await screen.findByRole('button', { name: az['product.close'] }))
+    expect(await downloads()).toEqual(both('/api/metadata/records/customer/export', { sort: '-code' }))
   })
 
   it('offers no file for the units, which have no export route', async () => {

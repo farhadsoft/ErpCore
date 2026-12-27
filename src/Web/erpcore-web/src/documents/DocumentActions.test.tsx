@@ -53,7 +53,8 @@ describe('live totals', () => {
     expect(screen.getByRole('columnheader', { name: 'ƏDV 18%' })).toBeTruthy()
     expect(api.sent('POST', PREVIEW)[0].body).toMatchObject({
       customerId: '00000000-0000-0000-0000-000000000000',
-      warehouseId: '00000000-0000-0000-0000-000000000000',
+      // The company's only warehouse fills in on its own (ERPCO-512).
+      warehouseId: 'w-1',
       lines: [{ productId: 'p-1', quantity: '1', unitPrice: '10.5', discountPercent: '0' }],
     })
     expect(api.calls.filter((call) => call.method !== 'GET' && call.path !== PREVIEW)).toHaveLength(0)

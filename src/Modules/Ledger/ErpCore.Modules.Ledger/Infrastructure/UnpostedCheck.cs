@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
@@ -18,6 +19,7 @@ internal sealed partial class UnpostedCheck(
     IServiceScopeFactory scopes,
     IClock clock,
     UnpostedStatus status,
+    HeavyReadGate gate,
     ILogger<UnpostedCheck> logger)
 {
     /// <summary>A document is saved a little after its clock time was read, so each run looks this much further back than it must.</summary>
@@ -69,6 +71,9 @@ internal sealed partial class UnpostedCheck(
 
     private async Task<int> CountAsync(TenantId company, CancellationToken cancellationToken)
     {
+        // The first run after a start reads every document the company ever had, so it takes its turn with the reports (ERPCO-738).
+        // One turn per company: requests get theirs in between.
+        using var turn = await gate.EnterBackgroundAsync(cancellationToken);
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Current = company;
         var before = clock.UtcNow - JournalDelay.Warning;

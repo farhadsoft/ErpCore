@@ -13,7 +13,7 @@ Use this document for such goods, not a goods receipt. A goods receipt records t
 Each shop and warehouse starts on its own day: its **first day** in ErpCore. Count the evening before. Then, on the first day and before selling, load the [file](#load-from-a-file) (or [type the document](#enter-opening-stock-on-screen)) with that day's date. The date means the **start** of the day. It cannot be after today.
 
 - A **file** loads on any day, also after goods have moved. It books only what the file holds and the book does not.
-- A **typed** document is still refused for a product that already has any stock movement in that warehouse, and names every such product (`inventory.opening_stock_moved`, `StockPostingService`, tests `OpeningStockTests`). For such a product use a file. It is also refused for a product with goods sent to the shop before its date and not received before that date (`inventory.opening_stock_not_received`).
+- A **typed** document is still refused for a product that already has any stock movement in that warehouse (a cancelled goods receipt and a cancelled Opening stock document do not count), and names every such product (`inventory.opening_stock_moved`, `StockPostingService`, tests `OpeningStockTests`). For such a product use a file. It is also refused for a product with goods sent to the shop before its date and not received before that date (`inventory.opening_stock_not_received`).
 - A transfer is posted in one step unless **Receiving must be confirmed** is on: the shop's book then has the goods from the day they were sent. Goods still on the road are then in the book and not in the file, and the load books the shop short. Let them arrive before you count.
 - Enter transfers on the day they happen. Goods moved by hand but not entered are counted twice.
 - When transfers are sent and received in two steps ([goods on the way](goods-on-the-way.md)), press **Receive** on the day goods arrive, also before the shop's own count. A product with goods sent to the shop before its first day, and not received before that date, is not booked from the file, and a typed document refuses it too.
@@ -154,7 +154,7 @@ Nothing is written and no number is used. The API answers with the codes shown. 
 
 | Cause | What to do |
 |---|---|
-| Typed document only: a product already has a stock movement in this warehouse. All such products are named (`409 inventory.opening_stock_moved`). | Remove those lines and load them from a [file](#load-from-a-file). |
+| Typed document only: a product already has a stock movement in this warehouse (cancelled goods receipts and opening documents do not count). All such products are named (`409 inventory.opening_stock_moved`). | Remove those lines and load them from a [file](#load-from-a-file). |
 | Typed document only: goods of a product were sent to this warehouse before the date and were not taken in before it. All such products are named (`409 inventory.opening_stock_not_received`). | Receive them, count, then load these goods from a [file](#load-from-a-file) dated after the day they were received. |
 | The date is after today (`400 inventory.opening_date_future`) | It is the shop's first day: enter or load it on that day. |
 | The date is missing or before 1 January 2000 (`400`, field `asOf`) | Correct the date. |
@@ -164,7 +164,7 @@ Nothing is written and no number is used. The API answers with the codes shown. 
 | The company is not in Azerbaijan or Ukraine (`400 inventory.opening_country_unsupported`) | Opening stock is not available. |
 | The chart of accounts cannot take the entry: account code 000 is already used for something else, an account needed for the entry is inactive, or no account is set for goods (`409 inventory.opening_chart_unready`) | Ask the accountant. On screen: "Opening stock cannot be entered in this company yet." |
 
-You can enter a second typed document for the same warehouse later, for products that have no movement there yet. A second file follows the same rules as the first.
+You can enter a second typed document for the same warehouse later, for products that have no movement there yet (cancelled goods receipts and opening documents do not count). A second file follows the same rules as the first.
 
 After the opening, a goods receipt dated (by you, not today) before a product's latest opening stock in that warehouse is refused (`409 inventory.opened_since`): the opening already holds what had arrived. The screen names the product and the date. For goods that arrived on that date or later, choose that date or a later one.
 
@@ -180,7 +180,7 @@ On screen the cancelled document shows a note: "The document was cancelled …. 
 
 - The stock is taken back by reversal movements of the same quantities and costs, dated like the document. The journal entry is the mirror of the one the opening made, on the same accounts, even if the account mapping changed since. The document and its number stay. It shows who cancelled it and when.
 - While the opening's own journal entry is not posted yet, the cancel waits among the posting failures (`ledger.original_entry_missing`) until it can be retried.
-- Cancel is refused (`409`) if the document is already cancelled (`inventory.cancel_already_cancelled`), is not an opening document (`inventory.cancel_not_opening`), or is dated in the closed period (`400 identity.period_closed`), or **any** product of it was moved or counted in that warehouse after the document was posted (`inventory.opening_cancel_moved`; all such products are named). A count that matched counts too. Movements recorded before the document do not block, and neither do those of cancelled opening documents. The cancel takes back exactly its quantity and cost, and the last cost paid before it is kept. So check the totals before the first sale.
+- Cancel is refused (`409`) if the document is already cancelled (`inventory.cancel_already_cancelled`), is not an opening document (`inventory.cancel_not_opening`), or is dated in the closed period (`400 identity.period_closed`), or **any** product of it was moved or counted in that warehouse after the document was posted (`inventory.opening_cancel_moved`; all such products are named). A count that matched counts too. Movements recorded before the document do not block, and neither do those of cancelled opening documents or cancelled goods receipts. The cancel takes back exactly its quantity and cost, and the last cost paid before it is kept. So check the totals before the first sale.
 - After a cancel you can enter the same products again.
 - After one of these products has been moved or counted, this document cannot be taken back.
 
@@ -188,7 +188,7 @@ On screen the cancelled document shows a note: "The document was cancelled …. 
 
 - One warehouse per document. A document typed on screen has at most 500 lines; one made from a file at most 2,000.
 - A file holds at most 2,000 rows and 2 MB.
-- If you already entered old stock as a goods receipt, this document does not remove the supplier debt. A typed document is refused for that product, because the product has a movement; a file counts the received pieces as already in the book and adds only the rest. A goods receipt cannot be cancelled yet.
+- If you already entered old stock as a goods receipt, this document does not remove the supplier debt. A typed document is refused for that product, because the product has a movement; a file counts the received pieces as already in the book and adds only the rest. An Admin can cancel that receipt first, if the program allows it; then enter the product as opening stock. A sale in between still refuses it. See [Cancel a wrong goods receipt](cancel-goods-receipt.md).
 - Customer debts, supplier debts, cash and bank balances are not entered here.
 
 ## Related pages

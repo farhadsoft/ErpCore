@@ -14,7 +14,7 @@ import { periodText } from './periodText'
 import { ReadFailure } from './ReadFailure'
 import { sourceTypeName } from './sourceType'
 import { useRead } from './useRead'
-import { Banner, EmptyState, Skeleton } from '../components/states'
+import { Calculating, Banner, EmptyState, Skeleton } from '../components/states'
 import { useCompanyDate } from '../today'
 
 /** What the card is opened on when another screen opens it. */
@@ -155,7 +155,8 @@ export function AccountCard({ initial }: { initial?: CardChoice }) {
       <ReadFailure failure={accounts.failure} failedKey="accounts.failed" onRetry={accounts.retry} />
       {waiting && <ReadFailure failure={calendar.error} failedKey="accountCard.failed" onRetry={calendar.retry} />}
       <ReadFailure failure={card.failure} failedKey="accountCard.failed" onRetry={card.retry} />
-      {loading && <Skeleton />}
+      {loading && <Calculating />}
+      {loading && <Skeleton silent />}
       {report && reread === request && <Banner role="status">{label('accountCard.reread')}</Banner>}
       {report && report.unresolvedPostingFailures > 0 && (
         <Banner role="alert">{label('trialBalance.unresolved', { n: report.unresolvedPostingFailures })}</Banner>

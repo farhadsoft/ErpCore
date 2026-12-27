@@ -88,3 +88,8 @@ describe('the order windows and tables after the look on a computer', () => {
     expect(narrow(read('phone.css'))).toMatch(/\.order-amounts \[data-card='title'\] \.link-button \{[^}]*min-block-size: 40px;/)
   })
 })
+
+/* UI Designer's look of 27 Dec at the unpaid retail line on a phone: numbers 18px high, a thumb opened the neighbour. */
+it('gives each unpaid retail invoice number a 40px target on a phone', () => {
+  expect(narrow(read('states.css'))).toMatch(/\.unpaid-retail-links \.link-button \{[^}]*min-block-size: 40px;/)
+})

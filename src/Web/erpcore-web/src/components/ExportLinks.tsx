@@ -1,11 +1,29 @@
 import { useRef, useState, type MouseEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError, apiFetch } from '../auth/apiFetch'
+import { readProblemBody } from '../auth/problem'
 import { saveBlob, serverFileName } from '../download'
 import { message, type MessageKey } from '../i18n/locale'
+import { heavyReadKey } from '../reporting/heavyRead'
 import { ConfirmDialog } from './ConfirmDialog'
 
 const FORMATS = ['csv', 'xlsx'] as const
+
+type Failure = { key: MessageKey; values?: Record<string, number> }
+
+/**
+ * The refusals the user can act on: too many invoices for one download (with both numbers), 413 `reporting.export_too_large`,
+ * and a 503 whose code says busy or too much data.
+ */
+async function refusalOf(response: Response): Promise<Failure> {
+  const { code, body } = await readProblemBody(response)
+  const { count, limit } = (body ?? {}) as { count?: unknown; limit?: unknown }
+  if (code === 'sales.invoice_export_too_large' && typeof count === 'number' && typeof limit === 'number') {
+    return { key: 'refusal.sales.invoice_export_too_large', values: { count, limit } }
+  }
+
+  return { key: response.status === 413 ? 'export.tooLarge' : (heavyReadKey(code) ?? 'export.failed') }
+}
 
 /**
  * The CSV and XLSX links of a screen. A click fetches the file instead of navigating to it: a refusal is JSON, which the
@@ -13,7 +31,7 @@ const FORMATS = ['csv', 'xlsx'] as const
  */
 export function ExportLinks({ href }: { href: (format: (typeof FORMATS)[number]) => string }) {
   const intl = useIntl()
-  const [failure, setFailure] = useState<MessageKey | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
   const pending = useRef(new Set<string>())
 
   async function download(url: string, format: string) {
@@ -22,13 +40,12 @@ export function ExportLinks({ href }: { href: (format: (typeof FORMATS)[number])
     try {
       const response = await apiFetch(url)
       if (!response.ok) {
-        // 413 `reporting.export_too_large`: the one refusal the user can act on.
-        setFailure(response.status === 413 ? 'export.tooLarge' : 'export.failed')
+        setFailure(await refusalOf(response))
         return
       }
       saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? `export.${format}`)
     } catch (cause) {
-      setFailure(cause instanceof ForbiddenError ? 'export.forbidden' : 'export.failed')
+      setFailure({ key: cause instanceof ForbiddenError ? 'export.forbidden' : 'export.failed' })
     } finally {
       pending.current.delete(url)
     }
@@ -49,8 +66,8 @@ export function ExportLinks({ href }: { href: (format: (typeof FORMATS)[number])
       ))}
       {failure && (
         <ConfirmDialog
-          title={intl.formatMessage(message('dialog.error'))}
-          message={intl.formatMessage(message(failure))}
+          title={intl.formatMessage(message(failure.key === 'refusal.app.report_busy' ? 'dialog.wait' : 'dialog.error'))}
+          message={intl.formatMessage(message(failure.key), failure.values)}
           cancelLabel={intl.formatMessage(message('dialog.ok'))}
           onCancel={() => setFailure(null)}
         />

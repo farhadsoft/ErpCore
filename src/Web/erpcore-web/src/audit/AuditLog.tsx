@@ -2,11 +2,13 @@ import { Fragment, useEffect, useId, useState, type FormEvent, type KeyboardEven
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { moveRow } from '../components/arrowKeys'
+import { LoadError } from '../components/states'
 import { saveBlob } from '../download'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDateTime } from '../i18n/format'
 import { startOfDay } from '../i18n/zone'
 import { message, type MessageKey } from '../i18n/locale'
+import { ProblemError } from '../metadata/api'
 import { PeriodPopover } from '../journal/JournalFilters'
 import { ALL_TIME, type PeriodChoice, type PeriodRange } from '../journal/period'
 import { useGrowingList, useReason } from '../journal/useJournal'
@@ -80,7 +82,7 @@ export function AuditLog() {
   const [members, setMembers] = useState<Member[] | null>(null)
   const [forbidden, setForbidden] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<{ text: string; busy: boolean; cause: unknown } | null>(null)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   // The row the arrow keys are on.
   const [current, setCurrent] = useState<string | null>(null)
@@ -174,7 +176,10 @@ export function AuditLog() {
     try {
       saveBlob(await exportAuditEntries(filter, extension), `audit-entries.${extension}`)
     } catch (cause) {
-      setExportError(intl.formatMessage(message('audit.exportFailed'), { reason: reason(cause) }))
+      // Waiting behind another large report is not a failed export (ERPCO-746).
+      const busy = cause instanceof ProblemError && cause.code === 'app.report_busy'
+      const text = busy ? reason(cause) : intl.formatMessage(message('audit.exportFailed'), { reason: reason(cause) })
+      setExportError({ text, busy, cause })
     } finally {
       setExporting(false)
     }
@@ -298,11 +303,14 @@ export function AuditLog() {
           {intl.formatMessage(message('audit.periodOrder'))}
         </p>
       )}
-      {exportError && (
-        <p role="alert" className="error">
-          {exportError}
-        </p>
-      )}
+      {exportError &&
+        (exportError.busy ? (
+          <LoadError text={exportError.text} cause={exportError.cause} />
+        ) : (
+          <p role="alert" className="error">
+            {exportError.text}
+          </p>
+        ))}
       {journal.error && (
         <p role="alert" className="error">
           <span>{journal.error}</span>

@@ -31,6 +31,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<PriceSettings> PriceSettings => Set<PriceSettings>();
 
+    public DbSet<ProductCardPrice> ProductCardPrices => Set<ProductCardPrice>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Product>(product =>
@@ -274,6 +276,24 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             settings.HasKey(entity => entity.Id);
             settings.Property(entity => entity.Version).IsConcurrencyToken();
             settings.HasIndex(entity => entity.TenantId).IsUnique().HasDatabaseName("ux_price_settings_tenant");
+        });
+
+        modelBuilder.Entity<ProductCardPrice>(price =>
+        {
+            price.ToTable("product_card_prices", table => table.HasCheckConstraint("ck_product_card_prices_price", "unit_price >= 0"));
+            price.HasKey(entity => entity.Id);
+            price.Property(entity => entity.UnitPrice).HasPrecision(18, 4);
+            price.Property(entity => entity.ValidFrom).HasColumnType("date");
+            price.HasOne<PriceList>()
+                .WithMany()
+                .HasForeignKey(entity => new { entity.TenantId, entity.PriceListId })
+                .HasPrincipalKey(priceList => new { priceList.TenantId, priceList.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            price.HasOne<Product>()
+                .WithMany()
+                .HasForeignKey(entity => new { entity.TenantId, entity.ProductId })
+                .HasPrincipalKey(product => new { product.TenantId, product.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

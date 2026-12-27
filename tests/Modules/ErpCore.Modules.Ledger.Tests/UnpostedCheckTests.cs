@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
@@ -92,6 +93,21 @@ public sealed class UnpostedCheckTests
             Assert.Equal((first - TimeSpan.FromHours(1), first + TimeSpan.FromMinutes(1)), (asked.From, asked.Before)));
     }
 
+    [Fact]
+    public async Task The_check_waits_for_the_heavy_read_that_is_running()
+    {
+        var gate = new HeavyReadGate(new HeavyReadLimits());
+        var report = await gate.EnterBackgroundAsync(Ct);
+
+        var run = Check(new UnpostedStatus(_clock), gate).RunAsync(Ct);
+
+        Assert.False(run.IsCompleted);
+        Assert.Empty(_companies.Asked);
+        report.Dispose();
+        await run;
+        Assert.Equal(3, _companies.Asked.Count);
+    }
+
     private static async Task AssertAsync(UnpostedStatus status, HealthStatus expected, long? count)
     {
         var result = await status.CheckHealthAsync(new HealthCheckContext(), Ct);
@@ -99,7 +115,7 @@ public sealed class UnpostedCheckTests
         Assert.Equal(count is { } number ? [KeyValuePair.Create<string, object>("count", number)] : [], result.Data);
     }
 
-    private UnpostedCheck Check(UnpostedStatus status)
+    private UnpostedCheck Check(UnpostedStatus status, HeavyReadGate? gate = null)
     {
         var services = new ServiceCollection();
         services.AddScoped<TenantContext>();
@@ -109,7 +125,8 @@ public sealed class UnpostedCheckTests
         services.AddScoped<IJournalDueQuery>(provider => new Documents(_companies, provider.GetRequiredService<TenantContext>()));
         services.AddScoped<UnpostedDocuments>();
         return new UnpostedCheck(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _clock, status, NullLogger<UnpostedCheck>.Instance);
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _clock, status, gate ?? new HeavyReadGate(new HeavyReadLimits()),
+            NullLogger<UnpostedCheck>.Instance);
     }
 
     private sealed class Clock : IClock

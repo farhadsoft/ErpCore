@@ -164,10 +164,10 @@ This setup is for local testing only. It runs in Development mode with known pas
 
 ### On Windows
 
-**What was tried:** a first user followed these instructions on Windows without this part. The start failed with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`, because Docker Desktop was not running. A second try (the owner's report) hit the WSL case in step 2, then it ran. 16 GB of memory with other heavy programs open is tight for the first build: close them first. TODO(verify): run the four steps below from start to finish on a clean Windows PC.
+**What was tried:** a first user followed these instructions on Windows without this part. The start failed with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`, because Docker Desktop was not running. A second try (the owner's report) hit the WSL case in step 2, then it ran. 16 GB of memory with other heavy programs open is tight for the first build: close them first. On 26 December 2026 the owner ran the whole path on Windows and it worked.
 
-1. Install Docker Desktop and start it. Wait until it says "Engine running". While it does not, `scripts/local-up.sh` stops with the error above.
-2. Install Git for Windows and open **Git Bash** from the Start menu. Run the next commands there. `scripts/local-up.sh` is a bash script. In PowerShell the word `bash` may start WSL (a separate Linux) instead of Git Bash. Then Docker fails there with `unix:///var/run/docker.sock ... no such file`. If you stay in PowerShell, call Git Bash by its full path: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
+1. Install Docker Desktop and start it. Wait until it says "Engine running". While it does not, `scripts/local-up.sh` stops and says `local-up: Docker is not running`.
+2. Install Git for Windows and open **Git Bash** from the Start menu. Run the next commands there. `scripts/local-up.sh` is a bash script. In PowerShell the word `bash` may start WSL (a separate Linux) instead of Git Bash. If Docker does not answer there, the script stops and says `local-up: this is the Linux bash of WSL and Docker does not answer in it`. If you stay in PowerShell, call Git Bash by its full path: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
 3. Clone the code and start it:
 
    ```sh

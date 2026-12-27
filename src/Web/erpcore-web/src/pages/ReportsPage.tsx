@@ -7,8 +7,11 @@ import { ExportLinks } from '../components/ExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { isPositive } from '../documents/PaymentState'
+import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { useWarehouses } from '../inventory/useWarehouses'
 import type { ReportTab } from '../navigation'
+import { heavyReadRefusal } from '../reporting/heavyRead'
 import { quantityText } from '../reporting/quantityText'
 import {
   activeReconciliation,
@@ -16,6 +19,7 @@ import {
   exportLink,
   getReceivablesReport,
   getSalesReport,
+  getStockReconciliation,
   getStockReport,
   noteText,
   receivablesQuery,
@@ -23,6 +27,7 @@ import {
   salesQuery,
   stockReconciliationLine,
   type ReceivablesReport,
+  type Reconciliation,
   type ReconciliationLine,
   type SalesReport,
   type StockReport,
@@ -33,8 +38,11 @@ import { NOTHING_PICKED, ReportReference, type Picked } from '../reporting/Repor
 import { StockReportTable } from '../reporting/StockReportTable'
 import { StockSettingsDialog } from '../reporting/StockSettingsDialog'
 import { stockQuery, useStockSettings } from '../reporting/stockSettings'
-import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
+import { Calculating, EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
 import { useWindowState } from '../components/windowContext'
+import { retailBuyer } from '../sales/retail'
+import { UnpaidRetailSummary } from '../journal/UnpaidRetailSummary'
+import { useUnpaidRetail } from '../journal/useUnpaidRetail'
 import { useCompanyToday } from '../today'
 
 type Tab = ReportTab
@@ -68,6 +76,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   const [chosen, setTab] = useState<Tab>(initialTab)
   // The tab asked for, or the first one the member may read; with none, the server's refusal says why.
   const tab = allowed.includes(chosen) ? chosen : (allowed[0] ?? chosen)
+  const retail = useRetailBuyers(undefined, tab === 'receivables')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [groupBy, setGroupBy] = useState('customer')
@@ -88,23 +97,36 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   // Each report carries the query it answers, so changed settings never show over another query's rows.
   const [sales, setSales] = useState<{ query: string; report: SalesReport } | null>(null)
   const [stock, setStock] = useState<{ query: string; report: StockReport } | null>(null)
+  // The comparison with the journal comes after the rows; it belongs to the report it was asked for, and never shows over another.
+  const [stockCheck, setStockCheck] = useState<{ of: StockReport; found?: Reconciliation | null; failed?: unknown } | null>(null)
   const [stockSettings, saveStockSettings] = useStockSettings(userId, tenantId)
   const [settingsOpen, setSettingsOpen] = useState(false)
   // "Generate" reads the same query again.
   const [generation, setGeneration] = useState(0)
   const { visit } = useWindowState()
+  // The company's unpaid retail sales, whatever date and customer the receivables are narrowed to (ERPCO-725).
+  const unpaid = useUnpaidRetail('', tab === 'receivables', generation)
   const warehouses = useWarehouses()
   const salesSearch = salesQuery(from, to, groupBy, { customerId: salesCustomer.id, productId: salesProduct.id }).toString()
   const stockSearch = stockQuery(stockSettings, asOf).toString()
   const receivablesSearch = receivablesQuery(asOf, receivablesCustomer.id).toString()
   const [receivables, setReceivables] = useState<{ query: string; report: ReceivablesReport } | null>(null)
   const [error, setError] = useState<{ forbidden: boolean; reason: string; cause: unknown } | null>(null)
+  // Which request has been answered: until it is the one asked, the page says the report is on its way (ERPCO-746).
+  const [answered, setAnswered] = useState('')
+  const asked = JSON.stringify([
+    tab,
+    tab === 'sales' ? salesSearch : tab === 'stock' ? stockSearch : receivablesSearch,
+    generation,
+    visit,
+  ])
 
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
     const failed = (cause: unknown) => {
       if (signal.aborted) return
+      setAnswered(asked)
       setError({ forbidden: cause instanceof ForbiddenError, reason: cause instanceof Error ? cause.message : String(cause), cause })
     }
 
@@ -115,6 +137,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       getSalesReport(from, to, groupBy, signal, { customerId: salesCustomer.id, productId: salesProduct.id })
         .then((report) => {
           if (signal.aborted) return
+          setAnswered(asked)
           setError(null)
           setSales({ query: salesSearch, report })
         })
@@ -123,6 +146,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       getStockReport(new URLSearchParams(stockSearch), signal)
         .then((report) => {
           if (signal.aborted) return
+          setAnswered(asked)
           setError(null)
           setStock({ query: stockSearch, report })
         })
@@ -131,6 +155,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       getReceivablesReport(asOf, signal, receivablesCustomer.id)
         .then((report) => {
           if (signal.aborted) return
+          setAnswered(asked)
           setError(null)
           setReceivables({ query: receivablesSearch, report })
         })
@@ -138,13 +163,30 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
     }
 
     return () => controller.abort()
-  }, [tab, from, to, groupBy, asOf, salesCustomer.id, salesProduct.id, receivablesCustomer.id, salesSearch, stockSearch, receivablesSearch, generation, visit, calendarRead])
+  }, [tab, from, to, groupBy, asOf, salesCustomer.id, salesProduct.id, receivablesCustomer.id, salesSearch, stockSearch, receivablesSearch, generation, visit, calendarRead, asked])
+
+  // Without the right to see costs the report has no value, and there is nothing to compare.
+  const toCheck = tab === 'stock' && stock?.query === stockSearch && stock.report.totalValue != null ? stock.report : null
+  const checked = toCheck !== null && stockCheck?.of === toCheck ? stockCheck : null
+  const checking = toCheck !== null && checked === null
+  useEffect(() => {
+    if (!checking) return
+    const controller = new AbortController()
+    getStockReconciliation(toCheck.asOf, controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) setStockCheck({ of: toCheck, found })
+      })
+      .catch((failed: unknown) => {
+        if (!controller.signal.aborted) setStockCheck({ of: toCheck, failed })
+      })
+    return () => controller.abort()
+  }, [checking, toCheck])
 
   const query = new URLSearchParams(tab === 'sales' ? salesSearch : tab === 'stock' ? stockSearch : receivablesSearch)
   const salesReport = sales?.query === salesSearch ? sales.report : null
   const stockReport = stock?.query === stockSearch ? stock.report : null
   const receivablesReport = receivables?.query === receivablesSearch ? receivables.report : null
-  const reconciliation = activeReconciliation(tab, { sales: salesReport, stock: stockReport, receivables: receivablesReport })
+  const reconciliation = activeReconciliation(tab, { sales: salesReport, stock: { reconciliation: checked?.found ?? null }, receivables: receivablesReport })
   const stockFiltered = stockSettings.warehouseId !== '' || stockSettings.product.trim() !== ''
   let line: ReconciliationLine | null = null
   if (reconciliation && tab === 'stock') {
@@ -169,6 +211,13 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   ]
     .filter(Boolean)
     .join(' · ')
+
+  /** Why the comparison did not come: a busy or too-large refusal in its own words, anything else as the server said it. */
+  function checkReason(failed: unknown): string {
+    const heavy = heavyReadRefusal(failed)
+    if (heavy) return t(heavy)
+    return failed instanceof Error ? failed.message : String(failed)
+  }
 
   function generate() {
     setError(null)
@@ -219,10 +268,24 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
 
   const age = (range: string) => t('reports.column.ageDays', { range })
 
-  const receivablesLine = (key: string, name: string, line: ReceivablesReport['totals'], className?: string) => (
+  // A retail sale is never on credit, so a shop's retail buyer who owes has an unpaid one (ERPCO-512).
+  const unpaidRetailMark = (row: ReceivablesReport['rows'][number]) =>
+    retailBuyer(retail.buyers, row.customerId) &&
+    [row.current, row.days1To30, row.days31To60, row.days61To90, row.over90].some(isPositive)
+      ? t('retail.unpaid.mark')
+      : undefined
+
+  const receivablesLine = (
+    key: string,
+    name: string,
+    line: ReceivablesReport['totals'],
+    className?: string,
+    mark?: string,
+  ) => (
     <tr key={key} role="row" className={className}>
       <td role="cell" data-card="title">
         {name}
+        {mark && <span className="tag retail-unpaid-mark">{mark}</span>}
       </td>
       {(
         [
@@ -333,15 +396,32 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
         />
       )}
 
+      {answered !== asked && <Calculating />}
       {error &&
         (error.forbidden ? (
           <NoPermission text={t('reports.forbidden')} />
         ) : (
-          <LoadError text={t('reports.failed', { reason: error.reason })} cause={error.cause} onRetry={generate} />
+          <LoadError
+            text={t(heavyReadRefusal(error.cause) ?? 'reports.failed', { reason: error.reason })}
+            cause={error.cause}
+            onRetry={generate}
+          />
         ))}
+      {checking && !stockFiltered && (
+        <p role="status" className="muted">
+          {t('reports.stock.ledger.checking')}
+        </p>
+      )}
+      {checked?.failed !== undefined && (
+        <LoadError
+          text={t('reports.stock.ledger.checkFailed', { reason: checkReason(checked.failed) })}
+          cause={checked.failed}
+          onRetry={() => setStockCheck(null)}
+        />
+      )}
       {line && <ReconciliationNotice line={line} />}
       {note && <p className="note">{note}</p>}
-      {!answer && !error && <Skeleton />}
+      {!answer && !error && <Skeleton silent={answered !== asked} />}
       {answer && answer.rows.length === 0 && <EmptyState title={t('journal.empty.rowsFiltered')} />}
 
       {tab === 'sales' && salesReport && (
@@ -369,6 +449,8 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
 
       {tab === 'stock' && stockReport && <StockReportTable report={stockReport} settings={stockSettings} />}
 
+      {unpaid && <UnpaidRetailSummary state={unpaid} />}
+
       {tab === 'receivables' && receivablesReport && (
         <table role="table" data-cards>
           <thead role="rowgroup">
@@ -388,7 +470,9 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {receivablesReport.rows.map((row) => receivablesLine(row.customerId, row.customerName, row))}
+            {receivablesReport.rows.map((row) =>
+              receivablesLine(row.customerId, row.customerName, row, undefined, unpaidRetailMark(row)),
+            )}
             {receivablesLine('total', t('reports.total'), receivablesReport.totals, 'total')}
           </tbody>
         </table>

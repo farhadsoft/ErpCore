@@ -65,8 +65,16 @@ A list cannot be renamed or deleted.
 - For each price list, the one price in force **today**: price, currency and start date.
 - A price with a later start date is saved, but the card shows it only from that date.
 - To change a price, add a new one with a new date. The price with the latest start date that is not after today counts.
-- Saving again for the same list and the same date replaces that price.
+- Saving again for the same list and the same date replaces a price that was set on the card. A price that a posted [Price setting](#price-setting) document set is not replaced: the message names the document, and you unpost it first.
 - There is no button to delete a price. Unposting a [Price setting](#price-setting) document removes the prices it wrote.
+
+### Price history
+
+Under the prices, **Price history** lists every price the product was given, the newest start date first: the start date, **Posted at**, the document (press its number to open it) or **Product card**, the price in each price list, and **Posted by**.
+
+- **in force** stands under the price that counts today.
+- An unposted document stays in the list, greyed and marked **Cancelled**.
+- A card price set before this version has no time and no person, and only the last price of each start date is known. The history of cost prices needs `inventory.cost.read`.
 
 ## Price setting
 
@@ -74,7 +82,7 @@ A Price setting document sets new prices for many products and price lists in on
 
 ### The list of documents
 
-Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lists** (how many), **Products** (how many), **Entered by** and **Comment**. It opens on **This quarter**; change the period or the **Status** to see other documents. A draft has no number yet.
+Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lists** (how many), **Products** (how many), **Entered by** and **Comment**. It opens on **This quarter**; change the period or the **Status** to see other documents. A draft has no number yet. A document opens in a window of its own: from the list, when new, copied or loaded from a file, and from a link in another document or a product card (see [navigation](navigation.md#steps); `PriceSetting.tsx`, `PriceSetting.test.tsx`).
 
 ### Make a document
 
@@ -84,7 +92,28 @@ Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lis
 4. Choose a product on each line. For each price list you see **Current** (the price in force on the document date) and **New**.
 5. Type the new prices, without VAT, up to 4 decimals. An empty cell changes nothing. A product can be on one line only.
 6. **Do not write zero prices** is ticked at first: a typed 0 is then not written. Untick it to set a price of 0.
-7. Press **Save** to keep a draft, or **Post** / **Post and close**. Posting asks you to confirm. It saves what you typed first, then writes the prices and gives the document its number.
+7. Press **Save** to keep a draft, or **Post** / **Post and close**. It saves what you typed, checks the prices and then asks you to confirm. After **Yes** it writes the prices and gives the document its number. If you answer **No**, the saved draft stays.
+
+#### When the document is not posted
+
+If something is wrong, nothing is written and a list above the document names every fault at once: the line, the product, the price list and what to do. Press the line to go to its box. A fault leaves the list when you put it right; then post again.
+
+| Fault | What to do |
+|---|---|
+| Another posted document has already set the price of the same product, price list and date | Clear the box or remove the line, or open the named document and unpost it |
+| The product is marked for deletion | Remove the line, or take the mark off the product |
+| The price is not valid | Type a price from 0, with at most 4 decimals |
+| The price list is not in the company's currency | Take the price list out of the document |
+| The date is before today | Choose today or a later date ([past dates](#past-dates)) |
+
+#### Warnings before posting
+
+The question can show two warnings. They do not stop you: press a line to correct it, or **Yes** to post the prices as they are.
+
+- **Price below cost**: a price in **Satış** or **Topdan** is lower than the one in **Maya**. Only members with `inventory.cost.read` see it.
+- **Wholesale price above the sales price**: **Topdan** is higher than **Satış**.
+
+A price that the document does not set is taken from the price lists on the document date and marked **in force**. If the prices could not be checked, the question says so; press **Check again**, or post without the warnings.
 
 ### Fill the lines
 
@@ -121,6 +150,8 @@ It works on the typed price, or on the current price where the cell is empty. If
 
 The prices it wrote are removed and the earlier prices return. Prices on posted sales documents do not change. The document cannot be posted again. The list shows it as **Cancelled**.
 
+**Next document** on a posted document leads to the first document posted after it with a price for one of the same products in the same price list.
+
 Unposting is refused, and nothing changes, when:
 
 - one of its prices was written over later for the same product, list and date, by another document or on the product card. The screen names the prices;
@@ -135,6 +166,29 @@ By default a price cannot start before today (the day is counted in UTC). You ca
 - A price document writes nothing to the journal, so **Books closed until** does not stop it: with past dates allowed it can be dated in a closed month, and **Income by product** compared with that price list then changes for the sales from that date until the next price.
 - A member who may not read costs does not see the **Maya** column. Saving keeps what is in it. Such a member cannot post or unpost a document that holds it. A copy that such a member makes has no **Maya** column.
 - If someone else changed the draft while you had it open, it is not posted. Check the latest state and post again.
+
+## How to test it in the UI
+
+These steps follow the code and its tests (`ProductPrices.test.tsx`, `PriceSetting.test.tsx`). They were not run in a browser. Use an Admin, who has `catalog.prices.post` and `inventory.cost.read`.
+
+**Price history**
+
+1. Open **Sales > Products** and a product that has a price. Under **Prices**, **Price history (n)** lists the prices it has. A product with no price shows no history.
+2. Open **Sales > Price setting**, press **Create**, keep today's date, choose that product and type a new **Satış** price. Press **Post**, then **Yes**.
+3. Open the product again. **Expected:** the first row is the new document: its start date, **Posted at**, the document's number as a button, the price in each price list, and your name under **Posted by**. **in force** stands under the price that counts today.
+4. Press the number. **Expected:** the document opens in its own window.
+5. Unpost the document. **Expected:** its row stays, greyed and marked **Cancelled**; the earlier price is **in force** again.
+
+**A refused price document**
+
+1. Make a draft with the same product, the same price list and the same date as a document that is already posted, and type a price in that box. Also add a second product that has no price on that date, and type its price. Press **Post**.
+2. **Expected:** no question is asked. Above the document: "The document was not posted. Nothing was written. Faults: 1", then the line, the product, the price list and "the Satış price for … is already set, … (number)", with what to do.
+3. Press the fault. **Expected:** the cursor goes to that box. Clear the box and press **Post** again: the question comes.
+
+**A warning**
+
+1. In a draft, type a **Satış** price below the **Maya** price and press **Post**.
+2. **Expected:** the question shows **Price below cost** with the line. Press the line to correct it, or **Yes** to post as it is. A member without `inventory.cost.read` sees no such warning.
 
 ## Price file
 
@@ -176,6 +230,7 @@ Prices on the lines are without VAT. A discount in % is entered separately on th
 |---|---|
 | "There is no price list. Create one under Price lists first." | The standard lists could not be made for your company. The next start of the server makes them; or ask your Admin to [create one](#create-a-price-list). |
 | "No price is in force today." | Add a price dated today or earlier. |
+| "… the Satış price for … is already set, …" | A posted document set a price for the same product, price list and date. Open the document by its number and [unpost it](#unpost), or choose another date. |
 
 ## Related pages
 

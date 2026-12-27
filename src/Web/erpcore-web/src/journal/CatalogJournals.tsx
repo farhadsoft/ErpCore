@@ -1,8 +1,13 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { PriceListDialog } from '../catalog/PriceListDialog'
+import { useFailureText } from '../documents/useFailureText'
+import { useRetailAdmin } from '../documents/useRetailAdmin'
+import { useRetailBuyers } from '../documents/useRetailBuyers'
+import { inlineRefusal } from '../i18n/useProblemTitle'
+import { buyerOfShop, offerRetailBuyer } from '../sales/retail'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatPercent } from '../i18n/format'
@@ -32,9 +37,23 @@ type Props<Row> = {
   /** The list's export route; the units have none. */
   exportList?: ListExport
   why?: MessageKey
+  notice?: ReactNode
+  actionError?: string | null
 }
 
-function CatalogJournal<Row>({ title, url, onCreate, columns, rowKey, inactive, onOpen, exportList, why }: Props<Row>) {
+function CatalogJournal<Row>({
+  title,
+  url,
+  onCreate,
+  columns,
+  rowKey,
+  inactive,
+  onOpen,
+  exportList,
+  why,
+  notice,
+  actionError,
+}: Props<Row>) {
   const [selected, setSelected] = useState<string | null>(null)
   const journal = useJournal<Row>(url, (_cursor, signal) => listAll<Row>(url, signal), 'journal.forbidden')
   const actions: JournalActions = onCreate ? { create: { kind: 'live', onClick: onCreate } } : {}
@@ -47,6 +66,8 @@ function CatalogJournal<Row>({ title, url, onCreate, columns, rowKey, inactive, 
       actions={actions}
       exports={exportList && <ListExportLinks list={exportList} />}
       why={why}
+      notice={notice}
+      actionError={actionError}
       columns={columns}
       rows={journal.rows}
       rowKey={rowKey}
@@ -68,6 +89,54 @@ export function WarehousesJournal({
   onCreate?: () => void
 }) {
   const intl = useIntl()
+  const reason = useFailureText()
+  const { admin } = useRetailAdmin()
+  const retail = useRetailBuyers()
+  const [creating, setCreating] = useState<string | null>(null)
+  const [made, setMade] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+
+  /** Makes the warehouse a shop. */
+  async function create(warehouse: Warehouse) {
+    setCreating(warehouse.id)
+    setMade(null)
+    setFailed(null)
+    try {
+      await offerRetailBuyer(warehouse.id, true)
+      const buyer = buyerOfShop(await retail.reload(), warehouse.id)
+      if (buyer) setMade(intl.formatMessage(message('retail.admin.created'), { name: buyer.name }))
+    } catch (cause) {
+      setFailed(intl.formatMessage(message('warehouse.error'), { reason: inlineRefusal(reason(cause)) }))
+    } finally {
+      setCreating(null)
+    }
+  }
+
+  const buyerColumn: JournalColumn<Warehouse> = {
+    label: 'retail.admin.column',
+    cell: (warehouse) => {
+      const buyer = buyerOfShop(retail.buyers, warehouse.id)
+      if (buyer) return buyer.name
+      if (!warehouse.isActive) return intl.formatMessage(message('sales.missing'))
+      return (
+        <button
+          type="button"
+          className="journal-button"
+          aria-label={intl.formatMessage(message('retail.admin.createFor'), { warehouse: warehouse.name })}
+          disabled={creating !== null}
+          // The row's own click opens the warehouse form; this one stays in the list.
+          onClick={(event) => {
+            event.stopPropagation()
+            void create(warehouse)
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          {intl.formatMessage(message('retail.admin.create'))}
+        </button>
+      )
+    },
+  }
+
   return (
     <CatalogJournal<Warehouse>
       title="nav.item.warehouses"
@@ -90,7 +159,17 @@ export function WarehousesJournal({
           label: 'journal.column.kind',
           cell: (warehouse) => intl.formatMessage(message(WAREHOUSE_KIND_LABELS[warehouse.kind ?? 'warehouse'])),
         },
+        ...(admin ? [buyerColumn] : []),
       ]}
+      why={admin ? 'retail.admin.shopsOnly' : undefined}
+      notice={
+        made && (
+          <p role="status" className="muted">
+            {made}
+          </p>
+        )
+      }
+      actionError={failed}
       rowKey={(warehouse) => warehouse.id}
       inactive={(warehouse) => !warehouse.isActive}
     />

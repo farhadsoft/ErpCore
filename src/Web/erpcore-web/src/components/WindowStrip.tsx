@@ -6,12 +6,13 @@ import { useNavigation } from '../useNavigation'
 import { useDirtyWindows } from '../unsaved'
 import { moveFocus } from './arrowKeys'
 import { ChevronDown, ChevronLeft, ChevronRight, Close, PencilIcon } from './icons'
-import { visibleWindows, windowKey, type OpenWindow } from './windows'
+import { titledDocuments, type WindowNames } from './windowNames'
+import { visibleWindows, type OpenWindow } from './windows'
 
 type WindowStripProps = {
   windows: OpenWindow[]
-  /** The item on screen, or null on Home and in a section with no screen. */
-  itemId: string | null
+  /** The key of the window on screen; undefined on Home and in a section with no screen. */
+  current: string | undefined
   /** True on Home. */
   home: boolean
   onHome: () => void
@@ -25,7 +26,10 @@ type WindowStripProps = {
 }
 
 /** One open window as the strip and the lists show it. */
-type Entry = { window: OpenWindow; label: string; current: boolean; unsaved: boolean }
+type Entry = { window: OpenWindow; label: string; tooltip: string; detail?: string; current: boolean; unsaved: boolean }
+
+/** The screens whose window is a list that documents or cards are opened from: the list of windows says so under the name. */
+const LISTS = new Set(['sales', 'returns'])
 
 /**
  * The open windows (GH #817). On a wide screen, the strip under the header: Home's fixed tab, one tab per open screen with its own
@@ -35,12 +39,18 @@ export function WindowStrip({ list = false, ...props }: WindowStripProps) {
   const intl = useIntl()
   const menu = useNavigation()
   const dirty = useDirtyWindows()
-  const current = windowKey(menu.items, props.itemId)
+  const documents = titledDocuments(intl, props.windows)
   const entries = visibleWindows(props.windows, menu.items).flatMap((window): Entry[] => {
     const item = menu.items.find((candidate) => candidate.id === window.itemId)
     if (!item) return []
-    const label = intl.formatMessage(message(item.label))
-    return [{ window, label, current: window.key === current, unsaved: dirty.has(window.key) }]
+    const screen = intl.formatMessage(message(item.label))
+    const names: Pick<WindowNames, 'title' | 'tooltip'> & { detail?: string } = documents.get(window.key) ?? {
+          title: screen,
+          tooltip: screen,
+          detail: item.dest && LISTS.has(item.dest.view) ? intl.formatMessage(message('nav.window.kind.list')) : undefined,
+        }
+    const { title: label, tooltip, detail } = names
+    return [{ window, label, tooltip, detail, current: window.key === props.current, unsaved: dirty.has(window.key) }]
   })
 
   return list ? <PhoneWindows {...props} entries={entries} /> : <Strip {...props} entries={entries} />
@@ -101,8 +111,11 @@ function Strip({ entries, home, onHome, onPick, onClose, onCloseOthers, onCloseA
   })
 
   // With many windows the tabs scroll, and the tab of the screen on show must not be left outside (GH #817).
+  // Only the tabs move: scrolled down a list, the page would otherwise jump up to the strip and lose the place (decision 175).
   useEffect(() => {
+    const top = window.scrollY
     shownTab.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    if (window.scrollY !== top) window.scrollTo(window.scrollX, top)
   }, [current, entries.length, overflows])
 
   const scroll = (direction: number) => scroller.current?.scrollBy?.({ left: direction * scroller.current.clientWidth * 0.8 })
@@ -128,7 +141,7 @@ function Strip({ entries, home, onHome, onPick, onClose, onCloseOthers, onCloseA
       </span>
       {arrow(-1)}
       <div className="window-scroll" ref={scroller} onScroll={(event) => markCutTabs(event.currentTarget)}>
-        {entries.map(({ window, label, current: active, unsaved }) => (
+        {entries.map(({ window, label, tooltip, current: active, unsaved }) => (
           <span key={window.key} ref={active ? shownTab : undefined} className="window-tab" data-current={active || undefined}>
             <button
               type="button"
@@ -136,7 +149,7 @@ function Strip({ entries, home, onHome, onPick, onClose, onCloseOthers, onCloseA
               aria-current={active ? 'page' : undefined}
               // Named apart from the sub-menu button of the same screen; the visible words come first.
               aria-label={intl.formatMessage(message(unsaved ? 'nav.window.openUnsaved' : 'nav.window.open'), { name: label })}
-              title={label}
+              title={tooltip}
               onClick={() => onPick(window)}
             >
               {unsaved && <PencilIcon />}
@@ -270,7 +283,10 @@ function Rows({
           >
             {entry.unsaved && <PencilIcon />}
             <span className="window-row-name">
-              <span>{entry.label}</span>{' '}
+              <span className="window-row-text">
+                <span>{entry.label}</span>{' '}
+                {entry.detail && <span className="window-row-detail">{entry.detail}</span>}
+              </span>{' '}
               {entry.unsaved && <span className="window-row-state">{intl.formatMessage(message('nav.window.unsaved'))}</span>}
             </span>
           </button>

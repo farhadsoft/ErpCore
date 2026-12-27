@@ -261,6 +261,25 @@ describe('audit log (GH #123, item 6)', () => {
     expect(saveBlob).not.toHaveBeenCalled()
   })
 
+  it('says in the quiet hint, not as a fault, that another large report is running', async () => {
+    stubApi((url) => {
+      if (url.pathname === '/api/identity/members/names') return json(members)
+      if (url.pathname === '/api/audit/entries/export')
+        return json({ title: 'Another large report is running.', code: 'app.report_busy' }, 503)
+      return json({ items: [entry(1)], nextCursor: null })
+    })
+    show()
+    await waitFor(() => expect(entries()).toHaveLength(1))
+
+    fireEvent.click(button('CSV'))
+
+    const sentence = await screen.findByText('Başqa böyük hesabat hazırlanır. Bir az sonra yenidən cəhd edin.')
+    expect(sentence.closest('[role="status"]')).not.toBeNull()
+    expect(sentence.textContent).not.toContain('İxrac alınmadı')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(saveBlob).not.toHaveBeenCalled()
+  })
+
   it('refuses a user without the permission and offers nothing to filter or export', async () => {
     stubApi(() => json({ title: 'Access denied' }, 403))
     show()

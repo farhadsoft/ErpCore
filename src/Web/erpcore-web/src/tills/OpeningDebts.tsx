@@ -3,9 +3,12 @@ import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
 import { DecimalInput } from '../documents/DecimalInput'
 import { PaymentDialog } from '../documents/PaymentDialog'
+import { RowFaults } from '../documents/RowFaults'
 import { showTyped } from '../documents/draft'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
+import { useAsked } from '../documents/useAsked'
 import { useFailureText } from '../documents/useFailureText'
+import { useGoToField } from '../documents/useGoToField'
 import { useLostAnswer } from '../documents/useLostAnswer'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
@@ -31,9 +34,10 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/
 const EARLIEST = '2000-01-01'
 
 type Field = 'customerId' | 'number' | 'documentDate' | 'dueDate' | 'amount'
-const FIELDS: readonly string[] = ['customerId', 'number', 'documentDate', 'dueDate', 'amount'] satisfies Field[]
 type Line = { key: number; customerId: string; customerLabel: string; number: string; documentDate: string; dueDate: string; amount: string }
 type LineError = { key: number; field: Field; said: Said }
+/** A refusal of the server names a line; the field it names may be one this form has no box for. */
+type Refused = { key: number; field: string; said: Said }
 
 const emptyLine = (key: number): Line => ({ key, customerId: '', customerLabel: '', number: '', documentDate: '', dueDate: '', amount: '' })
 
@@ -290,7 +294,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const next = useRef(1)
   const [lines, setLines] = useState<Line[]>(() => [emptyLine(0)])
-  const [errors, setErrors] = useState<LineError[]>([])
+  const [refused, setRefused] = useState<Refused | null>(null)
   const [summary, setSummary] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
   const entry = useRef<HTMLDivElement>(null)
@@ -311,44 +315,67 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
   }
 
   const lineNumber = (key: number) => lines.findIndex((line) => line.key === key) + 1
-  const nothing = (line: number, said: Said): Said => ({
-    ...said,
-    text: intl.formatMessage(message('opening.debt.nothing'), { line: String(line), reason: said.text }),
-  })
+  const say = (key: MessageKey, values: Record<string, string | number>) => intl.formatMessage(message(key), values)
 
   const edit = (key: number, change: Partial<Line>) => {
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...change } : line)))
-    setErrors((current) => current.filter((error) => error.key !== key || !Object.keys(change).includes(error.field)))
+    setRefused((current) => (current?.key === key ? null : current))
   }
 
   const filled = lines.filter((line) => !isBlank(line))
   const amounts = filled.map((line) => normalizeDecimal(line.amount.trim())).filter((amount) => AMOUNT.test(amount))
   const total = amounts.length > 0 ? addDecimals(amounts) : null
 
+  /** What is wrong on one line, each with what was typed and what is allowed (decision 174). */
   function check(line: Line): LineError[] {
     const found: LineError[] = []
-    const wrong = (field: Field, key: MessageKey) => found.push({ key: line.key, field, said: { text: label(key) } })
+    const wrong = (field: Field, text: string) => found.push({ key: line.key, field, said: { text } })
     const amount = normalizeDecimal(line.amount.trim())
-    if (!line.customerId) wrong('customerId', 'opening.debt.customerMissing')
-    if (!line.number.trim()) wrong('number', 'refusal.payments.opening_debt_number_invalid')
+    if (!line.customerId) wrong('customerId', label('opening.debt.customerMissing'))
+    if (!line.number.trim()) wrong('number', label('refusal.payments.opening_debt_number_invalid'))
     if (!line.documentDate || line.documentDate >= startDate || line.documentDate < EARLIEST) {
-      wrong('documentDate', 'refusal.payments.opening_debt_date_invalid')
+      const range = { from: formatDate(EARLIEST, format), to: formatDate(dayBefore(startDate), format) }
+      wrong(
+        'documentDate',
+        line.documentDate
+          ? say('opening.debt.documentDateWrong', { ...range, typed: formatDate(line.documentDate, format) })
+          : say('opening.debt.documentDateMissing', range),
+      )
     }
     if (line.dueDate && line.documentDate && line.dueDate < line.documentDate) {
-      wrong('dueDate', 'refusal.payments.opening_debt_due_date_invalid')
+      const dates = { typed: formatDate(line.dueDate, format), documentDate: formatDate(line.documentDate, format) }
+      wrong('dueDate', say('opening.debt.dueDateEarly', dates))
     }
-    if (!AMOUNT.test(amount) || !nonZero(amount)) wrong('amount', 'opening.debt.amountInvalid')
+    if (!AMOUNT.test(amount) || !nonZero(amount)) {
+      const typed = line.amount.trim().slice(0, 40)
+      wrong('amount', typed ? say('opening.debt.amountWrong', { typed }) : label('opening.debt.amountInvalid'))
+    }
     return found
+  }
+
+  // With nothing typed, the first line is the one asked about.
+  const sending = filled.length > 0 ? filled : lines.slice(0, 1)
+  // All of them at once, after a press; each goes when its value is corrected.
+  const asked = useAsked(sending.flatMap(check).map((fault) => ({ ...fault, id: `${fault.key}:${fault.field}` })))
+  const faults: (Refused & { id: string })[] = [...asked.left, ...(refused ? [{ ...refused, id: 'refused' }] : [])]
+  const goTo = useGoToField(entry, busy)
+
+  /** The line and whose debt it is: the number on screen, the customer and the old document's number. */
+  function where(key: number): string {
+    const line = lineNumber(key)
+    const { customerLabel, number } = lines[line - 1]
+    const name = [customerLabel, number.trim()].filter(Boolean).join(', ')
+    return name ? say('opening.debt.lineNamed', { line, name }) : say('opening.debt.line', { line })
   }
 
   async function save() {
     // The lines are on their way: a second press must not send them again.
     if (busy) return
-    const sending = filled.length > 0 ? filled : lines.slice(0, 1)
-    const wrong = sending.flatMap(check)
-    setErrors(wrong)
-    if (wrong.length > 0) {
-      setSummary(nothing(lineNumber(wrong[0].key), wrong[0].said))
+    setRefused(null)
+    setSummary(null)
+    if (!asked.ask()) {
+      const [first] = sending.flatMap(check)
+      goTo(first.key, first.field)
       return
     }
     const input: OpeningDebtInput[] = sending.map((line) => ({
@@ -358,7 +385,6 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
       amount: normalizeDecimal(line.amount.trim()),
       ...(line.dueDate && { dueDate: line.dueDate }),
     }))
-    setSummary(null)
     setBusy(true)
     try {
       await keys.run(`openingDebts:${JSON.stringify(input)}`, (key) => recordOpeningDebts(input, key))
@@ -374,8 +400,8 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
       const at = named.map((path) => /^\/?lines\/(\d+)\/(\w+)$/.exec(path)).find((match) => match !== null)
       const line = at ? sending[Number(at[1])] : undefined
       if (!lost && line && at) {
-        if (FIELDS.includes(at[2])) setErrors([{ key: line.key, field: at[2] as Field, said }])
-        setSummary(nothing(lineNumber(line.key), said))
+        setRefused({ key: line.key, field: at[2], said })
+        goTo(line.key, at[2])
       } else setSummary(said)
       // It may be recorded after all: the list is read again.
       if (lost) onChanged(null)
@@ -399,6 +425,11 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
 
   return (
     <div ref={entry} className="document opening-debt-entry" role="group" aria-label={label('opening.debt.new')} onKeyDown={keyDown}>
+      <RowFaults
+        heading={label('opening.debt.notSaved')}
+        faults={faults.map((fault) => ({ ...fault, where: where(fault.key), reason: <ProblemText said={fault.said} /> }))}
+        onGo={(fault) => goTo(fault.key, fault.field)}
+      />
       {summary && (
         <p role="alert" className="field-error">
           <ProblemText said={summary} />
@@ -421,7 +452,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
           </thead>
           <tbody>
             {lines.map((line, index) => {
-              const errorOf = (field: Field) => errors.find((error) => error.key === line.key && error.field === field)
+              const errorOf = (field: Field) => faults.find((fault) => fault.key === line.key && fault.field === field)
               const errorId = (field: Field) => `debt-${line.key}-${field}`
               const attributes = (field: Field) =>
                 errorOf(field) ? { 'aria-invalid': true, 'aria-describedby': errorId(field) } : {}
@@ -437,9 +468,9 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
               }
               const named = (key: MessageKey) => `${label(key)}, ${index + 1}`
               return (
-                <tr key={line.key}>
+                <tr key={line.key} data-line={line.key}>
                   <td data-card="index">{index + 1}</td>
-                  <td data-card="title" data-label={label('form.field.customer')}>
+                  <td data-card="title" data-label={label('form.field.customer')} data-field="customerId">
                     <ReferenceSelect
                       entity="customer"
                       ariaLabel={named('form.field.customer')}
@@ -451,7 +482,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                     />
                     {under('customerId')}
                   </td>
-                  <td data-label={label('opening.debt.number')}>
+                  <td data-label={label('opening.debt.number')} data-field="number">
                     <input
                       type="text"
                       autoComplete="off"
@@ -463,7 +494,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                     />
                     {under('number')}
                   </td>
-                  <td data-label={label('opening.debt.documentDate')}>
+                  <td data-label={label('opening.debt.documentDate')} data-field="documentDate">
                     <input
                       type="date"
                       min={EARLIEST}
@@ -475,7 +506,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                     />
                     {under('documentDate')}
                   </td>
-                  <td data-label={label('opening.debt.dueDate')}>
+                  <td data-label={label('opening.debt.dueDate')} data-field="dueDate">
                     <input
                       type="date"
                       min={line.documentDate || EARLIEST}
@@ -486,7 +517,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                     />
                     {under('dueDate')}
                   </td>
-                  <td className="amount" data-label={label('opening.debt.amount')}>
+                  <td className="amount" data-label={label('opening.debt.amount')} data-field="amount">
                     <DecimalInput
                       label={named('opening.debt.amount')}
                       value={line.amount}
@@ -505,7 +536,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                       disabled={lines.length === 1}
                       onClick={() => {
                         setLines((current) => current.filter((other) => other.key !== line.key))
-                        setErrors([])
+                        setRefused(null)
                         setSummary(null)
                       }}
                     >

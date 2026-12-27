@@ -15,10 +15,10 @@ To try ErpCore on your own computer with demo data first, run `scripts/local-up.
 
 This is for trying ErpCore on a Windows PC with demo data. A server install needs a Linux host (see Requirements).
 
-**What was tried:** a first user followed these instructions on Windows without this part. The start failed with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`, because Docker Desktop was not running. A second try (the owner's report) hit the WSL case in step 2, then it ran. 16 GB of memory with other heavy programs open is tight for the first build: close them first. TODO(verify): run the four steps below from start to finish on a clean Windows PC.
+**What was tried:** a first user followed these instructions on Windows without this part. The start failed with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`, because Docker Desktop was not running. A second try (the owner's report) hit the WSL case in step 2, then it ran. 16 GB of memory with other heavy programs open is tight for the first build: close them first. On 26 December 2026 the owner ran the whole path on Windows and it worked.
 
-1. Install Docker Desktop and start it. Wait until it says "Engine running". While it does not, `scripts/local-up.sh` stops with the error above.
-2. Install Git for Windows and open **Git Bash** from the Start menu. Run the next commands there. `scripts/local-up.sh` is a bash script. In PowerShell the word `bash` may start WSL (a separate Linux) instead of Git Bash. Then Docker fails there with `unix:///var/run/docker.sock ... no such file`. If you stay in PowerShell, call Git Bash by its full path: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
+1. Install Docker Desktop and start it. Wait until it says "Engine running". While it does not, `scripts/local-up.sh` stops and says `local-up: Docker is not running`.
+2. Install Git for Windows and open **Git Bash** from the Start menu. Run the next commands there. `scripts/local-up.sh` is a bash script. In PowerShell the word `bash` may start WSL (a separate Linux) instead of Git Bash. If Docker does not answer there, the script stops and says `local-up: this is the Linux bash of WSL and Docker does not answer in it`. If you stay in PowerShell, call Git Bash by its full path: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
 3. Clone the code and start it:
 
    ```sh
@@ -521,7 +521,21 @@ Other settings in `.env` (`.env.example`, `deploy/docker-compose.yml`):
 
 Paths in the compose file are relative to `deploy/`, so they point to the repo-root `plugins/` and `data/files/`. `mem_limit`: app 768m, PostgreSQL 512m (`shared_buffers=128MB`).
 
+PostgreSQL gets 256 MB of shared memory (`shm_size`) in place of Docker's 64 MB, which is too little for the large reports of a company with much data: they answered an error, and the database log said `could not resize shared memory segment`. **If your installation already runs,** [back up](#backup), follow [Upgrading](#upgrading): it takes the new `deploy/docker-compose.yml` (`git pull`), builds the new version, starts it and checks its health. The database container is created anew; its data stays in the `pgdata` volume. If you keep your own compose file, add `shm_size: 256mb` to its `postgres` service.
+
 The development compose file (`deploy/docker-compose.dev.yml`) starts PostgreSQL only and publishes it on `127.0.0.1:5432`, so other machines cannot reach it.
+
+## Large reports
+
+A report or a download builds all its rows in memory, and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports and the home page figures, the trial balance, what the company owes its suppliers, the lists of money that are read whole (expenses, transfers, the owner's money, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments or the expenses of one day, one invoice's payments, one customer's old debts and the shop's own expenses. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. For that reason one download of the invoice list holds at most 20,000 documents: more is refused (`413` `sales.invoice_export_too_large`), and the message says how many there are and asks for a shorter period. A large answer is kept in a temporary file inside the app container while it is sent.
+
+To change the limits, add to the `erpcore-app` service's `environment` in `deploy/docker-compose.yml`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HeavyReads__Waiting` | `8` | requests that may wait for their turn |
+| `HeavyReads__WaitingPerCompany` | `3` | how many of those one company may hold |
+| `HeavyReads__WaitSeconds` | `30` | how long a request waits before it is refused |
 
 ## AI assistant
 

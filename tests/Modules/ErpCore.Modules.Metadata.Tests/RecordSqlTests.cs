@@ -32,6 +32,34 @@ public sealed class RecordSqlTests
     }
 
     [Fact]
+    public void A_table_that_holds_the_fields_is_filtered_searched_and_sorted_without_reading_data()
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "string", ["x_color"] = "string" };
+        var columns = new RecordColumns(new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "f_name" }, "f_custom");
+        var spec = new RecordQuerySpec(
+            [
+                new RecordCondition("name", "eq", "Acme"),
+                new RecordCondition("name", "ne", "Globex"),
+                new RecordCondition("x_color", "eq", "red"),
+            ],
+            "name",
+            false,
+            25,
+            new RecordCursor("Acme", Guid.Empty),
+            new RecordSearch("ac", ["name", "x_color"]));
+
+        var (sql, _) = RecordSql.Build("SELECT 1 AS id", [], spec, types, 26, columns);
+
+        // Reading `data` would build the object for every row of the table (ERPCO-734).
+        Assert.DoesNotContain("data", sql, StringComparison.Ordinal);
+        Assert.Contains("f_name = @j", sql, StringComparison.Ordinal);
+        Assert.Contains("translate(f_name, ", sql, StringComparison.Ordinal);
+        Assert.Contains("f_custom @> @j", sql, StringComparison.Ordinal);
+        Assert.Contains("translate(f_custom->>@k", sql, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY f_name ASC NULLS LAST", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_field_type_dictionary_decides_the_cast_of_a_range_condition()
     {
         var spec = new RecordQuerySpec([new RecordCondition("x_amount", "gte", "10")], null, false, 10, null);

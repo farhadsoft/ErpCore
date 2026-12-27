@@ -10,7 +10,10 @@ import { usePhone } from '../components/usePhone'
 import { draftOf } from '../documents/draft'
 import { PdfScreen } from '../documents/PdfScreen'
 import { postRefusal } from '../documents/postRefusal'
+import type { PayRefusal } from '../documents/RetailPayDialog'
+import { paymentKey, usePayRefusal } from '../documents/retailPost'
 import { useFailureText } from '../documents/useFailureText'
+import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { useUnmarkRefusal } from '../documents/useUnmarkRefusal'
 import { saveBlob } from '../download'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
@@ -30,6 +33,7 @@ import {
   type InvoiceSummary,
 } from '../sales/api'
 import { ActionKeys } from '../sales/actionKeys'
+import { retailBuyer, type PostPayment } from '../sales/retail'
 import { ColumnChooser } from './ColumnChooser'
 import { CommentText } from './CommentText'
 import { COLUMNS, useHiddenColumns, type ColumnId } from './columns'
@@ -46,6 +50,7 @@ import { JournalView, type JournalColumn } from './JournalView'
 import { MarkConfirm } from './MarkConfirm'
 import { InvoicePostConfirm } from './InvoicePostConfirm'
 import { PageTotals } from './PageTotals'
+import { RetailListPay } from './RetailListPay'
 import { ALL_TIME, type PeriodChoice } from './period'
 import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
 import { useMemberNames } from './useMemberNames'
@@ -66,6 +71,8 @@ type Props = {
   onCopy?: (row: InvoiceSummary) => void
   /** Opens the order an invoice was made from. */
   onOpenOrder?: (orderId: string) => void
+  /** Asked before a post or a mark: true leaves the row alone, because its own window holds unsaved work. */
+  holdsBack?: (row: InvoiceSummary) => boolean
   /** Whose column choice to remember in this browser. */
   userId?: string
 }
@@ -74,7 +81,7 @@ type Props = {
  * The journal over sales documents. The server filters and pages (50 rows at a time). Amounts are shown as
  * the server sent them; the only sum is the page total, added digit by digit.
  */
-export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, userId }: Props) {
+export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, holdsBack, userId }: Props) {
   const { visit } = useWindowState()
   const intl = useIntl()
   const { user } = useAuth()
@@ -95,6 +102,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   const [warehouses, setWarehouses] = useState<ReadonlyMap<string, string>>(() => new Map())
   // The row the post confirmation asks about; the confirmation shows only while that row is still the selected, visible one.
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  // A retail buyer's row whose invoice turned out to have nothing to take: it gets the ordinary question.
+  const [plainId, setPlainId] = useState<string | null>(null)
+  const retail = useRetailBuyers()
+  const payRefusal = usePayRefusal()
   /** The document whose PDF a phone has open over the list (GH #895). */
   const [showing, setShowing] = useState<{ row: InvoiceSummary; paper: Paper } | null>(null)
   const printForm = usePrintForm()
@@ -158,6 +169,12 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
   const confirmRow = selected && selected.id === confirmId ? selected : null
   // A post from the list names the employee a new document would: the question says who (ERPCO-548).
   const employee = useEmployeeChoice(confirmRow !== null)
+  // Its own shop's retail buyer owes nothing, so the question before the post takes the money (ERPCO-512).
+  const buyer = confirmRow ? retailBuyer(retail.buyers, confirmRow.customerId) : undefined
+  const takingFrom =
+    buyer && confirmRow && confirmRow.id !== plainId && buyer.warehouseId === confirmRow.warehouseId && can(user, 'payments.write')
+      ? buyer
+      : null
   const filtered = range.from !== null || range.to !== null || needle !== '' || status !== '' || warehouseId !== '' || customer.id !== ''
 
   /** Selecting another row drops a pending post confirmation. */
@@ -221,30 +238,68 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
     }
   }
 
-  async function post(row: InvoiceSummary, read: InvoiceDetail) {
-    setConfirmId(null)
+  /** Posts the row as it was read for the question; with money, a refusal about it goes back to the payment window. */
+  async function post(row: InvoiceSummary, read: InvoiceDetail, payment?: PostPayment): Promise<PayRefusal | null> {
+    // The payment window stays until the answer.
+    if (!payment) setConfirmId(null)
     setActionError(null)
     setRefusal(null)
     // Posted already, by an attempt whose answer was lost or from another window: the list shows it.
     if (read.status !== 'draft') {
+      setConfirmId(null)
       reload()
-      return
+      return null
     }
     markBusy(row.id, true)
     const { employeeId } = employee
     try {
-      await postKeys.run(`${row.id}:${read.version}:${employeeId ?? ''}`, (key) =>
-        postInvoice(row.id, read.version, key, employeeId),
+      await postKeys.run(`${row.id}:${read.version}:${employeeId ?? ''}${paymentKey(payment)}`, (key) =>
+        postInvoice(row.id, read.version, key, employeeId, payment),
       )
+      setConfirmId(null)
       reload()
     } catch (cause) {
-      // Changed elsewhere after the question was read: the list shows it as it is now.
-      if (cause instanceof ProblemError && cause.code === 'sales.stale_version') reload()
-      // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
-      if (!employee.refused(cause)) setRefusal(postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said)
+      const kept = payment ? payRefusal(cause, read.currency) : null
+      if (kept) return kept
+      setConfirmId(null)
+      await postRefused(row, read, cause)
     } finally {
       markBusy(row.id, false)
     }
+    return null
+  }
+
+  /** Says why the post was refused; the retail refusals also do what answers them. */
+  async function postRefused(row: InvoiceSummary, read: InvoiceDetail, cause: unknown) {
+    const code = cause instanceof ProblemError ? cause.code : undefined
+    // Changed elsewhere after the question was read, or posted by an answer that was lost: the list shows it as it is now.
+    if (code === 'sales.stale_version' || code === 'sales.payment_not_allowed_on_posted') reload()
+    if (code === 'sales.retail_nothing_to_pay') {
+      setPlainId(row.id)
+      setConfirmId(row.id)
+      return
+    }
+    if (code === 'sales.retail_buyer_full_payment_required') {
+      if (!can(user, 'payments.write')) {
+        const why = intl.formatMessage(message('retail.noPaymentRight'))
+        setRefusal({ text: intl.formatMessage(message('form.postError'), { reason: why }) })
+        return
+      }
+      // The list did not know the buyer for a retail one: read them again, and take the money.
+      const buyers = await retail.reload().catch(() => [])
+      if (retailBuyer(buyers, row.customerId)?.warehouseId === row.warehouseId) {
+        setPlainId(null)
+        setConfirmId(row.id)
+        return
+      }
+    }
+    // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
+    if (employee.refused(cause)) return
+    setRefusal(
+      code === 'sales.payment_not_allowed_on_posted'
+        ? failure(cause)
+        : postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said,
+    )
   }
 
   const select = intl.formatMessage(message('journal.reason.select'))
@@ -265,7 +320,15 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
           ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.onlyDraft')) }
           : selected.markedForDeletion
             ? { kind: 'off', reason: intl.formatMessage(message('journal.reason.markedNoPost')) }
-            : { kind: 'live', onClick: () => setConfirmId(selected.id), busy: busy.has(selected.id) },
+            : {
+                kind: 'live',
+                onClick: () => {
+                  if (holdsBack?.(selected)) return
+                  setPlainId(null)
+                  setConfirmId(selected.id)
+                },
+                busy: busy.has(selected.id),
+              },
     // A credit note's draft can be marked too.
     markDeleted: !mayWrite
       ? undefined
@@ -276,7 +339,11 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
           : {
               kind: 'live',
               label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
-              onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
+              onClick: () => {
+                if (holdsBack?.(selected)) return
+                if (selected.markedForDeletion) void mark(selected)
+                else setAsking(selected)
+              },
               busy: busy.has(selected.id),
             },
     print: !selected
@@ -423,7 +490,22 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, u
         />
       )}
       {printForm.question}
-      {confirmRow && (
+      {confirmRow && takingFrom && (
+        <RetailListPay
+          key={confirmRow.id}
+          row={confirmRow}
+          customer={takingFrom.name}
+          shop={(confirmRow.warehouseId && warehouses.get(confirmRow.warehouseId)) || missing}
+          employee={employee}
+          onPost={(read, payment) => post(confirmRow, read, payment)}
+          onOrdinary={() => setPlainId(confirmRow.id)}
+          onClose={(unsure) => {
+            setConfirmId(null)
+            if (unsure) reload()
+          }}
+        />
+      )}
+      {confirmRow && !takingFrom && (
         <InvoicePostConfirm
           key={confirmRow.id}
           row={confirmRow}

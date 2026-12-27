@@ -22,6 +22,7 @@ export function PriceTable({
   settled,
   zeroPricesOff,
   invalid,
+  refused,
   onProduct,
   onPrice,
 }: {
@@ -36,6 +37,8 @@ export function PriceTable({
   zeroPricesOff: boolean
   /** The ids of the faults asked about, as `rowFaults` names them. */
   invalid: ReadonlySet<string>
+  /** The keys of the rows a refusal names. */
+  refused: ReadonlySet<string>
   onProduct: (key: string, productId: string, name: string, unit: string) => void
   onPrice: (key: string, listId: string, value: string) => void
 }) {
@@ -85,7 +88,12 @@ export function PriceTable({
       </thead>
       <tbody>
         {rows.map((row, index) => (
-          <tr key={row.key} {...table.rowProps(row.key)}>
+          <tr
+            key={row.key}
+            // A posted document's rows are not walked with the keys, but a refusal still goes to one.
+            {...(readOnly ? { 'data-line': row.key, tabIndex: -1 } : table.rowProps(row.key))}
+            data-refused={refused.has(row.key) || undefined}
+          >
             <td data-card="index">{index + 1}</td>
             <td data-card="title" data-label={t('form.line.product')}>
               {readOnly ? (
@@ -94,6 +102,7 @@ export function PriceTable({
                 <ReferenceSelect
                   entity="product"
                   forLine
+                  stockAt={{ warehouseId: null }}
                   ariaLabel={t('priceSetting.product.row', { n: index + 1 })}
                   value={row.productId}
                   label={row.name}
@@ -110,7 +119,7 @@ export function PriceTable({
                 n: index + 1,
               })
               const cell = (
-                <td key={`${listId}:new`} className="amount" data-label={settled ? listName(listId) : label}>
+                <td key={`${listId}:new`} data-list={listId} className="amount" data-label={settled ? listName(listId) : t('priceSetting.card.new', { list: listName(listId) })}>
                   {readOnly ? (
                     value === '' ? (
                       missing
@@ -137,7 +146,7 @@ export function PriceTable({
                     <td
                       key={`${listId}:now`}
                       className="amount muted"
-                      data-label={t('priceSetting.cell.current', { list: listName(listId) })}
+                      data-label={t('priceSetting.card.current', { list: listName(listId) })}
                     >
                       {nowOf(row, listId)}
                     </td>,

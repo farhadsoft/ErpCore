@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Metadata.Application;
 using ErpCore.Modules.Reporting.Contracts;
@@ -67,6 +68,7 @@ internal static class RecordExportEndpoints
                 return await ListExport.FileAsync(
                     $"metadata.records.{entity}", table, rowCount, format, csv, new { filtered = !string.IsNullOrWhiteSpace(where), sort, searched = !string.IsNullOrWhiteSpace(q), hideMarked = hideMarked == true }, audit.RecordAsync, cancellationToken);
             })
+            .HeavyRead()
             .RequireAuthorization()
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the records of an entity as CSV or XLSX")

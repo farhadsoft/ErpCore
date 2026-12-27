@@ -9,6 +9,9 @@ internal interface IReportService
 
     Task<Result<StockReportView>> StockAsync(StockReportQuery query, CancellationToken cancellationToken);
 
+    /// <summary>The comparison <see cref="StockAsync"/> gives with the report, on its own and with the same figures.</summary>
+    Task<Result<StockReconciliationView>> StockReconciliationAsync(DateOnly asOf, bool withCost, CancellationToken cancellationToken);
+
     Task<Result<ReceivablesReportView>> ReceivablesAsync(ReceivablesReportQuery query, CancellationToken cancellationToken);
 
     Task<Result<DashboardView>> DashboardAsync(DashboardQuery query, CancellationToken cancellationToken);

@@ -104,7 +104,8 @@ internal sealed class PriceFloorCheck(
             var line = request.Lines[index];
             if (!prices.TryGetValue(line.ProductId, out var price))
             {
-                return Result.Failure<IReadOnlyList<int>>(await NoPriceAsync(index, line, cancellationToken));
+                return Result.Failure<IReadOnlyList<int>>(
+                    await NoPriceAsync(index, line, limit.PriceListId, request.PriceDate, profile, cancellationToken));
             }
 
             if (!Allows(line, price, limit.MaxDiscountPercent))
@@ -385,18 +386,35 @@ internal sealed class PriceFloorCheck(
         var message = string.Create(
             CultureInfo.InvariantCulture,
             $"Your prices are limited, so the document is dated today ({today:yyyy-MM-dd}), not {date:yyyy-MM-dd}.");
-        return new Error(DateNotAllowed, message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+        return new Error(
+            DateNotAllowed,
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { [field] = [message] },
+            new Dictionary<string, object?> { ["from"] = Day(today), ["to"] = Day(today), ["date"] = Day(date) });
     }
 
-    private async Task<Error> NoPriceAsync(int index, PricedLine line, CancellationToken cancellationToken)
+    private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Names the member's own list while a document may use it, else the default one: the list to add the price to.</summary>
+    private async Task<Error> NoPriceAsync(
+        int index, PricedLine line, Guid? listId, DateOnly on, TenantProfile profile, CancellationToken cancellationToken)
     {
         var product = await products.GetAsync(line.ProductId, cancellationToken);
+        var list = listId is { } own && await UsableAsync(own, profile, cancellationToken)
+            ? await priceLists.FindAsync(own, cancellationToken)
+            : (await priceLists.ListAsync(cancellationToken)).FirstOrDefault(candidate => candidate.IsDefault);
         var message = $"\"{product?.Name}\" has no price in your price list or the default one, so you cannot sell it.";
         return new Error(
             "sales.price_not_in_list",
             message,
             new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/productId"] = [message] },
-            new Dictionary<string, object?> { ["productCode"] = product?.Code, ["productName"] = product?.Name });
+            new Dictionary<string, object?>
+            {
+                ["productCode"] = product?.Code,
+                ["productName"] = product?.Name,
+                ["listName"] = list?.Name,
+                ["on"] = Day(on),
+            });
     }
 
     private async Task<Error> TooLowAsync(int index, PricedLine line, decimal lowest, string priceField, CancellationToken cancellationToken)

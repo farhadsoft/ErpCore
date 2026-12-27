@@ -1,4 +1,5 @@
 import { normalizeDecimal } from '../../metadata/fields'
+import type { PriceFault } from '../../metadata/api'
 import type { DraftInput, FillProduct, PriceDocument } from './api'
 import { changeByPercent, priceUnits, type Method, type Step } from './percent'
 
@@ -143,24 +144,52 @@ export function writesAPrice(rows: PriceRow[], listIds: string[], zeroPricesOff:
   )
 }
 
-export type RowFault = { id: string; row: number; kind: 'price' | 'product' | 'duplicate'; listId?: string }
+export type RowFault = {
+  id: string
+  /** The row it is about, so a press on the fault goes there. */
+  key: string
+  row: number
+  name: string
+  kind: 'price' | 'product' | 'duplicate'
+  listId?: string
+  /** A wrong price, as typed. */
+  typed?: string
+  /** The row that already holds a doubled product. */
+  first?: number
+}
 
 /** What the server would refuse, by row number as the table shows it. */
 export function rowFaults(rows: PriceRow[], listIds: string[]): RowFault[] {
-  const seen = new Set<string>()
+  const seen = new Map<string, number>()
   return rows.flatMap((row, index) => {
+    const at = { key: row.key, row: index + 1, name: row.name }
     const faults: RowFault[] = listIds
       .filter((listId) => typed(row, listId) !== '' && priceUnits(typed(row, listId)) === null)
-      .map((listId) => ({ id: cellKey(row.key, listId), row: index + 1, kind: 'price', listId }))
+      .map((listId) => ({ ...at, id: cellKey(row.key, listId), kind: 'price', listId, typed: typed(row, listId) }))
+    const first = seen.get(row.productId)
     if (row.productId === '') {
-      if (!isBlank(row)) faults.push({ id: `${row.key}:product`, row: index + 1, kind: 'product' })
-    } else if (seen.has(row.productId)) {
-      faults.push({ id: `${row.key}:duplicate`, row: index + 1, kind: 'duplicate' })
+      if (!isBlank(row)) faults.push({ ...at, id: `${row.key}:product`, kind: 'product' })
+    } else if (first !== undefined) {
+      faults.push({ ...at, id: `${row.key}:duplicate`, kind: 'duplicate', first })
+    } else {
+      seen.set(row.productId, index + 1)
     }
 
-    seen.add(row.productId)
     return faults
   })
+}
+
+/** A fault the server named, held to the row it was about: a row keeps its key while others are added and removed. */
+export type PinnedFault = PriceFault & { id: string; key?: string }
+
+/** `rows` are the rows as they are stored, so the server's row 1 is the first of them. */
+export function pinFaults(faults: PriceFault[], rows: PriceRow[]): PinnedFault[] {
+  const sent = sentRows(rows)
+  return faults.map((fault, index) => ({
+    ...fault,
+    id: String(index),
+    key: fault.row === undefined ? undefined : sent[fault.row - 1]?.key,
+  }))
 }
 
 /** The rows a save sends: those with a product, in the order shown. */

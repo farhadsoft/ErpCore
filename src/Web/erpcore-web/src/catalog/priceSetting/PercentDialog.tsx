@@ -26,6 +26,7 @@ export function PercentDialog({
   listName,
   preferred,
   onApply,
+  onGo,
   onClose,
 }: {
   rows: PriceRow[]
@@ -35,6 +36,8 @@ export function PercentDialog({
   /** The price type the sample shows when it is chosen: the company's default. */
   preferred: string | undefined
   onApply: (cells: PercentCell[]) => void
+  /** Closes the dialog and goes to a cell that cannot be changed. */
+  onGo: (key: string, listId: string) => void
   onClose: () => void
 }) {
   const intl = useIntl()
@@ -53,6 +56,13 @@ export function PercentDialog({
   const sampled = preferred !== undefined && chosen.has(preferred) ? preferred : targets[0]
   const sample = cells.filter((cell) => cell.listId === sampled).slice(0, SAMPLE)
   const ready = cells.length > 0 && negative === 0 && tooLarge === 0
+
+  /** The price type, the price now and, when it can be shown, what it would become. */
+  const change = (cell: PercentCell) => {
+    // The space parts it from the row's button before it.
+    const now = ` ${listName(cell.listId)}: ${showTyped(cell.now, format)}`
+    return cell.result === '' ? now : `${now} → ${showTyped(cell.result, format)}`
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -138,15 +148,27 @@ export function PercentDialog({
             </tbody>
           </table>
         )}
-        {negative > 0 && (
-          <p role="alert" className="error">
-            {t('priceSetting.percent.negative', { n: negative })}
-          </p>
-        )}
-        {tooLarge > 0 && (
-          <p role="alert" className="error">
-            {t('priceSetting.percent.tooLarge', { n: tooLarge })}
-          </p>
+        {(negative > 0 || tooLarge > 0) && (
+          <div role="alert" className="error refusal-list price-faults">
+            {negative > 0 && <p>{t('priceSetting.percent.negative', { n: negative })}</p>}
+            {tooLarge > 0 && <p>{t('priceSetting.percent.tooLarge', { n: tooLarge })}</p>}
+            <ul>
+              {cells
+                .filter((cell) => cell.refused)
+                .map((cell) => (
+                  <li key={`${cell.key}:${cell.listId}`}>
+                    <button type="button" className="fault-where" onClick={() => onGo(cell.key, cell.listId)}>
+                      {t('priceSetting.fault.where', {
+                        n: rows.findIndex((row) => row.key === cell.key) + 1,
+                        product: cell.name,
+                      })}
+                    </button>
+                    {change(cell)}
+                  </li>
+                ))}
+            </ul>
+            <p>{t('priceSetting.percent.todo')}</p>
+          </div>
         )}
         <div className="modal-actions">
           <button type="submit" className="journal-button primary" disabled={!ready}>

@@ -26,14 +26,15 @@ public sealed class OrderLineRangeTests(PostgresFixture postgres) : IAsyncLifeti
     public async ValueTask DisposeAsync() => await _sales.DisposeAsync();
 
     [Theory]
-    [InlineData("0", "10.00", "0")]
-    [InlineData("-1", "10.00", "0")]
-    [InlineData("1", "-0.01", "0")]
-    [InlineData("1", "10.00", "-0.01")]
-    [InlineData("1", "10.00", "100.01")]
-    public async Task A_line_out_of_range_is_refused_on_create_and_on_change(string quantity, string unitPrice, string discount)
+    [InlineData("0", "10.00", "0", "quantity")]
+    [InlineData("-1", "10.00", "0", "quantity")]
+    [InlineData("1", "-0.01", "0", "unitPrice")]
+    [InlineData("1", "10.00", "-0.01", "discountPercent")]
+    [InlineData("1", "10.00", "100.01", "discountPercent")]
+    public async Task A_line_out_of_range_is_refused_on_create_and_on_change(
+        string quantity, string unitPrice, string discount, string field)
     {
-        await AssertRefusedAsync(await _sales.PostJsonAsync("/api/sales/orders", Order(quantity, unitPrice, discount)));
+        await AssertRefusedAsync(await _sales.PostJsonAsync("/api/sales/orders", Order(quantity, unitPrice, discount)), field);
 
         var created = await _sales.PostJsonAsync("/api/sales/orders", Order("2", "10.00", "5"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -42,7 +43,7 @@ public sealed class OrderLineRangeTests(PostgresFixture postgres) : IAsyncLifeti
         var version = order.GetProperty("version").GetInt32();
         var before = await _sales.Client.GetStringAsync(path, Ct);
 
-        await AssertRefusedAsync(await _sales.PutJsonAsync(path, Order(quantity, unitPrice, discount, version)));
+        await AssertRefusedAsync(await _sales.PutJsonAsync(path, Order(quantity, unitPrice, discount, version)), field);
 
         Assert.Equal(before, await _sales.Client.GetStringAsync(path, Ct));
 
@@ -51,14 +52,81 @@ public sealed class OrderLineRangeTests(PostgresFixture postgres) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
     }
 
-    private static async Task AssertRefusedAsync(HttpResponseMessage response) =>
+    [Fact]
+    public async Task Every_wrong_line_is_named_at_once_on_create_and_on_change()
+    {
+        var retired = await _sales.CreateProductAsync("P-2");
+        var created = await _sales.PostJsonAsync("/api/sales/orders", Order("2", "10.00", "5"));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var order = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var path = $"/api/sales/orders/{order.GetProperty("id").GetGuid()}";
+        var version = order.GetProperty("version").GetInt32();
+        var before = await _sales.Client.GetStringAsync(path, Ct);
+        var marked = await _sales.PostJsonAsync($"/api/catalog/products/{retired}/mark-for-deletion", new { });
+        Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
+
+        object Lines(int? stored, params (Guid Product, string Quantity, string Price, string Discount)[] lines) => new
+        {
+            customerId = _customer,
+            orderDate = "2026-11-28",
+            version = stored,
+            lines = lines.Select(line => new
+            {
+                productId = line.Product,
+                quantity = line.Quantity,
+                unitPrice = line.Price,
+                discountPercent = line.Discount,
+            }),
+        };
+
+        (Guid, string, string, string)[] wrong =
+            [(_product, "0", "1.00", "101"), (_product, "1", "1.00", "0"), (retired, "1", "-1", "0")];
+        string[] everyField =
+            ["/lines/0/discountPercent", "/lines/0/quantity", "/lines/2/productId", "/lines/2/unitPrice"];
+
+        await AssertNamedAsync(await _sales.PostJsonAsync("/api/sales/orders", Lines(null, wrong)), "sales.lines_invalid", everyField);
+        await AssertNamedAsync(await _sales.PutJsonAsync(path, Lines(version, wrong)), "sales.lines_invalid", everyField);
+
+        // Nothing but retired products keeps the product's own code, again with every line.
+        (Guid, string, string, string)[] gone = [(retired, "1", "1.00", "0"), (_product, "1", "1.00", "0"), (retired, "1", "1.00", "0")];
+        await AssertNamedAsync(
+            await _sales.PostJsonAsync("/api/sales/orders", Lines(null, gone)),
+            "sales.product_invalid",
+            "/lines/0/productId", "/lines/2/productId");
+
+        // A number that cannot be read is named on every line too.
+        (Guid, string, string, string)[] unread = [(_product, "1 000", "1.00", "0"), (_product, "1", "abc", "ten")];
+        string[] unreadFields = ["/lines/0/quantity", "/lines/1/discountPercent", "/lines/1/unitPrice"];
+        await AssertNamedAsync(await _sales.PostJsonAsync("/api/sales/orders", Lines(null, unread)), "sales.amount_format", unreadFields);
+        await AssertNamedAsync(await _sales.PutJsonAsync(path, Lines(version, unread)), "sales.amount_format", unreadFields);
+
+        Assert.Equal(before, await _sales.Client.GetStringAsync(path, Ct));
+    }
+
+    private static async Task AssertNamedAsync(HttpResponseMessage response, string code, params string[] pointers)
+    {
+        Assert.Equal((HttpStatusCode.BadRequest, code), (response.StatusCode, await SalesHarness.CodeOf(response)));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(pointers, problem.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>The refusal points at the field of the second line, the one out of range (decision 174).</summary>
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, string field)
+    {
         Assert.Equal((HttpStatusCode.BadRequest, "sales.lines_invalid"), (response.StatusCode, await SalesHarness.CodeOf(response)));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal($"/lines/1/{field}", Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
+    }
 
     private object Order(string quantity, string unitPrice, string discountPercent, int? version = null) => new
     {
         customerId = _customer,
         orderDate = "2026-11-28",
         version,
-        lines = new[] { new { productId = _product, quantity, unitPrice, discountPercent } },
+        lines = new[]
+        {
+            new { productId = _product, quantity = "1", unitPrice = "1.00", discountPercent = "0" },
+            new { productId = _product, quantity, unitPrice, discountPercent },
+        },
     };
 }

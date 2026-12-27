@@ -1,0 +1,118 @@
+# Counter sale: sell and take the money in one step
+
+## Purpose
+
+In a shop the shopper pays at once and leaves no name. ErpCore keeps one customer for each shop for such sales, the shop's **retail buyer**. Posting an invoice to the retail buyer also records the payment. The invoice, the stock movement and the payment are saved together, or none of them is.
+
+A **shop** here is a warehouse that has a retail buyer. The **Kind** field of the warehouse (**Warehouse** or **Shop**) is only a label and does not do this.
+
+ErpCore issues no fiscal receipt.
+
+## Who can do what
+
+| To | You need |
+|---|---|
+| make, stop or bring back a shop's retail buyer | `identity.company.manage` (starter role Admin) |
+| sell at the counter | `sales.write`, `sales.post` and `payments.write` (starter roles Admin, Accountant, Sales and Shop manager) |
+| take goods back | `sales.credit` and `sales.post` (the same four starter roles) |
+| give money back | `payments.refund` (the same four starter roles) |
+
+## Make the shop's retail buyer (once for each shop)
+
+Do this for shops only. There are three ways.
+
+**From the warehouse list**
+
+1. Open **Warehouse > Warehouses**.
+2. In the **Retail buyer** column press **Create** on the shop's row. You see "Created: Retail buyer, <shop>". An inactive warehouse has no button.
+
+**From the warehouse form**
+
+1. Open the warehouse, or press **Create** for a new one.
+2. Tick **This is a shop: give it a retail buyer**. The form says which name will be created.
+3. Press **Save**.
+
+If the form says that the warehouse was saved but its retail buyer was not, the warehouse is there. Read the reason, then press **Create** on its row in the list.
+
+**From a new invoice**
+
+1. Open a new invoice and choose the **Warehouse**. Leave **Customer** empty.
+2. Press **+ Create “Retail buyer, <shop>”**. The buyer is created and put on the invoice.
+
+The buyer's name follows the company's country: "Pərakəndə alıcı, <shop>" for Azerbaijan, Ukrainian for Ukraine, Polish for Poland, and "Retail buyer, <shop>" in English for any other country, Germany included. It changes when you rename the warehouse. Its card cannot be changed: no address, contact or tax ID is kept.
+
+**Stop selling to it.** Open the warehouse, clear the tick and press **Save**. The customer card stays. Tick the box again to bring the buyer back.
+
+## Sell at the counter
+
+1. Open **Sales > Sales documents** and press **Create** (Ins).
+2. Choose the **Warehouse**, your shop. Its retail buyer fills in **Customer** by itself. If the company has only one active warehouse, or you are limited to one, both may already be filled in.
+3. Add the goods on the **Goods** tab. To see what is in the shop, tick **Show stock** where you choose a product (needs `inventory.read`).
+4. Press **Post** or **Post and close** (Ctrl+Enter). Instead of the usual question, the **Payment receipt** window opens.
+5. Check the window:
+   - **Customer**, **Till** (the shop; not shown for **Bank**) and **Invoice total**;
+   - **Date**: today. You can choose a day from the invoice's date to today. A member limited to some warehouses can use today only.
+   - **Method**: **Cash**, **Card** or **Bank**. It starts at **Cash**;
+   - **Amount**: already filled in with what is to be paid;
+   - **Money taken by**: the employee who takes the money (shown when there is an employee to name).
+6. Press **Post and record payment**, or Ctrl+Enter. Enter alone does nothing, so that a sale is not posted by accident.
+
+Result: the invoice is posted and paid in full, the goods leave the shop's stock, and the money is in the shop's till (cash and card) or in the bank. **Cancel** (Esc) posts nothing and records no money.
+
+**How the customer box follows the warehouse on an invoice**
+
+- When you change the warehouse, a retail buyer or an empty box follows the new shop. A warehouse that is not a shop empties a box that held a retail buyer. When one shop's buyer replaces another's, the screen says "The buyer changed with the warehouse."
+- A named customer you chose stays.
+- The customer list shows this shop's retail buyer first. Other shops' buyers are not in it.
+- A customer who wants a debt or an invoice in their own name: choose that customer. The invoice then posts the ordinary way, without the payment window.
+
+**From the invoice list.** Select a draft for the shop's retail buyer and press **Post**. The same payment window opens.
+
+**From a customer order.** A new order does not fill in the retail buyer: choose it in the customer list. The invoice made from the order keeps the order's customer. If money is held on the order, the window also shows **From money held on the order** and **To pay** when you post it, and you take only the rest. If nothing is left to pay, you get the usual question instead.
+
+## What is refused, and what to do
+
+Nothing is posted and no money is recorded when a sale is refused.
+
+| What happened | What to do |
+|---|---|
+| The amount is less than what is to be paid | Take the whole amount. A retail buyer cannot buy on credit: for a debt, choose a named customer |
+| The amount is more than what is to be paid | Type exactly the amount to pay. Give the change by hand; it is not recorded |
+| The amount to pay changed while the window was open | The window shows the new amount. Check it and post again |
+| The payment date is before the invoice's date or after today | Choose a day in that range |
+| The payment date is in a closed period | Choose a date in an open period |
+| You may post invoices but not record payments | Ask someone who may, or choose a named customer |
+| The retail buyer belongs to another shop | Press **Use “…”** if it is offered, to take this shop's buyer. Otherwise choose the buyer's warehouse, or another customer on an invoice not made from an order |
+| The retail buyer or its warehouse is switched off | An administrator turns it on again, or choose another customer |
+| Not enough stock | Lower the quantity or bring the goods into the shop, then post again |
+| No answer came from the server | Check the invoice list before you try again. Pressing the button again with nothing changed does not record it twice |
+
+Elsewhere in the program:
+
+- An order for one shop's retail buyer can be saved for that shop's warehouse only, and money is taken on it only there.
+- A retail buyer never owes, so an [old debt](old-debts.md) cannot be written on it.
+- If a payment on a retail invoice was [reversed](sales-documents.md#reverse-a-record-entered-by-mistake), the invoice owes again. Record the new payment with **Create based on > Payment receipt**, for the whole amount still owed; a part is refused.
+- While such a sale is unpaid, **Reports > Receivables** and the **Day total** tab of **Payment receipts** say how many there are, their amount and their numbers, whatever date is picked. A till picked in the day total keeps the sales of that shop. Members limited to some shops do not see the line.
+
+## A return: take the goods back and give the money back
+
+**1. Take the goods back**
+
+1. Open **Sales > Sales documents** and open the shopper's invoice. Find it by its number, date and warehouse.
+2. Press **Create based on** and choose **Return (credit note)**.
+3. Choose **Goods return** and type the quantity returned on each line.
+4. Press **Save**, then **Post**. There is no payment window here.
+
+**2. Give the money back**
+
+1. Close the return to go back to the invoice, or open the invoice again. It shows **To give back to the buyer:** and the amount.
+2. Press **Give money back**.
+3. Choose the **Method** the shopper paid with. It starts at **Cash**, also when the shopper paid by card.
+4. Choose the **Till** if the screen asks, and type the **Amount**. The box is empty.
+5. Press **Give money back** (here Enter works too). You see "The money returned is recorded."
+
+Money paid by card or bank goes back the same way. Giving back more in cash than was taken in cash needs `payments.reverse` (Admin and Accountant). The other rules are under [Give money back](sales-documents.md#give-money-back).
+
+## Related pages
+
+- [sales-documents.md](sales-documents.md), [several-shops.md](several-shops.md), [tills.md](tills.md)

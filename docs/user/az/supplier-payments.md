@@ -90,11 +90,11 @@ API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
 **Pul vəsaitləri > Təchizatçılara ödənişlər.** `payments.out` lazımdır.
 
-Siyahı **Bu ay** ilə açılır; dövrü yuxarıda dəyişin. Sütunlar: **Nömrə**, **Tarix**, **Təchizatçı**, **Haradan** (nağd üçün mağaza ilə), **Məbləğ**, **Vəziyyət**. Vəziyyət yazılışın jurnalda olub-olmadığını deyir: **Təsdiqlənib**, **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb**, həm də əks yazılışları göstərir.
+Siyahı **Bu ay** ilə açılır; dövrü yuxarıda dəyişin. Sütunlar: **Nömrə**, **Tarix**, **Təchizatçı**, **Haradan** (nağd üçün mağaza ilə), **Məbləğ**, **Vəziyyət**. Vəziyyət yazılışın jurnalda olub-olmadığını deyir: **Təsdiqlənib**, **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb**, həm də əks yazılışları göstərir. Bir dəfəyə 50 sətir göstərilir, ən yenisi birinci; qalanlarını siyahının altındakı oxlar gətirir.
 
 Bu günün ödənişləri **Pul vəsaitləri > Kassa** altında kassanın günündə **Təchizatçılara ödənilən** kimi də görünür.
 
-API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`).
+API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; səhifələr üçün `limit` 1-500 və `cursor`, növbəti səhifə `Next-Cursor` başlığındadır).
 
 ## Təchizatçılara ilkin borclar
 
@@ -139,7 +139,7 @@ API: `POST` və `GET /api/payments/supplier-opening-debts`, `POST …/{id}/rever
 
 - Bir mədaxili göstərən ödəniş. Çap olunan qəbz.
 - ƏDV ödəyicisi: daxil olan ƏDV üçün hələ yer yoxdur.
-- Mal mədaxilinin ləğvi: bu gün yalnız ilkin qalıq sənədi ləğv edilə bilir.
+- Borcu ödənilmiş mədaxilin ləğvi: əvvəlcə ödənişi geri götürün ([səhv mədaxilin ləğvi](cancel-goods-receipt.md)).
 
 ## Mənbələr
 

@@ -47,9 +47,19 @@ Saxlama və ya təsdiqləmə gedərkən qaimə və sifariş sahələri kilidlən
 6. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir, Esc ləğv edir). Yadda saxlanmamış dəyişikliklər əvvəlcə saxlanılır. Təsdiqlənmiş sənəd nömrə alır və daha dəyişdirilmir; düzəliş kredit qaiməsi ilə edilir.
 7. Təsdiqlənmiş qaimədə **Çap: Qaimə** PDF-i yükləyir.
 
+**Piştaxtadan satış.** Mağazanın pərakəndə alıcısı üçün təsdiqləmə pulu da alır: 6-cı addımdakı sual əvəzinə ödəniş pəncərəsi açılır ([piştaxta satışı](counter-sale.md)).
+
 Telefonda **Təsdiqlə və bağla** və **Yadda saxla** (təsdiqlənmiş qaimədə **Çap: Qaimə** və ondan nəsə yaratmaq mümkündürsə, **Əsasında yarat**) ekranın aşağısında sabit durur. **Daha çox** və **Bağla** yuxarıya yaxın bir sıradadır. Bu səhifədə adı çəkilən qalan qaimə düymələri **Daha çox** menyusundadır; işləməyən düymənin altında səbəbi yazılır.
 
 **Bağla** (Esc) siyahıya qaytarır. **Yadda saxla** Ctrl+S, **Təsdiqlə və bağla** isə Ctrl+Enter ilə də işləyir; təsdiqləmə həmişə sual verir. Yadda saxlanmamış dəyişiklik varsa, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Menyudan başqa bölmə və ya bənd açanda, yaxud **ErpCore** adına basanda heç nə soruşulmur: sənəd öz pəncərəsində qoyduğunuz kimi qalır. Həmin pəncərəni açıq pəncərələr zolağından bağlayanda eyni sual verilir.
+
+**Məhsul seçəndə qalığı göstər.** Sətirdə məhsul seçilən yerdə (xananın altındakı siyahıda və ya seçim pəncərəsində) **Qalığı göstər** xanasını işarələmək olar (`documents/stockColumn.tsx`, `showStock.test.tsx`).
+1. Məhsul sətirləri olan sənədi açın: qaimə, müştəri sifarişi, mədaxil, məxaric, yerdəyişmə, açılış qalığı və ya inventarlaşdırma. Əvvəlcə **Anbar**ı seçin: anbar yoxdursa siyahı "Qalığı görmək üçün anbar seçin." deyir.
+2. **Qalığı göstər** xanasını işarələyin. Əlavə bir sütun sənədin anbarındakı qalığı və ya "yoxdur" göstərir. Xidmət üçün "Xidmət" yazılır. Sətirdə anbardakından çox varsa, sütun "<miqdar> · çatmır" deyir (yalnız mal çıxaran və ya sifariş edən sənədlərdə: qaimə, sifariş, məxaric, yerdəyişmə).
+3. Sətirdəki düyməni basın (və ya seçilmiş sətirdə →): məhsulu seçmədən digər anbarlar görünür.
+4. Yalnız miqdar: maya dəyəri və qiymət yoxdur. Yerdəyişmədə göndərən anbar göstərilir. Qiymət sənədi bütün anbarların cəmini göstərir; bəzi anbarlarla məhdud üzv yalnız öz anbarlarının cəmini görür.
+5. Xana əvvəlcə söndürülüb. Hər istifadəçi üçün həmin brauzerdə yadda qalır. `inventory.read` lazımdır: o olmadan xana yoxdur. Qalıq oxuna bilməsə, sütun tire göstərir, məhsulu yenə də seçmək olar.
+6. Telefonda sənəd sətrinin məhsul xanasına toxunmaq tam ekranlı seçim pəncərəsini açır. Orada "yoxdur" əvəzinə "Anbarda yoxdur" yazılır.
 
 Təsdiqlənmiş qaimədə **Hərəkətlər** onun mühasibat yazılışlarını və anbar hərəkətlərini göstərir. **Əsasında yarat** ilə ödəniş qeyd edilir (aşağıda; `payments.write` lazımdır). Orada həmçinin [kredit qaiməsi](#qaytarmalar-kredit-qaimələri) yaradılır (`sales.credit` lazımdır). Yalnız icazənizin yol verdiyi seçimlər təklif olunur; hər iki icazə yoxdursa, **Əsasında yarat** düyməsi olmur.
 

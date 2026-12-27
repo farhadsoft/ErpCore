@@ -267,11 +267,19 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
         var today = Today();
         await PutPriceAsync(_retail, product, "1", today);
 
+        // Two documents of one day are refused now (decision 173), but a company may still have them from before: B is posted for the
+        // next day and then set back as the old rule left it, over A's row.
         var a = await CreateAsync(today, true, [(product, "2")]);
         var postedA = await PostAsync(a);
-        var b = await CreateAsync(today, true, [(product, "3")]);
+        var b = await CreateAsync(today.AddDays(1), true, [(product, "3")]);
         var postedB = await PostAsync(b);
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await OldDataAsync(
+            owner,
+            $"DELETE FROM catalog.price_list_items WHERE source_document_id = '{a}'",
+            $"UPDATE catalog.price_list_items SET valid_from = '{today:yyyy-MM-dd}'::date WHERE source_document_id = '{b}'",
+            $"UPDATE catalog.price_setting_documents SET document_date = '{today:yyyy-MM-dd}'::date WHERE id = '{b}'",
+            $"UPDATE catalog.price_setting_cells SET had_previous_row = true, previous_unit_price = 2, previous_source_document_id = '{a}' WHERE line_id IN (SELECT id FROM catalog.price_setting_lines WHERE document_id = '{b}')");
 
         // A's row was replaced by B on the same date: A cannot be undone, and nothing changes.
         var blocked = await UnpostRawAsync(a);
@@ -309,14 +317,16 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
         var date = Today().AddDays(50);
         var draft = await CreateAsync(date, true, [(product, "4")]);
         await PostAsync(draft);
-        Assert.Equal(HttpStatusCode.OK, (await PutPriceAsync(_retail, product, "6", date)).StatusCode);
+
+        // The card may no longer do this (decision 173); a company may still have such a row from before.
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await OldDataAsync(owner, $"UPDATE catalog.price_list_items SET unit_price = 6, source_document_id = NULL WHERE source_document_id = '{draft}'");
 
         var refused = await UnpostRawAsync(draft);
         var body = await refused.Content.ReadAsStringAsync(Ct);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal("catalog.price_setting.price_changed_later", Code(body));
         Assert.Contains("product card", body, StringComparison.Ordinal);
-        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
         Assert.Equal(1, await CountItemsAsync(owner, product, date, "unit_price = 6 AND source_document_id IS NULL", null));
     }
 
@@ -458,7 +468,7 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
     }
 
     [Fact]
-    public async Task A_single_price_queued_behind_a_post_of_the_same_date_replaces_the_row_the_post_wrote()
+    public async Task A_single_price_queued_behind_a_post_of_the_same_date_is_refused_and_the_post_stays()
     {
         var product = await ProductAsync();
         var date = Today().AddDays(90);
@@ -480,10 +490,12 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
         await held.CommitAsync(Ct);
 
         Assert.Equal(HttpStatusCode.OK, (await post).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await card).StatusCode);
-        Assert.Equal(1, await CountItemsAsync(owner, product, date, "unit_price = 3 AND source_document_id IS NULL", null));
-        Assert.Equal(0, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.price_list_items WHERE source_document_id = '{draft}'", Ct));
-        Assert.Equal(HttpStatusCode.Conflict, (await UnpostRawAsync(draft)).StatusCode);
+        var late = await card;
+        Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+        Assert.Equal("catalog.price_setting.already_set", Code(await late.Content.ReadAsStringAsync(Ct)));
+        Assert.Equal(1, await CountItemsAsync(owner, product, date, "unit_price = 2", draft));
+        await UnpostAsync(draft);
+        Assert.Equal(1, await CountItemsAsync(owner, product, date, "unit_price = 1 AND source_document_id IS NULL", null));
     }
 
     [Fact]
@@ -564,6 +576,24 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
         var line = string.Create(CultureInfo.InvariantCulture, $"PRICE-POST-MEASURE cells={cells} written={items} ms={clock.ElapsedMilliseconds} auditRows={auditAfter - auditBefore} auditBytesTotal={bytes}");
         Console.WriteLine(line);
         Assert.Equal(cells, items);
+
+        // A later document with every one of these prices: the read that finds it stays quick.
+        var later = await CreateAsync(Today().AddDays(81), true, [(seed, "1")], [.. lists]);
+        await TestDatabase.ExecuteAsync(
+            owner,
+            $"INSERT INTO catalog.price_setting_lines (id, tenant_id, document_id, product_id, row_no) SELECT gen_random_uuid(), '{tenant}', '{later}', product_id, row_no FROM catalog.price_setting_lines WHERE document_id = '{draft}' AND product_id <> '{seed}'",
+            Ct);
+        await TestDatabase.ExecuteAsync(
+            owner,
+            $"INSERT INTO catalog.price_setting_cells (id, tenant_id, line_id, price_list_id, new_unit_price, had_previous_row) SELECT gen_random_uuid(), '{tenant}', l.id, s.price_list_id, 7.25, false FROM catalog.price_setting_lines l JOIN catalog.price_setting_lists s ON s.document_id = l.document_id WHERE l.document_id = '{later}' AND l.product_id <> '{seed}'",
+            Ct);
+        host.Harness.Clock.Advance(TimeSpan.FromSeconds(1));
+        await PostAsync(later);
+        clock.Restart();
+        Assert.Equal(later, (await ReadAsync(Admin, $"{Documents}/{draft}")).GetProperty("next").GetProperty("id").GetGuid());
+        clock.Stop();
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"PRICE-NEXT-MEASURE ms={clock.ElapsedMilliseconds}"));
+        Assert.True(clock.Elapsed < TestTimeouts.Scaled(TimeSpan.FromSeconds(5)), $"reading the document took {clock.ElapsedMilliseconds} ms");
     }
 
     private async Task<Guid> CreateAsync(DateOnly date, bool zeroPricesOff, (Guid Product, string Price)[] rows, Guid[]? lists = null)
@@ -615,6 +645,19 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
             Admin,
             $"/api/catalog/price-lists/{list}/items",
             new { productId = product, unitPrice = price, validFrom = validFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
+
+    /// <summary>Rows as the rule before decision 173 left them, written with the guards off: no route makes them any more.</summary>
+    private static async Task OldDataAsync(NpgsqlConnection owner, params string[] statements)
+    {
+        await using var transaction = await owner.BeginTransactionAsync(Ct);
+        await TestDatabase.ExecuteAsync(owner, "SET LOCAL session_replication_role = replica", Ct);
+        foreach (var statement in statements)
+        {
+            await TestDatabase.ExecuteAsync(owner, statement, Ct);
+        }
+
+        await transaction.CommitAsync(Ct);
+    }
 
     private async Task<long> CountItemsAsync(NpgsqlConnection owner, Guid product, DateOnly date, string where, Guid? source) =>
         await TestDatabase.CountAsync(

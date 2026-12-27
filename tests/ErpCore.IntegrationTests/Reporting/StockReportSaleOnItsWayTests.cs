@@ -84,6 +84,14 @@ public sealed class StockReportSaleOnItsWayTests(PostgresFixture postgres, Golde
     private static async Task AssertStockBannerAsync(SalesHarness company, string asOf, decimal difference, int pending)
     {
         var reconciliation = (await ReadAsync(company.Client, $"/api/reporting/stock?asOf={asOf}")).GetProperty("reconciliation");
+
+        // Asked for apart, as the screen does, it is the same to the letter; the rows asked for alone come without it.
+        var apart = await ReadAsync(company.Client, $"/api/reporting/stock/reconciliation?asOf={asOf}");
+        Assert.Equal(asOf, apart.GetProperty("asOf").GetString());
+        Assert.Equal(reconciliation.GetRawText(), apart.GetProperty("reconciliation").GetRawText());
+        var rows = await ReadAsync(company.Client, $"/api/reporting/stock?asOf={asOf}&reconciliation=false");
+        Assert.Equal(JsonValueKind.Null, rows.GetProperty("reconciliation").ValueKind);
+        Assert.Equal(reconciliation.GetProperty("subLedger").GetString(), rows.GetProperty("totalValue").GetString());
         Assert.Equal(pending, reconciliation.GetProperty("pendingPostings").GetInt32());
         Assert.Equal(
             difference,

@@ -61,3 +61,8 @@ internal readonly record struct ProductCharacteristicId(Guid Value) : IStronglyT
 {
     public static ProductCharacteristicId New() => new(Guid.CreateVersion7());
 }
+
+internal readonly record struct ProductCardPriceId(Guid Value) : IStronglyTypedId
+{
+    public static ProductCardPriceId New() => new(Guid.CreateVersion7());
+}

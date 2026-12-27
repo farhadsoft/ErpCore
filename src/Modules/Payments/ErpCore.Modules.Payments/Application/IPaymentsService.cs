@@ -98,6 +98,12 @@ internal sealed record RefundInput(
 /// <summary>The body of an undo, as the request sent it: the service owns the rules for the date and the reason.</summary>
 internal sealed record ReversalInput(Guid Id, string? Date, string? Reason);
 
+/// <summary>The last row of a page of the payment list: the next page starts behind it in the order date, time entered, id.</summary>
+internal sealed record PaymentCursor(DateOnly Date, DateTimeOffset CreatedAt, Guid Id);
+
+/// <summary>One page of the payment list; <see cref="Next"/> is null on the last one.</summary>
+internal sealed record PaymentPage(IReadOnlyList<PaymentView> Rows, PaymentCursor? Next);
+
 internal interface IPaymentsService
 {
     Task<Result<PaymentView>> RecordAsync(PaymentInput input, CancellationToken cancellationToken);
@@ -117,6 +123,19 @@ internal interface IPaymentsService
     Task<Result<IReadOnlyList<PaymentView>>> ListAsync(
         Guid? invoiceId,
         CancellationToken cancellationToken,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        Guid? openingDebtId = null);
+
+    /// <summary>
+    /// The rows of <see cref="ListAsync"/> behind <paramref name="after"/>, at most <paramref name="size"/> of them. A page is short
+    /// only when it is the last one, also for a member limited to some shops.
+    /// </summary>
+    Task<Result<PaymentPage>> ListPageAsync(
+        int size,
+        PaymentCursor? after,
+        CancellationToken cancellationToken,
+        Guid? invoiceId = null,
         DateOnly? from = null,
         DateOnly? to = null,
         Guid? openingDebtId = null);

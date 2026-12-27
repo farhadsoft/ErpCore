@@ -12,6 +12,8 @@ type Props = {
   payment: Payment
   /** The invoice, the order or the old debt the money belongs to. */
   document: string
+  /** The money paid a sale to a shop's retail buyer, so taking it back leaves that invoice unpaid. */
+  retailSale?: boolean
   /** The journal's keys, see `ReverseForm`. */
   keys: ActionKeys
   onReversed: (undo: { id: string }) => void
@@ -19,7 +21,7 @@ type Props = {
 }
 
 /** Takes back a payment or a refund recorded by mistake. */
-export function ReverseDialog({ payment, document, keys, onReversed, onClose }: Props) {
+export function ReverseDialog({ payment, document, retailSale, keys, onReversed, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const refund = isGivenBack(payment)
@@ -61,6 +63,11 @@ export function ReverseDialog({ payment, document, keys, onReversed, onClose }: 
           </dd>
         </div>
       </dl>
+      {retailSale && (
+        <p role="note" className="state-banner">
+          {label('retail.undo.warning')}
+        </p>
+      )}
     </ReverseForm>
   )
 }

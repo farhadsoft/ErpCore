@@ -570,6 +570,19 @@
     text-align: start;
   }
 
+  .document-fields > .retail-customer > label {
+    text-align: start;
+  }
+
+  .document-fields .retail-hint,
+  .document-fields .retail-customer > .retail-create {
+    grid-column: 1;
+  }
+
+  .document-fields .retail-customer > .retail-create {
+    min-height: 44px;
+  }
+
   .document-fields > label.journal-toggle {
     padding-inline-start: 0;
   }
@@ -879,6 +892,77 @@
 
   .selection-rows tbody td:empty {
     display: none;
+  }
+
+  /* With stock on (decision 177) the first line is the name and the quantity; the unit is said with the quantity. */
+  .selection-rows table.with-stock tbody tr::after {
+    order: -1;
+    flex-basis: 100%;
+    content: '';
+  }
+
+  .selection-rows table.with-stock tbody tr.stock-opened::after {
+    content: none;
+  }
+
+  .selection-rows table.with-stock tbody td.selection-name {
+    order: -3;
+    flex: 1 1 8rem;
+  }
+
+  .selection-rows table.with-stock tbody td.stock-cell {
+    order: -2;
+    margin-inline-start: auto;
+    color: var(--ink);
+  }
+
+  .selection-rows table.with-stock tbody td.selection-unit {
+    display: none;
+  }
+
+  .selection-rows table.with-stock tbody td.stock-open {
+    margin-inline-start: auto;
+  }
+
+  .selection-rows table.with-stock tbody tr.stock-opened {
+    min-height: 0;
+  }
+
+  .selection-rows table.with-stock tbody tr.stock-opened td {
+    flex: 1 1 100%;
+  }
+
+  .selection-rows table.with-stock tbody tr {
+    align-items: center;
+  }
+
+  .stock-more {
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+  }
+
+  .selection-rows .stock-detail {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    padding: var(--space-1) var(--space-3);
+    border: 0;
+    background: var(--sunken);
+  }
+
+  .selection-tools .stock-tick {
+    order: -1;
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+
+  .stock-place {
+    display: block;
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-13);
   }
 
   .selection-answers {
@@ -2567,5 +2651,21 @@
     padding: 0;
     border: 0;
     background: none;
+  }
+
+  /* A price reads after its list's name, with "in force" beside it, not right-aligned over it (ERPCO-739). */
+  .price-history .journal-table[data-cards] tbody td.amount {
+    text-align: start;
+  }
+
+  .price-history td.amount .in-force {
+    display: inline;
+    margin-inline-start: var(--space-2);
+  }
+
+  /* The way to the row stands over what is wrong with it. */
+  .price-faults li > button:not(.link-button) {
+    display: block;
+    text-align: start;
   }
 }

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from '../pages/EntityPage'
 
 vi.mock('../auth/AuthProvider', () => ({
@@ -44,7 +45,9 @@ function stub({ empty = false, gate }: { empty?: boolean; gate?: Promise<void> }
 async function renderList() {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <EntityPage entity="product" />
+      <InWindows>
+        <EntityPage entity="product" />
+      </InWindows>
     </IntlProvider>,
   )
   await screen.findByText('A-1')
@@ -122,7 +125,9 @@ describe('searching a record list (ERPCO-283)', () => {
     stub({ empty: true })
     render(
       <IntlProvider locale="az" messages={az} defaultLocale="en">
-        <EntityPage entity="product" />
+        <InWindows>
+          <EntityPage entity="product" />
+        </InWindows>
       </IntlProvider>,
     )
 

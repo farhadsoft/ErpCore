@@ -3,6 +3,8 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { unitName } from '../catalog/unitName'
+import { useDocuments } from '../components/documentWindows'
+import type { DocumentOpening } from '../components/windows'
 import { useWindowState } from '../components/windowContext'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatTrimmedQuantity, trimZeros } from '../i18n/format'
@@ -16,30 +18,20 @@ import { listWarehouses, type WarehouseName } from '../sales/api'
 import { listOldPriceSales, type OldPriceSale } from '../sales/orders'
 import { usePeriodRange } from '../today'
 import { showTyped } from './draft'
-import { InvoiceForm } from './InvoiceForm'
-import { OrderForm } from './OrderForm'
 
 const PAGE_SIZE = 50
 
-type View = { mode: 'list' } | { mode: 'order'; id: string } | { mode: 'invoice'; id: string }
 type Filters = { period: PeriodChoice; warehouseId: string }
 
 const NO_FILTER: Filters = { period: ALL_TIME, warehouseId: '' }
 
-/** Köhnə qiymətlə satışlar: what was sold at an order's older price, for whoever may override a price (decision 85). */
-export function OldPriceSales({ openItem }: { openItem?: (sectionId: string, itemId: string, recordId?: string) => void }) {
-  const [view, setView] = useState<View>({ mode: 'list' })
-  const [filters, setFilters] = useState<Filters>(NO_FILTER)
-  const list = () => setView({ mode: 'list' })
-
-  if (view.mode === 'invoice') {
-    return <InvoiceForm id={view.id} onClose={list} onOpenOrder={(id) => setView({ mode: 'order', id })} onOpenVatSettings={openItem && (() => openItem('settings', 'settings.company', 'tax'))} />
-  }
-  if (view.mode === 'order') return <OrderForm key={view.id} id={view.id} onClose={list} onOpenInvoice={(id) => setView({ mode: 'invoice', id })} />
-  return <OldPriceList filters={filters} onFilter={setFilters} onOpen={setView} />
-}
-
-function OldPriceList({ filters, onFilter, onOpen }: { filters: Filters; onFilter: (filters: Filters) => void; onOpen: (view: View) => void }) {
+/**
+ * Köhnə qiymətlə satışlar: what was sold at an order's older price, for whoever may override a price (decision 85). An invoice
+ * or order opened from it has a window of its own (decision 175).
+ */
+export function OldPriceSales() {
+  const documents = useDocuments()
+  const [filters, onFilter] = useState<Filters>(NO_FILTER)
   const intl = useIntl()
   const { user } = useAuth()
   const { visit } = useWindowState()
@@ -74,9 +66,9 @@ function OldPriceList({ filters, onFilter, onOpen }: { filters: Filters; onFilte
     const rounds = decimals !== 'auto' && (value.split('.')[1]?.length ?? 0) > decimals
     return rounds ? showTyped(value, format) : formatMoney(value, currency, format)
   }
-  const link = (label: string, view: View): ReactNode =>
+  const link = (label: string, opening: DocumentOpening): ReactNode =>
     can(user, 'sales.read') ? (
-      <button type="button" className="journal-number" onClick={() => onOpen(view)}>
+      <button type="button" className="journal-number" onClick={() => documents.open(opening)}>
         {label}
       </button>
     ) : (
@@ -90,8 +82,8 @@ function OldPriceList({ filters, onFilter, onOpen }: { filters: Filters; onFilte
 
   const columns: JournalColumn<OldPriceSale>[] = [
     { label: 'journal.column.date', card: 'title', className: 'date', cell: (row) => formatDate(row.date, format) },
-    { label: 'oldPrice.col.invoice', cell: (row) => link(row.invoiceNumber ?? missing, { mode: 'invoice', id: row.invoiceId }) },
-    { label: 'oldPrice.col.order', cell: (row) => link(row.orderNumber, { mode: 'order', id: row.orderId }) },
+    { label: 'oldPrice.col.invoice', cell: (row) => link(row.invoiceNumber ?? missing, { type: 'invoice', id: row.invoiceId }) },
+    { label: 'oldPrice.col.order', cell: (row) => link(row.orderNumber, { type: 'order', id: row.orderId }) },
     { label: 'journal.column.warehouse', cell: (row) => warehouses.find((warehouse) => warehouse.id === row.warehouseId)?.name ?? missing },
     { label: 'form.line.product', cell: (row) => <span className="old-price-product">{row.productName}</span> },
     { label: 'form.line.quantity', numeric: true, cell: (row) => `${formatTrimmedQuantity(row.quantity, format)} ${unitName(intl, row.unitCode)}` },

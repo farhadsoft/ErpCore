@@ -3,9 +3,11 @@ import { useIntl } from 'react-intl'
 import { ProductActions } from '../catalog/ProductActions'
 import { MetadataForm } from '../components/MetadataForm'
 import { message, type MessageKey } from '../i18n/locale'
+import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { activeFields, pick } from '../metadata/fields'
 import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
 import { PartyDetails } from '../parties/PartyDetails'
+import { retailBuyer, shopOfBuyer } from '../sales/retail'
 import { CustomerDebts } from '../tills/CustomerDebts'
 
 /** The partner card's two columns (PartnerCard.dc.html) for a definition without a form layout. */
@@ -38,7 +40,7 @@ export function PartnerCard({
   onCopy,
   onClose,
   onRoleAdded,
-  readOnly,
+  readOnly: withoutRight,
 }: {
   role: 'customer' | 'supplier'
   definition: EntityDefinition
@@ -66,6 +68,10 @@ export function PartnerCard({
   // The party's "add as the other role" button sits in the toolbar, which is part of the form.
   const [roleSlot, setRoleSlot] = useState<HTMLElement | null>(null)
   const name = record && typeof record.data.name === 'string' ? record.data.name : ''
+  // A shop's retail buyer is the server's card (ERPCO-512): anyone may look at it, nobody edits or copies it.
+  const { buyers } = useRetailBuyers()
+  const buyer = retailBuyer(buyers, record?.id)
+  const readOnly = withoutRight || buyer !== undefined
 
   return (
     <section className="records journal product-card partner-card">
@@ -83,9 +89,10 @@ export function PartnerCard({
         className="card-form"
         readOnly={readOnly}
         onChanged={onTyped}
-        actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
+        lead={buyer && <p className="state-locked">{t('retail.card.locked', { shop: shopOfBuyer(buyer) })}</p>}
+        actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={buyer ? undefined : onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
       />
-      {role === 'customer' && record && <CustomerDebts key={record.id} customerId={record.id} />}
+      {role === 'customer' && record && <CustomerDebts key={`debts:${record.id}`} customerId={record.id} />}
       {record ? (
         <PartyDetails
           key={record.id}

@@ -25,7 +25,7 @@ internal static class CatalogProblems
                 or "catalog.characteristic_value_taken" or "catalog.characteristic_stale" or "catalog.characteristic_in_stock"
                 or "catalog.tracking_in_stock" or "catalog.tracking_on_orders" or "inventory.characteristics_off"
                 or "catalog.price_setting.not_draft" or "catalog.price_setting.not_posted"
-                or "catalog.price_setting.price_changed_later" or "catalog.price_setting.in_use" or "numbering.format_stale" or "catalog.code_series_exhausted"
+                or "catalog.price_setting.price_changed_later" or "catalog.price_setting.already_set" or "catalog.price_setting.in_use" or "numbering.format_stale" or "catalog.code_series_exhausted"
                 or "metadata.import_running" or "metadata.import_busy" => StatusCodes.Status409Conflict,
             "catalog.vat_default_must_be_enabled" or "catalog.price_setting.invalid" or "catalog.price_date_past" or "catalog.group_cycle" or "catalog.group_too_deep"
                 or "catalog.characteristics_not_tracked" or "catalog.kind_tracks_characteristic" or "catalog.price_file.no_prices" or "metadata.import_rows_invalid"

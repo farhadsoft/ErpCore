@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { json } from '../expenses/testing'
@@ -72,15 +72,59 @@ describe('the opening debts to suppliers', () => {
     expect(sent[0].key).toBeTruthy()
   })
 
-  it('asks for both the supplier and the debt before anything is sent', async () => {
+  it('lists every wrong line with its supplier before anything is sent', async () => {
     const { sent } = serveSuppliers()
     show()
     const entry = await form()
     fireEvent.click(within(entry).getByRole('button', { name: `${az['form.field.supplier']}, sətir 1` }))
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    fill(entry, 2, '1,234')
     fireEvent.submit(entry)
 
-    expect((await within(entry).findByRole('alert')).textContent).toBe(az['opening.suppliers.incomplete'])
+    const alert = await within(entry).findByRole('alert')
+    const [first, second] = within(alert).getAllByRole('listitem')
+    expect(within(alert).getAllByRole('listitem')).toHaveLength(2)
+    expect(first.textContent).toBe(`Sətir 1: Alfa MMC ${az['opening.debt.amountInvalid']}`)
+    expect(second.textContent).toMatch(/^Sətir 2: Şirin Süd Məbləğ: 1,234\./)
     expect(sent).toEqual([])
+  })
+
+  it('flags the line that repeats a supplier, before the server can call the debt entered', async () => {
+    const { sent } = serveSuppliers()
+    show()
+    const entry = await form()
+    fill(entry, 1, '10')
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    fill(entry, 2, '20')
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    fill(entry, 3, '30')
+    fireEvent.submit(entry)
+
+    const alert = await within(entry).findByRole('alert')
+    expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      `Sətir 3: Şirin Süd ${az['opening.suppliers.supplierTwice'].replace('{line}', '2')}`,
+    ])
+    expect(sent).toEqual([])
+  })
+
+  it('leaves the cursor alone when a refusal names no line', async () => {
+    const code = 'payments.start_date_missing'
+    serveSuppliers({ answer: () => json({ title: code, status: 409, code }, 409) })
+    show()
+    const entry = await form()
+    fill(entry, 1, '1,234')
+    fireEvent.submit(entry)
+    const amount = within(entry).getByLabelText(`${az['payment.amount']}, sətir 1`)
+    await waitFor(() => expect(document.activeElement).toBe(amount))
+
+    fill(entry, 1, '10')
+    const add = within(entry).getByRole('button', { name: az['opening.suppliers.add'] })
+    add.focus()
+    fireEvent.submit(entry)
+
+    await within(entry).findByRole('alert')
+    await waitFor(() => expect(within(entry).getByRole('button', { name: /10,00/ }).hasAttribute('disabled')).toBe(false))
+    expect(document.activeElement).toBe(add)
   })
 
   it('names the line on screen that the server refused', async () => {
@@ -95,7 +139,7 @@ describe('the opening debts to suppliers', () => {
     fill(entry, 2, '10')
     fireEvent.submit(entry)
 
-    expect((await within(entry).findByRole('alert')).textContent).toMatch(/^Sətir 2: /)
+    expect((await within(entry).findByRole('alert')).textContent).toContain('Sətir 2: Şirin Süd')
   })
 
   it('takes a debt back with a reason and no date', async () => {

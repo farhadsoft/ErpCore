@@ -5,6 +5,7 @@ import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { SalesOrders } from './SalesOrders'
 import { watchScrolling } from '../testingScroll'
 import { json, preview, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 // The orders list offers Create only with the right (GH #980).
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', permissions: ['sales.write'] } }) }))
@@ -48,7 +49,7 @@ const api = (answers: Record<string, () => Response | Promise<Response>> = {}) =
 
 /** Opens the stored order from its row in the journal. */
 async function openOrder() {
-  wrap(<SalesOrders />)
+  wrap(<InWindows><SalesOrders /></InWindows>)
   const row = (await screen.findByText('Demo Müştəri MMC')).closest('tr')!
   fireEvent.doubleClick(row)
   await screen.findByRole('heading', { name: /^Sifariş/ })
@@ -69,7 +70,7 @@ describe('the order form', () => {
   it('shows the order\'s number in the title, and on a new order once it is saved (ERPCO-584)', async () => {
     const saved = order({ number: 'SF/2026/0007' })
     api({ [`POST ${ORDERS}`]: () => json(201, saved), [`GET ${ORDERS}/o-1`]: () => json(200, saved) })
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
     expect(screen.getByRole('heading', { name: 'Yeni sifariş' })).toBeTruthy()
 
@@ -91,7 +92,7 @@ describe('the order form', () => {
 
   it('creates an order from + Yarat, with decimal strings and an Idempotency-Key', async () => {
     const server = api({ [`POST ${ORDERS}`]: () => json(201, order()) })
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
     fireEvent.click(button('Yadda saxla'))
     expect(screen.getByRole('alert').textContent).toContain('Müştəri')
@@ -124,14 +125,14 @@ describe('the order form', () => {
     expect([...document.querySelectorAll('td')].map((cell) => cell.textContent)).toContain('Litr')
   })
 
-  it('prints quantities and discounts without their idle zeros, and prices as sent (GH #813)', async () => {
+  it('prints numbers without their idle zeros, a price keeping the money decimals (GH #813, ERPCO-739)', async () => {
     const line = { ...order().lines[0], quantity: '10.0000', unitPrice: '10.0000', discountPercent: '0.0000' }
     api({ [`GET ${ORDERS}/o-1`]: () => json(200, order({ lines: [line] })) })
     await openOrder()
     const value = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name }).value
     expect(value('Miqdar 1')).toBe('10')
     expect(value('Endirim (%) 1')).toBe('0')
-    expect(value('Qiymət 1')).toBe('10,0000')
+    expect(value('Qiymət 1')).toBe('10,00')
   })
 
   it('opens a stored order with the server\'s prices and totals, and saves a change with its version', async () => {
@@ -230,7 +231,7 @@ describe('the order form', () => {
     expect(off(button('Yadda saxla'))).toBe(true)
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Miqdar 1' }).disabled).toBe(true)
     // Said in words under the toolbar, not only on the greyed button (GH #820).
-    expect(document.querySelector('.off-reasons')!.textContent).toContain(`${az['order.invoiced'].replace(/\.$/, '')}: Yadda saxla`)
+    expect(document.querySelector('.window-pane:not([hidden]) .off-reasons')!.textContent).toContain(`${az['order.invoiced'].replace(/\.$/, '')}: Yadda saxla`)
     fireEvent.click(button('Qaiməni aç'))
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
   })
@@ -345,7 +346,7 @@ describe('the orders journal', () => {
         return json(200, order())
       },
     })
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
     fireEvent.click(button('Silinməyə işarələ'))
     expect(server.sent('POST', `${ORDERS}/o-1/mark-for-deletion`)).toHaveLength(0)
@@ -360,7 +361,7 @@ describe('the orders journal', () => {
 describe('a mark the server refuses in the orders journal', () => {
   it('names the draft invoice, not the sale that keeps an order from being changed', async () => {
     api({ [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => json(409, { title: 'Refused.', code: 'sales.order_has_documents' }) })
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
     fireEvent.click(button('Silinməyə işarələ'))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
@@ -369,9 +370,68 @@ describe('a mark the server refuses in the orders journal', () => {
     expect(screen.getByRole('alert').textContent).not.toContain(az['refusal.sales.order_has_documents'])
   })
 
+  it('names the order and the documents that keep it from being marked (decision 174)', async () => {
+    api({
+      [`GET ${ORDERS}/o-1`]: () =>
+        json(
+          200,
+          order({
+            number: 'ZAM/7',
+            invoices: [
+              { id: 'i-1', number: 'INV/9', status: 'posted', issueDate: '2026-12-20', warehouseId: 'w-1', markedForDeletion: false },
+              { id: 'i-2', number: null, status: 'draft', issueDate: '2026-12-20', warehouseId: 'w-1', markedForDeletion: false },
+            ],
+            transfers: [{ documentId: 't-1', number: 'YR/4', documentDate: '2026-12-20' }],
+          }),
+        ),
+      [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => json(409, { title: 'Refused.', code: 'sales.order_has_documents' }),
+    })
+    wrap(<InWindows><SalesOrders /></InWindows>)
+    fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
+    fireEvent.click(button('Silinməyə işarələ'))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    // The posted invoice and the transfer do not hold a mark.
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        `${az['order.mark.draft']} Sifariş ZAM/7 üzrə sənədlər: ${az['form.title.draft']}.`,
+      ),
+    )
+  })
+
+  it('says the goods are on the way and names the transfers, not the posted invoice', async () => {
+    api({
+      [`GET ${ORDERS}/o-1`]: () =>
+        json(
+          200,
+          order({
+            number: 'ZAM/7',
+            invoices: [
+              { id: 'i-1', number: 'INV/9', status: 'posted', issueDate: '2026-12-20', warehouseId: 'w-1', markedForDeletion: false },
+            ],
+            transfers: [{ documentId: 't-1', number: 'YR/4', documentDate: '2026-12-20' }],
+            toSend: [{ productId: 'p-1', productName: 'Süd', quantity: '2', moved: '0', inTransit: '2', leftToSend: '0' }],
+          }),
+        ),
+      [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => json(409, { title: 'Refused.', code: 'sales.order_has_documents' }),
+    })
+    wrap(<InWindows><SalesOrders /></InWindows>)
+    fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
+    fireEvent.click(button('Silinməyə işarələ'))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        `${az['order.send.markInTransit']} Sifariş ZAM/7 üzrə sənədlər: Yerdəyişmə YR/4.`,
+      ),
+    )
+    expect(screen.getByRole('alert').textContent).not.toContain('INV/9')
+    expect(screen.getByRole('alert').textContent).not.toContain(az['order.mark.draft'])
+  })
+
   it.each(['sales.order_money_held', 'sales.order_money_recorded'] as const)('says in the app language that the order has money: %s', async (code) => {
     api({ [`POST ${ORDERS}/o-1/mark-for-deletion`]: () => json(409, { title: 'Refused.', code }) })
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.click((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
     fireEvent.click(button('Silinməyə işarələ'))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))

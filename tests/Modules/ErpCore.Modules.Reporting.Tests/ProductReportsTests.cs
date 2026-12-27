@@ -286,6 +286,18 @@ public sealed class ProductReportsTests
     }
 
     [Fact]
+    public async Task A_zero_value_invoice_is_not_a_pending_sale_in_the_income_report()
+    {
+        var world = new World { Lines = [Sale(Id(11), Tea, 1m, 0m)] };
+
+        var income = await world.Reports().IncomeAsync(Query() with { WithLedgerCheck = true }, null, Ct);
+
+        Assert.True(income.IsSuccess, income.Error?.Message);
+        Assert.NotNull(income.Value.LedgerCheck);
+        Assert.Equal(0, income.Value.LedgerCheck.PendingPostings);
+    }
+
+    [Fact]
     public async Task Without_the_cost_right_no_cost_read_is_made_and_income_is_refused_even_for_an_unknown_list()
     {
         var world = new World { MayReadCosts = false, Lines = [Sale(Id(11), Tea, 1m, 10m)] };
@@ -364,6 +376,18 @@ public sealed class ProductReportsTests
             DateOnly? from, DateOnly? until, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
             Task.FromResult(Lines);
 
+        public Task<IReadOnlyList<PostedTotalInfo>> PostedTotalsAsync(PostedTotalsQuery query, CancellationToken cancellationToken) =>
+            Task.FromResult(LineSums.Totals(Lines, query));
+
+        public Task<IReadOnlyList<PostedNetInfo>> PostedNetsAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
+            Task.FromResult(LineSums.Nets(Lines));
+
+        public Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<bool> IsPayerOnAsync(DateOnly onDate, CancellationToken cancellationToken) => Task.FromResult(Payer);
 
         public Task<DateOnly?> LastNonPayerDayAsync(DateOnly onDate, CancellationToken cancellationToken) =>
@@ -437,8 +461,8 @@ public sealed class ProductReportsTests
         public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
-            string text, int limit, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+        Task<IReadOnlyList<InvoiceBalanceInfo>> ISalesInvoiceQuery.GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlySet<Guid>> InWarehousesAsync(
             IReadOnlyCollection<Guid> invoiceIds, IReadOnlyCollection<Guid> warehouseIds, CancellationToken cancellationToken) =>

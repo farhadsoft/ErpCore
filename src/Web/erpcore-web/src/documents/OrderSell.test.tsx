@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useDocuments } from '../components/documentWindows'
 import az from '../locales/az.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /* Selling an order in parts (plan H, H2w): the "Sell" window, the order's invoices and what an order with an invoice locks. */
 
@@ -75,7 +77,7 @@ function api(current: () => object, answers: Record<string, () => Response | Pro
 }
 
 async function openOrder() {
-  wrap(<SalesOrders />)
+  wrap(<InWindows><SalesOrders /></InWindows>)
   fireEvent.doubleClick((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
   await screen.findByRole('heading', { name: /^Sifariş/ })
 }
@@ -243,6 +245,15 @@ describe('the Sell window', () => {
       { orderLineId: 'ol-1', quantity: '4' },
       { orderLineId: 'ol-2', quantity: '3' },
     ])
+  })
+
+  it('names the goods of the line a refusal points at (decision 174)', async () => {
+    api(() => order(), refusedOnce({ code: 'sales.lines_invalid', errors: { '/lines/1/quantity': ['A quantity above 0.'] } }))
+    await openOrder()
+    const dialog = await sellWindow()
+    create(dialog)
+    const notice = await within(dialog).findByRole('alert')
+    expect(notice.textContent).toContain(`Mal 2: ${az['refusal.sales.lines_invalid']}`)
   })
 
   it('lets a box nobody typed in follow what is open now, and claims nothing was entered', async () => {
@@ -502,7 +513,7 @@ describe('an order with an invoice', () => {
     await openOrder()
     // The badge stays "draft"; the line under the heading says how far it is sold.
     expect(status()).toBe(az['sales.status.draft'])
-    expect(screen.getByText(az['order.sold.part'])).toBeTruthy()
+    expect(screen.getByText(az['order.sold.part'], { selector: '.order-states *' })).toBeTruthy()
     expect(save().getAttribute('title')).toBe(az['order.partlySold'])
     expect(off(save())).toBe(true)
     expect(screen.getByRole<HTMLInputElement>('button', { name: 'Müştəri' }).disabled).toBe(true)
@@ -538,7 +549,7 @@ describe('an order with an invoice', () => {
   it('is locked, with no list and no link, when the invoice is of a shop the member is not shown', async () => {
     api(() => order({ lines: [line(1, '10', '6')], sold: 'part' }))
     await openOrder()
-    expect(screen.getByText(az['order.sold.part'])).toBeTruthy()
+    expect(screen.getByText(az['order.sold.part'], { selector: '.order-states *' })).toBeTruthy()
     expect(off(save())).toBe(true)
     expect(screen.queryByRole('table', { name: 'Sifarişin qaimələri' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Qaiməni aç' })).toBeNull()
@@ -572,7 +583,7 @@ describe('an order with an invoice', () => {
     api(() => partSold())
     await openOrder()
     expect(off(markButton())).toBe(true)
-    expect(document.querySelector('.off-reasons')!.textContent).toContain(az['order.mark.draft'].replace(/\.$/, ''))
+    expect(document.querySelector('.window-pane:not([hidden]) .off-reasons')!.textContent).toContain(az['order.mark.draft'].replace(/\.$/, ''))
   })
 
   it('may be marked once its invoices are posted, saying the rest is closed', async () => {
@@ -608,12 +619,40 @@ describe('an order with an invoice', () => {
     expect(screen.getByRole('alert').textContent).not.toContain(az['refusal.sales.order_has_documents'])
   })
 
-  it('asks before unsaved changes are lost by opening a listed invoice', async () => {
+  it('keeps unsaved changes in the order’s window when a listed invoice is opened', async () => {
     api(() => order({ invoices: [invoice('i-1', { markedForDeletion: true })] }))
     await openOrder()
     fireEvent.change(screen.getByRole('textbox', { name: 'Şərh' }), { target: { value: 'Zəng edin' } })
     fireEvent.click(within(await table()).getByRole('button', { name: 'Qaimə' }))
-    expect(await screen.findByRole('alertdialog')).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: 'Qaimə (qaralama)' })).toBeNull()
+    await invoiceOpened()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Bağla/ }))
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Şərh' }).value).toBe('Zəng edin')
+  })
+})
+
+describe('the Sell window of an order that has its own window (decision 175)', () => {
+  function OpenOrder() {
+    const documents = useDocuments()
+    return <button onClick={() => documents.open({ type: 'order', id: 'o-1' })}>open the order</button>
+  }
+
+  it('is gone from the order once the invoice it made is closed', async () => {
+    api(() => order(), made)
+    wrap(
+      <InWindows>
+        <OpenOrder />
+      </InWindows>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'open the order' }))
+    await screen.findByRole('heading', { name: /^Sifariş/ })
+    create(await sellWindow())
+    await invoiceOpened()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Bağla/ }))
+
+    expect(screen.getByRole('heading', { name: /^Sifariş/ })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

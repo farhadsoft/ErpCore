@@ -5,9 +5,10 @@ import { SessionBar } from '../auth/SessionBar'
 import type { SessionUser } from '../auth/session'
 import { LOCALE_NAMES, OFFERED_LOCALES, message, type Locale } from '../i18n/locale'
 import { useLocaleChoice } from '../i18n/LocaleProvider'
+import type { Section } from '../navigation'
 import type { ThemeChoice } from '../theme'
 import { BrandLogo } from './icons'
-import { SearchBox, type SearchTarget } from './SearchBox'
+import { SearchBox } from './SearchBox'
 
 type TopBarProps = {
   user: SessionUser | null
@@ -15,8 +16,10 @@ type TopBarProps = {
   onChooseTheme: (choice: ThemeChoice) => void
   /** Opens Home: the product name is one of its two entries ("Əsas" in the section menu is the other). */
   onHome: () => void
-  /** Opens the record a search hit stands for. */
-  onOpenRecord: (target: SearchTarget) => void
+  /** The member's own menu: the search box finds its places and offers only what they can open. */
+  menuTree: readonly Section[]
+  /** Opens what a search hit stands for. */
+  onOpenRecord: (sectionId: string, itemId: string, recordId?: string) => void
   /** Opens the AI assistant; absent for a user who may not use it, and then there is no button. */
   onAssistant?: () => void
   /** The section menu, placed after the logo. */
@@ -33,7 +36,7 @@ type TopBarProps = {
  * technology hears a radio group, arrows move between languages); each choice shows its code and is named by the language's own
  * name, in that language. Only the offered locales are listed (Ukrainian waits for its native review).
  */
-export function TopBar({ user, themeChoice, onChooseTheme, onHome, onOpenRecord, onAssistant, sections, companySwitcher, menu }: TopBarProps) {
+export function TopBar({ user, themeChoice, onChooseTheme, onHome, menuTree, onOpenRecord, onAssistant, sections, companySwitcher, menu }: TopBarProps) {
   const intl = useIntl()
 
   return (
@@ -49,7 +52,7 @@ export function TopBar({ user, themeChoice, onChooseTheme, onHome, onOpenRecord,
       </div>
       {sections}
       <div className="topbar-end">
-        {user && <SearchBox onOpen={onOpenRecord} />}
+        {user && <SearchBox menu={menuTree} onOpen={onOpenRecord} />}
         {onAssistant && (
           <button type="button" className="topbar-ai" onClick={onAssistant}>
             {intl.formatMessage(message('nav.assistant'))}

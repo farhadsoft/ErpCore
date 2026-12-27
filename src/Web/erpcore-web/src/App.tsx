@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { AuditLog } from './audit/AuditLog'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
@@ -14,11 +14,29 @@ import { message } from './i18n/locale'
 import { LanguageSwitch, TopBar } from './components/TopBar'
 import { PhoneMenu } from './components/PhoneMenu'
 import { SessionBar } from './auth/SessionBar'
-import type { SearchTarget } from './components/SearchBox'
 import { UpdateBanner } from './components/UpdateBanner'
 import { WindowPane } from './components/WindowPane'
 import { WindowStrip } from './components/WindowStrip'
-import { visibleWindows, windowKey, withWindow, type OpenWindow } from './components/windows'
+import {
+  afterClosing,
+  documentWindow,
+  freeSerial,
+  visibleWindows,
+  windowKey,
+  withWindow,
+  type DocumentName,
+  type DocumentOpening,
+  type DocumentType,
+  type OpenWindow,
+} from './components/windows'
+import {
+  DocumentWindowContext,
+  DocumentsContext,
+  type Documents,
+  type ThisDocumentWindow,
+} from './components/documentWindows'
+import { titledDocuments } from './components/windowNames'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import {
   applyTheme,
   initialChoice,
@@ -35,6 +53,7 @@ import { EntityPage } from './pages/EntityPage'
 import { PriceListsJournal, UnitsJournal, VatRatesJournal } from './journal/CatalogJournals'
 import { PriceSetting } from './catalog/priceSetting/PriceSetting'
 import { MovementsJournal, PaymentsJournal } from './journal/RegisterJournals'
+import { DocumentScreen } from './documents/DocumentScreen'
 import { SalesDocuments } from './documents/SalesDocuments'
 import { SalesOrders } from './documents/SalesOrders'
 import { OldPriceSales } from './documents/OldPriceSales'
@@ -78,16 +97,70 @@ export default function App() {
   )
 }
 
-/** Where a search hit's record lives. */
-const RECORD_PLACE: Record<SearchTarget['kind'], { sectionId: string; itemId: string }> = {
-  customer: { sectionId: 'sales', itemId: 'sales.customers' },
-  supplier: { sectionId: 'purchases', itemId: 'purchases.suppliers' },
-  product: { sectionId: 'warehouse', itemId: 'warehouse.products' },
-  invoice: { sectionId: 'sales', itemId: 'sales.documents' },
-  credit_note: { sectionId: 'sales', itemId: 'sales.returns' },
+type Place = { sectionId: string | null; itemId: string | null; recordId?: string; askAssistant?: boolean; documentKey?: string }
+
+/**
+ * The menu items a document's window can belong to (decision 175): it shows while the member sees that item. A transfer is also
+ * read from two reports, by members who may not make one, so it takes the report it was opened from, or the first item they see.
+ */
+const DOCUMENT_ITEMS: Record<DocumentType, { sectionId: string; itemId: string }[]> = {
+  invoice: [{ sectionId: 'sales', itemId: 'sales.documents' }],
+  credit_note: [{ sectionId: 'sales', itemId: 'sales.returns' }],
+  order: [{ sectionId: 'sales', itemId: 'sales.orders' }],
+  receipt: [{ sectionId: 'warehouse', itemId: 'warehouse.receipt' }],
+  issue: [{ sectionId: 'warehouse', itemId: 'warehouse.issue' }],
+  transfer: [
+    { sectionId: 'warehouse', itemId: 'warehouse.transfer' },
+    { sectionId: 'warehouse', itemId: 'warehouse.onTheWay' },
+    { sectionId: 'warehouse', itemId: 'warehouse.transferDifferences' },
+  ],
+  opening: [{ sectionId: 'warehouse', itemId: 'warehouse.opening' }],
+  openingFile: [{ sectionId: 'warehouse', itemId: 'warehouse.opening' }],
+  count: [{ sectionId: 'warehouse', itemId: 'warehouse.stocktaking' }],
+  priceDocument: [{ sectionId: 'sales', itemId: 'sales.priceSetting' }],
+  supplierAccount: [{ sectionId: 'purchases', itemId: 'purchases.payables' }],
+  customer: [{ sectionId: 'sales', itemId: 'sales.customers' }],
+  supplier: [{ sectionId: 'purchases', itemId: 'purchases.suppliers' }],
+  // Three sections lead to the products: a card takes the one it was opened from, a search hit the warehouse's.
+  product: [
+    { sectionId: 'warehouse', itemId: 'warehouse.products' },
+    { sectionId: 'sales', itemId: 'sales.products' },
+    { sectionId: 'purchases', itemId: 'purchases.products' },
+  ],
 }
 
-type Place = { sectionId: string | null; itemId: string | null; recordId?: string; askAssistant?: boolean }
+/** The menu items whose records open in a window of their own, whatever asked: a list, a link or the search. */
+const DOCUMENT_RECORDS: Partial<Record<string, DocumentType>> = {
+  'sales.documents': 'invoice',
+  'sales.orders': 'order',
+  'sales.returns': 'credit_note',
+  'sales.priceSetting': 'priceDocument',
+  'warehouse.receipt': 'receipt',
+  'warehouse.issue': 'issue',
+  'warehouse.transfer': 'transfer',
+  'warehouse.opening': 'opening',
+  'warehouse.stocktaking': 'count',
+  'sales.customers': 'customer',
+  'purchases.suppliers': 'supplier',
+  'warehouse.products': 'product',
+  'sales.products': 'product',
+  'purchases.products': 'product',
+}
+
+const placeOf = (open: OpenWindow | undefined): Place =>
+  open
+    ? { sectionId: open.sectionId, itemId: open.itemId, documentKey: open.document ? open.key : undefined }
+    : { sectionId: null, itemId: null }
+
+/** Numbers the windows of documents, so that no two ever share a key. */
+let documentsOpened = 0
+const newDocumentKey = () => `document:${++documentsOpened}`
+
+/** What the windows of documents ask of the shell. */
+type DocumentActs = Documents & {
+  close: (key: string) => void
+  named: (key: string, id: string | null, name: DocumentName) => void
+}
 
 function Shell() {
   const { user } = useAuth()
@@ -106,6 +179,12 @@ function Shell() {
   const unsaved = useSyncExternalStore(subscribeUnsavedChanges, () => hasUnsavedChanges(leaving?.window))
   if (leaving && !unsaved) setLeaving(null)
   const [bulk, setBulk] = useState<{ keys: string[]; all: boolean } | null>(null)
+  // The document window on screen; null while a screen or Home is (decision 175).
+  const [front, setFront] = useState<string | null>(null)
+  // The document a list was told to leave alone, while that is being said.
+  const [held, setHeld] = useState<string | null>(null)
+  // The page scrolls, not the window, so each window's place is kept here.
+  const [scrolls] = useState(() => new Map<string, number>())
   const dirtyWindows = useDirtyWindows()
   const intl = useIntl()
   const [studioEntity, setStudioEntity] = useState(STUDIO_ENTITIES[0])
@@ -123,7 +202,7 @@ function Shell() {
   const shownSectionId = item ? (section?.id ?? null) : null
   const shownItemId = item?.id ?? null
   const shownWindows = visibleWindows(windows, menu.items)
-  const current = windowKey(menu.items, itemId)
+  const current = front !== null && shownWindows.some((open) => open.key === front) ? front : windowKey(menu.items, itemId)
   const bulkUnsaved = bulk ? shownWindows.filter((candidate) => bulk.keys.includes(candidate.key) && dirtyWindows.has(candidate.key)) : []
   // The same when the work was saved while the question was up.
   if (bulk && bulkUnsaved.length === 0) setBulk(null)
@@ -135,15 +214,19 @@ function Shell() {
   // A switch here is the app's only navigation (there is no router), and the moment a pending bundle reload may run. It is
   // reported from the click, not from an effect: an effect runs after React unmounts the old view, and a form that just went away
   // can no longer tell the watcher it held work.
-  function go({ sectionId: nextSection, itemId: nextItem, recordId, askAssistant }: Place) {
+  function go({ sectionId: nextSection, itemId: nextItem, recordId, askAssistant, documentKey }: Place) {
     // A hidden item is not a control: nothing opens it, whatever asked (the host would refuse its calls anyway).
     if (nextItem !== null && !menu.items.some((candidate) => candidate.id === nextItem)) return
+    scrolls.set(current ?? '', window.scrollY)
     setLeaving(null)
     setBulk(null)
     setAssistantAsked(askAssistant === true)
     notifyNavigation()
-    if (nextItem && nextItem !== itemId) recordOpen(nextItem, user?.userId, user?.tenantId ?? undefined)
-    setWindows((list) => withWindow(list, menu.items, nextSection, nextItem, recordId))
+    setFront(documentKey ?? null)
+    if (documentKey === undefined) {
+      if (nextItem && nextItem !== itemId) recordOpen(nextItem, user?.userId, user?.tenantId ?? undefined)
+      setWindows((list) => withWindow(list, menu.items, nextSection, nextItem, recordId))
+    }
     setSectionId(nextSection)
     setItemId(nextItem)
   }
@@ -151,6 +234,12 @@ function Shell() {
   // Opening a record replaces what its window holds, so that asks first when there is unsaved work (GH #246), with the window
   // on screen: the user sees what the question is about.
   function open(nextSection: string | null, nextItem: string | null, recordId?: string, askAssistant?: boolean) {
+    const type = DOCUMENT_RECORDS[nextItem ?? '']
+    // '' is the search's "all in the list": it opens the list, not a document.
+    if (type && recordId) {
+      openDocument({ type, id: recordId })
+      return
+    }
     const place = { sectionId: nextSection, itemId: nextItem, recordId, askAssistant }
     const target = windowKey(menu.items, nextItem)
     if (recordId !== undefined && target !== undefined && hasUnsavedChanges(target)) {
@@ -181,12 +270,11 @@ function Shell() {
     }
   }
 
-  // Closing the window on screen goes to the one before it, or to Home. A window holding unsaved work asks first, on
-  // screen; closing a hidden one then returns to where the user was.
+  // Closing the window on screen goes to the one before it, or to Home; a document's goes to the window it was opened from.
+  // A window holding unsaved work asks first, on screen; closing a hidden one then returns to where the user was.
   function closeWindow(closed: OpenWindow) {
-    const index = shownWindows.findIndex((candidate) => candidate.key === closed.key)
-    const next = closed.key === current ? (shownWindows[index - 1] ?? { sectionId: null, itemId: null }) : null
-    const back = next ?? { sectionId: shownSectionId, itemId: shownItemId }
+    const next = closed.key === current ? placeOf(afterClosing(shownWindows, closed)) : null
+    const back = next ?? { sectionId: shownSectionId, itemId: shownItemId, documentKey: front === current ? (front ?? undefined) : undefined }
     const drop = () => setWindows((list) => list.filter((candidate) => candidate.key !== closed.key))
 
     if (!hasUnsavedChanges(closed.key)) {
@@ -195,15 +283,106 @@ function Shell() {
       return
     }
 
-    if (!next) go(closed)
+    if (!next) go(placeOf(closed))
     setLeaving({
       window: closed.key,
       proceed: () => {
-        go({ sectionId: back.sectionId, itemId: back.itemId })
+        go(back)
         drop()
       },
     })
   }
+
+  // A document's form closes its own window: it has asked already, or there was nothing to lose. A save that finishes after
+  // the user went elsewhere closes its window without moving them.
+  function closeDocument(key: string) {
+    const closed = windows.find((candidate) => candidate.key === key)
+    if (!closed) return
+    setWindows((list) => list.filter((candidate) => candidate.key !== key))
+    if (key === current) go(placeOf(afterClosing(shownWindows, closed)))
+  }
+
+  // Shows the document's window, or opens one. A stored document has at most one, whatever asked for it.
+  function openDocument(opening: DocumentOpening) {
+    const places = DOCUMENT_ITEMS[opening.type].filter((place) => menu.items.some((candidate) => candidate.id === place.itemId))
+    const from = shownWindows.find((candidate) => candidate.key === current)
+    const place = places.find((candidate) => candidate.itemId === from?.itemId) ?? places[0]
+    if (!place) return
+    const opener = current ?? null
+    const existing = opening.id === null ? undefined : documentWindow(windows, opening.type, opening.id)
+    if (existing) {
+      // Closing it goes back to where it was asked for this time.
+      if (existing.key !== current)
+        setWindows((list) =>
+          list.map((candidate) =>
+            candidate.key === existing.key && candidate.document ? { ...candidate, document: { ...candidate.document, opener } } : candidate,
+          ),
+        )
+      go(placeOf(existing))
+      return
+    }
+    const key = newDocumentKey()
+    setWindows((list) => [
+      ...list,
+      {
+        key,
+        sectionId: place.sectionId,
+        itemId: place.itemId,
+        document: { type: opening.type, opening, id: opening.id, opener, serial: freeSerial(list, opening.type), name: {} },
+      },
+    ])
+    go({ ...place, documentKey: key })
+  }
+
+  function nameDocument(key: string, id: string | null, name: DocumentName) {
+    setWindows((list) => {
+      const open = list.find((candidate) => candidate.key === key)
+      const shown = open?.document
+      if (!shown) return list
+      if (shown.id === id && shown.name.number === name.number && shown.name.party === name.party && shown.name.date === name.date && shown.name.posted === name.posted)
+        return list
+      return list.map((candidate) => (candidate === open ? { ...candidate, document: { ...shown, id, name } } : candidate))
+    })
+  }
+
+  // A list does not post or mark a document whose own window holds unsaved work: it shows that window and says why.
+  function holdsBack(type: DocumentType, id: string, document: string): boolean {
+    const existing = documentWindow(windows, type, id)
+    if (!existing || !hasUnsavedChanges(existing.key)) return false
+    go(placeOf(existing))
+    setHeld(document)
+    return true
+  }
+
+  function gone(type: DocumentType, id: string) {
+    const existing = documentWindow(windows, type, id)
+    if (existing && !hasUnsavedChanges(existing.key)) closeDocument(existing.key)
+  }
+
+  // The screens keep hold of these, so they are reached through a ref that always has the latest render's.
+  const acts = useRef<DocumentActs>(null)
+  useLayoutEffect(() => {
+    acts.current = { open: openDocument, close: closeDocument, named: nameDocument, holdsBack, gone }
+  })
+  const documents = useMemo<DocumentActs>(
+    () => ({
+      open: (opening) => acts.current!.open(opening),
+      holdsBack: (type, id, document) => acts.current!.holdsBack(type, id, document),
+      gone: (type, id) => acts.current!.gone(type, id),
+      close: (key) => acts.current!.close(key),
+      named: (key, id, name) => acts.current!.named(key, id, name),
+    }),
+    [],
+  )
+
+  useLayoutEffect(() => {
+    const top = scrolls.get(current ?? '') ?? 0
+    if (window.scrollY !== top) window.scrollTo(window.scrollX, top)
+  }, [current, scrolls])
+  // A window opened again after it was closed starts at its top.
+  useEffect(() => {
+    for (const key of scrolls.keys()) if (key !== '' && !windows.some((open) => open.key === key)) scrolls.delete(key)
+  }, [windows, scrolls])
 
   // Closing several windows (GH #817). Those with nothing unsaved go without a question. If any holds unsaved work, one question
   // names them all, and nothing closes before it is answered. "Close all" ends on Home.
@@ -223,6 +402,12 @@ function Shell() {
 
   // The screen of one open window. Studio is one window whatever entity it shows.
   function screenOf(open: OpenWindow) {
+    if (open.document)
+      return (
+        <DocumentWindowScope windowKey={open.key} acts={documents}>
+          <DocumentScreen opening={open.document.opening} openItem={openItem} />
+        </DocumentWindowScope>
+      )
     const dest = menu.items.find((candidate) => candidate.id === open.itemId)?.dest
     if (!dest) return null
     if (dest.view !== 'studio')
@@ -254,15 +439,19 @@ function Shell() {
     setThemeChoice(next)
   }
 
+  const pick = (picked: OpenWindow) => (picked.document ? go(placeOf(picked)) : open(picked.sectionId, picked.itemId))
+
   return (
     <CompanyFormatProvider tenantId={user?.tenantId ?? undefined}>
+    <DocumentsContext.Provider value={documents}>
       <div className="app-shell">
         <TopBar
           user={user}
           themeChoice={themeChoice}
           onChooseTheme={chooseTheme}
           onHome={() => open(null, null)}
-          onOpenRecord={({ kind, id }) => open(RECORD_PLACE[kind].sectionId, RECORD_PLACE[kind].itemId, id)}
+          menuTree={menu.sections}
+          onOpenRecord={openItem}
           // The assistant lives in Studio, where its proposal is previewed and applied.
           onAssistant={assistantAllowed ? () => open('settings', 'settings.studio', undefined, true) : undefined}
           sections={<SectionBar sectionId={shownSectionId} onPick={pickSection} onHome={() => open(null, null)} />}
@@ -278,7 +467,7 @@ function Shell() {
                 <WindowStrip
                   list
                   windows={windows}
-                  itemId={shownItemId}
+                  current={current}
                   home={shownSectionId === null}
                   onHome={() => {
                     close()
@@ -286,7 +475,7 @@ function Shell() {
                   }}
                   onPick={(picked) => {
                     close()
-                    open(picked.sectionId, picked.itemId)
+                    pick(picked)
                   }}
                   onClose={(closed) => {
                     // A clean window goes and the menu stays; one with unsaved work is shown, with its question.
@@ -326,10 +515,10 @@ function Shell() {
         />
         <WindowStrip
           windows={windows}
-          itemId={shownItemId}
+          current={current}
           home={shownSectionId === null}
           onHome={() => open(null, null)}
-          onPick={(picked) => open(picked.sectionId, picked.itemId)}
+          onPick={pick}
           onClose={closeWindow}
           onCloseOthers={() => closeMany(false)}
           onCloseAll={() => closeMany(true)}
@@ -343,7 +532,10 @@ function Shell() {
             )}
             {bulk && bulkUnsaved.length > 0 && (
               <UnsavedWindowsDialog
-                names={bulkUnsaved.map((unsaved) => intl.formatMessage(message(menu.items.find((entry) => entry.id === unsaved.itemId)!.label)))}
+                names={bulkUnsaved.map((unsaved) =>
+                  titledDocuments(intl, windows).get(unsaved.key)?.title ??
+                  intl.formatMessage(message(menu.items.find((entry) => entry.id === unsaved.itemId)!.label)),
+                )}
                 onCloseRest={
                   bulkUnsaved.length < bulk.keys.length
                     ? () => drop(bulk.keys.filter((key) => !hasUnsavedChanges(key)), bulk.all)
@@ -351,6 +543,14 @@ function Shell() {
                 }
                 onCloseAll={() => drop(bulk.keys, bulk.all)}
                 onCancel={() => setBulk(null)}
+              />
+            )}
+            {held !== null && (
+              <ConfirmDialog
+                title={intl.formatMessage(message('dialog.error'))}
+                message={intl.formatMessage(message('nav.document.held'), { document: held })}
+                cancelLabel={intl.formatMessage(message('dialog.ok'))}
+                onCancel={() => setHeld(null)}
               />
             )}
             {shownWindows.map((open) => (
@@ -371,8 +571,22 @@ function Shell() {
       </div>
       <UpdateBanner />
       <SessionNotice />
+    </DocumentsContext.Provider>
     </CompanyFormatProvider>
   )
+}
+
+/** Lets the form in a document's window close that window and name its tab. */
+function DocumentWindowScope({ windowKey, acts, children }: { windowKey: string; acts: DocumentActs; children: ReactNode }) {
+  const value = useMemo<ThisDocumentWindow>(
+    () => ({
+      open: acts.open,
+      close: () => acts.close(windowKey),
+      named: (id, name) => acts.named(windowKey, id, name),
+    }),
+    [windowKey, acts],
+  )
+  return <DocumentWindowContext.Provider value={value}>{children}</DocumentWindowContext.Provider>
 }
 
 /** The screen of a window; `id` is the window's key, and opening another record on it starts a fresh page. */
@@ -414,13 +628,13 @@ function content(
         </Fragment>
       )
     case 'sales':
-      return <SalesDocuments key={openedKey ?? id} kind="invoice" initialId={record?.id} userId={userId} openItem={onOpen} />
+      return <SalesDocuments key={id} kind="invoice" userId={userId} />
     case 'returns':
-      return <SalesDocuments key={openedKey ?? id} kind="credit_note" initialId={record?.id} userId={userId} openItem={onOpen} />
+      return <SalesDocuments key={id} kind="credit_note" userId={userId} />
     case 'orders':
-      return <SalesOrders key={openedKey ?? id} initialId={record?.id} userId={userId} openItem={onOpen} />
+      return <SalesOrders key={id} userId={userId} />
     case 'oldPriceSales':
-      return <OldPriceSales key={id} openItem={onOpen} />
+      return <OldPriceSales key={id} />
     case 'payments':
       return <PaymentsJournal key={id} userId={userId} openItem={onOpen} />
     case 'movements':
@@ -428,11 +642,11 @@ function content(
     case 'warehouses':
       return <Warehouses key={id} />
     case 'goodsReceipt':
-      return <StockDocuments key={id} kind="receipt" openItem={onOpen} />
+      return <StockDocuments key={id} kind="receipt" />
     case 'goodsIssue':
       return <StockDocuments key={id} kind="issue" />
     case 'goodsTransfer':
-      return <StockDocuments key={openedKey ?? id} kind="transfer" initialId={record?.id} openItem={onOpen} />
+      return <StockDocuments key={id} kind="transfer" />
     case 'orderShipments':
       return <OrderShipments key={id} />
     case 'goodsOnTheWay':
@@ -440,9 +654,9 @@ function content(
     case 'transferDifferences':
       return <TransferDifferences key={id} />
     case 'openingStock':
-      return <StockDocuments key={id} kind="opening" openItem={onOpen} />
+      return <StockDocuments key={id} kind="opening" />
     case 'stocktaking':
-      return <StockCounts key={id} openItem={onOpen} />
+      return <StockCounts key={id} />
     case 'units':
       return <UnitsJournal key={id} />
     case 'vatRates':
@@ -450,23 +664,23 @@ function content(
     case 'priceLists':
       return <PriceListsJournal key={id} />
     case 'priceSetting':
-      return <PriceSetting key={id} openItem={onOpen} />
+      return <PriceSetting key={id} />
     case 'studio':
       return null
     case 'audit':
       return <AuditLog key={id} />
     case 'expenses':
-      return <ExpensesJournal key={id} userId={userId} />
+      return <ExpensesJournal key={openedKey ?? id} userId={userId} initialDate={record?.id} />
     case 'shopExpenses':
       return <ShopExpenses key={id} />
     case 'tills':
-      return <Tills key={id} />
+      return <Tills key={openedKey ?? id} initialDate={record?.id} />
     case 'openingMoney':
       return <OpeningMoney key={id} />
     case 'payables':
       return <Payables key={id} />
     case 'supplierPayments':
-      return <SupplierPayments key={id} />
+      return <SupplierPayments key={openedKey ?? id} initialDate={record?.id} />
     case 'expenseArticles':
       return <ExpenseArticles key={id} />
     case 'employees':
@@ -479,6 +693,6 @@ function content(
       // A screen that refuses because of a setting opens Settings on that tab.
       return <SettingsPage key={openedKey ?? id} initialTab={(record?.id as SettingsTab | undefined) ?? dest.settingsTab} />
     default:
-      return <EntityPage key={openedKey ?? dest.entity} entity={dest.entity ?? 'customer'} initialRecordId={record?.id} />
+      return <EntityPage key={openedKey ?? dest.entity} entity={dest.entity ?? 'customer'} />
   }
 }

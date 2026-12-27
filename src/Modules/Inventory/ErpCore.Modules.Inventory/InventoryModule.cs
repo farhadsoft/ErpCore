@@ -40,6 +40,7 @@ public sealed class InventoryModule : IModule
         services.TryAddSingleton<ImportLock>();
         services.TryAddSingleton<ImportSlot>();
         services.AddScoped<IStockQuery, StockQuery>();
+        services.AddScoped<IStockSearchQuery, StockSearchQuery>();
         services.AddScoped<IJournalDueQuery, StockJournalDue>();
         services.AddScoped<ISalesCostQuery, SalesCostQuery>();
         services.AddScoped<IProductUsageQuery, StockProductUsage>();

@@ -748,6 +748,9 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_payments_one_reversal");
 
+                    b.HasIndex("TenantId", "PaymentDate", "CreatedAt")
+                        .HasDatabaseName("ix_payments_tenant_date");
+
                     b.ToTable("payments", "payments", t =>
                         {
                             t.HasCheckConstraint("ck_payments_employee", "(employee_id IS NULL) = (employee_name IS NULL)");

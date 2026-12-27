@@ -6,6 +6,7 @@ import type { InvoiceDetail } from '../sales/api'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
+import { InWindows } from './testingWindows'
 
 // The reference search has its own tests; here a choice is one click.
 // A member who may write and post sales documents: without sales.write the form opens locked (GH #1178).
@@ -481,7 +482,7 @@ describe('InvoiceForm safeguards', () => {
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     const price = () => screen.getByRole('textbox', { name: 'Qiymət 1' }) as HTMLInputElement
-    expect(price().value).toBe('10,5000')
+    expect(price().value).toBe('10,50')
     fireEvent.focus(price())
     expect(price().value).toBe('10.5000')
   })
@@ -494,12 +495,16 @@ describe('SalesDocuments', () => {
       'GET /api/sales/invoices/i-1': () => json(200, stored({ status: 'posted', number: 'INV/2026/000001' })),
       'POST /api/sales/invoices': () => json(201, stored({ id: 'i-2' })),
     })
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
     await screen.findByText('INV/2026/000001')
     fireEvent.click(screen.getAllByRole('row')[1])
     fireEvent.click(screen.getByRole('button', { name: 'Kopyala' }))
     await screen.findByRole('heading', { name: 'Yeni qaimə' })
-    expect((screen.getByRole('textbox', { name: 'Miqdar 1' }) as HTMLInputElement).value).toBe('2,000')
+    expect((screen.getByRole('textbox', { name: 'Miqdar 1' }) as HTMLInputElement).value).toBe('2')
     await dated()
     fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
@@ -532,6 +537,35 @@ describe('InvoiceForm availability warning (ERPCO-289)', () => {
     expect([...warning()!.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
       'Süd 1 L: anbarda 4 L var, bu sənəddə 5 L tələb olunur.',
     ])
+  })
+
+  it('says a refused post once: no warning beside the message, and afterwards none that says it will be refused', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      [`GET ${PATH}`]: () => availability(true),
+      'POST /api/sales/invoices/i-1/post': () =>
+        json(409, {
+          title: 'Only 4 of P-1 Süd in stock; 5 requested.',
+          code: 'inventory.insufficient_stock',
+          productId: 'p-1',
+          productCode: 'P-1',
+          productName: 'Süd 1 L',
+          available: '4',
+          requested: '5',
+        }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await waitFor(() => expect(warning()).not.toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    const failure = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    expect(warning()).toBeNull()
+
+    fireEvent.click(within(failure).getByRole('button', { name: az['dialog.ok'] }))
+    await waitFor(() => expect(warning()).not.toBeNull())
+    expect(warning()!.textContent).toContain('Süd 1 L: anbarda 4 L var, bu sənəddə 5 L tələb olunur.')
+    expect(warning()!.textContent).not.toContain(az['form.availability.short.outcome'])
   })
 
   it('waits while the draft has unsaved changes and asks again after the save', async () => {

@@ -198,7 +198,11 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
   }
 
   async function refused(cause: unknown, asked: readonly SendRow[]) {
-    const failed = () => setError(inSentence(reason(cause), (text) => t('order.send.failed', { reason: text })))
+    const failed = (goods?: string) => {
+      const said = reason(cause)
+      const named = goods ? { ...said, text: t('lineRefusal.named', { product: goods, reason: said.text }) } : said
+      setError(inSentence(named, (text) => t('order.send.failed', { reason: text })))
+    }
     if (!(cause instanceof ProblemError)) return failed()
     if (cause.code !== undefined && CHANGED.includes(cause.code)) {
       const now = await reread().catch(() => null)
@@ -237,7 +241,7 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
       .find((index) => index !== undefined)
     const line = at === undefined ? undefined : asked[Number(at)]
     if (line) setWrong({ [rowKey(line)]: reason(cause).text })
-    failed()
+    failed(line && nameOf(line))
   }
 
   const allTicked = sendable.every((row) => !cleared.has(rowKey(row)))

@@ -36,7 +36,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 5](../img/first-week/0208-08-techizatci.png)
 
-6. **Sales > Customers**: a walk-in customer (Pərakəndə alıcı). **Country** is required.
+6. **Sales > Customers**: a walk-in customer (Pərakəndə alıcı). **Country** is required. This plan uses a customer made by hand. To take the money as you post, use the shop's own retail buyer instead ([counter sale](counter-sale.md)).
 
    ![step 6](../img/first-week/0208-09-alici.png)
 

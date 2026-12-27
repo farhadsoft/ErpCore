@@ -74,7 +74,8 @@ async function type(n = 1) {
 
 async function pickWithKeys(position: number, n = 1) {
   await type(n)
-  for (let step = 0; step < position; step++) fireEvent.keyDown(field(n), { key: 'ArrowDown' })
+  // The first row is highlighted already, so the arrows go from there (ERPCO-752).
+  for (let step = 1; step < position; step++) fireEvent.keyDown(field(n), { key: 'ArrowDown' })
   fireEvent.keyDown(field(n), { key: 'Enter' })
 }
 
@@ -93,7 +94,7 @@ describe('choosing a product on a document line (GH #821)', () => {
   it('shows code, article, name and unit in the selection window', async () => {
     wrap(<Lines />)
     fireEvent.keyDown(field(), { key: 'F4' })
-    const dialog = await screen.findByRole('dialog', { name: 'Məhsul 1: seçim' })
+    const dialog = await screen.findByRole('dialog', { name: 'Məhsul: seçim' })
     await within(dialog).findByRole('row', { name: /Yağ filtri/ })
     expect(within(dialog).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Kod', 'Artikul', 'Ad', 'Vahid'])
     expect(within(dialog).getByRole('row', { name: /Yağ filtri/ }).textContent).toBe('YF-001OC-471Yağ filtriƏdəd')
@@ -119,7 +120,7 @@ describe('choosing a product on a document line (GH #821)', () => {
     )
     fireEvent.keyDown(field(), { key: 'Escape' })
     fireEvent.keyDown(field(), { key: 'F4' })
-    const dialog = await screen.findByRole('dialog', { name: 'Məhsul 1: seçim' })
+    const dialog = await screen.findByRole('dialog', { name: 'Məhsul: seçim' })
     await within(dialog).findByRole('row', { name: /Yağ filtri/ })
     expect(within(dialog).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Kod', 'Artikul', 'Ad', 'Vahid'])
   })
@@ -165,7 +166,7 @@ describe('choosing a product on a document line (GH #821)', () => {
     wrap(<Lines />)
     field().focus()
     fireEvent.keyDown(field(), { key: 'F4' })
-    const dialog = await screen.findByRole('dialog', { name: 'Məhsul 1: seçim' })
+    const dialog = await screen.findByRole('dialog', { name: 'Məhsul: seçim' })
     fireEvent.doubleClick(await within(dialog).findByRole('row', { name: /Yağ filtri/ }))
 
     expect(unitCell().textContent).toBe('Ədəd')

@@ -1,5 +1,6 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
@@ -76,6 +77,8 @@ internal static class ExpenseEndpoints
                 var result = await expenses.ListAsync(new ExpenseFilter(from, to, warehouseId, category, method), cancellationToken);
                 return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
             })
+            // One day's expenses are small, and a cashier reads them beside the till.
+            .HeavyRead(request => request.AsksOneDay())
             .RequirePermission(PaymentsPermissions.Out)
             .ScopeFiltered()
             .WithSummary("Lists the expenses of the company, newest first, with what was spent per article")

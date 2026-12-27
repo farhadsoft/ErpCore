@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
+import { formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
@@ -16,6 +17,7 @@ import { showTyped } from './draft'
 import { TillField, useTill } from './TillField'
 import { useFailureText } from './useFailureText'
 import { useLostAnswer } from './useLostAnswer'
+import { isAbove, isNotPositive } from './money'
 
 /** The refusals that say the amount is too high, and which figure is the most. */
 const ON_AMOUNT: Record<string, 'canTake' | 'held'> = {
@@ -29,6 +31,8 @@ type Props = {
   orderId: string
   /** The order's shop: the till starts there. */
   warehouseId: string | null
+  /** The order's number, for a refusal to name it. */
+  number?: string | null
   money: OrderAdvances
   /** The order's total as the server previews it; null when there is no preview. */
   total: string | null
@@ -41,7 +45,7 @@ type Props = {
 }
 
 /** Money taken on a customer order, or given back from it. The server dates both today and decides what may be taken. */
-export function OrderMoneyDialog({ kind, orderId, warehouseId, money, total, keys, onReread, onSaved, onClose }: Props) {
+export function OrderMoneyDialog({ kind, orderId, warehouseId, number, money, total, keys, onReread, onSaved, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -54,7 +58,8 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, money, total, key
   const [amount, setAmount] = useState('')
   const [why, setWhy] = useState('')
   const [error, setError] = useState<Said | null>(null)
-  const [tooMuch, setTooMuch] = useState<{ said: Said; most: 'canTake' | 'held' } | null>(null)
+  /** `told`: the sentence carries the figure itself. */
+  const [tooMuch, setTooMuch] = useState<{ said: Said; most: 'canTake' | 'held'; told?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const back = kind === 'back'
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -95,12 +100,12 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, money, total, key
       )
       onSaved()
     } catch (cause) {
-      await refused(cause)
+      await refused(cause, input.amount)
       setBusy(false)
     }
   }
 
-  async function refused(cause: unknown) {
+  async function refused(cause: unknown, typed: string) {
     const unknown = lost(cause, 'lost.checkList')
     if (unknown) {
       setError(unknown)
@@ -111,8 +116,22 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, money, total, key
     const problem = cause instanceof ProblemError ? cause : null
     const most = ON_AMOUNT[problem?.code ?? '']
     if (most) {
-      setTooMuch({ said: reason(cause), most })
-      await reread()
+      const said = reason(cause)
+      setTooMuch({ said, most })
+      const next = await reread()
+      // Named and counted from what this window reads: the server sends no sum here.
+      if (number && next && isAbove(typed, next[most])) {
+        const sum = (value: string) => formatMoney(value, next.currency, format)
+        // With nothing left no smaller sum would do, so the sentence does not ask for one.
+        const none = isNotPositive(next[most])
+        const key: MessageKey =
+          most === 'held'
+            ? none ? 'moneyRefusal.orderHeldNone' : 'moneyRefusal.orderHeld'
+            : none ? 'moneyRefusal.orderCanTakeNone' : 'moneyRefusal.orderCanTake'
+        const text = intl.formatMessage(message(key), { number, most: sum(next[most]), typed: sum(typed) })
+        // Not over a field that was typed in meanwhile.
+        setTooMuch((current) => current && { most, told: true, said: { ...said, text } })
+      }
       return
     }
     // The price rule refuses only the first money, and here the way on is another person, not another price.
@@ -126,7 +145,10 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, money, total, key
           }),
         }
       : reason(cause)
-    setError(inSentence(said, (text) => intl.formatMessage(message(failed), { reason: text })))
+    // The catalog's sentence for this code is about posting an invoice; here it is money taken on the order.
+    const worded =
+      problem?.code === 'sales.order_advance_other_shop' ? { ...said, text: label('retail.order.otherShopMoney') } : said
+    setError(inSentence(worded, (text) => intl.formatMessage(message(failed), { reason: text })))
   }
 
   const figure = (value: string) => (figures ? <MoneyText amount={value} currency={figures.currency} /> : null)
@@ -195,7 +217,7 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, money, total, key
               <p className="field-error">
                 <ProblemText said={tooMuch.said} />
               </p>
-              {figures && (
+              {figures && !tooMuch.told && (
                 <p className="dialog-note">
                   {intl.formatMessage(message('refund.atMost'), {
                     amount: <MoneyText amount={figures[tooMuch.most]} currency={figures.currency} />,

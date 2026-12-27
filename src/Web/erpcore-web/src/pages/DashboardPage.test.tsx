@@ -106,7 +106,7 @@ describe('DashboardPage (GH #472)', () => {
     stubApi()
     renderInAzerbaijani()
 
-    expect(screen.getByText('Əsas göstəricilər yüklənir…')).toBeTruthy()
+    expect(screen.getByText('Göstəricilər hesablanır…')).toBeTruthy()
     await screen.findByRole('heading', { level: 2 })
   })
 
@@ -297,5 +297,136 @@ describe('DashboardPage (GH #472)', () => {
     rerender(at(1))
 
     expect(await screen.findByText(/^8[.,]00/)).toBeTruthy()
+  })
+})
+
+describe('DashboardPage: the figures wait their turn (ERPCO-738)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const busy = () =>
+    new Response(JSON.stringify({ title: 'Server words', code: 'app.report_busy' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/problem+json' },
+    })
+
+  /** The figures are answered by `figures`; the rest of the page reads as usual. */
+  function stubFigures(figures: (url: string) => Response | Promise<Response>) {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      return url.startsWith('/api/reporting/dashboard') ? figures(url) : new Response(JSON.stringify(answer(url)), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('shows the rest of the page while the figures are being worked out', async () => {
+    stubFigures(() => new Promise<Response>(() => {}))
+    renderInAzerbaijani(() => {})
+
+    expect(await screen.findByRole('button', { name: az['dashboard.attention.drafts'] })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: az['dashboard.title'] })).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(az['dashboard.loading'])
+    // Grey shapes where the four tiles and the chart will come, not read out (ERPCO-746).
+    const tiles = document.querySelector('.dashboard-waiting .tiles')!
+    expect(tiles.getAttribute('aria-hidden')).toBe('true')
+    expect(tiles.querySelectorAll('.tile')).toHaveLength(4)
+    expect(document.querySelector('.dashboard-waiting-trend')!.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('says above the old figures that new ones are on their way', async () => {
+    let held = false
+    stubFigures(() => (held ? new Promise<Response>(() => {}) : new Response(JSON.stringify(dashboard), { status: 200 })))
+    renderInAzerbaijani()
+    await screen.findByText(az['dashboard.openReceivables'])
+    expect(screen.queryByText(az['dashboard.loading'])).toBeNull()
+
+    held = true
+    fireEvent.click(screen.getByRole('button', { name: az['dashboard.refresh'] }))
+
+    expect(await screen.findByText(az['dashboard.loading'])).toBeTruthy()
+    expect(screen.getByText(az['dashboard.openReceivables'])).toBeTruthy()
+    expect(document.querySelector('.dashboard-waiting')).toBeNull()
+  })
+
+  it('says in place of the figures that their turn did not come, and reads them again on request', async () => {
+    let answers = busy
+    stubFigures(() => answers())
+    renderInAzerbaijani(() => {})
+
+    const said = await screen.findByText(az['refusal.app.report_busy'])
+    expect(said.closest('[role]')!.getAttribute('role')).toBe('status')
+    expect(said.closest('.state-banner')).toBeTruthy()
+    expect(said.closest('.error')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(az['dashboard.loading'])).toBeNull()
+    expect(screen.getByRole('heading', { level: 2, name: az['dashboard.title'] })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: az['dashboard.attention.drafts'] })).toBeTruthy()
+
+    answers = () => new Response(JSON.stringify(dashboard), { status: 200 })
+    fireEvent.click(screen.getByRole('button', { name: az['journal.retry'] }))
+
+    expect(await screen.findByText(az['dashboard.openReceivables'])).toBeTruthy()
+    expect(screen.queryByText(az['refusal.app.report_busy'])).toBeNull()
+  })
+
+  it('never leaves the figures of another month under the refusal', async () => {
+    stubFigures((url) => (url.includes('asOf') ? busy() : new Response(JSON.stringify(dashboard), { status: 200 })))
+    renderInAzerbaijani()
+
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '2026-02' } })
+
+    expect(await screen.findByText(az['refusal.app.report_busy'])).toBeTruthy()
+    expect(screen.queryByText(az['dashboard.openReceivables'])).toBeNull()
+    // Nor the other month's date and time beside the chosen one.
+    expect(document.querySelector('.dashboard-head .muted')).toBeNull()
+
+    // The month that worked can still be chosen again, and Refresh is there.
+    expect(screen.getByRole('button', { name: az['dashboard.refresh'] })).toBeTruthy()
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } })
+
+    expect(await screen.findByText(az['dashboard.openReceivables'])).toBeTruthy()
+    expect(screen.queryByText(az['refusal.app.report_busy'])).toBeNull()
+    expect(document.querySelector('.dashboard-head .muted')).toBeTruthy()
+  })
+
+  it('points to the reports when the figures are too much data, where there is no filter', async () => {
+    stubFigures(
+      () =>
+        new Response(JSON.stringify({ code: 'app.report_too_large', title: 'This is too much data for one report.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+    )
+    renderInAzerbaijani()
+
+    expect((await screen.findByRole('alert')).textContent).toContain(az['dashboard.tooLarge'])
+    // Asking again would be refused again (ERPCO-746).
+    expect(screen.queryByRole('button', { name: az['journal.retry'] })).toBeNull()
+  })
+
+  it('asks for the top customers only after the figures, also on Refresh', async () => {
+    let release = () => {}
+    let held = false
+    const fetch = stubFigures(() => {
+      const figures = () => new Response(JSON.stringify(dashboard), { status: 200 })
+      if (!held) return figures()
+      return new Promise<Response>((resolve) => {
+        release = () => resolve(figures())
+      })
+    })
+    renderInAzerbaijani()
+    const asked = () => fetch.mock.calls.filter(([input]) => String(input).startsWith('/api/reporting/sales')).length
+    await waitFor(() => expect(asked()).toBe(1))
+
+    held = true
+    fireEvent.click(screen.getByRole('button', { name: az['dashboard.refresh'] }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(asked()).toBe(1)
+
+    release()
+    await waitFor(() => expect(asked()).toBe(2))
   })
 })

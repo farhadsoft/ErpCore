@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InWindows } from '../documents/testingWindows'
 import { isEmployeeList, OWN_EMPLOYEES } from '../employees/testing'
 import az from '../locales/az.json'
 import type { RecordSummary } from '../metadata/references'
@@ -314,7 +315,7 @@ describe('receiving a transfer (decisions 55, 57)', () => {
 
 describe('goods on the way', () => {
   it('lists an open transfer with what is on the way and opens it', async () => {
-    show(<GoodsOnTheWay />)
+    show(<InWindows><GoodsOnTheWay /></InWindows>)
 
     const number = await screen.findByRole('button', { name: 'TR-7' })
     await waitFor(() => expect(document.body.textContent).toContain('12 Ədəd'))

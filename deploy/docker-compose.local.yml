@@ -9,6 +9,7 @@ services:
   postgres:
     image: postgres:17
     command: ["postgres", "-c", "shared_buffers=128MB"]
+    shm_size: 256mb
     environment:
       POSTGRES_USER: erpcore
       POSTGRES_PASSWORD: erpcore-local

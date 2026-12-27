@@ -185,6 +185,14 @@ export function RecordList({
   useEffect(() => {
     if (unlisted) onSelect(null)
   }, [unlisted, onSelect])
+  // The list read again (after a card's save) may give the selected row a new name or mark: the buttons must say the new one.
+  const picked = items.find((record) => record.id === selectedId)
+  const pickedId = picked?.id
+  const pickedMarked = picked?.markedForDeletion === true
+  const pickedName = picked ? nameOf(picked) : ''
+  useEffect(() => {
+    if (pickedId !== undefined) onSelect(pickedId, pickedMarked, pickedName)
+  }, [pickedId, pickedMarked, pickedName, onSelect])
 
   return (
     <section className="records journal catalog">

@@ -5,28 +5,54 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
 import { readJson } from '../metadata/api'
+import type { Section } from '../navigation'
+import { KIND_PLACES, menuPlaces, sectionOf, type SearchKind } from './searchPlaces'
 import { useShellKey } from './shellKeys'
 
 type Party = { id: string; name: string; taxId: string | null; isActive: boolean }
 
-/** `GET /api/search`: a kind the caller may not read is absent, at most five hits of each. */
+type DocumentKind = Exclude<SearchKind, 'customer' | 'supplier' | 'product'>
+
+/** In the order the list shows them. */
+const DOCUMENT_KINDS: readonly DocumentKind[] = [
+  'order',
+  'invoice',
+  'credit_note',
+  'receipt',
+  'issue',
+  'transfer',
+  'opening',
+  'count',
+  'price_document',
+  'supplier_payment',
+  'expense',
+  'money_transfer',
+  'owner_money',
+]
+
+/** `GET /api/search`: a kind the caller may not read is absent, at most five hits of each, and `more` names those holding more. */
 type SearchResponse = {
   query: string
   customers?: Party[]
   suppliers?: Party[]
   products?: { id: string; code: string; name: string; isActive: boolean; markedForDeletion?: boolean }[]
-  documents?: { id: string; kind: 'invoice' | 'credit_note'; number: string; issueDate: string; buyerName: string | null }[]
+  documents?: { id: string; kind: DocumentKind; number: string | null; date: string; name: string | null; reference: string | null }[]
+  more?: SearchKind[]
 }
 
-/** The record a hit stands for. */
-export type SearchTarget = { kind: 'customer' | 'supplier' | 'product' | 'invoice' | 'credit_note'; id: string }
-
-type Hit = { target: SearchTarget; title: string; detail: string }
+/** One row of the list: a menu place, a record, or "all in the list" of a kind. `recordId` `''` opens the list afresh. */
+type Hit = { key: string; itemId: string; sectionId: string; recordId?: string; title: string; detail: string }
 
 type Answer = { query: string; found: SearchResponse } | { query: string; reason: string }
 
-/** How long typing has to pause before the server is asked. */
-const PAUSE = 200
+/**
+ * How long typing has to pause before the server is asked: each request searches many tables. A request still running when the text
+ * changes is aborted, which stops it on the server too.
+ */
+const PAUSE = 300
+
+/** From this length on the menu items and the documents are searched; the server searches parties and products from one letter. */
+const FULL_SEARCH_LENGTH = 2
 
 /** The server refuses a longer text. */
 const MAX_LENGTH = 100
@@ -35,7 +61,14 @@ const MAX_LENGTH = 100
  * The top bar's search: a combobox whose list groups the hits by kind. The arrows move through them, Enter or a click
  * opens one, Escape closes the list and then empties the box.
  */
-export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }) {
+export function SearchBox({
+  menu,
+  onOpen,
+}: {
+  /** The member's own menu: what can be found, and where each hit leads. */
+  menu: readonly Section[]
+  onOpen: (sectionId: string, itemId: string, recordId?: string) => void
+}) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const id = useId()
@@ -75,20 +108,41 @@ export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }
 
   const detail = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ')
   const inactive = (isActive: boolean) => (isActive ? null : intl.formatMessage(message('journal.notActive')))
-  const parties = (kind: 'customer' | 'supplier', list: Party[] = []): Hit[] =>
-    list.map((party) => ({
-      target: { kind, id: party.id },
-      title: party.name,
-      detail: detail(party.taxId, inactive(party.isActive)),
+
+  /** A kind's hits, and nothing at all for a member who cannot open its screen. */
+  function groupOf(kind: SearchKind, records: { id: string; date?: string; title: string; detail: string }[]) {
+    const { itemId, label, byDate } = KIND_PLACES[kind]
+    const sectionId = sectionOf(menu, itemId)
+    if (sectionId === undefined) return { label: message(label), hits: [] as Hit[] }
+    const hits = records.map<Hit>((record) => ({
+      key: `${kind}:${record.id}`,
+      sectionId,
+      itemId,
+      recordId: byDate ? record.date : record.id,
+      title: record.title,
+      detail: record.detail,
     }))
+    if (found?.more?.includes(kind)) {
+      hits.push({ key: `more:${kind}`, sectionId, itemId, recordId: '', title: intl.formatMessage(message('search.all')), detail: '' })
+    }
+    return { label: message(label), hits }
+  }
+
+  const parties = (list: Party[] = []) =>
+    list.map((party) => ({ id: party.id, title: party.name, detail: detail(party.taxId, inactive(party.isActive)) }))
 
   const groups = [
-    { label: message('nav.item.customers'), hits: parties('customer', found?.customers) },
-    { label: message('nav.item.suppliers'), hits: parties('supplier', found?.suppliers) },
+    // Menu places are matched here, so they stand first and wait for no answer.
     {
-      label: message('nav.item.products'),
-      hits: (found?.products ?? []).map<Hit>((product) => ({
-        target: { kind: 'product', id: product.id },
+      label: message('search.menu'),
+      hits: menuPlaces(intl, menu, query).map<Hit>((place) => ({ key: `menu:${place.itemId}`, detail: '', ...place })),
+    },
+    groupOf('customer', parties(found?.customers)),
+    groupOf('supplier', parties(found?.suppliers)),
+    groupOf(
+      'product',
+      (found?.products ?? []).map((product) => ({
+        id: product.id,
         title: product.name,
         detail: detail(
           product.code,
@@ -96,19 +150,20 @@ export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }
           product.markedForDeletion ? intl.formatMessage(message('journal.marked')) : null,
         ),
       })),
-    },
-    {
-      label: message('nav.group.documents'),
-      hits: (found?.documents ?? []).map<Hit>((document) => ({
-        target: { kind: document.kind, id: document.id },
-        title: document.number,
-        detail: detail(
-          intl.formatMessage(message(document.kind === 'credit_note' ? 'sales.kind.creditNote' : 'sales.kind.invoice')),
-          formatDate(document.issueDate, format),
-          document.buyerName,
-        ),
-      })),
-    },
+    ),
+    ...DOCUMENT_KINDS.map((kind) =>
+      groupOf(
+        kind,
+        (found?.documents ?? [])
+          .filter((document) => document.kind === kind)
+          .map((document) => ({
+            id: document.id,
+            date: document.date,
+            title: document.number ?? intl.formatMessage(message('sales.status.draft')),
+            detail: detail(formatDate(document.date, format), document.name, document.reference),
+          })),
+      ),
+    ),
   ].filter((group) => group.hits.length > 0)
 
   const hits = groups.flatMap((group) => group.hits)
@@ -120,14 +175,14 @@ export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }
     if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' })
   }, [activeId])
 
-  function choose(target: SearchTarget) {
+  function choose(hit: Hit) {
     setText('')
     setAnswer(null)
     setOpen(false)
     setActive(-1)
     // Also puts a phone's keyboard away, which would cover the record.
     input.current?.blur()
-    onOpen(target)
+    onOpen(hit.sectionId, hit.itemId, hit.recordId)
   }
 
   // Ctrl+F comes here from anywhere; pressed again in the box it is left to the browser's own find.
@@ -149,7 +204,7 @@ export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }
     } else if (event.key === 'Enter') {
       if (activeId) {
         event.preventDefault()
-        choose(hits[active].target)
+        choose(hits[active])
       }
     } else if (event.key === 'Escape') {
       event.preventDefault()
@@ -159,10 +214,21 @@ export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }
     }
   }
 
+  /** What this member can search: the empty result says it. */
+  function nothingFound() {
+    const kinds = Object.values(KIND_PLACES).filter((kind) => sectionOf(menu, kind.itemId) !== undefined)
+    if (kinds.length === 0) return intl.formatMessage(message('select.empty'))
+    // After one letter the menu and the documents were not searched, so it must not say they hold nothing.
+    if (query.length < FULL_SEARCH_LENGTH) return intl.formatMessage(message('search.short'))
+    const places = kinds.map((kind) => intl.formatMessage(message(kind.label))).join(', ')
+    return intl.formatMessage(message('search.empty'), { places })
+  }
+
   let status: string | null = null
   if (!current) status = intl.formatMessage(message('search.searching'))
   else if (found) {
-    status = hits.length === 0 ? intl.formatMessage(message('select.empty')) : intl.formatMessage(message('search.count'), { count: hits.length })
+    const records = hits.filter((hit) => !hit.key.startsWith('more:')).length
+    status = hits.length === 0 ? nothingFound() : intl.formatMessage(message('search.count'), { count: records })
   }
 
   let index = 0
@@ -240,16 +306,16 @@ export function SearchBox({ onOpen }: { onOpen: (target: SearchTarget) => void }
                     const position = index++
                     return (
                       <div
-                        key={hit.target.id}
+                        key={hit.key}
                         id={optionId(position)}
                         role="option"
                         aria-selected={position === active}
                         className="search-option"
                         onMouseMove={() => setActive(position)}
-                        onClick={() => choose(hit.target)}
+                        onClick={() => choose(hit)}
                       >
                         <span className="search-option-title">{hit.title}</span>
-                        <span className="search-option-detail">{hit.detail}</span>
+                        {hit.detail && <span className="search-option-detail">{hit.detail}</span>}
                       </div>
                     )
                   })}

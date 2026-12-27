@@ -4,6 +4,7 @@ import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /* The answer to a save replaces what is on screen, so nothing may be edited while one is on its way. */
 
@@ -127,7 +128,7 @@ describe('a customer order while it is saving', () => {
       'POST /api/sales/invoices/preview': () => json(200, preview),
       [`PUT ${ORDERS}/o-1`]: put.response,
     })
-    wrap(<SalesOrders />)
+    wrap(<InWindows><SalesOrders /></InWindows>)
     fireEvent.doubleClick((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
     await screen.findByRole('heading', { name: /^Sifariş/ })
     expect(orderControls().filter(locked)).toEqual([])

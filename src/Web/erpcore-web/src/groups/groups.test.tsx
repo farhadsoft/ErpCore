@@ -3,6 +3,7 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
 import az from '../locales/az.json'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from '../pages/EntityPage'
 import type { Group } from './api'
 import { subtreeIds, treeRows } from './tree'
@@ -79,7 +80,7 @@ const text = az as Record<string, string>
 function wrap(node: React.ReactNode) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      {node}
+      <InWindows>{node}</InWindows>
     </IntlProvider>,
   )
 }

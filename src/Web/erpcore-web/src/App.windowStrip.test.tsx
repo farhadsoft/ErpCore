@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import App from './App'
 import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
@@ -118,7 +118,7 @@ const openList = () => click(text('nav.window.listName', { count: tabs().length 
 const listElement = () => screen.getByRole('dialog', { name: new RegExp(az['nav.window.listTitle'].split(' (')[0]) })
 const list = () => within(listElement())
 const rows = () => [...listElement().querySelectorAll('.window-row-open')]
-const rowNames = () => rows().map((row) => row.querySelector('.window-row-name > span')!.textContent)
+const rowNames = () => rows().map((row) => row.querySelector('.window-row-text > span')!.textContent)
 const fromList = (key: keyof typeof az) => {
   openList()
   fireEvent.click(list().getByRole('button', { name: az[key] }))
@@ -161,6 +161,27 @@ describe('window strip (GH #817)', () => {
     pick('Müştərilər')
     expect(current().textContent).toBe('Müştərilər')
     expect(scrolled.at(-1)!.contains(current())).toBe(true)
+  })
+
+  it('comes back to the place a list was left at, though bringing its tab into view moves the page (decision 175)', () => {
+    let y = 0
+    const own = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    onTestFinished(() => void (own ? Object.defineProperty(window, 'scrollY', own) : Reflect.deleteProperty(window, 'scrollY')))
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => y })
+    vi.spyOn(window, 'scrollTo').mockImplementation(((_x: number, top: number) => {
+      y = top
+    }) as typeof window.scrollTo)
+    // A browser scrolls the page up to the strip to show the tab.
+    Element.prototype.scrollIntoView = () => {
+      y = 0
+    }
+    openFive()
+    y = 500
+    pick('Müştərilər')
+    expect(y).toBe(0)
+
+    pick('Məhsullar')
+    expect(y).toBe(500)
   })
 
   it('shows the scroll arrows, out of the keyboard and screen reader order, only when the tabs do not fit', () => {

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Text } from 'react-aria-components'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../../auth/AuthProvider'
 import { can } from '../../auth/session'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { useDocumentName } from '../../components/documentWindows'
 import { LeaveDialog } from '../../components/LeaveDialog'
 import { ProblemText } from '../../components/ProblemText'
 import { LoadError, Skeleton } from '../../components/states'
@@ -19,11 +20,14 @@ import type { Said } from '../../i18n/useProblemTitle'
 import { getJson, type PriceList } from '../../journal/api'
 import { PostConfirm } from '../../journal/PostConfirm'
 import { useMemberNames } from '../../journal/useMemberNames'
-import { ProblemError } from '../../metadata/api'
+import { ProblemError, type PriceFault } from '../../metadata/api'
 import { useCompanyToday } from '../../today'
 import { useUnsavedChanges } from '../../unsaved'
 import { PriceListDialog } from '../PriceListDialog'
+import { PriceFaultList } from './PriceFaults'
+import { PriceWarnings } from './PriceWarnings'
 import {
+  checkPriceDocument,
   currentPrices,
   CURRENT_CHUNK,
   deletePriceDocument,
@@ -34,6 +38,7 @@ import {
   savePriceDocument,
   unpostPriceDocument,
   type FillRequest,
+  type PriceCheck,
   type PriceDocument,
   type PriceDocumentStatus,
   type PriceSettings,
@@ -47,6 +52,7 @@ import {
   currentOf,
   emptyRow,
   inputOf,
+  pinFaults,
   rowFaults,
   rowsOf,
   sentRows,
@@ -54,6 +60,7 @@ import {
   withoutCells,
   writesAPrice,
   type Current,
+  type PinnedFault,
   type PriceRow,
 } from './grid'
 import { PercentDialog } from './PercentDialog'
@@ -86,10 +93,11 @@ type Draft = {
   /** The names the document came with, for a price type the list read does not have. */
   listNames: Record<string, string>
   rows: PriceRow[]
+  next: PriceDocument['next']
 }
 
 type Question =
-  | { kind: 'post'; close: boolean }
+  | { kind: 'post'; close: boolean; /** `null` when the check did not answer. */ check: PriceCheck | null }
   | { kind: 'unpost' }
   | { kind: 'delete' }
   | { kind: 'leave' }
@@ -97,7 +105,10 @@ type Question =
   | { kind: 'fill'; fill: FillKind }
   | { kind: 'list' }
 
-type Refused = { code: string; lines: string[] }
+/** One line of why posting could not be cancelled; a press on it goes to what it names. */
+type RefusedLine = { id: string; text: string; go?: () => void }
+
+type Refused = { code: string; lines: RefusedLine[]; todo: MessageKey }
 
 const dayBefore = (date: string) => {
   const [year, month, day] = date.split('-').map(Number)
@@ -113,6 +124,7 @@ export function PriceSettingForm({
   copyFrom,
   onClose,
   onCopy,
+  onOpenDocument,
   openItem,
 }: {
   id: string | null
@@ -120,6 +132,7 @@ export function PriceSettingForm({
   copyFrom?: string
   onClose: () => void
   onCopy: (id: string) => void
+  onOpenDocument: (id: string) => void
   openItem?: OpenRecord
 }) {
   const intl = useIntl()
@@ -150,7 +163,12 @@ export function PriceSettingForm({
   const [question, setQuestion] = useState<Question | null>(null)
   const [failure, setFailure] = useState<Said | null>(null)
   const [note, setNote] = useState<MessageKey | null>(null)
-  const [goneRows, setGoneRows] = useState<number[]>([])
+  /** Rows whose product the server no longer takes. */
+  const [gone, setGone] = useState<{ key: string; productId: string }[]>([])
+  /** Why the last post was refused, until something is edited, saved or posted again. */
+  const [postFaults, setPostFaults] = useState<PinnedFault[]>([])
+  /** The box to go to once the question is off the screen; each press is a new object. */
+  const [target, setTarget] = useState<{ key: string; listId?: string } | null>(null)
   const [refused, setRefused] = useState<Refused | null>(null)
   /** The date the server refused as past; changing the date, or switching past dates on, lifts the refusal. */
   const [refusedDate, setRefusedDate] = useState<string | null>(null)
@@ -172,6 +190,7 @@ export function PriceSettingForm({
       listIds: document.lists.map((list) => list.priceListId),
       listNames: Object.fromEntries(document.lists.map((list) => [list.priceListId, list.name])),
       rows: rowsOf(document, newKey),
+      next: document.next,
     }
   }
 
@@ -198,6 +217,7 @@ export function PriceSettingForm({
             listIds: found.slice(0, MAX_LISTS).map((list) => list.id),
             listNames: {},
             rows: [emptyRow(newKey())],
+            next: null,
           })
         } else if (id === null) {
           const copy = fromDocument(document)
@@ -209,6 +229,7 @@ export function PriceSettingForm({
             createdBy: user?.userId ?? null,
             version: undefined,
             date: null,
+            next: null,
           })
           setChanged(true)
         } else {
@@ -277,9 +298,49 @@ export function PriceSettingForm({
 
   useUnsavedChanges(changed && !readOnly)
 
+  useDocumentName(draft?.id ?? id, {
+    number: draft?.number,
+    // A price document is with nobody, so a draft goes by its date.
+    party: draft?.id && !draft.number && date ? formatDate(date, format) : undefined,
+    date: draft && date ? formatDate(date, format) : undefined,
+    posted: draft !== null && !isDraft,
+  })
+
+  // A window shown again may hold what has since changed: posted or unposted by someone else (decision 122). A form with
+  // nothing typed reads it again; one with typed values keeps them, and the server refuses a save of an old version.
+  const readAt = useRef(visit)
+  const refresh = useEffectEvent((next: PriceDocument) => {
+    if (!draft || changed || pressed.current) return
+    if (next.version === draft.version && next.status === draft.status && next.next?.id === draft.next?.id) return
+    setPostFaults([])
+    setDraft(fromDocument(next))
+  })
+  const reread = useEffectEvent((signal: AbortSignal) => {
+    if (!draft?.id || changed || pressed.current) return
+    getPriceDocument(draft.id, signal).then(
+      (next) => !signal.aborted && refresh(next),
+      () => undefined, // what is on screen stays, and the next action says what is wrong
+    )
+  })
+  useEffect(() => {
+    if (readAt.current === visit) return
+    readAt.current = visit
+    const abort = new AbortController()
+    reread(abort.signal)
+    return () => abort.abort()
+  }, [visit])
+
   const faults = useAsked(rowFaults(rows, listIds))
 
+  /** What the last try was refused with is old as soon as anything is edited or tried again (ERPCO-752). */
+  function forgetRefusal() {
+    setPostFaults([])
+    setFailure(null)
+    setGone([])
+  }
+
   function edit(change: (now: Draft) => Partial<Draft>) {
+    forgetRefusal()
     setDraft((now) => (now ? { ...now, ...change(now) } : now))
     setChanged(true)
     setNote(null)
@@ -306,30 +367,78 @@ export function PriceSettingForm({
   const listName = (listId: string) =>
     lists.find((list) => list.id === listId)?.name ?? draft?.listNames[listId] ?? t('sales.missing')
 
+  /** The date has its own message and button beside it, so a refusal for nothing else needs no list. */
+  function showFaults(found: PriceFault[], stored: PriceRow[]) {
+    if (found.some((fault) => fault.kind === 'date_past')) setRefusedDate(date)
+    if (found.some((fault) => fault.kind !== 'date_past')) setPostFaults(pinFaults(found, stored))
+  }
+
   function explain(cause: unknown) {
     if (cause instanceof ProblemError) {
+      if (cause.priceFaults) return showFaults(cause.priceFaults, rows)
       if (cause.code === 'catalog.price_date_past') return setRefusedDate(date)
-      if (cause.code === 'catalog.price_setting.price_changed_later') {
-        const lines = Object.entries(cause.errors).map(([path, reasons]) => {
-          const [, row, listId] = /^\/lines\/(\d+)\/cells\/(.+)$/.exec(path) ?? []
-          const product = rows[Number(row)]?.name ?? t('sales.missing')
-          return `${product} — ${listName(listId ?? '')}: ${reasons.map(replacedText).join(', ')}`
-        })
-        return setRefused({ code: cause.code, lines })
-      }
-      if (cause.code === 'catalog.price_setting.in_use') {
-        return setRefused({ code: cause.code, lines: cause.errors['/documents'] ?? [] })
-      }
+      if (cause.code === 'catalog.price_setting.price_changed_later') return setRefused(changedSince(cause))
+      if (cause.code === 'catalog.price_setting.in_use') return setRefused(stoodOn(cause))
       // The server counts the rows it was sent, which leave out the empty ones.
       const sent = sentRows(rows)
-      const gone = Object.keys(cause.errors).flatMap((path) => {
+      const lost = Object.keys(cause.errors).flatMap((path) => {
         const match = /^\/lines\/(\d+)\/productId$/.exec(path)
         const row = match && sent[Number(match[1])]
-        return row ? [rows.indexOf(row) + 1] : []
+        return row ? [{ key: row.key, productId: row.productId }] : []
       })
-      if (gone.length > 0) return setGoneRows(gone)
+      if (lost.length > 0) return setGone(lost)
     }
     setFailure(failureText(cause))
+  }
+
+  /** A row by its number and product, as the start of a sentence about it. */
+  const rowStart = (n: number, product: string) =>
+    product ? t('priceSetting.fault.where', { n, product }) : t('priceSetting.fault.whereEmpty', { n })
+
+  /** The prices replaced since this document wrote them. The server counts the rows as they are stored, from 0. */
+  function changedSince(cause: ProblemError): Refused {
+    const reasons: string[] = []
+    const lines = Object.entries(cause.errors).map(([path, found]) => {
+      const [, index, listId = ''] = /^\/lines\/(\d+)\/cells\/(.+)$/.exec(path) ?? []
+      const row = rows[Number(index)]
+      reasons.push(...found)
+      return {
+        id: path,
+        text: `${rowStart(Number(index) + 1, row?.name ?? t('sales.missing'))} ${listName(listId)} — ${found.map(replacedText).join(', ')}`,
+        go: row && (() => goTo(row.key, listId)),
+      }
+    })
+    // Only a later document can be unposted; a price from the product card or a removed one stays as it is.
+    const byDocuments = reasons.every((reason) => reason.startsWith('replaced by document '))
+    return {
+      code: cause.code!,
+      lines,
+      todo: byDocuments ? 'priceSetting.unpost.todo.laterFirst' : 'priceSetting.unpost.todo.newDocument',
+    }
+  }
+
+  /** The documents that took a price from this one. A posted invoice stays posted, so only a new price document changes prices. */
+  function stoodOn(cause: ProblemError): Refused {
+    const ids = cause.errors['/documentIds'] ?? []
+    const kinds = cause.errors['/documentKinds'] ?? []
+    const lines = (cause.errors['/documents'] ?? []).map((named, index) => {
+      // The server writes `{kind} {number}, dd.MM.yyyy`.
+      const [, number, day, month, year] = /^Invoice (.*), (\d{2})\.(\d{2})\.(\d{4})$/.exec(named) ?? []
+      if (kinds[index] !== 'Invoice' || number === undefined) return { id: ids[index] ?? named, text: named }
+      const id = ids[index]
+      return {
+        id: id ?? named,
+        text: t('priceSetting.unpost.invoice', { number, date: formatDate(`${year}-${month}-${day}`, format) }),
+        go:
+          id && openItem && can(user, 'sales.read')
+            ? () => {
+                setRefused(null)
+                openItem('sales', 'sales.documents', id)
+              }
+            : undefined,
+      }
+    })
+    return { code: cause.code!, lines, todo: 'priceSetting.unpost.todo.newDocument' }
   }
 
   function replacedText(reason: string): string {
@@ -345,7 +454,7 @@ export function PriceSettingForm({
     setBusy(true)
     setFailure(null)
     setNote(null)
-    setGoneRows([])
+    setGone([])
     try {
       await work()
     } catch (cause) {
@@ -356,9 +465,11 @@ export function PriceSettingForm({
     }
   }
 
-  function apply(document: PriceDocument) {
-    setDraft(fromDocument(document))
+  function apply(document: PriceDocument): Draft {
+    const next = fromDocument(document)
+    setDraft(next)
     setChanged(false)
+    return next
   }
 
   const save = (now: Draft) =>
@@ -368,34 +479,47 @@ export function PriceSettingForm({
     )
 
   function saveDraft() {
+    forgetRefusal()
     if (!draft || !date || !faults.ask()) return
-    void run(async () => apply(await save(draft)))
+    void run(async () => void apply(await save(draft)))
   }
 
+  /** The draft as the server has it, saved first when anything was typed; kept even when posting is refused. */
+  const stored = async (now: Draft) => (changed || now.id === null || now.version === undefined ? apply(await save(now)) : now)
+
   function askPost(close: boolean) {
+    forgetRefusal()
     if (!draft || !date || !faults.ask()) return
     if (!writesAPrice(draft.rows, draft.listIds, draft.zeroPricesOff)) {
       setFailure({ text: t('priceSetting.nothingToPost') })
       return
     }
-    setFailure(null)
-    setQuestion({ kind: 'post', close })
+    void run(async () => {
+      // The server checks what is stored, so what was typed is saved before the question.
+      const now = await stored(draft)
+      setNote('priceWarn.checking')
+      let check: PriceCheck | null = null
+      try {
+        check = await checkPriceDocument(now.id!)
+      } catch (cause) {
+        if (cause instanceof ProblemError && cause.code === 'catalog.price_setting.not_draft') throw cause
+        // It only warns: posting checks again, so it is still offered.
+      } finally {
+        setNote(null)
+      }
+      if (check && check.faults.length > 0) showFaults(check.faults, now.rows)
+      else setQuestion({ kind: 'post', close, check })
+    })
   }
 
   function post(close: boolean) {
     setQuestion(null)
     if (!draft) return
     void run(async () => {
-      let { id: documentId, version } = draft
-      if (changed || documentId === null || version === undefined) {
-        const saved = await save(draft)
-        // Kept even when posting is refused: the draft is on the server now.
-        apply(saved)
-        documentId = saved.id
-        version = saved.version
-      }
+      const now = await stored(draft)
+      const documentId = now.id!
       try {
-        apply(await postPriceDocument(documentId, version))
+        apply(await postPriceDocument(documentId, now.version!))
       } catch (cause) {
         if (!(cause instanceof ProblemError && cause.code === 'catalog.write_contended')) throw cause
         // Changed elsewhere since it was read (decision 122). Nothing typed is unsaved here, so the stored document is shown.
@@ -411,7 +535,7 @@ export function PriceSettingForm({
     setQuestion(null)
     const documentId = draft?.id
     if (!documentId) return
-    void run(async () => apply(await unpostPriceDocument(documentId)))
+    void run(async () => void apply(await unpostPriceDocument(documentId)))
   }
 
   function remove() {
@@ -449,6 +573,23 @@ export function PriceSettingForm({
       edit((now) => ({ listIds: [...now.listIds, ...added].slice(0, MAX_LISTS) }))
     })
   }
+
+  function goTo(key: string | undefined, listId?: string) {
+    setQuestion(null)
+    setRefused(null)
+    if (key !== undefined) setTarget({ key, listId })
+  }
+
+  // After the render that takes the question away: an open dialog would take the focus back.
+  useEffect(() => {
+    if (!target) return
+    const row = form.current?.querySelector<HTMLElement>(`tr[data-line="${target.key}"]`)
+    const box = target.listId && row?.querySelector<HTMLElement>(`td[data-list="${target.listId}"] input`)
+    const found = box || row?.querySelector<HTMLElement>('td[data-card="title"] :is(input, select, button)') || row
+    found?.focus()
+    // Focus alone leaves a box that sits under the foot's key hints where it was: it counts as seen (decision 174, ERPCO-739).
+    found?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+  }, [target])
 
   const requestClose = () => (changed && !readOnly ? setQuestion({ kind: 'leave' }) : onClose())
 
@@ -490,9 +631,29 @@ export function PriceSettingForm({
   const responsible = draft.createdBy
     ? (members.get(draft.createdBy) ?? (draft.createdBy === user?.userId ? user.email : t('sales.missing')))
     : t('sales.missing')
-  const invalid = new Set(faults.left.map((fault) => fault.id))
+  const wrong = postFaults.filter((fault) => fault.kind !== 'date_past' || dateRefused)
+  const invalid = new Set([
+    ...faults.left.map((fault) => fault.id),
+    ...wrong.flatMap((fault) => (fault.key && fault.priceListId ? [cellKey(fault.key, fault.priceListId)] : [])),
+  ])
   const dateOff = dateRefused ? t('priceSetting.date.off') : null
   const count = sentRows(draft.rows).length
+  const goneNow = gone.flatMap(({ key, productId }) => {
+    const index = draft.rows.findIndex((row) => row.key === key)
+    return draft.rows[index]?.productId === productId ? [{ key, row: index + 1, name: draft.rows[index].name }] : []
+  })
+  const onScreen = [
+    ...faults.left.map((fault) => ({
+      ...fault,
+      // The space parts it from the row's button before it.
+      text: ` ${t(`priceSetting.fault.${fault.kind}`, {
+        list: fault.listId ? listName(fault.listId) : '',
+        typed: fault.typed ?? '',
+        first: fault.first ?? 0,
+      })}`,
+    })),
+    ...goneNow.map((row) => ({ ...row, id: `gone-${row.key}`, listId: undefined, text: ` ${t('priceSetting.fault.gone')}` })),
+  ]
   const filling = busy || readOnly || draft.listIds.length === 0 || !date
 
   return (
@@ -548,20 +709,39 @@ export function PriceSettingForm({
         </span>
       </div>
 
+      {draft.status === 'posted' && draft.next && (
+        <p className="next-document">
+          {intl.formatMessage(message('priceSetting.next'), {
+            number: (
+              <button key="next" type="button" className="link-button" onClick={() => draft.next && onOpenDocument(draft.next.id)}>
+                {draft.next.number ?? t('sales.missing')}
+              </button>
+            ),
+          })}
+        </p>
+      )}
+      <PriceFaultList
+        faults={wrong}
+        rowNumber={(key) => draft.rows.findIndex((row) => row.key === key) + 1}
+        onGo={(fault) => goTo(fault.key, fault.priceListId)}
+        onOpenDocument={onOpenDocument}
+      />
       {draft.status === 'unposted' && <p className="form-hint">{t('priceSetting.unposted.note')}</p>}
       {failure && (
         <p role="alert" className="error">
           <ProblemText said={failure} />
         </p>
       )}
-      {(faults.left.length > 0 || goneRows.length > 0) && (
-        <div role="alert" className="error refusal-list">
+      {onScreen.length > 0 && (
+        <div role="alert" className="error refusal-list price-faults">
           <ul>
-            {faults.left.map((fault) => (
-              <li key={fault.id}>{t(`priceSetting.fault.${fault.kind}`, { n: fault.row })}</li>
-            ))}
-            {goneRows.map((row) => (
-              <li key={`gone-${row}`}>{t('priceSetting.fault.gone', { n: row })}</li>
+            {onScreen.map((fault) => (
+              <li key={fault.id}>
+                <button type="button" className="fault-where" onClick={() => goTo(fault.key, fault.listId)}>
+                  {rowStart(fault.row, fault.name)}
+                </button>
+                {fault.text}
+              </li>
             ))}
           </ul>
         </div>
@@ -769,6 +949,7 @@ export function PriceSettingForm({
             settled={settled}
             zeroPricesOff={draft.zeroPricesOff}
             invalid={invalid}
+            refused={new Set(wrong.flatMap((fault) => fault.key ?? []))}
             onProduct={(key, productId, name, unit) => editRow(key, (row) => ({ ...row, productId, name, unit }))}
             onPrice={(key, listId, value) => editRow(key, (row) => ({ ...row, cells: { ...row.cells, [listId]: value } }))}
           />
@@ -783,6 +964,17 @@ export function PriceSettingForm({
             [t('priceSetting.priceTypes'), draft.listIds.map(listName).join(', ')],
             [t('priceSetting.column.products'), count],
           ]}
+          notice={
+            <PriceWarnings
+              currency={currency}
+              check={question.check}
+              onGo={(row, listId) => goTo(sentRows(draft.rows)[row - 1]?.key, listId)}
+              onRetry={() => {
+                setQuestion(null)
+                askPost(question.close)
+              }}
+            />
+          }
           consequence="priceSetting.post.consequence"
           onConfirm={() => post(question.close)}
           onCancel={() => setQuestion(null)}
@@ -816,7 +1008,9 @@ export function PriceSettingForm({
           onCancel={() => setQuestion(null)}
         />
       )}
-      {question?.kind === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setQuestion(null)} />}
+      {question?.kind === 'leave' && (
+        <LeaveDialog onLeave={onClose} onStay={() => setQuestion(null)} />
+      )}
       {question?.kind === 'percent' && (
         <PercentDialog
           rows={draft.rows}
@@ -824,6 +1018,7 @@ export function PriceSettingForm({
           listIds={draft.listIds}
           listName={listName}
           preferred={lists.find((list) => list.isDefault)?.id}
+          onGo={goTo}
           onApply={(cells) => {
             setQuestion(null)
             edit((now) => ({ rows: applyPercent(now.rows, cells) }))
@@ -856,15 +1051,23 @@ export function PriceSettingForm({
           list={
             <ul className="refusal-lines">
               {refused.lines.map((line) => (
-                <li key={line}>{line}</li>
+                <li key={line.id}>
+                  {line.go ? (
+                    <button type="button" className="link-button" onClick={line.go}>
+                      {line.text}
+                    </button>
+                  ) : (
+                    line.text
+                  )}
+                </li>
               ))}
             </ul>
           }
-          message={t(
+          message={`${t(
             refused.code === 'catalog.price_setting.in_use'
               ? 'record.refusal.catalog.price_setting.in_use'
               : 'record.refusal.catalog.price_setting.price_changed_later',
-          )}
+          )} ${t(refused.todo)}`}
           cancelLabel={t('dialog.close')}
           onCancel={() => setRefused(null)}
         />

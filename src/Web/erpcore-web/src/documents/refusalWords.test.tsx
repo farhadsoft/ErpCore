@@ -67,7 +67,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
   it('words a short stock in az, with the unit, the next step and the reference on their own lines', async () => {
     await refusedPost(() => shortage(PARENT))
 
-    expect(sentence()).toBe('Sənəd təsdiqlənmədi: Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
+    expect(sentence()).toBe('Sənəd təsdiqlənmədi (sətir 1): Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
     expect(next()).toBe('Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.')
     expect(reference()).toBe(`Dəstək üçün: inventory.insufficient_stock · ${TRACE}`)
     expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
@@ -76,7 +76,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
   it('says the same in en', async () => {
     await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
 
-    expect(sentence()).toBe('The document was not posted: Not enough stock of Süd 1 L (S-1): 2 Litre available, 5 Litre requested.')
+    expect(sentence()).toBe('The document was not posted (line 1): Not enough stock of Süd 1 L (S-1): 2 Litre available, 5 Litre requested.')
     expect(next()).toBe('Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.')
     expect(reference()).toBe(`For support: inventory.insufficient_stock · ${TRACE}`)
   })

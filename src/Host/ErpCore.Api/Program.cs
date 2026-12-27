@@ -8,6 +8,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Caching;
 using ErpCore.Infrastructure.Email;
 using ErpCore.Infrastructure.Configuration;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Messaging;
 using ErpCore.Infrastructure.Hosting;
 using ErpCore.Infrastructure.Logging;
@@ -56,6 +57,7 @@ try
     builder.Services.AddErpEmail(builder.Configuration);
     builder.Services.AddErpAuthorization();
     builder.Services.AddProblemDetails();
+    builder.Services.AddHeavyReads(builder.Configuration);
     builder.Services.AddSingleton<ILicenseValidator, CommunityLicenseValidator>();
     builder.Services.AddHostProxyHeaders(builder.Configuration);
     builder.Services.AddHostSecurityHeaders(builder.Configuration);
@@ -241,6 +243,10 @@ app.UseAuthorization();
 // A member limited to some locations passes only the routes that say they answer such a member (GH #620). After authorization: a
 // missing permission is refused first, and scope never adds a right.
 app.UseMiddleware<DataScopeMiddleware>();
+
+// A report, a list without pages and an export hold many rows in memory: one at a time (ERPCO-738). After authorization and the
+// scope, so a refused caller never waits.
+app.UseMiddleware<HeavyReadMiddleware>();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();

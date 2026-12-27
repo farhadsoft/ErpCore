@@ -1,5 +1,6 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Ledger.Application;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.SharedKernel;
@@ -114,6 +115,7 @@ internal static class LedgerEndpoints
                     })
                     : LedgerProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(LedgerPermissions.Read)
             .WithSummary("Sums the journal per account: opening balance, turnover and closing balance")
             .WithDescription("`debit`, `credit` and `balance` are the period's turnover; `openingBalance` and `closingBalance` are debit "

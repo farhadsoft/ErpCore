@@ -166,6 +166,12 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
 
         var problem = await RefusedAsync(await SaveAsync(member, "orders", null, Order([Line(unpriced, "1000")])), NoPrice);
         Assert.Equal("P-2", Text(problem, "productCode"));
+        Assert.Equal(await ListNameAsync(_standard), Text(problem, "listName"));
+        Assert.Equal(_sales.Today, Text(problem, "on"));
+        var own = await CreateListAsync("Retail");
+        var listed = await RefusedAsync(
+            await SaveAsync(await LimitedAsync("10", own), "orders", null, Order([Line(unpriced, "1000")])), NoPrice);
+        Assert.Equal("Retail", Text(listed, "listName"));
         Assert.Equal("/lines/0/productId", Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
         await SavedAsync(member, "orders", Order([Line(free, "0")]));
 
@@ -186,6 +192,9 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
             {
                 var problem = await RefusedAsync(await SaveAsync(member, kind, id, Body(kind, "500", date: _sales.TodayPlus(day))), WrongDate);
                 Assert.Equal(field, Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
+                Assert.Equal(_sales.Today, Text(problem, "from"));
+                Assert.Equal(_sales.Today, Text(problem, "to"));
+                Assert.Equal(_sales.TodayPlus(day), Text(problem, "date"));
             }
         }
 
@@ -519,6 +528,9 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
         Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
         return member.Browser;
     }
+
+    private async Task<string> ListNameAsync(Guid id) =>
+        (await GetAsync("/api/catalog/price-lists")).EnumerateArray().Single(list => Id(list) == id).GetProperty("name").GetString()!;
 
     private async Task<Guid> CreateListAsync(string name) =>
         Id(await ReadAsync(await _sales.PostJsonAsync("/api/catalog/price-lists", new { name, isDefault = false })));

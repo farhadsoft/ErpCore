@@ -1,5 +1,6 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
@@ -22,6 +23,8 @@ internal static class OpeningDebtEndpoints
                     ? Results.Ok(new { rows = result.Value.Select(Response) })
                     : PaymentsProblems.Failure(result.Error!);
             })
+            // One customer's debts are small: the window that takes a payment reads them.
+            .HeavyRead(request => request.NamesOne("customerId"))
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeRefused()
             .WithSummary("Lists the old debts of customers")
@@ -56,7 +59,7 @@ internal static class OpeningDebtEndpoints
             .ScopeRefused()
             .Idempotent<OpeningDebtsSaved>("payments", Saved)
             .WithSummary("Records what customers already owed on the company's start date")
-            .WithDescription("Needs an `Idempotency-Key` header. `lines` holds 1 to 100 debts, saved all or none: `customerId`, the old document `number` (up to 64 characters), `documentDate` before the start date, an optional `dueDate` not before it, and the unpaid `amount` above zero. Each is booked on the start date, receivables against opening balances; sales figures do not change. A refusal of one line has `line` (from 1). Only for a company in Azerbaijan or Ukraine that is not a VAT payer on the start date and today (409 `payments.old_debts_country_unsupported`, `payments.old_debts_vat_payer`), that has set its start date (`payments.start_date_missing`); 400 `identity.period_closed` while the start date is in the closed period, and 409 `payments.opening_debt_duplicate` for a number already written for the customer.");
+            .WithDescription("Needs an `Idempotency-Key` header. `lines` holds 1 to 100 debts, saved all or none: `customerId`, the old document `number` (up to 64 characters), `documentDate` before the start date, an optional `dueDate` not before it, and the unpaid `amount` above zero. Each is booked on the start date, receivables against opening balances; sales figures do not change. A refusal of one line has `line` (from 1). Only for a company in Azerbaijan or Ukraine that is not a VAT payer on the start date and today (409 `payments.old_debts_country_unsupported`, `payments.old_debts_vat_payer`), that has set its start date (`payments.start_date_missing`); 400 `identity.period_closed` while the start date is in the closed period, 409 `payments.opening_debt_duplicate` for a number already written for the customer, and 409 `payments.retail_buyer_no_debt` for the retail buyer of a shop.");
 
         group.MapPost("/opening-debts/{id:guid}/reverse", async (
                 Guid id,

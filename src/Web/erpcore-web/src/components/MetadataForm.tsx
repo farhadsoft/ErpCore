@@ -35,6 +35,7 @@ export function MetadataForm({
   busy = false,
   locale = navigator.language.split('-')[0],
   actions,
+  lead,
   radios = [],
   className,
   onChanged,
@@ -50,6 +51,8 @@ export function MetadataForm({
   locale?: string
   /** A card's own buttons, above the fields, in place of the Save button below them. */
   actions?: ReactNode
+  /** A note about the whole record, between the buttons and the fields. */
+  lead?: ReactNode
   /** Choices shown as radio buttons rather than a list. */
   radios?: string[]
   className?: string
@@ -344,6 +347,7 @@ export function MetadataForm({
       }}
     >
       {actions}
+      {lead}
       {validation.alert}
       {unmatched.length > 0 && (
         <div className="error" role="alert">

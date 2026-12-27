@@ -3,11 +3,12 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { ExportLinks } from '../components/ExportLinks'
-import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
+import { Calculating, EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { reconciliationBanner, type ProductPage } from './api'
+import { heavyReadRefusal } from './heavyRead'
 import { ReconciliationNotice } from './ReconciliationNotice'
 import { ReportFrame } from './ReportFrame'
 import { PAGE_STEP, type useProductReport } from './useProductReport'
@@ -41,7 +42,7 @@ export function ProductReportFrame<R extends ProductPage<unknown, unknown>>({
   const format = useDisplayFormat()
   const { user } = useAuth()
   const exportable = can(user, 'reporting.export')
-  const { from, to, warehouseId, warehouses, typed, search, current, report, more, error } = state
+  const { from, to, warehouseId, warehouses, typed, search, current, report, more, error, waiting } = state
 
   const summary = report
     ? [
@@ -127,14 +128,19 @@ export function ProductReportFrame<R extends ProductPage<unknown, unknown>>({
         )}
       </div>
 
+      {waiting && <Calculating />}
       {error &&
         (error.forbidden ? (
           <NoPermission text={t('reports.forbidden')} />
         ) : (
-          <LoadError text={t('reports.failed', { reason: error.reason })} cause={error.cause} onRetry={state.generate} />
+          <LoadError
+            text={t(heavyReadRefusal(error.cause) ?? 'reports.failed', { reason: error.reason })}
+            cause={error.cause}
+            onRetry={state.generate}
+          />
         ))}
       {banner && <ReconciliationNotice line={{ tone: 'warn', text: banner }} />}
-      {!report && !error && <Skeleton />}
+      {!report && !error && <Skeleton silent={waiting} />}
       {report && current?.rows.length === 0 && (
         <EmptyState title={search ? t('reports.product.notFound', { q: search }) : t('reports.product.empty')} />
       )}

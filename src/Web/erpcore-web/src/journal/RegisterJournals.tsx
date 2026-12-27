@@ -13,7 +13,7 @@ import { listWarehouses, type WarehouseName } from '../sales/api'
 import { ColumnChooser } from './ColumnChooser'
 import { ORDER_COLUMNS, useHiddenColumns, type ColumnId } from './columns'
 import { CommentText } from './CommentText'
-import { PAGE_SIZE, listMovements, listOrders, listPayments, type Movement, type Payment, type SalesOrder } from './api'
+import { listMovements, listOrders, listPaymentPage, type Movement, type Payment, type SalesOrder } from './api'
 import {
   CustomerFilter,
   PeriodPopover,
@@ -28,12 +28,15 @@ import { ALL_TIME, type PeriodChoice } from './period'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { LIST_EXPORTS } from '../reporting/api'
 import { useMoneyDocuments } from './useMoneyDocuments'
+import { useRetailBuyers } from '../documents/useRetailBuyers'
+import { retailBuyer } from '../sales/retail'
 import { MarkConfirm } from './MarkConfirm'
-import { PAYMENT_METHODS } from './paymentText'
+import { PAYMENT_METHODS, isGivenBack } from './paymentText'
 import { PageTotals } from './PageTotals'
 import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
 import { useMemberNames } from './useMemberNames'
 import { markOrder } from '../sales/orders'
+import { refusedMark, withOrderDocuments } from '../documents/orderDocuments'
 import { orderName } from '../documents/documentName'
 import { useWindowState } from '../components/windowContext'
 import { OrderStateMark } from '../documents/OrderStateMark'
@@ -57,11 +60,13 @@ type OrdersProps = {
   /** Opens the order form; without it the rows only read. */
   onOpen?: (order: SalesOrder) => void
   onCreate?: () => void
+  /** True when the list is to leave the order alone: its own window holds unsaved work. */
+  holdsBack?: (order: SalesOrder) => boolean
   /** Whose column choice to remember in this browser. */
   userId?: string
 }
 
-export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
+export function OrdersJournal({ onOpen, onCreate, holdsBack, userId }: OrdersProps = {}) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
@@ -101,10 +106,12 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
       await markOrder(order.id, !order.markedForDeletion)
       journal.reload()
     } catch (cause) {
-      // Refusing a mark, this code means a draft invoice; its plain sentence speaks of a sale that keeps an order from changing.
-      const draft = !order.markedForDeletion && cause instanceof ProblemError && cause.code === 'sales.order_has_documents'
-      const said = draft ? intl.formatMessage(message('order.mark.draft')) + referenceOf(cause) : reason(cause)
-      setActionError(intl.formatMessage(message('journal.mark.failed'), { reason: said }))
+      // Refusing a mark, this code means a draft invoice or goods on the way; its plain sentence speaks of a sale.
+      const holds = !order.markedForDeletion && cause instanceof ProblemError && cause.code === 'sales.order_has_documents'
+      const named = holds
+        ? (await refusedMark(intl, order.id, intl.formatMessage(message('order.mark.draft')))) + referenceOf(cause)
+        : await withOrderDocuments(intl, cause, order.id, reason(cause))
+      setActionError(intl.formatMessage(message('journal.mark.failed'), { reason: named }))
     } finally {
       setMarking(false)
     }
@@ -123,7 +130,11 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
               : {
                   kind: 'live',
                   label: selected.markedForDeletion ? 'journal.action.unmark' : undefined,
-                  onClick: () => (selected.markedForDeletion ? void mark(selected) : setAsking(selected)),
+                  onClick: () => {
+                    if (holdsBack?.(selected)) return
+                    if (selected.markedForDeletion) void mark(selected)
+                    else setAsking(selected)
+                  },
                   busy: marking,
                 },
       }
@@ -345,29 +356,22 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
-  // The endpoint answers every payment at once; the table (and the look-ups behind it) shows 50 of them a page.
-  const [page, setPage] = useState(0)
+  // Raised after an undo: the list starts again at its newest rows, where an undo dated today is.
+  const [newest, setNewest] = useState(0)
   const range = usePeriodRange(period)
   const journal = useJournal<Payment>(
-    JSON.stringify(range),
-    (_cursor, signal) => listPayments(range, signal),
+    JSON.stringify([range, newest]),
+    (cursor, signal) => listPaymentPage(range, cursor, signal),
     'journal.forbidden',
   )
-  const offset = page * PAGE_SIZE
-  const rows = journal.rows.slice(offset, offset + PAGE_SIZE)
+  const rows = journal.rows
   const documentOf = useMoneyDocuments(rows)
   const canReverse = can(user, 'payments.reverse')
+  const retail = useRetailBuyers(undefined, canReverse)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [reversing, setReversing] = useState<Payment | null>(null)
   const [keys] = useState(() => new ActionKeys())
   const [done, setDone] = useState(false)
-  // The row an undo added: once the list has it, its page is shown.
-  const [follow, setFollow] = useState<string | null>(null)
-  const followed = follow ? journal.rows.findIndex((payment) => payment.id === follow) : -1
-  if (followed >= 0) {
-    setPage(Math.floor(followed / PAGE_SIZE))
-    setFollow(null)
-  }
   // Only a row on screen can be acted on.
   const selected = rows.find((payment) => payment.id === selectedId)
   const offReason: MessageKey | null = !selected
@@ -378,20 +382,13 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
         ? 'refusal.payments.already_reversed'
         : null
 
-  function choosePeriod(value: PeriodChoice) {
-    setPage(0)
-    setFollow(null)
-    setPeriod(value)
-  }
-
   return (
     <>
       <JournalView
         embedded
         title="nav.item.paymentReceipts"
         count="journal.count.documents"
-        // Every payment of the period is here, so the count is exact.
-        seen={String(journal.rows.length)}
+        seen={seenCount(journal)}
         actions={
           canReverse
             ? {
@@ -431,7 +428,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
         }
         // A payment is not created here: the line says where, to a member who may record one.
         why={can(user, 'payments.write') ? (canReverse ? 'journal.why.payments' : 'journal.why.payments.noReverse') : undefined}
-        filters={<PeriodPopover value={period} onChange={choosePeriod} />}
+        filters={<PeriodPopover value={period} onChange={setPeriod} />}
         exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to }} />}
         columns={[
           // `own`: no button that would promise to open the row.
@@ -462,31 +459,22 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
         error={journal.error}
         cause={journal.cause}
         onRetry={journal.reload}
-        pager={
-          journal.rows.length > PAGE_SIZE
-            ? {
-                range: `${offset + 1}–${offset + rows.length}`,
-                hasPrev: page > 0,
-                hasNext: offset + rows.length < journal.rows.length,
-                onPrev: () => setPage(page - 1),
-                onNext: () => setPage(page + 1),
-              }
-            : undefined
-        }
+        pager={pagerOf(journal)}
         filtered={range.from !== null || range.to !== null}
-        onClear={() => choosePeriod(ALL_TIME)}
+        onClear={() => setPeriod(ALL_TIME)}
       />
       {reversing && (
         <ReverseDialog
           payment={reversing}
           document={documentOf(reversing).number ?? missing}
+          // Only a payment leaves its invoice unpaid; money given back, taken back, does not.
+          retailSale={!isGivenBack(reversing) && retailBuyer(retail.buyers, documentOf(reversing).customerId) !== undefined}
           keys={keys}
           onReversed={(undo) => {
             setReversing(null)
             setSelectedId(undo.id)
-            setFollow(undo.id)
             setDone(true)
-            journal.reload()
+            setNewest((count) => count + 1)
           }}
           onClose={(stale) => {
             setReversing(null)

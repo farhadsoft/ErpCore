@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Http;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Infrastructure;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.Modules.Sales.Contracts;
@@ -483,15 +484,46 @@ internal static class SalesEndpoints
                     return SalesProblems.Failure(CreditPriceRequired);
                 }
 
-                var result = await sales.PostAsync(id, body?.EmployeeId, body?.Version, cancellationToken);
-                return result.IsSuccess ? InvoiceOk(result.Value) : SalesProblems.Failure(result.Error!);
+                // Taking the money is a right of its own, whatever the document turns out to be.
+                if (body?.Payment is not null && !await authorization.HasPermissionAsync(context.User, PaymentsPermissions.Write))
+                {
+                    return SalesProblems.Failure(new Error(
+                        "sales.payment_right_required",
+                        "Posting with a payment needs the right to record payments. Ask an administrator for it, or let a colleague who has it post this invoice."));
+                }
+
+                if (SalesWire.Payment(body?.Payment, out var payment) is { } invalid)
+                {
+                    return SalesProblems.Failure(invalid);
+                }
+
+                // What is left to pay tells how much is held on the order, so it is for those who may read payments.
+                var readsPayments = payment is not null && await authorization.HasPermissionAsync(context.User, PaymentsPermissions.Read);
+                payment = payment is null ? null : payment with { CallerReadsPayments = readsPayments };
+
+                var result = await sales.PostAsync(id, body?.EmployeeId, body?.Version, payment, cancellationToken);
+                if (result.IsSuccess)
+                {
+                    return InvoiceOk(result.Value);
+                }
+
+                var refusal = result.Error!;
+                return SalesProblems.Failure(
+                    refusal.Extensions?.ContainsKey(SalesService.ToPay) == true && !readsPayments
+                        ? refusal with
+                        {
+                            Extensions = refusal.Extensions
+                                .Where(extension => extension.Key != SalesService.ToPay)
+                                .ToDictionary(extension => extension.Key, extension => extension.Value),
+                        }
+                        : refusal);
             })
             .RequirePermission(SalesPermissions.Post)
             .ScopeFiltered()
             .Idempotent<InvoiceView>("sales", InvoiceOk)
             .BodyMayBeMissing()
             .WithSummary("Posts a draft invoice or credit note")
-            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version. A member limited to some warehouses posts only a document dated today (409 sales.date_not_today). An invoice made from an order first uses the money held on the order, for the ordered goods it sells and at no more than the order's prices; the rest is owed.");
+            .WithDescription("Numbers the document, moves the stock and publishes the event the ledger posts from, in one transaction. With the draft's version in the body, a draft changed since that version answers 409 sales.stale_version. A member limited to some warehouses posts only a document dated today (409 sales.date_not_today). An invoice made from an order first uses the money held on the order, for the ordered goods it sells and at no more than the order's prices; the rest is owed. An invoice for the retail buyer of a shop is posted only with nothing left to pay: `payment` (`method`, `amount`, optional `date`) carries exactly the rest, needs `payments.write` too, and is recorded in the same transaction; no other document takes a `payment`.");
 
         group.MapGet("/price-lists", async (ISalesService sales, CancellationToken cancellationToken) =>
                 Results.Ok((await sales.ListPriceListsAsync(cancellationToken)).Select(SalesWire.Response)))
@@ -586,17 +618,19 @@ internal static class SalesEndpoints
         }
 
         var lines = new List<OrderLineInput>();
+        // Every badly written number of every line, so one answer names them all (decision 174).
+        var wrong = new List<Error>();
         for (var index = 0; index < (body.Lines?.Count ?? 0); index++)
         {
             var line = body.Lines![index];
             if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } error)
             {
-                return Result.Failure<OrderInput>(error);
+                wrong.Add(error);
             }
 
             if (SalesWire.Amount(line.UnitPrice, "unit price", $"/lines/{index}/unitPrice", out var unitPrice) is { } priceError)
             {
-                return Result.Failure<OrderInput>(priceError);
+                wrong.Add(priceError);
             }
 
             decimal? discount = null;
@@ -604,13 +638,18 @@ internal static class SalesEndpoints
             {
                 if (SalesWire.Amount(line.DiscountPercent, "discount", $"/lines/{index}/discountPercent", out var parsed) is { } discountError)
                 {
-                    return Result.Failure<OrderInput>(discountError);
+                    wrong.Add(discountError);
                 }
 
                 discount = parsed;
             }
 
             lines.Add(new OrderLineInput(line.ProductId, quantity, unitPrice, discount, line.CharacteristicId));
+        }
+
+        if (wrong.Count > 0)
+        {
+            return Result.Failure<OrderInput>(wrong[0] with { Fields = wrong.SelectMany(error => error.Fields!).ToDictionary() });
         }
 
         return Result.Success(new OrderInput(body.CustomerId, orderDate, lines, body.Version, body.WarehouseId, body.Comment, body.PriceListId));

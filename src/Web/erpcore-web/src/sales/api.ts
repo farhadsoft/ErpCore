@@ -1,6 +1,7 @@
 import { apiFetch } from '../auth/apiFetch'
 import { serverFileName } from '../download'
 import { readProblem } from '../metadata/api'
+import type { PostPayment } from './retail'
 
 /**
  * The Sales documents the web app reads: the invoice list and the stored PDF of a posted document. The API decides who
@@ -334,12 +335,18 @@ export async function createWarehouse(input: { code: string; name: string; isAct
  * after a lost answer) replay the first answer instead of posting twice. `version` is the one the user was shown: a draft changed
  * elsewhere since is refused with `sales.stale_version` (decision 122).
  */
-export async function postInvoice(id: string, version: number, idempotencyKey: string, employeeId?: string): Promise<void> {
+export async function postInvoice(
+  id: string,
+  version: number,
+  idempotencyKey: string,
+  employeeId?: string,
+  payment?: PostPayment,
+): Promise<void> {
   const response = await apiFetch(`/api/sales/invoices/${encodeURIComponent(id)}/post`, {
     method: 'POST',
     // Without a name the server takes the signed-in user's own record.
     headers: { 'Idempotency-Key': idempotencyKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ version, ...(employeeId ? { employeeId } : {}) }),
+    body: JSON.stringify({ version, ...(employeeId ? { employeeId } : {}), ...(payment ? { payment } : {}) }),
   })
   if (!response.ok) throw await failure(response)
 }

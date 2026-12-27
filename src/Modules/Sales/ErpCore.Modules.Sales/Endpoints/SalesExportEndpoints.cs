@@ -1,5 +1,7 @@
+using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Reporting.Contracts;
 using ErpCore.Modules.Sales.Application;
@@ -76,6 +78,7 @@ internal static class SalesExportEndpoints
                 return await ListExport.FileAsync(
                     "sales.orders", table, result.Value.Count, format, csv, new { from, to, searched = !string.IsNullOrWhiteSpace(q), customerId, status }, audit.RecordAsync, cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(SalesPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
@@ -95,12 +98,30 @@ internal static class SalesExportEndpoints
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var result = await sales.ListInvoicesAsync(
-                    new InvoiceFilter(kind, status, customerId, ExportLimits.Rows, null, from, to, q, warehouseId, ExportLimits.Rows),
-                    cancellationToken);
+                // One document more than a download holds, so that one added after the count is refused and never dropped from the file.
+                const int read = InvoiceDownloadLimit + 1;
+                var filter = new InvoiceFilter(kind, status, customerId, read, null, from, to, q, warehouseId, read);
+                // Counted first: a download over the limit is refused before a single document is read.
+                var count = await sales.CountInvoicesAsync(filter, cancellationToken);
+                if (count.IsFailure)
+                {
+                    return SalesProblems.Failure(count.Error!);
+                }
+
+                if (count.Value > InvoiceDownloadLimit)
+                {
+                    return TooManyInvoices(count.Value);
+                }
+
+                var result = await sales.ListInvoicesAsync(filter, cancellationToken);
                 if (result.IsFailure)
                 {
                     return SalesProblems.Failure(result.Error!);
+                }
+
+                if (result.Value.Count > InvoiceDownloadLimit)
+                {
+                    return TooManyInvoices(result.Value.Count);
                 }
 
                 var table = new ExportTable(
@@ -172,11 +193,32 @@ internal static class SalesExportEndpoints
                     audit.RecordAsync,
                     cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(SalesPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
-            .WithSummary("Downloads the invoices and credit notes as CSV or XLSX, with the list's filters");
+            .WithSummary("Downloads the invoices and credit notes as CSV or XLSX, with the list's filters")
+            .WithDescription("One download holds at most 20 000 documents. More is refused (`413` `sales.invoice_export_too_large`, with `count` and `limit`): choose a shorter period.");
 
         return group;
     }
+
+    /// <summary>
+    /// The most documents one download holds. The file is built in memory, and above this it no longer fits the program's limit
+    /// (ERPCO-738); ERPCO-741 writes it row by row and lifts it.
+    /// </summary>
+    internal const int InvoiceDownloadLimit = 20_000;
+
+    private static IResult TooManyInvoices(int count) =>
+        Results.Problem(
+            title: string.Create(
+                CultureInfo.InvariantCulture,
+                $"{count} invoices were found, and one download holds at most {InvoiceDownloadLimit}. Choose a shorter period."),
+            statusCode: StatusCodes.Status413PayloadTooLarge,
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "sales.invoice_export_too_large",
+                ["count"] = count,
+                ["limit"] = InvoiceDownloadLimit,
+            });
 }

@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Application;
@@ -57,6 +58,7 @@ internal static class InventoryExportEndpoints
                 return await ListExport.FileAsync(
                     "inventory.warehouses", table, result.Value.Count, format, csv, new { }, audit.RecordAsync, cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(InventoryPermissions.Read)
             .ScopeOpen("warehouse names are needed as a transfer destination")
             .RequirePermission(ReportingPermissions.Export)
@@ -150,6 +152,7 @@ internal static class InventoryExportEndpoints
                     audit.RecordAsync,
                     cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(InventoryPermissions.Read)
             .ScopeFiltered()
             .RequirePermission(ReportingPermissions.Export)
@@ -211,6 +214,7 @@ internal static class InventoryExportEndpoints
                     audit.RecordAsync,
                     cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(InventoryPermissions.Read)
             .ScopeFiltered()
             .RequirePermission(ReportingPermissions.Export)
@@ -264,6 +268,7 @@ internal static class InventoryExportEndpoints
                     audit.RecordAsync,
                     cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(InventoryPermissions.Read)
             .ScopeFiltered()
             .RequirePermission(ReportingPermissions.Export)

@@ -4,6 +4,7 @@ import az from '../locales/az.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /* Money on a customer order (plan H, H3w): taking it, giving it back, undoing an entry, and what is locked while it is held. */
 
@@ -93,7 +94,7 @@ const api = (read: () => object = nothing, answers: Answers = {}) =>
   })
 
 async function openOrder() {
-  wrap(<SalesOrders />)
+  wrap(<InWindows><SalesOrders /></InWindows>)
   const opened = (await screen.findByText('Demo Müştəri MMC')).closest('tr')!
   fireEvent.doubleClick(opened)
   await screen.findByRole('heading', { name: /^Sifariş/ })
@@ -201,8 +202,10 @@ describe('money on a customer order', () => {
     expect(document.querySelector<HTMLInputElement>('.document-fields input[type="date"]')!.disabled).toBe(false)
     expect(off(button('Yadda saxla'))).toBe(false)
     expect(off(button('Silinməyə işarələ'))).toBe(true)
-    // The reason is said once on screen, by the toolbar.
-    expect(screen.getAllByText(new RegExp(az['order.money.markHeld'])).filter((found) => !found.closest('[hidden]'))).toHaveLength(1)
+    // The reason is said once on screen, by the toolbar. Its line is read off the drawn buttons, so it comes after them (GH #1429).
+    await waitFor(() =>
+      expect(screen.getAllByText(new RegExp(az['order.money.markHeld'])).filter((found) => !found.closest('[hidden]'))).toHaveLength(1),
+    )
     screen.getByText(az['order.money.locked'])
   })
 
@@ -263,6 +266,7 @@ describe('money on a customer order', () => {
         held = '20.00'
         return json(409, { title: 'More than held.', code: 'payments.exceeds_held' })
       },
+      [`GET ${ORDERS}/o-1`]: () => json(200, order({ number: 'SS-7' })),
     })
     await openOrder()
     fireEvent.click(within(await panel()).getByRole('button', { name: az['refund.title'] }))
@@ -275,8 +279,52 @@ describe('money on a customer order', () => {
 
     fireEvent.change(within(dialog).getByRole('textbox', { name: az['journal.reverse.reason'] }), { target: { value: ' müştəri imtina etdi ' } })
     fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['refund.title']}`) }))
-    await waitFor(() => expect(text(within(dialog).getByRole('alert'))).toContain('20,00'))
+    // Decision 174: which order, what it holds and what was typed, said once.
+    await waitFor(() => expect(text(within(dialog).getByRole('alert'))).toContain('sifarişdə20,00₼saxlanılır,siz30,00₼yazmısınız.'))
+    expect(text(within(dialog).getByRole('alert'))).toContain('SS-7:')
+    expect(text(within(dialog).getByRole('alert'))).not.toContain('Ənçoxu:')
     expect(server.sent('POST', `${ADVANCES}/refunds`)[0].body).toEqual({ method: 'cash', amount: '30', reason: 'müştəri imtina etdi' })
+  })
+
+  it.each([
+    ['10.00', 'SS-7: sifariş üzrə ən çoxu 10,00₼ qəbul etmək olar, siz 50,00₼ yazmısınız. Daha kiçik məbləğ yazın.'],
+    // Somebody else took it meanwhile: no smaller sum would do, so none is asked for.
+    ['0.00', 'SS-7: sifariş üzrə artıq pul qəbul etmək olmaz.'],
+  ])('names the order when more was taken than it can take, %s by now', async (left, said) => {
+    let canTake = '133.33'
+    api(() => money('0', canTake), {
+      [`POST ${ADVANCES}`]: () => {
+        canTake = left
+        return json(409, { title: 'Too much.', code: 'payments.advance_above_open' })
+      },
+      [`GET ${ORDERS}/o-1`]: () => json(200, order({ number: 'SS-7' })),
+    })
+    await openOrder()
+    const dialog = await takeFromCreate()
+    amount(dialog, '50')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yadda saxla' }))
+    await waitFor(() => expect(text(within(dialog).getByRole('alert'))).toContain(said.replace(/\s/g, '')))
+  })
+
+  it('asks for no smaller sum when nothing is held any more', async () => {
+    let held = '50.00'
+    api(() => money(held, '83.33', [row()]), {
+      [`POST ${ADVANCES}/refunds`]: () => {
+        held = '0.00'
+        return json(409, { title: 'More than held.', code: 'payments.exceeds_held' })
+      },
+      [`GET ${ORDERS}/o-1`]: () => json(200, order({ number: 'SS-7' })),
+    })
+    await openOrder()
+    fireEvent.click(within(await panel()).getByRole('button', { name: az['refund.title'] }))
+    const dialog = await screen.findByRole('dialog', { name: az['refund.title'] })
+    await dated(dialog)
+    amount(dialog, '30')
+    fireEvent.change(within(dialog).getByRole('textbox', { name: az['journal.reverse.reason'] }), { target: { value: 'imtina' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['refund.title']}`) }))
+    await waitFor(() =>
+      expect(text(within(dialog).getByRole('alert'))).toContain('SS-7:sifarişdəartıqsaxlanılanpulyoxdur:qaytarmaqlazımdeyil.'),
+    )
   })
 
   it.each([

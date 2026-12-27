@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { SalesOrders } from './SalesOrders'
-import { json, preview, stored, stubApi, wrap } from './testing'
+import { json, line, preview, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 // The orders list offers Create only with the right (GH #980).
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', permissions: ['sales.write', 'sales.post'] } }) }))
@@ -33,7 +34,7 @@ const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textCon
 /** A new order with a blank first row and two filled rows below it. */
 async function newOrder(answer: () => Response) {
   const server = stubApi({ [`GET ${ORDERS}`]: () => json(200, []), [`POST ${ORDERS}`]: answer, ...PREVIEW })
-  wrap(<SalesOrders />)
+  wrap(<InWindows><SalesOrders /></InWindows>)
   fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Müştəri' }))
   fireEvent.click(screen.getByRole('button', { name: 'Sətir əlavə et' }))
@@ -93,6 +94,47 @@ describe('a refused order line', () => {
     expect(alerts()[0]).toMatch(/^Sənəd saxlanmadı: /)
   })
 
+  it('lists every wrong line at once, marks them all and goes to the one clicked', async () => {
+    await newOrder(() =>
+      json(400, {
+        title: 'Refused',
+        code: 'sales.lines_invalid',
+        errors: { '/lines/1/quantity': ['Refused'], '/lines/0/discountPercent': ['Refused'], '/lines/1/productId': ['Refused'] },
+      }),
+    )
+    type('Miqdar 3', '0')
+    type('Endirim (%) 2', '120')
+    save()
+    const alert = await screen.findByRole('alert')
+
+    expect(alert.textContent).toContain('Sənəd saxlanmadı: Aşağıdakı sətirləri düzəldin.')
+    expect(within(alert).getAllByRole('button').map((item) => item.textContent)).toEqual([
+      'Sətir 2: Süd 1 L: Endirim: «120». 0-dan 100-ə qədər ədəd yazın.',
+      expect.stringContaining('Sətir 3: Süd 1 L: Bu məhsul aktiv deyil'),
+      'Sətir 3: Süd 1 L: Miqdar: «0». 0-dan böyük ədədi boşluqsuz yazın.',
+    ])
+    expect(invalid(field('Endirim (%) 2'))).toBe(true)
+    expect(invalid(field('Miqdar 3'))).toBe(true)
+    expect(invalid(screen.getByRole('button', { name: 'Məhsul 3' }))).toBe(true)
+    expect(invalid(field('Miqdar 2'))).toBe(false)
+
+    fireEvent.click(within(alert).getByRole('button', { name: /Miqdar: «0»/ }))
+    expect(document.activeElement).toBe(field('Miqdar 3'))
+
+    type('Miqdar 3', '1')
+    expect(invalid(field('Miqdar 3'))).toBe(false)
+    // The rest is still marked, listed and clickable.
+    expect(invalid(field('Endirim (%) 2'))).toBe(true)
+    expect(invalid(screen.getByRole('button', { name: 'Məhsul 3' }))).toBe(true)
+    fireEvent.click(within(alert).getByRole('button', { name: /^Sətir 2: / }))
+    expect(document.activeElement).toBe(field('Endirim (%) 2'))
+
+    // With another set of rows the listed line numbers would be wrong.
+    fireEvent.click(screen.getByRole('button', { name: 'Sətir əlavə et' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(invalid(field('Endirim (%) 2'))).toBe(true)
+  })
+
   it('drops the mark when the form is edited', async () => {
     await newOrder(refusal(409, '/lines/1/unitPrice'))
     save()
@@ -100,6 +142,87 @@ describe('a refused order line', () => {
     type('Qiymət 3', '11')
 
     expect(invalid(field('Qiymət 3'))).toBe(false)
+  })
+})
+
+/** Saves the stored invoice against `answer`, after `edit`, and answers the text of the error box. */
+async function refusedSave(answer: () => Response, edit: () => void) {
+  stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()), 'PUT /api/sales/invoices/i-1': answer, ...PREVIEW })
+  wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+  await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+  edit()
+  save()
+  return (await screen.findByRole('alertdialog', { name: 'Xəta' })).textContent
+}
+
+/** Posts the stored invoice of `lines` into a shortage of its goods that points at no line, and answers the error box. */
+async function shortPost(lines = [line]) {
+  const shortage = () =>
+    json(409, {
+      title: 'Refused',
+      code: 'inventory.insufficient_stock',
+      productId: 'p-1',
+      productCode: 'P-1',
+      productName: 'Süd 1 L',
+      available: '1',
+      requested: '3',
+      stateId: '',
+      stateName: 'New',
+      otherStates: [{ stateId: 's-2', stateName: 'İşlənmiş', quantity: '4' }],
+    })
+  stubApi({
+    'GET /api/sales/invoices/i-1': () => json(200, stored({ lines })),
+    'PUT /api/sales/invoices/i-1': () => json(200, stored({ lines, version: 4 })),
+    'POST /api/sales/invoices/i-1/post': shortage,
+    ...PREVIEW,
+  })
+  wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+  await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+  fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+  return screen.findByRole('alertdialog', { name: 'Xəta' })
+}
+
+describe('what a refused line says (decision 174)', () => {
+  it('names the product and the value typed in an order line', async () => {
+    await newOrder(refusal(409, '/lines/1/quantity'))
+    type('Miqdar 3', '0')
+    save()
+    await screen.findByRole('alert')
+
+    expect(alerts()[0]).toContain(
+      'Sənəd saxlanmadı (sətir 3): Süd 1 L: Miqdar: «0». 0-dan böyük ədədi boşluqsuz yazın.',
+    )
+  })
+
+  it.each([
+    ['sales.amount_format', 'unitPrice', 'Qiymət 1', '1 000', 'Qiymət: «1 000». 0 və ya daha böyük ədədi boşluqsuz yazın.'],
+    ['sales.lines_invalid', 'discountPercent', 'Endirim (%) 1', '120', 'Endirim: «120». 0-dan 100-ə qədər ədəd yazın.'],
+  ])('says what is allowed for %s at %s', async (code, name, label, typed, words) => {
+    const said = await refusedSave(refusal(400, `/lines/0/${name}`, code), () => type(label, typed))
+
+    expect(said).toContain(`(sətir 1): Süd 1 L: ${words}`)
+  })
+
+  it('puts the product before a sentence that does not name it', async () => {
+    const said = await refusedSave(refusal(400, '/lines/0/productId', 'sales.product_invalid'), () => type('Miqdar 1', '3'))
+
+    expect(said).toContain('(sətir 1): Süd 1 L: Bu məhsul aktiv deyil')
+  })
+
+  it('marks the only row of the short goods and says their state and the stock in other states', async () => {
+    const box = await shortPost()
+
+    expect(box.textContent).toContain('Sənəd təsdiqlənmədi (sətir 1): Süd 1 L (P-1), vəziyyət «Yeni»: ')
+    expect(box.textContent).toMatch(/Başqa vəziyyətlərdə anbarda var: İşlənmiş 4( L)?\./)
+    fireEvent.click(within(box).getByRole('button'))
+    expect(invalid(field('Miqdar 1'))).toBe(true)
+  })
+
+  it('names no row when two rows hold the short goods', async () => {
+    const box = await shortPost([line, { ...line, id: 'l-2', lineNo: 2 }])
+
+    expect(box.textContent).toContain('Sənəd təsdiqlənmədi: Süd 1 L (P-1)')
   })
 })
 

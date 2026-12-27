@@ -3,12 +3,14 @@ import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
+import { Calculating, LoadError } from '../components/states'
 import { useWindowState } from '../components/windowContext'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatDate, formatDateTime, formatMoney, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { listPostingFailures } from '../ledger/api'
 import { getDashboard, getSalesByCustomer, type Dashboard, type SalesReport } from '../reporting/api'
+import { heavyReadRefusal } from '../reporting/heavyRead'
 import { WAY_TITLE } from '../reporting/wayTitle'
 import { hasStockStates } from '../series/api'
 import { INVOICE_PAGE_SIZE, listInvoices } from '../sales/api'
@@ -58,7 +60,10 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
   const [refresh, setRefresh] = useState(0)
   const [today, setToday] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<{ month: string; data: Dashboard; at: string } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ month: string; cause: unknown } | null>(null)
+  // Which request has been answered: until it is the one asked, the page says the figures are on their way.
+  const [answered, setAnswered] = useState('')
+  const asked = `${visit} ${refresh} ${month}`
   const [attention, setAttention] = useState<Attention>({ drafts: null, failures: null })
   const [top, setTop] = useState<{ month: string; report: SalesReport } | null>(null)
   const { user } = useAuth()
@@ -70,16 +75,18 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
     getDashboard(controller.signal, month ? monthEnd(month) : undefined)
       .then((data) => {
         if (controller.signal.aborted) return
+        setAnswered(asked)
         setError(null)
         setLoaded({ month, data, at: new Date().toISOString() })
         if (!month) setToday(data.today)
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
-        setError(cause instanceof Error ? cause.message : String(cause))
+        setAnswered(asked)
+        setError({ month, cause })
       })
     return () => controller.abort()
-  }, [visit, refresh, month])
+  }, [asked, month])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -99,6 +106,7 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
   const asOf = loaded?.data.today
   const readsSales = loaded?.data.sales != null
 
+  // After the figures and not beside them, so that the home page holds one place in the line at a time (ERPCO-738).
   useEffect(() => {
     if (!asOf || !readsSales) return
     const controller = new AbortController()
@@ -111,7 +119,7 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
         if (!controller.signal.aborted) setTop(null)
       })
     return () => controller.abort()
-  }, [asOf, readsSales, visit, refresh])
+  }, [asOf, readsSales, loaded?.at])
 
   const readsStates = can(user, 'inventory.read') && loaded?.data.stock?.value != null
 
@@ -128,46 +136,134 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
     return () => controller.abort()
   }, [readsStates, visit, refresh])
 
-  if (error) return <p role="alert" className="error">{error}</p>
-  if (!loaded) return <p>{text('dashboard.loading')}</p>
+  // The figures' turn did not come, or they are too many (ERPCO-738): only their place says so, the rest of the page works.
+  const refused = error && error.month === month ? heavyReadRefusal(error.cause) : null
+  if (error && heavyReadRefusal(error.cause) === null) {
+    return <p role="alert" className="error">{error.cause instanceof Error ? error.cause.message : String(error.cause)}</p>
+  }
 
-  const { data } = loaded
-  const current = data.today.slice(0, 7)
-  const monthName = (value: string) => text(`dashboard.month.${value.slice(5)}` as MessageKey)
-  const money = (value: string | null) => formatMoney(value ?? '0', data.currency, format)
   const link = (sectionId: string, itemId: string, label: string) =>
     onOpen && (
       <button type="button" className="dashboard-link" onClick={() => onOpen(sectionId, itemId)}>
         {label}
       </button>
     )
+  // There is no filter on this page, so "too much data" points to the reports.
+  const notice = refused && (
+    <LoadError
+      text={text(refused === 'refusal.app.report_too_large' ? 'dashboard.tooLarge' : refused)}
+      cause={error?.cause}
+      onRetry={() => {
+        setError(null)
+        setRefresh((value) => value + 1)
+      }}
+    />
+  )
+  const attentionCard = (attention.drafts != null || attention.failures != null) && (
+    <section className="dashboard-card">
+      <h3>{text('dashboard.attention')}</h3>
+      <ul className="dashboard-attention">
+        {attention.drafts != null && attention.drafts !== '0' && (
+          <li>
+            <strong>{attention.drafts}</strong>
+            {link('sales', 'sales.documents', text('dashboard.attention.drafts'))}
+          </li>
+        )}
+        {attention.failures != null && attention.failures > 0 && (
+          <li>
+            <strong>{attention.failures}</strong>
+            {link('reports', 'reports.postingFailures', text('dashboard.attention.failures'))}
+          </li>
+        )}
+      </ul>
+      {/* A count the member may not read is not theirs to act on: an empty box says so either way (GH #1005). */}
+      {(attention.drafts === null || attention.drafts === '0') && (attention.failures === null || attention.failures === 0) && (
+        <p className="muted">{text('dashboard.attention.none')}</p>
+      )}
+    </section>
+  )
 
-  return (
-    <section className="dashboard">
-      <div className="dashboard-head">
-        <h2>{text('dashboard.title')}</h2>
-        <label>
-          {text('dashboard.period')}
-          <select value={month} onChange={(event) => setMonth(event.target.value)}>
-            {Array.from({ length: PERIODS }, (_, back) => {
-              const value = addMonths((today ?? data.today).slice(0, 7), -back)
-              return (
-                <option key={value} value={back === 0 ? '' : value}>
-                  {`${monthName(value)} ${value.slice(0, 4)}`}
-                </option>
-              )
-            })}
-          </select>
-        </label>
-        <button type="button" className="journal-button" onClick={() => setRefresh((value) => value + 1)}>
-          {text('dashboard.refresh')}
-        </button>
+  const waiting = answered !== asked
+  const monthName = (value: string) => text(`dashboard.month.${value.slice(5)}` as MessageKey)
+  // With figures read before, the period and Refresh stay: a refused month must not trap the reader.
+  const head = loaded && (
+    <div className="dashboard-head">
+      <h2>{text('dashboard.title')}</h2>
+      <label>
+        {text('dashboard.period')}
+        <select value={month} onChange={(event) => setMonth(event.target.value)}>
+          {Array.from({ length: PERIODS }, (_, back) => {
+            const value = addMonths((today ?? loaded.data.today).slice(0, 7), -back)
+            return (
+              <option key={value} value={back === 0 ? '' : value}>
+                {`${monthName(value)} ${value.slice(0, 4)}`}
+              </option>
+            )
+          })}
+        </select>
+      </label>
+      <button type="button" className="journal-button" onClick={() => setRefresh((value) => value + 1)}>
+        {text('dashboard.refresh')}
+      </button>
+      {/* The date and time are of the figures on screen: with another month's refused there are none. */}
+      {!(refused && loaded.month !== month) && (
         <span className="muted">
-          {text('dashboard.asOf', { date: formatDate(data.today, format), currency: data.currency })}
+          {text('dashboard.asOf', { date: formatDate(loaded.data.today, format), currency: loaded.data.currency })}
           {' · '}
           {text('dashboard.updated', { time: formatDateTime(loaded.at, format) })}
         </span>
-      </div>
+      )}
+    </div>
+  )
+
+  // Figures of another month never stand under a refusal for the chosen one.
+  if (!loaded || (refused && loaded.month !== month)) {
+    return (
+      <section className="dashboard">
+        {head || (
+          <div className="dashboard-head">
+            <h2>{text('dashboard.title')}</h2>
+          </div>
+        )}
+        {waiting && <Calculating />}
+        {notice ? (
+          <>
+            {notice}
+            <div className="dashboard-side">{attentionCard}</div>
+          </>
+        ) : (
+          <>
+            <div className="dashboard-waiting">
+              <div className="tiles" aria-hidden="true">
+                {[0, 1, 2, 3].map((tile) => (
+                  <article key={tile} className="tile">
+                    <span />
+                    <span />
+                    <span />
+                  </article>
+                ))}
+              </div>
+            </div>
+            <div className="dashboard-columns">
+              <div className="dashboard-card dashboard-trend dashboard-waiting-trend" aria-hidden="true" />
+              <div className="dashboard-side">{attentionCard}</div>
+            </div>
+          </>
+        )}
+      </section>
+    )
+  }
+
+  const { data } = loaded
+  const current = data.today.slice(0, 7)
+  const money = (value: string | null) => formatMoney(value ?? '0', data.currency, format)
+
+  return (
+    <section className="dashboard">
+      {head}
+
+      {waiting && <Calculating />}
+      {notice}
 
       <div className="tiles">
         {data.sales && (
@@ -224,29 +320,7 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
         )}
 
         <div className="dashboard-side">
-          {(attention.drafts != null || attention.failures != null) && (
-            <section className="dashboard-card">
-              <h3>{text('dashboard.attention')}</h3>
-              <ul className="dashboard-attention">
-                {attention.drafts != null && attention.drafts !== '0' && (
-                  <li>
-                    <strong>{attention.drafts}</strong>
-                    {link('sales', 'sales.documents', text('dashboard.attention.drafts'))}
-                  </li>
-                )}
-                {attention.failures != null && attention.failures > 0 && (
-                  <li>
-                    <strong>{attention.failures}</strong>
-                    {link('reports', 'reports.postingFailures', text('dashboard.attention.failures'))}
-                  </li>
-                )}
-              </ul>
-              {/* A count the member may not read is not theirs to act on: an empty box says so either way (GH #1005). */}
-              {(attention.drafts === null || attention.drafts === '0') && (attention.failures === null || attention.failures === 0) && (
-                <p className="muted">{text('dashboard.attention.none')}</p>
-              )}
-            </section>
-          )}
+          {attentionCard}
           {data.sales && top && top.month === current && top.report.rows.length > 0 && (
             <TopCustomers report={top.report} month={monthName(current)} />
           )}

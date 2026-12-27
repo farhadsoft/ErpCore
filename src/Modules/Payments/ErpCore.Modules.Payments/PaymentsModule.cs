@@ -29,6 +29,7 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<OrderMoneyQuery>();
         services.AddScoped<IOrderMoneyQuery>(provider => provider.GetRequiredService<OrderMoneyQuery>());
         services.AddScoped<IAdvanceApplier, AdvanceApplier>();
+        services.AddScoped<IPaymentRecording, PaymentRecording>();
         services.AddScoped<IAdvanceService, AdvanceService>();
         services.AddScoped<IExpenseService, ExpenseService>();
         services.AddScoped<IMoneyMoveService, MoneyMoveService>();
@@ -38,7 +39,10 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<ISupplierOpeningDebtService, SupplierOpeningDebtService>();
         services.AddScoped<ExpenseArticleService>();
         services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
-        services.AddScoped<IReceivableQuery, ReceivableQuery>();
+        services.AddScoped<ReceivableQuery>();
+        services.AddScoped<IReceivableQuery>(provider => provider.GetRequiredService<ReceivableQuery>());
+        services.AddScoped<IUnpaidRetailQuery, UnpaidRetailQuery>();
+        services.AddScoped<IMoneySearchQuery, MoneySearchQuery>();
         services.AddScoped<IMoneyStartQuery, MoneyStartQuery>();
         services.AddScoped<StartDates>();
         services.AddScoped<IOpeningService, OpeningService>();

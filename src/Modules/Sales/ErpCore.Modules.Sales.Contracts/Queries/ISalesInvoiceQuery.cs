@@ -9,6 +9,12 @@ public interface ISalesInvoiceQuery
     Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The posted invoices of the current company among <paramref name="invoiceIds"/>, each as <see cref="GetAsync"/> reads it, in no
+    /// particular order, read in one batch.
+    /// </summary>
+    Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The posted invoices and credit notes whose issue date is in [<paramref name="from"/>, <paramref name="to"/>], oldest first;
     /// either bound null means unbounded. Drafts are never included, because they are not a sale yet.
     /// </summary>
@@ -26,16 +32,25 @@ public interface ISalesInvoiceQuery
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// At most <paramref name="limit"/> invoices and credit notes of the current company whose number contains
-    /// <paramref name="text"/>, case-insensitively, newest first. Only a posted document has a number, so a draft is never a hit.
-    /// <paramref name="warehouseIds"/> keeps the documents of those warehouses, for a member limited to some locations (GH #620);
-    /// null keeps every document.
+    /// The lines <see cref="PostedLinesAsync"/> gives, added up in the database per month, customer or product. One group has a row for
+    /// every currency and unit in it, and its lines without a quantity stand apart, so the caller decides what may be added together.
     /// </summary>
-    Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
-        string text,
-        int limit,
-        IReadOnlyCollection<Guid>? warehouseIds,
-        CancellationToken cancellationToken);
+    Task<IReadOnlyList<PostedTotalInfo>> PostedTotalsAsync(PostedTotalsQuery query, CancellationToken cancellationToken);
+
+    /// <summary>One row for each document <see cref="PostedLinesAsync"/> gives a line of, for every shop, in no order.</summary>
+    Task<IReadOnlyList<PostedNetInfo>> PostedNetsAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The net of the lines <see cref="PostedLinesAsync"/> gives for every shop, added up per month of the issue date and currency in
+    /// the database, credit notes taken off. A month without a document is not in the list.
+    /// </summary>
+    Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Every posted invoice issued on or before <paramref name="until"/>, with its credit notes up to that date: what of
+    /// <see cref="PostedAsync"/> a sum of the debts needs, in no order.
+    /// </summary>
+    Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken);
 
     /// <summary>
     /// The ids among <paramref name="invoiceIds"/> whose document was issued from one of <paramref name="warehouseIds"/>, asked in
@@ -46,12 +61,6 @@ public interface ISalesInvoiceQuery
         IReadOnlyCollection<Guid> warehouseIds,
         CancellationToken cancellationToken);
 }
-
-/// <summary>
-/// One document a search found; <see cref="Kind"/> is one of <see cref="SalesDocumentKinds"/>, and <see cref="BuyerName"/> is the
-/// name printed on the document at posting.
-/// </summary>
-public sealed record DocumentSearchHit(Guid Id, string Kind, string Number, DateOnly IssueDate, Guid CustomerId, string? BuyerName);
 
 /// <summary>
 /// The gross of a posted invoice and the gross of the posted credit notes that corrected it, both positive;
@@ -83,6 +92,57 @@ public sealed record PostedDocumentInfo(
     decimal Net,
     decimal Vat,
     decimal Gross);
+
+/// <summary>What the lines are added up by; the other keys of <see cref="PostedTotalInfo"/> stay null.</summary>
+public enum PostedTotalsBy
+{
+    Month,
+    Customer,
+    Product,
+}
+
+/// <summary>
+/// Which lines to add up, and by what. A null <see cref="CustomerId"/>, <see cref="ProductId"/> or <see cref="WarehouseIds"/> keeps
+/// every line; an empty set of warehouses keeps none.
+/// </summary>
+public sealed record PostedTotalsQuery(
+    DateOnly From,
+    DateOnly Until,
+    PostedTotalsBy By,
+    Guid? CustomerId = null,
+    Guid? ProductId = null,
+    IReadOnlyCollection<Guid>? WarehouseIds = null);
+
+/// <summary>
+/// The sum of the lines of one month, customer or product that share a currency and a unit, credit notes taken off.
+/// <see cref="Month"/> is the first day of the month. <see cref="ProductName"/> is the snapshot on the product's latest line.
+/// <see cref="Counted"/> is false for the lines whose quantity is 0, such as a price change: their unit says nothing about the
+/// quantity. <see cref="HasVat"/> says that a line carries VAT, also where the sum of it is 0.
+/// </summary>
+public sealed record PostedTotalInfo(
+    DateOnly? Month,
+    Guid? CustomerId,
+    Guid? ProductId,
+    string? ProductName,
+    string Currency,
+    string UnitCode,
+    bool Counted,
+    decimal Quantity,
+    decimal Net,
+    decimal Vat,
+    decimal Gross,
+    bool HasVat);
+
+/// <summary>
+/// The net of one posted document, negative on a credit note. <see cref="HasValue"/> is false when every line of it has a gross of 0.
+/// </summary>
+public readonly record struct PostedNetInfo(Guid InvoiceId, string Currency, decimal Net, bool HasValue);
+
+/// <summary>The net sold in one month in one currency; <see cref="Month"/> is its first day.</summary>
+public sealed record MonthlyNet(DateOnly Month, string Currency, decimal Net);
+
+/// <summary>What an invoice is owed before any payment: its gross less its credit notes. <see cref="Due"/> is the issue date without a due date.</summary>
+public readonly record struct InvoiceDebtInfo(Guid InvoiceId, DateOnly Due, decimal Owed);
 
 /// <summary>
 /// One line of a posted document, as stored at posting (the product's name is the snapshot, not a live reference).

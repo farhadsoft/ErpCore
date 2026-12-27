@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
@@ -86,6 +87,7 @@ internal static class PaymentsExportEndpoints
                     audit.RecordAsync,
                     cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(PaymentsPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()

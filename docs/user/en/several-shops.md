@@ -22,6 +22,8 @@ In ErpCore a shop is a **warehouse**. There is no separate "shop" record. Produc
 
 A place that closes is not deleted: tick **Inactive**.
 
+To sell to shoppers who pay at once and leave no name, give each shop a retail buyer ([counter sale](counter-sale.md)).
+
 ## 2. Bring goods in
 
 Post a **Goods receipt** into the warehouse where the goods arrive ([stock documents](stock-documents.md)).
@@ -48,7 +50,7 @@ The goods move at once, and the shop does not have to confirm anything. If the c
 ## 5. Sell from a shop
 
 1. Open **Sales > Sales documents** and press **Create**.
-2. Choose the **Customer** and the shop in **Warehouse**. A new invoice has no warehouse filled in: choose it every time, unless you are limited to one warehouse, which is then filled in. If you type instead, write the whole name or code: a part of it leaves the box "Not chosen".
+2. Choose the **Customer** and the shop in **Warehouse**. Choose the warehouse on a new invoice, unless you are limited to one warehouse or the company has only one active warehouse: then it is filled in. If you type instead, write the whole name or code: a part of it leaves the box "Not chosen".
 3. Add the products and press **Post** ([sales documents](sales-documents.md)).
 
 The goods leave the warehouse on the invoice. If that warehouse does not have enough, posting is refused, even when another shop has the goods. A company that allows negative stock is the exception ([settings](settings.md)).

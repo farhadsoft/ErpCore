@@ -5,6 +5,7 @@ import { resetUnsavedChanges } from '../unsaved'
 import { OldPriceSales } from './OldPriceSales'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /* An order with money taken on it and a price that went down (decision 85): the choice in "Sell" and the admin's list. */
 
@@ -80,7 +81,7 @@ function api(current: () => object = order, answers: Record<string, () => Respon
 }
 
 async function sellWindow() {
-  wrap(<SalesOrders />)
+  wrap(<InWindows><SalesOrders /></InWindows>)
   fireEvent.doubleClick((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
   await screen.findByRole('heading', { name: /^Sifariş/ })
   fireEvent.click(screen.getByRole('button', { name: 'Əsasında yarat ▾' }))
@@ -243,7 +244,7 @@ describe('the list of sales at an old price', () => {
   it('shows the price, the lowest price or its absence, and the money taken then', async () => {
     signedIn.permissions = ['sales.price.override', 'sales.read', 'payments.read']
     list([sale()])
-    wrap(<OldPriceSales />)
+    wrap(<InWindows><OldPriceSales /></InWindows>)
     const row = await listed()
     expect(value(row, 'oldPrice.col.order')).toBe('ZAM/2026/000001')
     expect(value(row, 'form.line.price')).toBe('8,00\u00A0₼')
@@ -260,7 +261,7 @@ describe('the list of sales at an old price', () => {
   it('asks the server for one warehouse and has no money column without the right to read it', async () => {
     signedIn.permissions = ['sales.price.override']
     const server = list([sale({ deposit: null })])
-    wrap(<OldPriceSales />)
+    wrap(<InWindows><OldPriceSales /></InWindows>)
     const row = await listed()
     expect(row.querySelector(`td[data-label="${az['oldPrice.col.advance']}"]`)).toBeNull()
     // Without the right to read sales the numbers are words, not links.
@@ -273,7 +274,7 @@ describe('the list of sales at an old price', () => {
   it('says there is nothing in the period', async () => {
     signedIn.permissions = ['sales.price.override']
     list([])
-    wrap(<OldPriceSales />)
+    wrap(<InWindows><OldPriceSales /></InWindows>)
     expect(await screen.findByText(az['oldPrice.empty'])).toBeTruthy()
   })
 })

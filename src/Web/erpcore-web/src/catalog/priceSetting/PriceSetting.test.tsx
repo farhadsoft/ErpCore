@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { StatusBar } from '../../components/StatusBar'
 import { WindowContext } from '../../components/windowContext'
+import { InWindows } from '../../documents/testingWindows'
 import az from '../../locales/az.json'
 import { resetUnsavedChanges } from '../../unsaved'
 import type { PriceDocument, PriceDocumentStatus } from './api'
 import { PriceSetting } from './PriceSetting'
+import { PriceSettingForm } from './PriceSettingForm'
 
 // A query by role walks the whole accessibility tree, which takes several times as long on a machine busy with other work.
 vi.setConfig({ testTimeout: 20_000 })
@@ -51,6 +53,8 @@ const document = (status: PriceDocumentStatus, extra: Partial<PriceDocument> = {
   ...extra,
 })
 
+const NOTHING_ODD = { faults: [], belowCost: [], wholesaleAboveSale: [] }
+
 type Sent = { method: string; path: string; search: URLSearchParams; body: unknown }
 
 /** The routes the screen reads and writes; `answer` takes over a request the case is about. */
@@ -79,6 +83,7 @@ function stubServer(answer?: (sent: Sent) => Response | Promise<Response> | unde
       if (path === '/api/catalog/product-groups') return json([{ id: 'g-1', name: 'Ərzaq', parentId: null }])
       if (path.endsWith('/post')) return json(document('posted'))
       if (path.endsWith('/unpost')) return json(document('unposted'))
+      if (path.endsWith('/check')) return json(NOTHING_ODD)
       if (path.startsWith('/api/catalog/price-setting/documents')) {
         if (method === 'GET' && path.endsWith('/documents')) {
           return json(
@@ -95,20 +100,23 @@ function stubServer(answer?: (sent: Sent) => Response | Promise<Response> | unde
   return sent
 }
 
-function show() {
+/** The journal, with the windows of its documents; `id` starts with one document's window already open. */
+function show(id?: string) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <PriceSetting />
+      <InWindows first={id ? { type: 'priceDocument', id } : undefined}>
+        <PriceSetting />
+      </InWindows>
     </IntlProvider>,
   )
 }
 
-/** The screen in a window that can be left and returned to: each call of the result is one return. */
+/** The form of one document in a window that can be left and returned to: each call of the result is one return. */
 function showInWindow() {
   const screenAt = (visit: number) => (
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <WindowContext.Provider value={{ key: 'priceSetting', shown: true, visit }}>
-        <PriceSetting />
+      <WindowContext.Provider value={{ key: 'document:1', shown: true, visit }}>
+        <PriceSettingForm id="d-1" onClose={() => {}} onCopy={() => {}} onOpenDocument={() => {}} />
       </WindowContext.Provider>
     </IntlProvider>
   )
@@ -162,7 +170,9 @@ describe('the price setting screen (GH #775 PR D)', () => {
     render(
       <IntlProvider locale="az" messages={az} defaultLocale="en">
         <main>
-          <PriceSetting />
+          <InWindows>
+            <PriceSetting />
+          </InWindows>
         </main>
         <StatusBar />
       </IntlProvider>,
@@ -370,7 +380,9 @@ describe('the price setting screen (GH #775 PR D)', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['priceSetting.unpost'] }))
 
     expect(await screen.findByText('FV/2026/0007, 22.12.2026')).toBeTruthy()
-    expect(screen.getByText(az['record.refusal.catalog.price_setting.in_use'])).toBeTruthy()
+    expect(
+      screen.getByText(`${az['record.refusal.catalog.price_setting.in_use']} ${az['priceSetting.unpost.todo.newDocument']}`),
+    ).toBeTruthy()
   })
 
   it('posts and closes with Ctrl+Enter, and saves with Ctrl+S', async () => {
@@ -422,7 +434,6 @@ describe('the price setting screen (GH #775 PR D)', () => {
       document('draft', { documentDate: '2026-12-23' }),
     )
     const comeBack = showInWindow()
-    await openStored()
     await waitFor(() => expect(postButton().getAttribute('aria-disabled')).not.toBe('true'))
     fireEvent.click(postButton())
     fireEvent.click(await screen.findByRole('button', { name: az['journal.confirm.yes'] }))
@@ -439,13 +450,64 @@ describe('the price setting screen (GH #775 PR D)', () => {
   it('reads the current prices again when the window is returned to', async () => {
     const sent = stubServer(undefined, document('draft'))
     const comeBack = showInWindow()
-    await openStored()
     const reads = () => sent.filter((request) => request.path === '/api/catalog/price-setting/current-prices').length
     await waitFor(() => expect(reads()).toBe(1))
 
     comeBack()
 
     await waitFor(() => expect(reads()).toBe(2))
+  })
+
+  it('reads a document with nothing typed again when its window is shown again (decision 122)', async () => {
+    let stored = document('draft', { version: 1 })
+    stubServer((request) => (request.method === 'GET' && request.path.endsWith('/documents/d-1') ? json(stored) : undefined))
+    const comeBack = showInWindow()
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    stored = document('posted', { version: 2 })
+
+    comeBack()
+
+    expect(await screen.findByRole('heading', { name: az['priceSetting.title.numbered'].replace('{number}', 'PRS/2026/0001') })).toBeTruthy()
+    expect(queryButton(az['record.save'])).toBeNull()
+  })
+
+  it('keeps what was typed when its window is shown again', async () => {
+    let stored = document('draft', { version: 1 })
+    const sent = stubServer((request) => (request.method === 'GET' && request.path.endsWith('/documents/d-1') ? json(stored) : undefined))
+    const comeBack = showInWindow()
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.change(cell('Satış', 1), { target: { value: '15' } })
+    stored = document('posted', { version: 2 })
+    const reads = () => sent.filter((request) => request.path === '/api/catalog/price-setting/current-prices').length
+    await waitFor(() => expect(reads()).toBe(1))
+
+    comeBack()
+
+    // The prices are read again on the return, the document is not.
+    await waitFor(() => expect(reads()).toBe(2))
+    expect(cell('Satış', 1).value).toBe('15,00')
+    expect(sent.filter((request) => request.path.endsWith('/documents/d-1'))).toHaveLength(1)
+  })
+
+  it('opens a document in a window of its own, and closing it goes back to the journal as it was', async () => {
+    stubServer(undefined, document('draft'))
+    show()
+    fireEvent.change(await screen.findByRole('combobox', { name: az['journal.filter.status'] }), { target: { value: 'draft' } })
+    const row = await waitFor(() => {
+      const first = window.document.querySelector('tbody tr')
+      expect(first).not.toBeNull()
+      return first!
+    })
+
+    fireEvent.doubleClick(row)
+    await screen.findByRole('button', { name: az['priceSetting.post'] })
+    // Still mounted, out of sight.
+    expect(row.isConnected).toBe(true)
+    fireEvent.click(button(az['form.close']))
+
+    expect(queryButton(az['priceSetting.post'])).toBeNull()
+    expect(window.document.querySelector('tbody tr')).toBe(row)
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: az['journal.filter.status'] }).value).toBe('draft')
   })
 })
 
@@ -472,5 +534,359 @@ describe('the hint over the price grid says what a price means (ERPCO-700)', () 
     show()
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(az['journal.action.create']) }))
     expect(await screen.findByText(/^Qiymətlər ƏDV-siz, AZN\./)).toBeTruthy()
+  })
+})
+
+describe('posting says what is wrong and what looks odd (decisions 171 and 174)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    resetUnsavedChanges()
+  })
+
+  const line = (productId: string, name: string, price: string) => ({
+    productId,
+    code: productId,
+    name,
+    unitCode: 'PCS',
+    cells: [{ priceListId: 'retail', newUnitPrice: price }],
+  })
+  const two = document('draft', { lines: [line('p-1', 'Süd 1 L', '12'), line('p-2', 'Çörək', '3')] })
+  const alreadySet = (row: number, productId: string, productName: string, extra: object = {}) => ({
+    kind: 'already_set',
+    message: 'English text',
+    row,
+    productId,
+    productCode: productId,
+    productName,
+    priceListId: 'retail',
+    priceListName: 'Satış',
+    date: TODAY,
+    price: '12',
+    setPrice: '9.5',
+    documentId: 'd-9',
+    documentNumber: 'PRS/2026/0009',
+    fix: 'line',
+    ...extra,
+  })
+  const checkAnswers = (body: unknown) => (request: Sent) => (request.path.endsWith('/check') ? json(body) : undefined)
+  const posted = (sent: Sent[]) => sent.some((request) => request.path.endsWith('/post'))
+  const warning = (extra: object = {}) => ({
+    row: 2,
+    productId: 'p-2',
+    productCode: 'p-2',
+    productName: 'Çörək',
+    price: { priceListId: 'retail', priceListName: 'Satış', price: '3', inForce: false },
+    other: { priceListId: 'cost', priceListName: 'Maya', price: '82', inForce: true },
+    ...extra,
+  })
+
+  it('opens the document it was asked for', async () => {
+    stubServer(undefined, two)
+    show('d-1')
+
+    expect((await screen.findAllByDisplayValue(/^12/)).length).toBe(1)
+  })
+
+  it('saves what was typed before the check, and checks before the question', async () => {
+    const sent = stubServer(undefined, two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.change(cell('Satış', 1), { target: { value: '15' } })
+
+    fireEvent.click(postButton())
+    await screen.findByRole('alertdialog')
+
+    const written = sent.filter((request) => request.method === 'PUT' || request.path.endsWith('/check'))
+    expect(written.map((request) => [request.method, request.path])).toEqual([
+      ['PUT', '/api/catalog/price-setting/documents/d-1'],
+      ['GET', '/api/catalog/price-setting/documents/d-1/check'],
+    ])
+  })
+
+  it('lists every fault with its row, price, document and what to do, and asks nothing', async () => {
+    const sent = stubServer(checkAnswers({ ...NOTHING_ODD, faults: [alreadySet(1, 'p-1', 'Süd 1 L'), alreadySet(2, 'p-2', 'Çörək', { fix: 'cell' })] }), two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+
+    fireEvent.click(postButton())
+
+    const list = await screen.findByRole('alert')
+    expect(list.textContent).toContain('Sənəd təsdiqlənmədi. Heç nə yazılmadı. Səhvlər: 2')
+    const items = within(list).getAllByRole('listitem')
+    expect(items[0].textContent).toBe(
+      'Sətir 1, Süd 1 L (p-1): Satış qiyməti 24.12.2026 tarixinə artıq qoyulub, 9,50 (PRS/2026/0009). Sətri çıxarın və ya həmin sənədin təsdiqini ləğv edin.',
+    )
+    expect(items[1].textContent).toContain('Satış xanasını boşaltın və ya həmin sənədin təsdiqini ləğv edin.')
+    expect(cell('Satış', 2).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(posted(sent)).toBe(false)
+  })
+
+  it('goes to the box of a fault, and clears the refusal at the first edit (ERPCO-752)', async () => {
+    // jsdom lays nothing out: what is checked is that the box is asked to scroll into the middle of the view (decision 174).
+    const scrolled: [Element, unknown][] = []
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolled.push([this, options])
+    }
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'))
+    stubServer(checkAnswers({ ...NOTHING_ODD, faults: [alreadySet(1, 'p-1', 'Süd 1 L'), alreadySet(2, 'p-2', 'Çörək')] }), two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sətir 2, Çörək (p-2):' }))
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 2)))
+    expect(scrolled.at(-1)).toEqual([cell('Satış', 2), { block: 'center', inline: 'nearest' }])
+    const faults = within(screen.getByRole('alert')).getAllByRole('listitem')
+    expect(faults.map((item) => item.getAttribute('aria-current'))).toEqual([null, 'true'])
+    fireEvent.change(cell('Satış', 2), { target: { value: '' } })
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(cell('Satış', 1).getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it.each([
+    ['Təsdiqlə', () => postButton()],
+    ['Yadda saxla', () => button(az['record.save'])],
+  ])('clears the old refusal on a new try with nothing edited: %s (ERPCO-752)', async (_name, press) => {
+    let checks = 0
+    stubServer(
+      (request) =>
+        request.path.endsWith('/check')
+          ? json({ ...NOTHING_ODD, faults: ++checks === 1 ? [alreadySet(1, 'p-1', 'Süd 1 L')] : [] })
+          : undefined,
+      two,
+    )
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+    await screen.findByRole('alert')
+
+    await waitFor(() => expect(press().hasAttribute('disabled')).toBe(false))
+    fireEvent.click(press())
+
+    await waitFor(() => expect(screen.queryByText(/Sənəd təsdiqlənmədi/)).toBeNull())
+  })
+
+  it('shows one refusal when a wrong price follows a refused posting (ERPCO-752)', async () => {
+    stubServer(checkAnswers({ ...NOTHING_ODD, faults: [alreadySet(1, 'p-1', 'Süd 1 L')] }), two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+    await screen.findByRole('alert')
+
+    fireEvent.change(cell('Satış', 1), { target: { value: '5-5' } })
+    fireEvent.click(postButton())
+
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert').textContent).toContain('«5-5»')
+  })
+
+  it('shows the faults posting itself was refused with', async () => {
+    stubServer(
+      (request) =>
+        request.path.endsWith('/post')
+          ? json({ code: 'catalog.price_setting.already_set', title: 'Set.', faults: [alreadySet(1, 'p-1', 'Süd 1 L')] }, 409)
+          : undefined,
+      two,
+    )
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
+
+    expect(await screen.findByRole('button', { name: 'Sətir 1, Süd 1 L (p-1):' })).toBeTruthy()
+  })
+
+  it('opens the document that set the price in a window of its own, keeping what was typed', async () => {
+    const sent = stubServer(checkAnswers({ ...NOTHING_ODD, faults: [alreadySet(1, 'p-1', 'Süd 1 L')] }), two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+    const link = await screen.findByRole('button', { name: 'PRS/2026/0009' })
+    const typed = cell('Satış', 2)
+    const before = typed.value
+
+    fireEvent.click(link)
+
+    await waitFor(() => expect(sent.some((request) => request.path.endsWith('/documents/d-9'))).toBe(true))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(typed.isConnected).toBe(true)
+    expect(typed.value).toBe(before)
+  })
+
+  const productButton = (row: number) =>
+    screen.getByRole('button', { name: az['priceSetting.product.row'].replace('{n}', String(row)) })
+  const alertLines = () => within(screen.getByRole('alert')).getAllByRole('listitem').map((item) => item.textContent)
+
+  it('names each wrong row on Save with its product and what was typed, and goes to it', async () => {
+    const sent = stubServer(
+      undefined,
+      document('draft', { lines: [line('p-1', 'Süd 1 L', '12'), line('p-2', 'Çörək', '3'), line('p-1', 'Süd 1 L', '4')] }),
+    )
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.change(cell('Satış', 2), { target: { value: '1,23456' } })
+
+    fireEvent.click(button(az['record.save']))
+
+    expect(alertLines()).toEqual([
+      'Sətir 2, Çörək: Satış qiyməti «1,23456» düzgün deyil. 0 və ya daha böyük, ən çox 4 onluq rəqəmli qiymət yazın.',
+      'Sətir 3, Süd 1 L: bu məhsul artıq 1 nömrəli sətirdədir. İki sətirdən birini silin.',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Sətir 2, Çörək:' }))
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 2)))
+    expect(sent.some((request) => request.method === 'PUT')).toBe(false)
+  })
+
+  it('names the row whose product the server no longer takes, and goes to it', async () => {
+    stubServer(
+      (request) =>
+        request.method === 'PUT'
+          ? json({ code: 'catalog.price_setting.invalid', title: 'Gone.', errors: { '/lines/1/productId': ['Gone.'] } }, 422)
+          : undefined,
+      two,
+    )
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.change(cell('Satış', 1), { target: { value: '15' } })
+
+    fireEvent.click(button(az['record.save']))
+
+    const where = await screen.findByRole('button', { name: 'Sətir 2, Çörək:' })
+    expect(alertLines()).toEqual(['Sətir 2, Çörək: məhsul artıq yoxdur və ya deaktiv edilib. Sətri silin.'])
+    await waitFor(() => expect(button(az['record.save']).disabled).toBe(false))
+    fireEvent.click(where)
+    await waitFor(() => expect(window.document.activeElement).toBe(productButton(2)))
+  })
+
+  it('names every cell a change by % cannot make, and goes to the box', async () => {
+    stubServer(undefined, two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    await waitFor(() => expect(button(az['priceSetting.percent.open']).disabled).toBe(false))
+    fireEvent.click(button(az['priceSetting.percent.open']))
+    const dialog = within(await screen.findByRole('dialog'))
+
+    fireEvent.change(dialog.getByLabelText(az['priceSetting.percent.value']), { target: { value: '-150' } })
+
+    const refused = dialog.getAllByRole('listitem').map((item) => item.textContent)
+    expect(refused).toHaveLength(2)
+    expect(refused[0]).toMatch(/^Sətir 1, Süd 1 L: Satış: 12,00 → [-−]6,00$/)
+    expect(refused[1]).toMatch(/^Sətir 2, Çörək: Satış: 3,00 → [-−]1,50$/)
+    expect(dialog.getByText(az['priceSetting.percent.todo'])).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Sətir 2, Çörək:' }))
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 2)))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  const unpostAnswers = (code: string, errors: Record<string, string[]>) => (request: Sent) =>
+    request.path.endsWith('/unpost') ? json({ code, title: 'Refused.', errors }, 409) : undefined
+  const unpost = async () => {
+    fireEvent.click(button(az['priceSetting.unpost']))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['priceSetting.unpost'] }))
+  }
+  const postedTwo = document('posted', { lines: two.lines })
+
+  it.each([
+    ['replaced by document PRS/2026/0009', az['priceSetting.unpost.todo.laterFirst']],
+    ['replaced by a price set on the product card', az['priceSetting.unpost.todo.newDocument']],
+  ])('names the row of a price %s, says what to do and goes to the row', async (reason, todo) => {
+    stubServer(unpostAnswers('catalog.price_setting.price_changed_later', { '/lines/1/cells/retail': [reason] }), postedTwo)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+
+    await unpost()
+
+    const where = await screen.findByRole('button', { name: /^Sətir 2, Çörək: Satış — / })
+    expect(screen.getByText(`${az['record.refusal.catalog.price_setting.price_changed_later']} ${todo}`)).toBeTruthy()
+    fireEvent.click(where)
+    await waitFor(() => expect(window.document.activeElement?.textContent).toContain('Çörək'))
+    expect(window.document.activeElement?.tagName).toBe('TR')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('opens an invoice that holds a price from the document when unposting is refused', async () => {
+    permissions.current = [...ADMIN, 'sales.read']
+    onTestFinished(() => void (permissions.current = ADMIN))
+    stubServer(
+      unpostAnswers('catalog.price_setting.in_use', {
+        '/documents': ['Invoice FV/2026/0007, 22.12.2026'],
+        '/documentIds': ['inv-1'],
+        '/documentKinds': ['Invoice'],
+      }),
+      postedTwo,
+    )
+    const openItem = vi.fn()
+    render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <PriceSettingForm id="d-1" onClose={() => {}} onCopy={() => {}} onOpenDocument={() => {}} openItem={openItem} />
+      </IntlProvider>,
+    )
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+
+    await unpost()
+    fireEvent.click(await screen.findByRole('button', { name: 'Qaimə FV/2026/0007, 22.12.2026' }))
+
+    expect(openItem).toHaveBeenCalledWith('sales', 'sales.documents', 'inv-1')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('names both odd prices in the question, still offers Yes, and leads to the box', async () => {
+    stubServer(checkAnswers({ faults: [], belowCost: [warning()], wholesaleAboveSale: [] }), two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText(az['priceWarn.belowCost'])).toBeTruthy()
+    expect(dialog.queryByText(az['priceWarn.aboveSale'])).toBeNull()
+    expect(dialog.getByRole('listitem').textContent).toMatch(/^Sətir 2, Çörək \(p-2\)Satış: 3,00\s₼ Maya: 82,00\s₼ \(qüvvədə olan\)$/)
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: az['journal.confirm.yes'] }).disabled).toBe(false)
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Sətir 2, Çörək (p-2)' }))
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 2)))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('says nothing about costs when the server sent none', async () => {
+    stubServer(checkAnswers({ faults: [], wholesaleAboveSale: [warning()] }), two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText(az['priceWarn.aboveSale'])).toBeTruthy()
+    expect(dialog.queryByText(az['priceWarn.belowCost'])).toBeNull()
+  })
+
+  it('still offers Yes when the check fails, and checks again on demand', async () => {
+    let checks = 0
+    stubServer((request) => {
+      if (!request.path.endsWith('/check')) return undefined
+      checks += 1
+      return checks === 1 ? json({}, 500) : json({ ...NOTHING_ODD, belowCost: [warning()] })
+    }, two)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    fireEvent.click(postButton())
+
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText(az['priceWarn.failed'])).toBeTruthy()
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: az['journal.confirm.yes'] }).disabled).toBe(false)
+    fireEvent.click(dialog.getByRole('button', { name: az['priceWarn.retry'] }))
+
+    expect(await screen.findByText(az['priceWarn.belowCost'])).toBeTruthy()
+    expect(screen.queryByText(az['priceWarn.failed'])).toBeNull()
+  })
+
+  it('leads from a posted document to the next one', async () => {
+    const sent = stubServer(undefined, document('posted', { next: { id: 'd-7', number: 'PRS/2026/0007' } }))
+    show('d-1')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'PRS/2026/0007' }))
+
+    await waitFor(() => expect(sent.some((request) => request.path.endsWith('/documents/d-7'))).toBe(true))
   })
 })

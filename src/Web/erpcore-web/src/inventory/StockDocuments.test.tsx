@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import axe from 'axe-core'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { InWindows } from '../documents/testingWindows'
 import az from '../locales/az.json'
 import type { PostingKind, StockDocument, StockDocumentRow } from './api'
 import { StockDocuments } from './StockDocuments'
@@ -73,15 +74,19 @@ function show(kind: PostingKind) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
       <main>
-        <StockDocuments kind={kind} />
+        <InWindows>
+          <StockDocuments kind={kind} />
+        </InWindows>
       </main>
     </IntlProvider>,
   )
 }
 
 const toolbarButtons = () => Array.from(screen.getByRole('toolbar').querySelectorAll('button'), (button) => button.textContent)
-const bodyRows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('tbody tr'))
-const headers = () => Array.from(document.querySelectorAll('thead th'), (cell) => cell.textContent)
+// The list stays mounted under a document's window: the tables that count are those of the window in front.
+const front = () => document.querySelector('.window-pane:not([hidden])')!
+const bodyRows = () => Array.from(front().querySelectorAll<HTMLTableRowElement>('tbody tr'))
+const headers = () => Array.from(front().querySelectorAll('thead th'), (cell) => cell.textContent)
 const cells = (index: number) =>
   Array.from(bodyRows()[index].querySelectorAll('td'), (cell) => cell.textContent?.replace(/\s/g, ' '))
 const open = async (number: string) => {
@@ -156,7 +161,7 @@ describe('a posted stock document (GH #772)', () => {
     expect(cells(0)[1]).toBe('Süd 1 L SD-1')
     const warnings = screen.getAllByRole('alert').map((alert) => alert.textContent)
     expect(warnings).toEqual([az['stockDoc.zeroCost.receipt'].replace('{line}', '2').replace('{product}', 'Çörək')])
-    for (const field of document.querySelectorAll<HTMLInputElement>('input, textarea')) expect(field.readOnly).toBe(true)
+    for (const field of front().querySelectorAll<HTMLInputElement>('input, textarea')) expect(field.readOnly).toBe(true)
     expect(screen.queryByRole('button', { name: az['journal.action.post'] })).toBeNull()
   })
 

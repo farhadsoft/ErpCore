@@ -2,7 +2,8 @@ import type { IntlShape } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
-import { unitOfLine, type Draft } from './draft'
+import { isBlankLine, unitOfLine, type Draft } from './draft'
+import { lineSaid } from './lineSaid'
 import { refusedAt, refusedLine, type Refused } from './refusedAt'
 
 /**
@@ -11,6 +12,19 @@ import { refusedAt, refusedLine, type Refused } from './refusedAt'
  */
 export const shortStockAdvice = (mayReceive: boolean): MessageKey =>
   mayReceive ? 'form.availability.next' : 'form.availability.next.noReceipt'
+
+/** The row a shortage is about, when the refusal points at none and only one row holds those goods. */
+function shortRow(cause: unknown, sent: Draft): Refused | null {
+  const shortage = cause instanceof ProblemError ? cause.shortage : undefined
+  if (!shortage?.productId) return null
+  const rows = sent.lines.filter(
+    (row) =>
+      !isBlankLine(row) &&
+      row.productId === shortage.productId &&
+      (!shortage.characteristicId || row.series?.id === shortage.characteristicId),
+  )
+  return rows.length === 1 ? { field: 'quantity', key: rows[0].key, line: sent.lines.indexOf(rows[0]) + 1 } : null
+}
 
 /**
  * Why a sales document was not posted, as its form and its list both say it (GH #814): the sentence, with the line the refusal
@@ -24,12 +38,13 @@ export function postRefusal(
   sent: Draft,
   mayReceive: boolean,
 ): { said: Said; refused: Refused | null } {
-  const refused = refusedAt(cause, sent)
+  const refused = refusedAt(cause, sent) ?? shortRow(cause, sent)
   const line = refusedLine(refused)
   // A shortage counts in the unit of the line that is short.
   const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
   const short = sent.lines.find((row) => row.productId === lacked)
-  const failed = inSentence(reason(cause, short && unitOfLine(short)), (said) =>
+  const worded = lineSaid(intl, reason(cause, short && unitOfLine(short)), cause, refused, sent)
+  const failed = inSentence(worded, (said) =>
     intl.formatMessage(message(line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
   )
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'

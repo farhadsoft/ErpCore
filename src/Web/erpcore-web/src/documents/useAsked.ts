@@ -10,10 +10,10 @@ export function useAsked<T extends { id: string }>(now: readonly T[]) {
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set())
   return {
     left: now.filter((entry) => asked.has(entry.id)),
-    /** Says all that is wrong; true when nothing is. */
-    ask(): boolean {
-      setAsked(new Set(now.map((entry) => entry.id)))
-      return now.length === 0
+    /** Says all that is wrong; true when nothing is. `found` is for a press that has just read newer figures than this render. */
+    ask(found: readonly T[] = now): boolean {
+      setAsked(new Set(found.map((entry) => entry.id)))
+      return found.length === 0
     },
   }
 }

@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../../auth/AuthProvider'
 import { can } from '../../auth/session'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { useDocuments } from '../../components/documentWindows'
 import { ExportLinks } from '../../components/ExportLinks'
 import { useFailureText } from '../../documents/useFailureText'
 import { useDisplayFormat } from '../../i18n/displayFormat'
@@ -47,6 +48,7 @@ export function PriceSettingJournal({
   const names = useMemberNames(true)
   const failureText = useFailureText()
   const { user } = useAuth()
+  const documents = useDocuments()
   const mayLoad = can(user, 'catalog.write')
   const mayDownload = can(user, 'catalog.read') && can(user, 'reporting.export')
   const [importing, setImporting] = useState(false)
@@ -71,6 +73,10 @@ export function PriceSettingJournal({
   const nameOf = (row: PriceDocumentRow) => row.number ?? `${t('sales.status.draft')} · ${formatDate(row.documentDate, format)}`
 
   const off = { kind: 'off', reason: t('journal.reason.select') } as const
+  function askDelete(row: PriceDocumentRow) {
+    const document = `${t('nav.document.kind.priceDocument')}, ${formatDate(row.documentDate, format)}`
+    if (!documents.holdsBack('priceDocument', row.id, document)) setDeleting(row)
+  }
   const actions: JournalActions = {
     create: { kind: 'live', onClick: onCreate },
     ...(mayLoad && { importFile: { kind: 'live' as const, onClick: () => setImporting(true) } }),
@@ -78,7 +84,7 @@ export function PriceSettingJournal({
     copy: current ? { kind: 'live', label: 'priceSetting.copy', onClick: () => onCopy(current.id) } : off,
     markDeleted:
       current?.status === 'draft'
-        ? { kind: 'live', label: 'priceSetting.delete', deletesDraft: true, onClick: () => setDeleting(current) }
+        ? { kind: 'live', label: 'priceSetting.delete', deletesDraft: true, onClick: () => askDelete(current) }
         : {
             kind: 'off',
             deletesDraft: true,
@@ -93,6 +99,7 @@ export function PriceSettingJournal({
     try {
       await deletePriceDocument(row.id)
       setSelected(null)
+      documents.gone('priceDocument', row.id)
     } catch (cause) {
       setDeleteError(failureText(cause))
     }
@@ -166,7 +173,11 @@ export function PriceSettingJournal({
             // A load that got no answer may have left a draft in the list.
             if (unsure) journal.reload()
           }}
-          onLoaded={onOpen}
+          // The journal stays mounted under the draft's window, so the dialog has to go.
+          onLoaded={(id) => {
+            setImporting(false)
+            onOpen(id)
+          }}
         />
       )}
       {deleting && (

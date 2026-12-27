@@ -164,10 +164,10 @@ Bu quraşdırma yalnız lokal sınaq üçündür. O, Development rejimində, mə
 
 ### Windows-da
 
-**Nə sınaqdan keçib:** ilk istifadəçi bu təlimatları Windows-da bu hissə olmadan izlədi. Başlanğıc `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine` xətası ilə dayandı, çünki Docker Desktop işləmirdi. İkinci cəhddə (sahibin məlumatı) 2-ci addımdakı WSL halı ilə qarşılaşdılar, sonra işlədi. 16 GB yaddaş və başqa ağır proqramlar açıq olanda ilk build üçün darısqal ola bilər: əvvəl onları bağlayın. TODO(verify): aşağıdakı dörd addımı təmiz Windows kompüterində əvvəldən axıra qədər keçin.
+**Nə sınaqdan keçib:** ilk istifadəçi bu təlimatları Windows-da bu hissə olmadan izlədi. Başlanğıc `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine` xətası ilə dayandı, çünki Docker Desktop işləmirdi. İkinci cəhddə (sahibin məlumatı) 2-ci addımdakı WSL halı ilə qarşılaşdılar, sonra işlədi. 16 GB yaddaş və başqa ağır proqramlar açıq olanda ilk build üçün darısqal ola bilər: əvvəl onları bağlayın. 26 dekabr 2026-da sahib Windows-da bütün yolu əvvəldən axıra qədər keçdi və işlədi.
 
-1. Docker Desktop-u quraşdırın və işə salın. "Engine running" yazısını gözləyin. O yazılmayana qədər `scripts/local-up.sh` yuxarıdakı xəta ilə dayanır.
-2. Git for Windows quraşdırın və Başlat menyusundan **Git Bash** açın. Növbəti əmrləri orada işlədin. `scripts/local-up.sh` bash skriptidir. PowerShell-də `bash` sözü Git Bash əvəzinə WSL-i (ayrıca Linux) işə sala bilər. O zaman Docker orada `unix:///var/run/docker.sock ... no such file` xətası verir. PowerShell-də qalırsınızsa, Git Bash-ı tam yolla çağırın: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
+1. Docker Desktop-u quraşdırın və işə salın. "Engine running" yazısını gözləyin. O yazılmayana qədər `scripts/local-up.sh` dayanır və `local-up: Docker is not running` yazır.
+2. Git for Windows quraşdırın və Başlat menyusundan **Git Bash** açın. Növbəti əmrləri orada işlədin. `scripts/local-up.sh` bash skriptidir. PowerShell-də `bash` sözü Git Bash əvəzinə WSL-i (ayrıca Linux) işə sala bilər. Orada Docker cavab vermirsə, skript dayanır və `local-up: this is the Linux bash of WSL and Docker does not answer in it` yazır. PowerShell-də qalırsınızsa, Git Bash-ı tam yolla çağırın: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
 3. Kodu endirin və işə salın:
 
    ```sh

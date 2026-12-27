@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Reporting;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Contracts;
@@ -53,7 +54,9 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
         await AssertReportAsync(company, Start.AddDays(-1), "0.00");
         await AssertReportAsync(company, Start, "150.50");
         // A day later each debt stands in the column its own dates give it.
-        var aged = (await ReadAsync(company, $"/api/reporting/receivables?asOf={Text(Start.AddDays(1))}")).GetProperty("totals");
+        var dayLater = await ReadAsync(company, $"/api/reporting/receivables?asOf={Text(Start.AddDays(1))}");
+        await HomeDebts.AssertAgreeAsync(company.Client, Text(Start.AddDays(1)), dayLater);
+        var aged = dayLater.GetProperty("totals");
         Assert.Equal(("120.50", "30.00"), (aged.GetProperty("days1To30").GetString(), aged.GetProperty("days31To60").GetString()));
         var dashboard = await ReadAsync(company, "/api/reporting/dashboard");
         Assert.Equal("150.50", dashboard.GetProperty("receivables").GetProperty("open").GetString());
@@ -151,6 +154,34 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
         await SavedAsync(company, Line(customer, "İnv-1", "1.00"), Line(await company.CreateCustomerAsync("Other", "3333333333"), "İnv-1", "1.00"));
         await RefusedAsync(SaveAsync(company.Client, Line(customer, "INV-1", "2.00")), HttpStatusCode.Conflict, Duplicate);
         Assert.Equal(2, (await RowsAsync(company)).Count);
+    }
+
+    [Fact]
+    public async Task An_old_debt_is_not_written_on_the_retail_buyer_of_a_shop()
+    {
+        await using var company = await CompanyAsync("debt-retail");
+        var customer = await company.CreateCustomerAsync();
+        var shop = await company.CreateWarehouseAsync();
+
+        // Refused while the shop offers its buyer, and with the same answer once it no longer does.
+        foreach (var offered in new[] { true, false })
+        {
+            using var switched = await company.PutJsonAsync($"/api/parties/retail-buyers/{shop}", new { offered });
+            var retail = await switched.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            var buyer = retail.GetProperty("id").GetGuid();
+
+            using var refused = await SaveAsync(company.Client, Line(customer, "OK-1", "1.00"), Line(buyer, "N", "1.00"));
+
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            Assert.Equal(
+                ("payments.retail_buyer_no_debt", 2, retail.GetProperty("name").GetString()),
+                (problem.GetProperty("code").GetString(), problem.GetProperty("line").GetInt32(), problem.GetProperty("customerName").GetString()));
+            Assert.True(problem.GetProperty("errors").TryGetProperty("/lines/1/customerId", out _));
+        }
+
+        Assert.Empty(await RowsAsync(company));
+        await SavedAsync(company, Line(customer, "OK-1", "1.00"));
     }
 
     [Theory]
@@ -382,6 +413,7 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
     private static async Task AssertReportAsync(SalesHarness company, DateOnly asOf, string total)
     {
         var report = await ReadAsync(company, $"/api/reporting/receivables?asOf={Text(asOf)}");
+        await HomeDebts.AssertAgreeAsync(company.Client, Text(asOf), report);
         var reconciliation = report.GetProperty("reconciliation");
         Assert.Equal(
             (total, total, total, "0.00", 0),

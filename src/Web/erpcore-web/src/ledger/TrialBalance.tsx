@@ -8,7 +8,7 @@ import { ALL_TIME, periodRange, THIS_MONTH, type PeriodChoice } from '../journal
 import { ReportFrame } from '../reporting/ReportFrame'
 import { units, sides } from './amounts'
 import { getTrialBalance, type TrialBalance as Report } from './api'
-import { Banner, EmptyState, Skeleton } from '../components/states'
+import { Calculating, Banner, EmptyState, Skeleton } from '../components/states'
 import { Figure } from './Figure'
 import { periodText } from './periodText'
 import { ReadFailure } from './ReadFailure'
@@ -106,7 +106,8 @@ export function TrialBalance({ onOpenAccount }: { onOpenAccount?: (code: string,
       )}
       {waiting && <ReadFailure failure={calendar.error} failedKey="trialBalance.failed" onRetry={calendar.retry} />}
       <ReadFailure failure={failure} failedKey="trialBalance.failed" onRetry={() => setAttempt(attempt + 1)} />
-      {loading && <Skeleton />}
+      {loading && <Calculating />}
+      {loading && <Skeleton silent />}
       {report && report.unresolvedPostingFailures > 0 && (
         <Banner role="alert">{label('trialBalance.unresolved', { n: report.unresolvedPostingFailures })}</Banner>
       )}

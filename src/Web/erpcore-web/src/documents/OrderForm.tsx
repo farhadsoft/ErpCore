@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, onlyWarehouse } from '../auth/session'
@@ -19,6 +19,8 @@ import { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { createOrder, getOrder, markOrder, updateOrder, type OrderDetail } from '../sales/orders'
 import { useUnsavedChanges } from '../unsaved'
+import { useWindowState } from '../components/windowContext'
+import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
 import { CommentField } from './CommentField'
 import { CreateFromMenu } from './CreateFromMenu'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
@@ -43,8 +45,13 @@ import { PriceListField } from './PriceListField'
 import { usePriceList } from './usePriceList'
 import { useCompanyToday } from '../today'
 import { ReferenceSelect } from './ReferenceSelect'
-import { refusedAt, refusedLine, type Refused } from './refusedAt'
+import { RetailFix, RetailHint } from './RetailNotes'
+import { useRetailBuyers, useShopChoice } from './useRetailBuyers'
+import { buyerOfShop, retailBuyer } from '../sales/retail'
+import { lineItems, lineSaid } from './lineSaid'
+import { refusedAt, refusedCells, refusedLine, stillRefused, type Refused, type RefusedCell } from './refusedAt'
 import { useFailureText } from './useFailureText'
+import { refusedMark, withOrderDocuments } from './orderDocuments'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { usePreview } from './usePreview'
@@ -139,8 +146,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   const [sending, setSending] = useState(false)
   const [structure, setStructure] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<Said | null>(null)
-  const [refused, setRefused] = useState<Refused | null>(null)
+  // `cells`: the wrong fields a refused save lists one by one, in the order of the list. A later message replaces both.
+  const [error, setError] = useState<(Said & { cells?: RefusedCell[] }) | null>(null)
+  const [refused, setRefused] = useState<Refused[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [keys] = useState(() => new ActionKeys())
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
@@ -154,6 +162,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
     return () => abort.abort()
   }, [])
 
+  const retail = useRetailBuyers()
+  const standing = retailBuyer(retail.buyers, draft.customerId)
+  const shopBuyer = buyerOfShop(retail.buyers, draft.warehouseId)
+  const customerChoice = useShopChoice(retail.buyers, shopBuyer)
+  // A save refused for another shop's retail buyer: the banner offers this shop's.
+  const [fix, setFix] = useState<Said | null>(null)
+  const [swapped, setSwapped] = useState(false)
+
   const invoiced = order?.status === 'invoiced'
   const { user } = useAuth()
   // Without sales.write the server refuses a save, a mark and an invoice: the order opens locked (GH #1178).
@@ -162,7 +178,6 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   const moneyRead = useOrderMoney(order?.id, can(user, 'payments.read'), `${order?.version}:${order?.markedForDeletion}`)
   const money = moneyRead.money
   const held = money !== null && above(money.held)
-  const states = useOrderStates(order, money && `${money.held} ${money.rows.length}`)
   // From the first row on the order keeps its customer and warehouse, also after all of it was given back.
   const recorded = money !== null && money.rows.length > 0
   // The window keeps the figures it was opened with: a later read that fails must not close it over what it has to say.
@@ -203,6 +218,38 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
     savedName: order?.priceListName,
   })
 
+  // In a window of its own nothing this form opens takes its place, so what was typed stays where it is.
+  const documentWindow = useDocumentWindow()
+  useDocumentName(order?.id ?? null, {
+    number: order?.number,
+    party: draft.customerLabel || undefined,
+    date: draft.issueDate ? formatDate(draft.issueDate, format) : undefined,
+  })
+  // A window shown again may hold what has since changed (an invoice made from it, another window). A form with nothing
+  // typed reads it again; one with typed values keeps them, and the server refuses a save of an old version.
+  const { visit } = useWindowState()
+  const readAt = useRef(visit)
+  const readsOnShow = documentWindow !== null && !changed && !busy
+  const states = useOrderStates(order, money && `${money.held} ${money.rows.length}`, readsOnShow)
+  const reread = useEffectEvent((signal: AbortSignal) => {
+    if (!readsOnShow || !order) return
+    moneyRead.reread()
+    getOrder(order.id, signal).then(
+      (next) => !signal.aborted && apply(next),
+      () => undefined, // what is on screen stays, and the next action says what is wrong
+    )
+  })
+  const apply = useEffectEvent((next: OrderDetail) => {
+    if (!changed && !busy && JSON.stringify(next) !== JSON.stringify(order)) show(next)
+  })
+  useEffect(() => {
+    if (readAt.current === visit) return
+    readAt.current = visit
+    const abort = new AbortController()
+    reread(abort.signal)
+    return () => abort.abort()
+  }, [visit])
+
   // A line picked here or an older answer may carry no product name, so it is looked up.
   const names = useRecordNames(
     'product',
@@ -221,7 +268,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
 
   function edit(patch: Partial<Draft>) {
     setNotice(null)
-    setRefused(null)
+    setFix(null)
+    const next = { ...draft, ...patch }
+    // A mark goes when its own value changes; the others stay, with the list (decision 174).
+    setRefused((current) => stillRefused(current, draft, next))
+    // The list counts the rows as they were saved: with a row added or removed its numbers would be wrong.
+    if (next.lines.length !== draft.lines.length || next.lines.some((line, index) => line.key !== draft.lines[index].key)) {
+      setError((current) => (current?.cells ? null : current))
+    }
     setDraft((current) => ({ ...current, ...patch }))
   }
 
@@ -254,9 +308,36 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
       productLabel: line.productLabel || (lines.find((shown) => shown.productId === line.productId)?.productLabel ?? ''),
     }))
     setOrder(next)
+    // What was marked and listed belongs to the draft that is replaced here.
+    setRefused([])
+    setError((current) => (current?.cells ? null : current))
     setDraft(fresh)
     setSaved(JSON.stringify(orderInput(fresh)))
     prices.settled()
+  }
+
+  /** A retail buyer goes with the warehouse; a named customer, and an empty field, stay as they are. */
+  function placed(warehouseId: string) {
+    if (!standing) {
+      edit({ warehouseId })
+      return
+    }
+    const next = buyerOfShop(retail.buyers, warehouseId)
+    edit({ warehouseId, customerId: next?.id ?? '', customerLabel: next?.name ?? '' })
+    setSwapped(next !== undefined && next.id !== standing.id)
+  }
+
+  /** Another shop's retail buyer orders in its own shop only; with a buyer of this shop, one button puts it. */
+  function otherShop() {
+    const said = (key: MessageKey, values?: Record<string, string>): Said => ({
+      text: saveFailure(intl, intl.formatMessage(message(key), values), undefined),
+    })
+    if (standing && shopBuyer) {
+      setFix(said('retail.otherShop', {
+        buyerShop: warehouseName(standing.warehouseId) ?? '',
+        shop: warehouseName(draft.warehouseId) ?? '',
+      }))
+    } else setError(said('retail.order.otherShopSave'))
   }
 
   /** Marks the stored order for deletion or takes the mark off, then shows what the server now holds. */
@@ -269,11 +350,13 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
       await markOrder(order.id, value)
     } catch (cause) {
       // One code for two cases (a save and a mark). On a mark it means a draft invoice, one this member may not be shown too.
-      const said =
-        value && cause instanceof ProblemError && cause.code === 'sales.order_has_documents'
-          ? { ...reason(cause), text: intl.formatMessage(message('order.mark.draft')) }
-          : reason(cause)
-      setError(inSentence(said, (text) => intl.formatMessage(message('journal.mark.failed'), { reason: text })))
+      const said = reason(cause)
+      const holds = value && cause instanceof ProblemError && cause.code === 'sales.order_has_documents'
+      const text = holds
+        ? await refusedMark(intl, order.id, intl.formatMessage(message('order.mark.draft')))
+        : await withOrderDocuments(intl, cause, order.id, said.text)
+      const named = { ...said, text }
+      setError(inSentence(named, (text) => intl.formatMessage(message('journal.mark.failed'), { reason: text })))
       if (cause instanceof ProblemError) moneyRead.reread()
       setBusy(false)
       return
@@ -289,7 +372,8 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
 
   async function onSave() {
     setError(null)
-    setRefused(null)
+    setRefused([])
+    setFix(null)
     if (!complete()) return
     setBusy(true)
     try {
@@ -302,13 +386,46 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
       const at = refusedAt(cause, draft)
-      setRefused(at)
-      setError(inSentence(reason(cause), (said) => saveFailure(intl, said, refusedLine(at))))
+      const cells = refusedCells(cause, draft)
+      const several = cells.length > 1
+      setRefused(several ? cells : at ? [at] : [])
+      if (cause instanceof ProblemError && cause.code === 'sales.order_advance_other_shop') otherShop()
+      // `lines` carry the product names the rows show.
+      else {
+        const sent = { ...draft, lines }
+        const said = reason(cause)
+        if (order) said.text = await withOrderDocuments(intl, cause, order.id, said.text)
+        setError(
+          several
+            ? {
+                ...said,
+                text: saveFailure(intl, intl.formatMessage(message('lineRefusal.several'))),
+                items: lineItems(intl, said, cause, cells, sent),
+                cells,
+              }
+            : inSentence(lineSaid(intl, said, cause, at, sent), (text) => saveFailure(intl, text, refusedLine(at))),
+        )
+      }
       // The server may have refused it for money taken since it was read: the lines and the panel must show that.
       if (cause instanceof ProblemError) moneyRead.reread()
     } finally {
       setBusy(false)
     }
+  }
+
+  /** A click on a listed fault goes to its field. */
+  function goToCell(index: number) {
+    const cell = error?.cells?.[index]
+    if (!cell) return
+    const { key, field } = cell
+    const row = form.current?.querySelector(`tr[data-line="${key}"]`)
+    const box = row?.querySelector<HTMLElement>(
+      field === 'characteristicId'
+        ? '[data-field="productId"] [aria-invalid="true"]'
+        : `[data-field="${field}"] :is(input, select, button)`,
+    )
+    box?.focus()
+    box?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
   }
 
   const title = order ? orderTitle(intl, order, format) : intl.formatMessage(message('order.title.new'))
@@ -350,6 +467,8 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   const responsible = order?.createdBy ? members.get(order.createdBy) : undefined
   const unlessUnsaved = (then: () => void) => (changed && !readOnly ? setLeaving(() => then) : then())
   const leave = () => unlessUnsaved(onClose)
+  // Opening another document loses nothing where each has its own window.
+  const toAnother = (then: () => void) => (documentWindow ? then() : unlessUnsaved(then))
   const warehouseName = (id: string) => warehouses.find((warehouse) => warehouse.id === id)?.name
   const movedOfLine = order && transfers.length > 0 ? movedByLine(order.lines, toSend) : null
 
@@ -364,7 +483,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   // A transfer is opened from the warehouse's own item, which needs both rights; without them its number is plain text.
   const openTransfer =
     onOpenTransfer && can(user, 'inventory.write') && can(user, 'inventory.read')
-      ? (documentId: string) => unlessUnsaved(() => onOpenTransfer(documentId))
+      ? (documentId: string) => toAnother(() => onOpenTransfer(documentId))
       : undefined
   // Money is moved on the order as it is stored.
   const moneyOff = changed && !readOnly ? intl.formatMessage(message('order.saveFirst')) : null
@@ -423,7 +542,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
         )}
         {/* With several invoices "the invoice" names none: the list under the lines opens each of them. */}
         {order?.invoiceId && live.length <= 1 && (
-          <button type="button" className="journal-button" onClick={() => unlessUnsaved(() => onOpenInvoice(order.invoiceId!))}>
+          <button type="button" className="journal-button" onClick={() => toAnother(() => onOpenInvoice(order.invoiceId!))}>
             {intl.formatMessage(message('order.openInvoice'))}
           </button>
         )}
@@ -469,9 +588,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
         />
       )}
       {alert && (
-        <p role="alert" className="error" ref={holdRefusal}>
-          <ProblemText said={alert} />
-        </p>
+        <div role="alert" className="error form-refusal" ref={holdRefusal}>
+          <ProblemText said={alert} onItem={error?.cells ? goToCell : undefined} />
+        </div>
       )}
       {notice && (
         <p role="status" className="muted">
@@ -489,7 +608,11 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
         <InvoiceFromOrderDialog
           order={order}
           keys={keys}
-          onOpenInvoice={onOpenInvoice}
+          // The order's window stays mounted under the invoice's: the dialog closes before the invoice is shown.
+          onOpenInvoice={(invoiceId) => {
+            setInvoicing(false)
+            onOpenInvoice(invoiceId)
+          }}
           onReread={show}
           onClose={() => setInvoicing(false)}
         />
@@ -523,6 +646,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
         />
       )}
 
+      {fix && shopBuyer && (
+        <RetailFix
+          said={fix}
+          buyer={shopBuyer}
+          disabled={busy}
+          onUse={() => edit({ customerId: shopBuyer.id, customerLabel: shopBuyer.name })}
+        />
+      )}
       {/* The answer to a save replaces the draft, so nothing is edited while one is on its way. */}
       <fieldset className="form-body" disabled={busy}>
         <div className="document-fields">
@@ -532,23 +663,31 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
               type="date"
               value={draft.issueDate}
               disabled={readOnly}
-              aria-invalid={refused?.field === 'date' || undefined}
+              aria-invalid={refused.some((one) => one.field === 'date') || undefined}
               onChange={(event) => {
                 prices.dateChanged()
                 edit({ issueDate: event.target.value })
               }} />
           </label>
-          <label>
-            {intl.formatMessage(message('form.field.customer'))}
-            <ReferenceSelect
-              entity="customer"
-              ariaLabel={intl.formatMessage(message('form.field.customer'))}
-              value={draft.customerId}
-              label={draft.customerLabel}
-              disabled={readOnly || recorded}
-              onChange={(customerId, customerLabel) => edit({ customerId, customerLabel })}
-            />
-          </label>
+          <div className={retail.buyers.length > 0 ? 'retail-customer retail-wide' : 'retail-customer'}>
+            <label>
+              {intl.formatMessage(message('form.field.customer'))}
+              <ReferenceSelect
+                entity="customer"
+                ariaLabel={intl.formatMessage(message('form.field.customer'))}
+                value={draft.customerId}
+                label={draft.customerLabel || standing?.name || ''}
+                disabled={readOnly || recorded}
+                arrange={customerChoice}
+                inputProps={fix ? { 'aria-invalid': true } : undefined}
+                onChange={(customerId, customerLabel) => {
+                  setSwapped(false)
+                  edit({ customerId, customerLabel })
+                }}
+              />
+            </label>
+            <RetailHint text={swapped ? 'retail.swapped' : null} />
+          </div>
           <label>
             {intl.formatMessage(message('form.field.warehouse'))}
             <WarehouseSelect
@@ -567,7 +706,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
                 if (warehouseId) {
                   setWarehouses((list) => (list.some((w) => w.id === warehouseId) ? list : [...list, { id: warehouseId, name }]))
                 }
-                edit({ warehouseId })
+                placed(warehouseId)
               }}
             />
           </label>
@@ -594,10 +733,10 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
           readOnly={linesLocked}
           refused={refused}
           vatFree={vatFree}
-          trimmed
           onChange={(next) => edit({ lines: next })}
           onProduct={prices.productChosen}
           priceHint={prices.hint}
+          stockWarehouseId={draft.warehouseId}
           series={{ book, warehouseId: draft.warehouseId }}
           moved={movedOfLine ? (index) => movedOfLine[index] ?? null : undefined}
           progress={
@@ -629,7 +768,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
               {invoices.map((invoice) => (
                 <tr key={invoice.id} className={invoice.markedForDeletion ? 'muted' : undefined}>
                   <td>
-                    <button type="button" className="link-button" onClick={() => unlessUnsaved(() => onOpenInvoice(invoice.id))}>
+                    <button type="button" className="link-button" onClick={() => toAnother(() => onOpenInvoice(invoice.id))}>
                       {intl.formatMessage(message('sales.kind.invoice'))}
                       {invoice.number && ` ${invoice.number}`}
                     </button>
@@ -687,6 +826,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
         <OrderMoneyDialog
           kind={moneyDialog.kind}
           orderId={order.id}
+          number={order.number}
           warehouseId={order.warehouseId ?? null}
           money={moneyDialog.money}
           total={preview.priced?.gross ?? null}

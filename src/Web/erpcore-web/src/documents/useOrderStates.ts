@@ -8,8 +8,10 @@ import { getOrder, type OrderDetail, type OrderStates } from '../sales/orders'
  * are taken from that read: the form keeps the order and the version it has. `money` changes with every movement of the order's
  * money and is null until the first read of it. A payment on the order's invoice, made in another window, moves no money of the
  * order, so showing the window again reads the states too; what was there stays on screen until that read answers.
+ * `formReads` says the form reads the whole order for this showing, so the states come with that and are not read twice. It is
+ * asked only on the render that shows the window: a form clean again later has read nothing for this showing.
  */
-export function useOrderStates(order: OrderDetail | null, money: string | null): OrderStates | null {
+export function useOrderStates(order: OrderDetail | null, money: string | null, formReads = false): OrderStates | null {
   const { visit } = useWindowState()
   // How often the money has moved since its first read.
   const [seen, setSeen] = useState({ money, moves: 0 })
@@ -18,6 +20,11 @@ export function useOrderStates(order: OrderDetail | null, money: string | null):
   // How often it had moved, and its window been shown, when this order was read.
   const [at, setAt] = useState({ order, moves: 0, visit })
   if (at.order !== order) setAt({ order, moves, visit })
+  const [shownAt, setShownAt] = useState(visit)
+  if (shownAt !== visit) {
+    setShownAt(visit)
+    if (formReads) setAt((last) => ({ ...last, visit }))
+  }
   // An order read before a movement says the old figure; after its window is shown again it may say one.
   const old = order !== null && (order.sold === undefined || (at.order === order && moves > at.moves))
   const stale = old || (order !== null && at.order === order && visit > at.visit)

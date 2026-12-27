@@ -1,5 +1,6 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
@@ -131,6 +132,7 @@ internal static class AdvanceEndpoints
                 var result = await payments.HeldAsync(date, cancellationToken);
                 return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
             })
+            .HeavyRead()
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the customer orders that hold advance money at the end of a date")

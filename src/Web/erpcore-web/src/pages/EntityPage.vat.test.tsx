@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from './EntityPage'
 
 vi.mock('../auth/AuthProvider', () => ({
@@ -69,7 +70,9 @@ function stub(options: { vatRates?: unknown; heldRate?: string; rates?: unknown 
 function renderPage(initialRecordId?: string) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <EntityPage entity="product" initialRecordId={initialRecordId} />
+      <InWindows first={initialRecordId ? { type: 'product', id: initialRecordId } : undefined}>
+        <EntityPage entity="product" />
+      </InWindows>
     </IntlProvider>,
   )
 }

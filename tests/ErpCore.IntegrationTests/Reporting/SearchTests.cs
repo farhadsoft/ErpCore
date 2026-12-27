@@ -34,8 +34,9 @@ public sealed class SearchTests(PostgresFixture postgres, GoldenCompany golden)
             .Single(hit => hit.GetProperty("id").GetGuid() == golden.Data.Invoice);
         Assert.Equal("invoice", invoice.GetProperty("kind").GetString());
         Assert.Equal(invoiceNumber, invoice.GetProperty("number").GetString());
-        Assert.Equal("2026-01-31", invoice.GetProperty("issueDate").GetString());
-        Assert.Equal(golden.Data.Customer, invoice.GetProperty("customerId").GetGuid());
+        Assert.Equal("2026-01-31", invoice.GetProperty("date").GetString());
+        var customer = await golden.Sales.Client.GetFromJsonAsync<JsonElement>($"/api/metadata/records/customer/{golden.Data.Customer}", Ct);
+        Assert.Equal(customer.GetProperty("data").GetProperty("name").GetString(), invoice.GetProperty("name").GetString());
 
         var credit = Hits(await SearchAsync(golden.Sales.Client, creditNumber.ToLowerInvariant()), "documents")
             .Single(hit => hit.GetProperty("id").GetGuid() == golden.Data.CreditNote);
@@ -176,13 +177,14 @@ public sealed class SearchTests(PostgresFixture postgres, GoldenCompany golden)
             Assert.Single(Hits(admin, "suppliers"));
             Assert.Single(Hits(admin, "products"));
 
-            // catalog.read only: the product, and no customers, suppliers or documents at all, not even an empty list.
+            // catalog.read only: the product, no customers or suppliers at all, not even an empty list, and of the documents the price
+            // documents alone, of which there is none.
             browser = await MemberAsync(company, CatalogPermissions.Read);
             var member = await SearchAsync(browser, "kap");
             Assert.Single(Hits(member, "products"));
             Assert.False(member.TryGetProperty("customers", out _), member.ToString());
             Assert.False(member.TryGetProperty("suppliers", out _), member.ToString());
-            Assert.False(member.TryGetProperty("documents", out _), member.ToString());
+            Assert.Empty(Hits(member, "documents"));
             browser.Dispose();
 
             // parties.read only: the customer and the supplier, and no products or documents.

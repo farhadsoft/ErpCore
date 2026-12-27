@@ -9,6 +9,9 @@ import { resetUnsavedChanges } from '../unsaved'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stubApi, wrap } from './testing'
 import { useOrderStates } from './useOrderStates'
+import { InWindows } from './testingWindows'
+import { DocumentWindowContext } from '../components/documentWindows'
+import { DocumentScreen } from './DocumentScreen'
 
 /* Paid, moved and sold of a customer order (plan 60, H5b): the list's columns and the line under the order's heading. */
 
@@ -58,7 +61,7 @@ function api(current: () => object, answers: Record<string, () => Response> = {}
 }
 
 async function list() {
-  wrap(<SalesOrders />)
+  wrap(<InWindows><SalesOrders /></InWindows>)
   return (await screen.findByText('Demo Müştəri MMC')).closest('tr')!
 }
 
@@ -180,9 +183,10 @@ describe('the line under the order heading', () => {
   })
 
   it.each([
-    ['with', ['sales.write', 'payments.read']],
-    ['without', ['sales.write']],
-  ])('reads them again when the window is shown again, %s payments.read', async (_, permissions) => {
+    ['with payments.read', ['sales.write', 'payments.read'], ''],
+    ['without payments.read', ['sales.write'], ''],
+    ['with a typed quantity kept', ['sales.write'], '3'],
+  ])('reads them once when the window is shown again, %s', async (_, permissions, typed) => {
     signedIn.permissions = permissions
     let moved = 'none'
     const server = api(() => order({ sold: 'none', moved }), {
@@ -190,15 +194,18 @@ describe('the line under the order heading', () => {
     })
     const shownTimes = (visit: number): ReactNode => (
       <IntlProvider locale="az" messages={az} defaultLocale="en">
-        <WindowContext.Provider value={{ key: 'sales-orders', shown: true, visit }}>
-          <SalesOrders />
+        <WindowContext.Provider value={{ key: 'document:1', shown: true, visit }}>
+          <DocumentWindowContext.Provider value={{ open: () => {}, close: () => {}, named: () => {} }}>
+            <DocumentScreen opening={{ type: 'order', id: 'o-1' }} openItem={() => {}} />
+          </DocumentWindowContext.Provider>
         </WindowContext.Provider>
       </IntlProvider>
     )
     const view = render(shownTimes(0))
-    fireEvent.doubleClick((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
     await screen.findByRole('heading', { name: /^Sifariş/ })
     expect(stateLine()).toContain(az['order.moved.none'])
+    // With something typed the form keeps it and does not read the order; the line under the heading is still read.
+    if (typed) fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: typed } })
     const before = server.sent('GET', ORDER).length
 
     // Stock moved in another window: nothing here says so until this one is shown again.
@@ -206,6 +213,12 @@ describe('the line under the order heading', () => {
     view.rerender(shownTimes(1))
     await waitFor(() => expect(stateLine()).toContain(az['order.moved.part']))
     expect(server.sent('GET', ORDER)).toHaveLength(before + 1)
+    if (!typed) return
+    const quantity = screen.getByRole<HTMLInputElement>('textbox', { name: 'Miqdar 1' })
+    expect(quantity.value).toBe(typed)
+    // Put back as saved, the form is clean again; the figures read for this showing stay.
+    fireEvent.change(quantity, { target: { value: '10' } })
+    expect(stateLine()).toContain(az['order.moved.part'])
   })
 })
 

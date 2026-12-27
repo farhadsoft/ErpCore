@@ -259,6 +259,12 @@ internal sealed class CatalogService(
             entity => entity.PriceListId == list && entity.ProductId == product && entity.ValidFrom == validFrom,
             cancellationToken);
 
+        // A price a posted document has set is not replaced from the card (decision 173): that document is unposted first.
+        if (item?.SourceDocumentId is { } source)
+        {
+            return Result.Failure<PriceItemView>(await AlreadySetAsync(item, source, unitPrice, cancellationToken));
+        }
+
         if (item is null)
         {
             item = PriceListItem.Create(tenantId, list, product, unitPrice, validFrom);
@@ -268,6 +274,9 @@ internal sealed class CatalogService(
         {
             item.SetPrice(unitPrice);
         }
+
+        // The row above is overwritten by the next price of the same day; the history keeps each one (decision 172).
+        db.ProductCardPrices.Add(ProductCardPrice.Create(item, clock.UtcNow, tenant.UserId));
 
         try
         {
@@ -284,6 +293,27 @@ internal sealed class CatalogService(
 
         await transaction.CommitAsync(cancellationToken);
         return Result.Success(View(item));
+    }
+
+    private async Task<Error> AlreadySetAsync(PriceListItem item, PriceSettingDocumentId source, decimal unitPrice, CancellationToken cancellationToken)
+    {
+        var product = await db.Products.AsNoTracking().FirstAsync(entity => entity.Id == item.ProductId, cancellationToken);
+        var listName = await db.PriceLists.Where(entity => entity.Id == item.PriceListId).Select(entity => entity.Name).FirstAsync(cancellationToken);
+        var number = await db.PriceSettingDocuments.Where(entity => entity.Id == source).Select(entity => entity.Number).FirstOrDefaultAsync(cancellationToken);
+        return PriceFaults.Refusal(
+        [
+            PriceFaults.AlreadySet(
+                new PriceFaultProduct(product.Id.Value, product.Code, product.Name),
+                item.PriceListId.Value,
+                listName,
+                item.ValidFrom,
+                PriceValue.Format(unitPrice),
+                PriceValue.Format(item.UnitPrice),
+                source.Value,
+                number,
+                "/unitPrice",
+                "document"),
+        ]);
     }
 
     public async Task<Result<PriceItemView>> PriceAsync(

@@ -1,9 +1,65 @@
 /**
- * The open-windows list (UI redesign v1): the screens opened since sign-in. There is one window per screen, so a screen that
- * several sections lead to (Products) has one tab. A window stays mounted until it is closed (GH #477), so switching away and
- * back finds it as it was. It remembers here where it was opened from and, after a search hit, which record it was opened on.
+ * The open-windows list (UI redesign v1): what was opened since sign-in. There are two kinds of window. A screen has one window,
+ * so a screen that several sections lead to (Products) has one tab. A document has a window of its own, beside the list it was
+ * opened from (decision 175). A window stays mounted until it is closed (GH #477), so switching away and back finds it as it was.
  */
+import type { DocumentKind } from '../inventory/api'
 import type { NavItem } from '../navigation'
+
+/**
+ * `openingFile` is the loader of opening stock from a file: a new document's window that stores several. `supplierAccount`, what
+ * one supplier is owed, and the cards of customers, suppliers and products are no documents but have windows of their own the
+ * same way.
+ */
+export type DocumentType =
+  | 'invoice'
+  | 'credit_note'
+  | 'order'
+  | DocumentKind
+  | 'count'
+  | 'openingFile'
+  | 'priceDocument'
+  | 'supplierAccount'
+  | CardType
+
+/** A catalog record with a card of its own. */
+export type CardType = 'customer' | 'supplier' | 'product'
+
+export const isCard = (type: DocumentType): type is CardType => type === 'customer' || type === 'supplier' || type === 'product'
+
+/** What a document window is opened with: a stored document, or a new one. */
+export type DocumentOpening =
+  | { type: DocumentType; id: string }
+  | { type: 'invoice' | 'priceDocument'; id: null; copyOf?: string }
+  | { type: 'order' | DocumentKind | 'count' | 'openingFile'; id: null }
+  /** A return being made for an invoice. */
+  | { type: 'credit_note'; id: null; returnOf: string }
+  /** A new card, empty in the list's group or with another record's values. */
+  | { type: CardType; id: null; copyOf?: string; group?: string }
+
+/** What the document in a window says of itself, for its tab and its row in the list of windows. */
+export type DocumentName = {
+  number?: string | null
+  /** Who it is with. */
+  party?: string
+  /** Its date as the company writes dates. */
+  date?: string
+  /** Stored for good: a posted document that has no number is not called a draft. */
+  posted?: boolean
+}
+
+export type DocumentWindow = {
+  type: DocumentType
+  /** How the window was opened. The form reads this, so it never changes while the window is open. */
+  opening: DocumentOpening
+  /** The stored document the window shows now; null until a new one is saved. */
+  id: string | null
+  /** The window it was opened from, where closing it goes back to; null for Home. */
+  opener: string | null
+  /** Tells two new documents of one type apart: "New invoice 2". */
+  serial: number
+  name: DocumentName
+}
 
 export type OpenWindow = {
   key: string
@@ -11,6 +67,8 @@ export type OpenWindow = {
   itemId: string
   /** The record the window was opened on; `n` tells one opening from the next, so each starts a fresh page. */
   record?: { id: string; n: number }
+  /** Set for a document's own window. */
+  document?: DocumentWindow
 }
 
 /**
@@ -44,4 +102,31 @@ export function withWindow(
   const record = recordId === undefined ? existing?.record : { id: recordId, n: (existing?.record?.n ?? 0) + 1 }
   const next = { key, sectionId, itemId, record }
   return existing ? windows.map((open) => (open === existing ? next : open)) : [...windows, next]
+}
+
+/** The window that already shows the stored document, whatever opened it. */
+export function documentWindow(windows: OpenWindow[], type: DocumentType, id: string): OpenWindow | undefined {
+  return windows.find((open) => open.document?.type === type && open.document.id === id)
+}
+
+/** The smallest number not taken by another new document of the type that is still open. */
+export function freeSerial(windows: OpenWindow[], type: DocumentType): number {
+  const taken = new Set(windows.flatMap((open) => (open.document?.type === type && open.document.id === null ? [open.document.serial] : [])))
+  let serial = 1
+  while (taken.has(serial)) serial++
+  return serial
+}
+
+/**
+ * Where to go when the window on screen closes: a document goes back to the window it was opened from; anything else, or a
+ * document whose opener is gone, to the window before it. Undefined is Home.
+ */
+export function afterClosing(windows: OpenWindow[], closed: OpenWindow): OpenWindow | undefined {
+  if (closed.document) {
+    const { opener } = closed.document
+    if (opener === null) return undefined
+    const back = windows.find((open) => open.key === opener)
+    if (back) return back
+  }
+  return windows[windows.findIndex((open) => open.key === closed.key) - 1]
 }

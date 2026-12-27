@@ -7,6 +7,13 @@ using NpgsqlTypes;
 namespace ErpCore.Infrastructure.Records;
 
 /// <summary>
+/// The columns of a module's own table that hold what a filter, the search or a sort reads, so that <c>data</c> is built only for the
+/// rows that pass. <paramref name="Fields"/> maps each field the table holds to the column of the source that carries its text, as
+/// <c>data -&gt;&gt; field</c> would read it; <paramref name="Rest"/> is the source's jsonb column holding every other field.
+/// </summary>
+public sealed record RecordColumns(IReadOnlyDictionary<string, string> Fields, string Rest);
+
+/// <summary>
 /// The SQL of a record list over a source subquery that yields <c>id</c>, <c>data</c> (jsonb), <c>version</c>, <c>created_at</c> and
 /// <c>updated_at</c>: <c>metadata.records</c> for an entity the company keeps in metadata, a module's own table for an entity it
 /// stores. Every fragment is fixed: a field name is always a parameter (<c>data -&gt;&gt; @k0</c>) and a value is always a parameter
@@ -22,14 +29,16 @@ public static class RecordSql
 
     /// <summary>
     /// Builds the list statement over <paramref name="source"/>, a subquery whose parameters are <paramref name="sourceParameters"/>.
-    /// <paramref name="fieldTypes"/> maps every active field name to its definition type.
+    /// <paramref name="fieldTypes"/> maps every active field name to its definition type. With <paramref name="columns"/> the
+    /// statement reads them instead of <c>data</c>; their names are the module's own fixed text.
     /// </summary>
     public static (string Sql, NpgsqlParameter[] Parameters) Build(
         string source,
         IReadOnlyList<NpgsqlParameter> sourceParameters,
         RecordQuerySpec spec,
         IReadOnlyDictionary<string, string> fieldTypes,
-        int take)
+        int take,
+        RecordColumns? columns = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ArgumentNullException.ThrowIfNull(sourceParameters);
@@ -38,20 +47,26 @@ public static class RecordSql
 
         var parameters = new List<NpgsqlParameter>(sourceParameters);
         var index = 0;
+        var json = columns?.Rest ?? "data";
         var sql = new StringBuilder("SELECT * FROM (").Append(source).Append(") r WHERE true");
 
         // The column side of a field: the stored text, or the cast that makes a number or date comparable.
         string Expression(string field)
         {
+            if (columns is not null && columns.Fields.TryGetValue(field, out var column))
+            {
+                return column;
+            }
+
             var name = $"@k{index}";
             parameters.Add(new NpgsqlParameter($"k{index}", field));
             index++;
             return fieldTypes[field] switch
             {
-                "number" => $"(data->>{name})::numeric",
-                "money" => $"(data->{name}->>'amount')::numeric",
-                "date" => $"(data->>{name})::date",
-                _ => $"data->>{name}",
+                "number" => $"({json}->>{name})::numeric",
+                "money" => $"({json}->{name}->>'amount')::numeric",
+                "date" => $"({json}->>{name})::date",
+                _ => $"{json}->>{name}",
             };
         }
 
@@ -97,13 +112,14 @@ public static class RecordSql
                     break;
 
                 case "eq" or "ne" when ContainmentTypes.Contains(type, StringComparer.Ordinal):
-                    var contained = Containment(condition.Field, condition.Value, parameters, ref index);
-                    sql.Append(condition.Op == "eq" ? $" AND {contained}" : $" AND NOT ({contained})");
+                    var contained = Containment(condition.Field, condition.Value, columns, parameters, ref index);
+                    // A column can be null where `data` leaves the field out: "not equal" keeps such a row.
+                    sql.Append(condition.Op == "eq" ? $" AND {contained}" : $" AND ({contained}) IS NOT TRUE");
                     break;
 
                 case "in" when ContainmentTypes.Contains(type, StringComparer.Ordinal):
                     var alternatives = condition.Value!.AsArray()
-                        .Select(value => Containment(condition.Field, value, parameters, ref index))
+                        .Select(value => Containment(condition.Field, value, columns, parameters, ref index))
                         .ToList();
                     sql.Append(CultureInfo.InvariantCulture, $" AND ({string.Join(" OR ", alternatives)})");
                     break;
@@ -126,7 +142,7 @@ public static class RecordSql
                     var currency = $"c{index++}";
                     parameters.Add(new NpgsqlParameter(currency, money["currency"]!.GetValue<string>()));
                     sql.Append(CultureInfo.InvariantCulture,
-                        $" AND (data->{key}->>'amount')::numeric {Operator(condition.Op)} {amount} AND data->{key}->>'currency' = @{currency}");
+                        $" AND ({json}->{key}->>'amount')::numeric {Operator(condition.Op)} {amount} AND {json}->{key}->>'currency' = @{currency}");
                     break;
 
                 case "lt" or "lte" or "gt" or "gte":
@@ -160,8 +176,8 @@ public static class RecordSql
                 var key = $"@k{index}";
                 parameters.Add(new NpgsqlParameter($"k{index}", sortField));
                 index++;
-                sortExpressions.Add($"data->{key}->>'currency'");
-                sortExpressions.Add($"(data->{key}->>'amount')::numeric");
+                sortExpressions.Add($"{json}->{key}->>'currency'");
+                sortExpressions.Add($"({json}->{key}->>'amount')::numeric");
                 sortCasts.Add("text");
                 sortCasts.Add("numeric");
             }
@@ -265,12 +281,36 @@ public static class RecordSql
         return $"(@{name}::text)::{cast}";
     }
 
-    /// <summary><c>data @&gt; '{"field": value}'</c>, the form the jsonb_path_ops GIN index answers.</summary>
-    private static string Containment(string field, JsonNode? value, List<NpgsqlParameter> parameters, ref int index)
+    /// <summary>
+    /// <c>data @&gt; '{"field": value}'</c>, the form the jsonb_path_ops GIN index answers; a field the table holds is compared as its
+    /// column's text, and any other field of such a table in its <see cref="RecordColumns.Rest"/>.
+    /// </summary>
+    private static string Containment(
+        string field,
+        JsonNode? value,
+        RecordColumns? columns,
+        List<NpgsqlParameter> parameters,
+        ref int index)
     {
         var name = $"j{index++}";
+        var target = columns?.Rest ?? "data";
+        if (columns is not null && columns.Fields.TryGetValue(field, out var column))
+        {
+            var text = value is JsonValue scalar && scalar.TryGetValue<string>(out var given) ? given
+                : value is JsonValue flag && flag.TryGetValue<bool>(out var on) ? (on ? "true" : "false")
+                : null;
+            if (text is not null)
+            {
+                parameters.Add(new NpgsqlParameter(name, text));
+                return $"{column} = @{name}";
+            }
+
+            // Neither a text nor a yes/no: only the whole object answers as before.
+            target = "data";
+        }
+
         var document = new JsonObject { [field] = value?.DeepClone() };
         parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Jsonb) { Value = document.ToJsonString() });
-        return $"data @> @{name}::jsonb";
+        return $"{target} @> @{name}::jsonb";
     }
 }

@@ -33,7 +33,8 @@ internal static class PriceSettingEndpoints
                 return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
             })
             .RequirePermission(CatalogPermissions.Read)
-            .WithSummary("Reads one price document with its lists, products and new prices");
+            .WithSummary("Reads one price document with its lists, products and new prices")
+            .WithDescription("`next` is the first document posted after a posted one that has a price of the same product in the same list, or null.");
 
         group.MapPost("/price-setting/documents", async (PriceSettingInput input, IPriceSettingService service, CancellationToken cancellationToken) =>
             {
@@ -67,6 +68,15 @@ internal static class PriceSettingEndpoints
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Deletes a draft; a posted or unposted document is never deleted");
 
+        group.MapGet("/price-setting/documents/{id:guid}/check", async (Guid id, IPriceSettingService service, CancellationToken cancellationToken) =>
+            {
+                var result = await service.CheckAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.Read)
+            .WithSummary("Reads what a post of the draft would be refused for, and warns about its prices")
+            .WithDescription("`faults` are the ones a post answers with. `belowCost` (sales or wholesale price below the cost price) is there only with the permission to read costs; `wholesaleAboveSale` compares the wholesale and the sales price. A price the document does not set is the one in force on its date (`inForce`). Nothing is written and nothing is refused; 409 when the document is not a draft.");
+
         group.MapPost("/price-setting/documents/{id:guid}/post", async (
                 Guid id,
                 IPriceSettingService service,
@@ -79,7 +89,7 @@ internal static class PriceSettingEndpoints
             .RequirePermission(CatalogPermissions.PricesPost)
             .BodyMayBeMissing()
             .WithSummary("Posts a draft: writes its prices from the document date, takes the number and freezes the document")
-            .WithDescription("422 names the row that fails; 409 when the document is not a draft, and 409 catalog.write_contended when the body carries a version and the draft changed since it.");
+            .WithDescription("A refusal carries every fault in `faults` (row, product, price list, what to do) and nothing is written: 422 for a fault of the document itself, 409 catalog.price_setting.already_set when another posted document has set a price of the same list, product and date. 409 when the document is not a draft, and 409 catalog.write_contended when the body carries a version and the draft changed since it.");
 
         group.MapPost("/price-setting/documents/{id:guid}/unpost", async (Guid id, IPriceSettingService service, CancellationToken cancellationToken) =>
             {
@@ -120,6 +130,20 @@ internal static class PriceSettingEndpoints
             .RequirePermission(CatalogPermissions.Read)
             .WithSummary("Reads the prices in force on a date for the products of a price document")
             .WithDescription("Name a stored document (`documentId`) or repeat `productId`, 1 to 100 times; `priceListId` is repeated, 1 to 20 times. The answer comes from the price lists, never from the draft's new prices; an unknown product is left out.");
+
+        group.MapGet("/products/{id:guid}/price-history", async (
+                Guid id,
+                int? offset,
+                int? limit,
+                IProductPriceHistory history,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await history.ListAsync(id, offset, limit, cancellationToken);
+                return result.IsSuccess ? Results.Ok(result.Value) : CatalogProblems.Failure(result.Error!);
+            })
+            .RequirePermission(CatalogPermissions.Read)
+            .WithSummary("Lists every price a product was given, by price documents and on its card, the newest first")
+            .WithDescription("Ordered by the day a price counts from, then by when it was set. A posted or unposted document is one row (`status`), a price set on the card is a row of its own; `inForce` marks the price that counts today. `total` counts all rows; `limit` is 50 by default and at most 200. `setAt` and `setBy` are null for a card price set before this history was kept. The cost list is there only with the permission to read costs.");
 
         group.MapGet("/price-settings", async (IPriceSettingService service, CancellationToken cancellationToken) =>
             {

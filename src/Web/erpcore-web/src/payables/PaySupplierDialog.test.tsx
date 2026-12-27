@@ -95,6 +95,7 @@ describe('paying a supplier', () => {
     submit(dialog)
 
     const use = await within(dialog).findByRole('button', { name: /1\s?140,00.*yaz$/ })
+    expect(text(dialog)).toContain('2 000,00 ₼ yazmısınız, «Alfa MMC» təchizatçısına borcumuz isə 1 140,00 ₼.')
     expect(text(dialog)).toContain(az['supplierPayments.pay.notRecorded'])
     expect(amount(dialog).getAttribute('aria-invalid')).toBe('true')
     // The box stands on top; nothing is split and the till shows only what is in it now.
@@ -120,15 +121,19 @@ describe('paying a supplier', () => {
     expect(debtRows(dialog)[0]).not.toContain(az['supplierPayments.pay.paidOff'])
     expect(dialog.querySelector('.supplier-pay-summary')).toBeNull()
     expect(text(dialog.querySelector('.till-after'))).not.toContain('550,00')
-    expect(text(dialog)).toContain('05.12.2026 tarixinə təchizatçıya borcumuz 840,00')
+    expect(text(dialog)).toContain('900,00 ₼ yazmısınız, 05.12.2026 tarixinə «Alfa MMC» təchizatçısına borcumuz 840,00 ₼ idi.')
   })
 
-  it('reads the debt again when it changed under the window', async () => {
+  it.each([
+    ['640.00', '«Alfa MMC» təchizatçısına borc dəyişib: indi 640,00 ₼.'],
+    // Somebody else paid all of it: there is nothing to pay again.
+    ['0.00', '«Alfa MMC» təchizatçısına borc dəyişib: artıq borc qalmayıb, ödəmək lazım deyil.'],
+  ])('reads the debt again when it changed under the window, %s by now', async (left, said) => {
     let owed = '1140.00'
     const { reads } = serveSuppliers({
       payable: () => account({ owed }),
       answer: () => {
-        owed = '640.00'
+        owed = left
         return refusal('payments.debt_changed', 409)
       },
     })
@@ -136,9 +141,9 @@ describe('paying a supplier', () => {
     type(dialog, '800')
     submit(dialog)
 
-    await waitFor(() => expect(text(dialog.querySelector('.supplier-pay-owed'))).toContain('640,00'))
+    await waitFor(() => expect(text(dialog.querySelector('.supplier-pay-owed'))).toContain(left.replace('.', ',')))
     expect(reads.filter((path) => path === '/api/payments/payables/s-1')).toHaveLength(2)
-    expect(text(dialog)).toContain(az['refusal.payments.debt_changed'])
+    await waitFor(() => expect(text(dialog)).toContain(said))
     expect(onChanged).toHaveBeenCalled()
   })
 

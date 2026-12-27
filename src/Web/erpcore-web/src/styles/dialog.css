@@ -193,6 +193,13 @@
   white-space: nowrap;
 }
 
+/* A name of a customer or a shop is kept whole, on as many lines as it takes (ERPCO-512). */
+.dialog-summary dd.wraps {
+  min-width: 0;
+  white-space: normal;
+  text-align: end;
+}
+
 .dialog-summary > .dialog-summary-total {
   border-block-start: 1px solid var(--rule);
   padding-block-start: var(--space-1);
@@ -515,4 +522,9 @@
 .dialog-also {
   display: block;
   margin-block-start: var(--space-3);
+}
+
+/* The counter sale window holds the focus itself, so that Enter posts nothing: the frame around all of it would say nothing. */
+.dialog-body > .retail-pay:focus {
+  outline: none;
 }

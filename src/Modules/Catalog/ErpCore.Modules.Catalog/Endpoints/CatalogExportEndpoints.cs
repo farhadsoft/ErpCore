@@ -1,6 +1,7 @@
 using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Contracts;
@@ -57,6 +58,7 @@ internal static class CatalogExportEndpoints
                 return await ListExport.FileAsync(
                     "catalog.price_lists", table, result.Value.Count, format, csv, new { }, audit.RecordAsync, cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(CatalogPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the price lists as CSV or XLSX");
@@ -102,6 +104,7 @@ internal static class CatalogExportEndpoints
                 return await ListExport.FileAsync(
                     "catalog.vat_rates", table, rates.Count, format, csv, new { asOf = today }, audit.RecordAsync, cancellationToken);
             })
+            .HeavyRead()
             .RequirePermission(CatalogPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the VAT rates valid today, with whether the company offers each, as CSV or XLSX");

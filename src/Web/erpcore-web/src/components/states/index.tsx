@@ -54,16 +54,21 @@ function ErrorDetails({ cause }: { cause: unknown }) {
   )
 }
 
-/** A failed read: what happened, a retry where the read can be tried again, and the code and time for support. */
+/**
+ * A failed read: what happened, a retry where the read can be tried again, and the code and time for support. A server busy
+ * with another large report is not a fault, so it is a quiet hint; too much data is not asked for again (ERPCO-746).
+ */
 export function LoadError({ text, onRetry, cause }: { text: string; onRetry?: () => void; cause?: unknown }) {
   const intl = useIntl()
+  const code = cause instanceof ProblemError ? cause.code : undefined
+  const busy = code === 'app.report_busy'
 
   return (
-    <div className="error state-error">
-      {/* The alert is the sentence and its retry; the details under it are not read out. */}
-      <p role="alert">
+    <div className={busy ? 'state-banner state-busy' : 'error state-error'}>
+      {/* The sentence and its retry are announced; the details under it are not read out. */}
+      <p role={busy ? 'status' : 'alert'}>
         <span>{text}</span>
-        {onRetry && (
+        {onRetry && code !== 'app.report_too_large' && (
           <button type="button" className="inline-action" onClick={onRetry}>
             {intl.formatMessage(message('journal.retry'))}
           </button>
@@ -92,13 +97,27 @@ export function NoPermission({ text, onRetry }: { text: string; onRetry?: () => 
   )
 }
 
-/** Rows on their way: the toolbar above stays, and only this waits. The words are for screen readers. */
-export function Skeleton() {
+/** A report on its way, said in words: a large one may wait its turn behind another (ERPCO-746). */
+export function Calculating() {
   const intl = useIntl()
 
   return (
-    <div className="state-skeleton" role="status">
-      <span className="visually-hidden">{intl.formatMessage(message('sales.list.loading'))}</span>
+    <p role="status" className="muted">
+      {intl.formatMessage(message('dashboard.loading'))}
+    </p>
+  )
+}
+
+/**
+ * Rows on their way: the toolbar above stays, and only this waits. The words are for screen readers; `silent` where a line
+ * above already says them.
+ */
+export function Skeleton({ silent }: { silent?: boolean }) {
+  const intl = useIntl()
+
+  return (
+    <div className="state-skeleton" role={silent ? undefined : 'status'} aria-hidden={silent || undefined}>
+      {!silent && <span className="visually-hidden">{intl.formatMessage(message('sales.list.loading'))}</span>}
       {[0, 1, 2, 3, 4].map((row) => (
         <span key={row} className="state-bar" aria-hidden="true" />
       ))}

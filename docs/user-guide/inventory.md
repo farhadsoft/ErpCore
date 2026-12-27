@@ -11,6 +11,7 @@ The Inventory module (`src/Modules/Inventory/`) manages warehouses, append-only 
 | Transactional `Idempotency-Key` on `POST /api/inventory/receipts`, `POST /api/inventory/issues`, and `POST /api/inventory/transfers` | DONE | `src/Kernel/ErpCore.Infrastructure/Idempotency/IdempotencyFilter.cs`, `IdempotencyStore.cs`, `IdempotencyRecorder.cs`, `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndpoints.cs`, `Infrastructure/StockPostingService.cs`; `IdempotencyRouteTests.cs`, `IdempotencyConstraintTests.cs`, `IdempotencyLockReleaseTests.cs` (PR #151, GH #128) |
 | Warehouses (`GET/POST/PUT /api/inventory/warehouses`) | DONE | `InventoryEndpoints.cs` (`StockPostingTests.cs`); screen: **Warehouses** in the Warehouse section lists, creates and edits them (`inventory/Warehouses.tsx`, `WarehouseForm.tsx`; PR #274) |
 | Stock receipts, issues, transfers, balances, and movements (`/api/inventory/{receipts,issues,transfers,balances,movements}`) | DONE (no drafts) | `InventoryEndpoints.cs` (`StockPostingTests.cs`, `StockConcurrencyTests.cs`, `StockMovedOutboxTests.cs`). On screen: **Warehouse > Goods receipt**, **Goods issue**, **Warehouse transfer** (`inventory/StockPostingForm.tsx`, `posting.test.tsx`, PR #338); balances in **Reports**; read-only **Stock movements** (PR #243) |
+| Cancel a wrong posted goods receipt (`POST /api/inventory/receipts/{id}/cancel`) | DONE (server and screen; not checked in a browser) | UI: **Cancel document** on a posted receipt (`inventory/CancelReceipt.tsx`, `cancelReceipt.test.tsx`); `ReceiptCancelTests.cs`, `CancelReceiptCostingTests.cs`; [details](#8-cancel-a-wrong-goods-receipt-ui) |
 | Document numbers, company document date and zero-cost warnings (receipt `MD`, issue `MX`, transfer `YR`, count `IV`) | DONE (server and screen) | `Domain/StockDocument.cs`, `Infrastructure/StockDocumentService.cs`, `StockPostingService.cs`, `Endpoints/InventoryWire.cs`; `StockDocumentTests.cs`, `StockDocumentMigrationTests.cs` (PR #842) |
 | Stock document journals and posted view | DONE (no drafts, copy, print or deletion mark) | `GET /api/inventory/documents`, `/documents/{id}` (`inventory.read`); `journal/StockDocumentsJournal.tsx`, `inventory/StockDocumentView.tsx`; `StockDocumentReadTests.cs`, `StockDocuments.test.tsx` |
 | Stock counts (`POST /api/inventory/counts`, `PUT /api/inventory/counts/{id}/lines`, `POST /api/inventory/counts/{id}/post`) | DONE | `InventoryEndpoints.cs` (`CountPostingTests.cs`); screen: **Warehouse > Stocktaking** (`inventory/CountForm.tsx`; PR #274). Count differences post to the ledger (GH #42). Before posting, the screen names unposted invoices and returns that hold a counted product (`POST /api/inventory/counts/unposted-documents`, `CountUnpostedTests.cs`) |
@@ -80,7 +81,7 @@ Role needed: `inventory.write` and `inventory.read` (`Admin` or `Warehouse`). Th
 1. Open **Warehouse > Goods receipt** (az **Anbar > Mədaxil**), **Goods issue** (**Məxaric**) or **Warehouse transfer** (**Anbarlar arası yerdəyişmə**). Its journal opens. Press **Create**.
 2. Choose the **Warehouse**. A transfer has **From warehouse** and **To warehouse**, which must differ. Only active warehouses are offered.
 3. On each line choose a **Product** (goods only; services are not offered, PR #346) and a **Quantity** (above zero, at most 4 decimals). **Add line** adds more. A receipt also asks **Unit cost without VAT**, in the company's base currency. An issue or transfer uses the average cost of the source warehouse.
-4. Press **Post** and confirm. There is no draft, and a posted document cannot be changed or cancelled.
+4. Press **Post** and confirm. There is no draft, and a posted document cannot be changed. A posted goods receipt can be cancelled ([workflow 8](#8-cancel-a-wrong-goods-receipt-ui)); a goods issue or a warehouse transfer cannot.
 5. Result: "Posted", with the document's number and date; it is listed in its own journal (**Goods receipt**, **Goods issue** or **Warehouse transfer**). Stock changes at once; see **Warehouse > Stock movements**. A receipt or issue then reaches the ledger in the background (receipt: debit inventory, credit goods received not invoiced; issue: debit cost of goods sold, credit inventory). A posted stock count books each difference (surplus: debit inventory, credit `stock_count_gain`; shortage: debit `stock_count_loss`, credit inventory). A transfer does not post to the ledger (`PostingRules.For(StockMoved)`).
 6. **Create** starts the next document. If the server gives no clear answer, press **Post** again: the form cannot post the same document twice.
 
@@ -116,6 +117,21 @@ Switching off, or unmarking a product, is refused while a series is in stock or 
 3. Post a **Goods receipt** with two lines of that product: 5 of series `A` and 3 of series `B`. **Expected:** the card lists `A` with 5 and `B` with 3.
 4. Start a **Goods issue** from the same warehouse, choose the product and open **Series**. **Expected:** `A` and `B` with their quantities. Issue 2 of `A`. **Expected:** the card shows 3 for `A`.
 5. Try to untick **Kept by series**. **Expected:** refused, with the series that still have stock.
+
+### 8. Cancel a wrong goods receipt (UI)
+
+Role needed: `inventory.receipt.cancel` (`Admin`; no other starter role has it, `StarterRoles.cs`). Without it the button is not shown.
+
+1. Open **Warehouse > Goods receipt** and open the posted receipt.
+2. Press **Cancel document**. Result: a window lists the goods that leave stock and, when the receipt has a supplier and you may see costs, how much less you owe them.
+3. Type the **Reason** (1 to 500 characters) and press **Cancel document**.
+4. Result: the receipt stays in the list, marked **Cancelled**. Open it to see who, when and why. Opposite stock movements and journal entries are written, dated **today**. A cancel is never back-dated.
+5. The server refuses, and changes nothing, when: the goods are no longer all in stock; one of the products was counted in that warehouse after the receipt; the supplier's debt for it is paid, even in part; the books are closed through today. All nine refusals and the API call are on [the user guide page](../user/en/cancel-goods-receipt.md) (`StockPostingService.ReceiptCancel.cs`).
+
+#### How to test it in the UI (cancel a goods receipt)
+
+1. As Admin, post a goods receipt. Open it and press **Cancel document**.
+2. Type a reason and confirm. **Expected:** the notice that the document was cancelled, and a **Receipt cancelled** movement in **Warehouse > Stock movements**.
 
 ## How to test it in the UI (receipt, issue, transfer, PR #338)
 

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, isLimited } from '../auth/session'
 import { MetadataForm } from '../components/MetadataForm'
 import type { SelectionRow } from '../components/SelectionDialog'
 import { groupPath, listGroups } from '../groups/api'
+import { message } from '../i18n/locale'
 import { createRecord, listRecords, ProblemError } from '../metadata/api'
 import { activeFields, displayField, pick } from '../metadata/fields'
 import { getDefinitionCached } from '../metadata/references'
@@ -12,6 +13,7 @@ import type { EntityDefinition, FieldDefinition, FieldErrors, RecordPage, Record
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { recordWritePermission } from '../metadata/writePermission'
 import { LookupField, type LookupInputProps } from './LookupField'
+import type { StockAt } from './stockColumn'
 
 const MAX_COLUMNS = 4
 
@@ -58,8 +60,17 @@ function rowOf(definition: EntityDefinition, record: RecordView, locale: string,
   const quick = namedFields(definition, LINE_QUICK_COLUMNS).map((field) => (field ? cell(field) : ''))
   // A product with no name is labelled by its code: the code is not said a second time beside it (GH #990).
   const code = quick[0] && quick[0] !== row.label ? quick[0] : undefined
-  return { ...row, quick, unitCode: typeof unit === 'string' ? unit : undefined, code }
+  const unitAt = columnsOf(definition, true).findIndex((field) => field.name === 'unit')
+  const service = record.data.kind === 'service'
+  return { ...row, quick, unitCode: typeof unit === 'string' ? unit : undefined, code, service, unitAt }
 }
+
+/** The row of a record that is known by name only. */
+const pinnedRow = (definition: EntityDefinition, { id, name }: { id: string; name: string }): SelectionRow => ({
+  id,
+  label: name,
+  cells: columnsOf(definition, false).map((field) => (field.name === 'name' ? name : '')),
+})
 
 /** The one value of one field that a picker's records must have: the list offers no other, and a new record can only be of it. */
 export type Only = { field: string; value: string }
@@ -99,6 +110,12 @@ async function listOnly(entity: string, only: Only, q: string, limit: number, wi
   return found.slice(0, limit)
 }
 
+/**
+ * What a picker does with a few known records: `pinned` comes first, also on a first page that does not reach it, and `hidden` are
+ * not offered.
+ */
+export type Pinned = { pinned?: { id: string; name: string }; hidden: ReadonlySet<string> }
+
 /** A reference to a record of a metadata entity, such as the customer or the product of a document. */
 export function ReferenceSelect({
   entity,
@@ -109,6 +126,8 @@ export function ReferenceSelect({
   only,
   creatable = true,
   forLine = false,
+  stockAt,
+  arrange,
   onChange,
   inputProps,
   onQueryChange,
@@ -125,6 +144,10 @@ export function ReferenceSelect({
   creatable?: boolean
   /** The product of a document line: the lists also show code, article and unit, and a choice carries the unit. */
   forLine?: boolean
+  /** With `forLine`: whose stock the product is chosen from. A user who may read stock gets the "Show stock" tick. */
+  stockAt?: StockAt
+  /** Keep it stable too, for the same reason as `only`. */
+  arrange?: Pinned
   onChange: (id: string, label: string, row?: SelectionRow, left?: boolean) => void
   inputProps?: LookupInputProps
   /** For a field that also keeps the text typed in it: what the box holds while no record is chosen. */
@@ -133,7 +156,8 @@ export function ReferenceSelect({
   freeText?: boolean
 }) {
   const { user } = useAuth()
-  const { locale } = useIntl()
+  const intl = useIntl()
+  const { locale } = intl
   const tenantId = user?.tenantId ?? ''
   const [target, setTarget] = useState<EntityDefinition | null>(null)
 
@@ -154,12 +178,22 @@ export function ReferenceSelect({
       const definition = await getDefinitionCached(tenantId, entity)
       // The server reads the group with its subgroups.
       const within = group ? [{ field: 'group', op: 'eq', value: group }] : []
+      // Room for the hidden ones, so the page is still full without them.
+      const asked = arrange ? Math.min(limit + arrange.hidden.size, PAGE_MAX) : limit
       const records = only
-        ? await listOnly(definition.name, only, query, limit, within)
-        : (await listRecords(definition.name, { q: query, limit, where: within })).items
-      return records.map((record) => rowOf(definition, record, locale, forLine))
+        ? await listOnly(definition.name, only, query, asked, within)
+        : (await listRecords(definition.name, { q: query, limit: asked, where: within })).items
+      const rows = records.map((record) => rowOf(definition, record, locale, forLine))
+      if (!arrange) return rows
+      const kept = rows.filter((row) => !arrange.hidden.has(row.id))
+      const { pinned } = arrange
+      if (!pinned) return kept.slice(0, limit)
+      const found = kept.find((row) => row.id === pinned.id)
+      // A search or a group that does not find it does not get it.
+      const first = found ?? (query === '' && !group ? pinnedRow(definition, pinned) : undefined)
+      return (first ? [first, ...kept.filter((row) => row.id !== pinned.id)] : kept).slice(0, limit)
     },
-    [entity, tenantId, locale, only, forLine],
+    [entity, tenantId, locale, only, forLine, arrange],
   )
 
   const loadGroups = useMemo(() => {
@@ -177,6 +211,14 @@ export function ReferenceSelect({
       inputProps={inputProps}
       onQueryChange={onQueryChange}
       freeText={freeText}
+      coversPhone={forLine}
+      // A line is a product's: the window's title names the field, not the line.
+      titleName={forLine ? intl.formatMessage(message('form.line.product')) : undefined}
+      stock={
+        stockAt && user && can(user, 'inventory.read')
+          ? { ...stockAt, userId: user.userId, own: isLimited(user) ? (user.warehouseIds ?? []) : null }
+          : undefined
+      }
       columns={target ? columnsOf(target, forLine).map((field) => pick(field.label, locale)) : []}
       quickHead={target && forLine ? namedFields(target, LINE_QUICK_COLUMNS).map((field) => (field ? pick(field.label, locale) : '')) : undefined}
       search={search}

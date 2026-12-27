@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InWindows } from '../documents/testingWindows'
 import az from '../locales/az.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { StockDocuments } from './StockDocuments'
@@ -129,7 +130,9 @@ async function open(date: string | null = '2025-03-01') {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
       <main>
-        <StockDocuments kind="opening" />
+        <InWindows>
+          <StockDocuments kind="opening" />
+        </InWindows>
       </main>
     </IntlProvider>,
   )

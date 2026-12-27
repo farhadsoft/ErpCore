@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DocumentWindowContext } from '../components/documentWindows'
 import az from '../locales/az.json'
 import en from '../locales/en.json'
 import pl from '../locales/pl.json'
@@ -8,6 +9,7 @@ import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
 import { json, line, posted, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 // The product and customer searches have their own tests; here a line shows the product's name only.
 // An admin is signed in: what each right offers is rights.test.tsx.
@@ -63,7 +65,11 @@ const create = () => screen.getByRole('button', { name: new RegExp(`^(\\+ )?${az
 describe('Qaytarmalar: Yarat', () => {
   it('has Yarat, which opens the picker of posted invoices, searches, and opens the credit note form of the chosen one', async () => {
     const api = server()
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
     await screen.findByText('CN/2026/000001')
 
     fireEvent.click(create())
@@ -89,7 +95,11 @@ describe('Qaytarmalar: Yarat', () => {
 
   it('saves the credit note from the chosen invoice and opens it', async () => {
     const api = server()
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
     await screen.findByText('CN/2026/000001')
     fireEvent.click(create())
     fireEvent.doubleClick(await screen.findByText('INV/2026/000001'))
@@ -108,7 +118,11 @@ describe('Qaytarmalar: Yarat', () => {
   /** Qaytarmalar > Yarat > the invoice: the new credit note, started from the list. */
   async function startedFromTheList() {
     server()
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
     await screen.findByText('CN/2026/000001')
     fireEvent.click(create())
     fireEvent.doubleClick(await within(await screen.findByRole('dialog')).findByText('INV/2026/000001'))
@@ -157,7 +171,11 @@ describe('Qaytarmalar: Yarat', () => {
 
   it('says a return is created from a posted invoice when the list is empty, and its button opens the picker', async () => {
     const api = server([])
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
 
     expect(await screen.findByText(az['credit.empty.hint'])).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${az['state.empty.create']}`) }))
@@ -169,7 +187,11 @@ describe('Qaytarmalar: Yarat', () => {
 
   it('keeps its own hint on the invoice list', async () => {
     stubApi({ [`GET ${LIST}`]: () => json(200, []) })
-    wrap(<SalesDocuments kind="invoice" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="invoice" />
+      </InWindows>,
+    )
     await screen.findByText(az['journal.empty.hint'])
     expect(screen.queryByText(az['credit.empty.hint'])).toBeNull()
   })
@@ -187,5 +209,21 @@ describe('the based-on item for a credit note', () => {
       expect(words.toLowerCase()).toContain(catalog['journal.title.credit_note'].toLowerCase().slice(0, 4))
       expect(words).toContain(catalog['sales.kind.creditNote'].toLowerCase())
     }
+  })
+})
+
+describe('a return being made, in its own window (decision 175)', () => {
+  it('is not listed with the number or the date of the invoice it returns', async () => {
+    server()
+    const named = vi.fn()
+    wrap(
+      <DocumentWindowContext.Provider value={{ open: () => {}, close: () => {}, named }}>
+        <InvoiceForm id="i-1" copyOf={null} startPanel="creditNote" onClose={() => {}} />
+      </DocumentWindowContext.Provider>,
+    )
+    await screen.findByRole('heading', { name: 'INV/2026/000001 üzrə yeni kredit qaiməsi' })
+
+    await waitFor(() => expect(named.mock.lastCall?.[1].party).toBe('Demo Müştəri MMC'))
+    expect(named.mock.lastCall?.[1]).toEqual({ number: null, party: 'Demo Müştəri MMC', date: undefined })
   })
 })

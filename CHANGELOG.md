@@ -2,6 +2,72 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.12] - 2026-12-27
+
+**Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+### Read before you upgrade
+
+- **Two new database migrations, applied by the upgrade itself.** One adds a table for the price history and fills it from the prices on the product cards. One adds an index to the payments table (`ix_payments_tenant_date`). Make a backup first. No new `.env` keys.
+- **Upgrading from 0.1.10 or older:** read 0.1.11 below first.
+- **PostgreSQL gets more shared memory:** 256 MB instead of 64 MB, set by the new `deploy/docker-compose.yml`. The database container is created again and your data stays. If you keep your own compose file, add `shm_size: 256mb` to its `postgres` service.
+- **Going back means restoring the backup made before the upgrade.** See [what is new in 0.1.12](docs/user/en/whats-new-0.1.12.md#going-back-to-0111).
+- **A posted price is no longer replaced.** To change a price that a posted price document set for the same product, price list and date, unpost that document first.
+- **A program that uses the search API** (`GET /api/search`): a document hit is now `kind`, `id`, `number`, `date`, `name`, `reference` (before: `issueDate`, `customerId`, `buyerName`). `documents` holds more kinds, and `more` names the kinds with more than five hits.
+- **A program that posts invoices** for a shop's retail buyer: the post needs the whole payment in the same request and the right `payments.write`. See [what is new in 0.1.12](docs/user/en/whats-new-0.1.12.md#read-before-you-upgrade).
+- **A program that reads reports or downloads:** large ones are made one at a time. It can get `503` `app.report_busy` with `Retry-After` or `503` `app.report_too_large`. One download of the invoice list with more than 20,000 documents gets `413` `sales.invoice_export_too_large`.
+
+### Added
+
+- **Counter sale:** a shop takes the lines and the money from its "retail buyer" in one step. The invoice, the stock movement and the payment are saved together or not at all. An administrator creates the retail buyer under **Warehouse > Warehouses**, on the warehouse form or on a new invoice. ErpCore does not print a fiscal receipt.
+- **Unpaid retail sales** are marked on the invoice and counted on **Receivables** and the day total (`GET /api/payments/unpaid-retail`).
+- **Show stock** where you choose a product in a document: the quantity in the document's warehouse, and the other warehouses on the line.
+- **Price history** on the product card: each price, when, who, and the price in force today.
+- **Price warnings** before a price document is posted: a price below cost (for those who may see costs) and a wholesale price above the selling price.
+
+### Changed
+
+- **Documents and cards open in a window of their own**, and several new ones can be open at once.
+- **The search box finds more:** menu items, and orders, invoices, returns and other documents by number or name. Menu names can be typed without the Azerbaijani letters.
+- **On a phone** the product box of a document line opens a full-screen list.
+- **A sale refused for stock says which sale:** the date, customer and warehouse of the draft (the API answer carries `issueDate`, `customerName`, `warehouseName`). A refused counter sale names its invoice, customer or warehouse.
+- **Enter takes the highlighted entry** in a product, customer, warehouse or account box.
+- **Refusals say what is wrong and what is allowed.** Price documents, orders, stock documents and counts, credit notes and old debts name all the wrong lines at once, and a click goes to the line. Money windows name the document or supplier and the sum. Five refusals are no longer shown in English.
+- **Sales > Payment receipts** and **Cash and bank > Payments to suppliers** show 50 rows at a time. The API takes `limit` and `cursor` and answers with `Next-Cursor`; without `limit` it answers as before.
+- **Reports > Stock balances** shows its rows first and the comparison with the journal after them.
+- **A posted price document** leads to the next one that prices the same product.
+- **A company with one active warehouse** has it filled in on a new invoice.
+- **Faster:** the home page, the sales reports, Sales by product, the list of tills, and choosing and searching for a product in a large catalogue.
+
+### Added (API only, no screen)
+
+- `all=true` asks for the stock report and sales by customer in one answer. `reconciliation=false` leaves the journal comparison out of `GET /api/reporting/stock`; `GET /api/reporting/stock/reconciliation` answers it on its own.
+
+### Fixed
+
+- **A number box takes the new number instead of adding to the old one.** In 0.1.11 and earlier, when you came into a price, quantity or sum box with Tab, what you typed could be added to the old value: 25 typed over a price of 10 became 1025. **If you typed prices, quantities or sums with Tab in 0.1.11 or an earlier version, look through them once.**
+- **Several large reports at once no longer stop the app.** The app makes one large report or download at a time; the others wait their turn, and the screen says so. Selling does not wait. One download of the invoice list holds at most 20,000 documents.
+- **Large reports no longer fail because the database runs out of shared memory.**
+- **The product list under a document line stays on the screen**, a press on a fault of a price document brings its row into view, and the list of open windows is wider.
+- **A posted invoice shows "1"**, not "1,0000". The refusal of a part payment on a retail invoice names the currency.
+- **On the price screen** an old refusal is cleared at the next edit, save or post.
+- **Unpaid retail invoice numbers** are taller on a phone, so a tap does not open the neighbour.
+
+### Documentation
+
+- New pages: what is new in 0.1.12 (az, en), counter sale, and a cashier's day, one page to print in Azerbaijani. The reports guide explains waiting for a large report and "too much data". The month end page now counts payments to suppliers.
+- The website erpcore.dev has a copy button at each command and a line about Windows.
+
+### Known limits
+
+- Account 543 waits for the accountant. The owner's money goes to account 002 in the Azerbaijani and Ukrainian charts until the accountant names the right one.
+- The German and Polish charts are drafts: an accountant of the country still has to confirm their accounts.
+- In a rare case one very large report can still stop the app. Docker then starts it again.
+- Old debts cannot be loaded from a file. Debts to suppliers and paying a supplier are not there yet for a VAT payer.
+- ErpCore does not print a fiscal receipt.
+- The screens for old debts, paying a supplier, moving money and cancelling a receipt were not tried by hand in a browser. Try them in a test company first.
+- The Azerbaijani, Ukrainian and Polish texts have no native read.
+
 ## [0.1.11] - 2026-12-27
 
 **Advances: every company that pays no VAT can now take money in advance on a customer order. This needs an account for customer advances in the chart; today only the Azerbaijani chart has one. The account that holds this money, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**

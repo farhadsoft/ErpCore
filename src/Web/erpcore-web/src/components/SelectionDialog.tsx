@@ -1,9 +1,19 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { useIntl } from 'react-intl'
 import type { Group } from '../groups/api'
 import { GroupTree } from '../groups/GroupTree'
 import { message } from '../i18n/locale'
+import {
+  opensByArrow,
+  StockCell,
+  StockDetail,
+  StockMore,
+  StockNote,
+  StockTick,
+  useStockColumn,
+  type StockChoice,
+} from '../documents/stockColumn'
 import { ChevronUpDown, Close } from './icons'
 import { useWindowState } from './windowContext'
 
@@ -20,6 +30,10 @@ export interface SelectionRow {
   unitCode?: string
   /** A product's code; none when the catalog hides that field. */
   code?: string
+  /** A service has no stock. */
+  service?: boolean
+  /** Which of `cells` is the unit: a phone says it beside the quantity instead. */
+  unitAt?: number
 }
 
 export type Search = (query: string, limit: number, group?: string) => Promise<SelectionRow[]>
@@ -41,6 +55,7 @@ export function SelectionDialog({
   initialQuery,
   createForm,
   loadGroups,
+  stock,
   onChoose,
   onClose,
 }: {
@@ -51,6 +66,8 @@ export function SelectionDialog({
   createForm?: CreateForm
   /** Keep it stable: a new function on each render reads the tree again. */
   loadGroups?: () => Promise<Group[]>
+  /** The product of a document line: the tick that shows its stock. */
+  stock?: StockChoice
   onChoose: (row: SelectionRow) => void
   onClose: () => void
 }) {
@@ -116,6 +133,7 @@ export function SelectionDialog({
   const current = answered ? rows[active] : undefined
   const tree = groups.length > 0 && groupsShown
   const highlighted = current && `${listId}-${current.id}`
+  const column = useStockColumn(stock, rows, onScreen && !creating)
 
   // The arrows move past what the list shows; Enter must not choose a record that is scrolled out of sight.
   useEffect(() => {
@@ -139,10 +157,21 @@ export function SelectionDialog({
     } else if (event.key === 'Enter') {
       event.preventDefault()
       if (current) onChoose(current)
+    } else if (column?.on && current && column.opens(current) && opensByArrow(event.key, event.currentTarget)) {
+      event.preventDefault()
+      column.toggle(current)
     }
   }
 
-  const hint = (key: string, text: 'select.hint.choose' | 'select.hint.close' | 'select.hint.create') => (
+  const hint = (
+    key: string,
+    text:
+      | 'select.hint.choose'
+      | 'select.hint.close'
+      | 'select.hint.create'
+      | 'pickStock.byWarehouseHint'
+      | 'pickStock.otherHint',
+  ) => (
     <span>
       <kbd>{key}</kbd>
       {intl.formatMessage(message(text))}
@@ -220,37 +249,66 @@ export function SelectionDialog({
                       onKeyDown={onKeyDown}
                     />
                   </label>
+                  {column && <StockTick column={column} />}
                 </div>
+                {column?.on && (
+                  <p className="stock-place">
+                    {intl.formatMessage(message('pickStock.place'), { name: column.place })}
+                  </p>
+                )}
                 <div className={tree ? 'selection-browse' : undefined}>
                   {tree && <GroupTree groups={groups} selected={group} onSelect={setGroup} />}
                   {/* A press on a row leaves the focus in the search box, so the arrows keep working after a click. */}
                   <div className="selection-rows" onMouseDown={(event) => event.preventDefault()}>
-                    <table id={listId} role="grid" aria-label={title}>
+                    <table id={listId} role="grid" aria-label={title} className={column?.on ? 'with-stock' : undefined}>
                       <thead>
                         <tr>
-                          {columns.map((column) => (
-                            <th key={column}>{column}</th>
+                          {columns.map((name) => (
+                            <th key={name}>{name}</th>
                           ))}
+                          {column?.on && <th className="amount">{column.heading}</th>}
+                          {column?.on && <th>{column.moreHeading}</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {rows.map((row, index) => (
-                          <tr
-                            key={row.id}
-                            id={`${listId}-${row.id}`}
-                            aria-selected={index === active}
-                            onClick={() => {
-                              follow.current = false
-                              setActive(index)
-                            }}
-                            onDoubleClick={() => onChoose(row)}
-                          >
-                            {row.cells.map((cell, column) => (
-                              <td key={column} className={cell === row.label ? 'selection-name' : undefined}>
-                                {cell}
-                              </td>
-                            ))}
-                          </tr>
+                          <Fragment key={row.id}>
+                            <tr
+                              id={`${listId}-${row.id}`}
+                              aria-selected={index === active}
+                              onClick={() => {
+                                follow.current = false
+                                setActive(index)
+                              }}
+                              onDoubleClick={() => onChoose(row)}
+                            >
+                              {row.cells.map((cell, at) => (
+                                <td
+                                  key={at}
+                                  className={cell === row.label ? 'selection-name' : at === row.unitAt ? 'selection-unit' : undefined}
+                                >
+                                  {cell}
+                                </td>
+                              ))}
+                              {column?.on && (
+                                <td className="amount stock-cell">
+                                  <StockCell column={column} row={row} />
+                                </td>
+                              )}
+                              {column?.on && (
+                                <td className="stock-open">
+                                  <StockMore column={column} row={row} />
+                                </td>
+                              )}
+                            </tr>
+                            {column?.on && column.isOpen(row) && (
+                              <tr className="stock-opened">
+                                <td colSpan={row.cells.length + 2}>
+                                  <StockDetail column={column} row={row} />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
@@ -263,9 +321,11 @@ export function SelectionDialog({
                 ) : (
                   found?.rows.length === 0 && <p className="muted">{intl.formatMessage(message('select.empty'))}</p>
                 )}
+                {column && <StockNote column={column} />}
                 <div className="selection-foot">
                   <div className="selection-hints" aria-hidden="true">
                     {hint('Enter', 'select.hint.choose')}
+                    {column?.on && hint('→', column.all ? 'pickStock.byWarehouseHint' : 'pickStock.otherHint')}
                     {hint('Esc', 'select.hint.close')}
                     {createForm && hint('Ins', 'select.hint.create')}
                   </div>

@@ -1,21 +1,17 @@
-import { useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
+import { useDocuments } from '../components/documentWindows'
 import { CountsJournal } from '../journal/CountsJournal'
-import { CountForm } from './CountForm'
 
-type View = { mode: 'list' } | { mode: 'form'; id: string | null }
-
-/** İnventarizasiya: the journal and the stock count form. */
-export function StockCounts({ openItem }: { openItem?: (sectionId: string, itemId: string, recordId?: string) => void }) {
-  const [view, setView] = useState<View>({ mode: 'list' })
+/** İnventarizasiya: the journal. A stock count has a window of its own. */
+export function StockCounts() {
+  const documents = useDocuments()
   const canWrite = can(useAuth().user, 'inventory.write')
 
-  if (view.mode === 'form') return <CountForm id={view.id} viewOnly={!canWrite} openItem={openItem} onClose={() => setView({ mode: 'list' })} />
   return (
     <CountsJournal
-      onOpen={(id) => setView({ mode: 'form', id })}
-      onCreate={canWrite ? () => setView({ mode: 'form', id: null }) : undefined}
+      onOpen={(id) => documents.open({ type: 'count', id })}
+      onCreate={canWrite ? () => documents.open({ type: 'count', id: null }) : undefined}
     />
   )
 }

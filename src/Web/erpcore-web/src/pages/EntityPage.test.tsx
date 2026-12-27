@@ -4,7 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import uk from '../locales/uk.json'
 import { StatusBar } from '../components/StatusBar'
+import { WindowContext } from '../components/windowContext'
+import type { CardType } from '../components/windows'
+import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from './EntityPage'
+import { RecordCard } from './RecordCard'
 
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['*'] } }),
@@ -73,7 +77,9 @@ function stub(refusal?: Refusal, reads: Partial<Record<'definition' | 'record' |
 function renderPage(entity = 'product', initialRecordId?: string, locale: 'az' | 'uk' = 'az') {
   render(
     <IntlProvider locale={locale} messages={locale === 'az' ? az : uk} defaultLocale="en">
-      <EntityPage entity={entity} initialRecordId={initialRecordId} />
+      <InWindows first={initialRecordId ? { type: entity as CardType, id: initialRecordId } : undefined}>
+        <EntityPage entity={entity} />
+      </InWindows>
     </IntlProvider>,
   )
 }
@@ -198,8 +204,8 @@ describe('EntityPage as a catalog journal', () => {
   })
 })
 
-describe('EntityPage opened on one record (ERPCO-254)', () => {
-  it('shows the record’s form at once, and the list behind Back', async () => {
+describe('a card window opened on one record (ERPCO-254, decision 175)', () => {
+  it('shows the record’s form at once, and leaves the list when it is closed', async () => {
     stub()
     renderPage('product', 'p-2')
 
@@ -209,12 +215,59 @@ describe('EntityPage opened on one record (ERPCO-254)', () => {
     expect(await screen.findByText('3 qeyd')).toBeTruthy()
   })
 
-  it('says why on the list when the record cannot be read', async () => {
+  it('says why in its window when the record cannot be read, and closes to the list', async () => {
     stub()
     renderPage('product', 'p-9')
 
     expect((await screen.findByRole('alert')).textContent).toBe('HTTP 404')
+    fireEvent.click(screen.getByRole('button', { name: az['product.close'] }))
     expect(await screen.findByText('3 qeyd')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('what a shown-again window reads anew (ERPCO-739)', () => {
+  it('names the selected row anew at the buttons when the list is read again', async () => {
+    stub()
+    const answers = vi.mocked(fetch).getMockImplementation()!
+    let renamed = false
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      renamed && new URL(String(input), 'http://localhost').pathname === '/api/metadata/records/product'
+        ? json({ items: [{ ...records[0], data: { ...records[0].data, name: 'Nar' } }], nextCursor: null })
+        : answers(input, init),
+    )
+    renderPage()
+    fireEvent.click((await screen.findByText('A-1')).closest('tr')!)
+    const named = (name: string) => screen.queryByText(az['journal.selected'].replace('{name}', name))
+    expect(named('A-1 · Alma')).toBeTruthy()
+
+    fireEvent.click(action('journal.action.open'))
+    await screen.findByDisplayValue('Alma')
+    renamed = true
+    fireEvent.click(screen.getByRole('button', { name: az['product.close'] }))
+
+    await waitFor(() => expect(named('A-1 · Nar')).toBeTruthy())
+    expect(named('A-1 · Alma')).toBeNull()
+  })
+
+  it('tries a card again whose first read failed', async () => {
+    const reads: Parameters<typeof stub>[1] = { record: { title: 'Not there.' } }
+    stub(undefined, reads)
+    const at = (visit: number) => (
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <WindowContext.Provider value={{ key: 'product', shown: true, visit }}>
+          <RecordCard entity="product" id="p-1" onClose={() => {}} onCopy={() => {}} />
+        </WindowContext.Provider>
+      </IntlProvider>
+    )
+    const view = render(at(0))
+    await screen.findByRole('alert')
+
+    delete reads.record
+    view.rerender(at(1))
+
+    expect(await screen.findByDisplayValue('Alma')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 
@@ -274,7 +327,7 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
     fireEvent.click(screen.getByRole('button', { name: (locale === 'az' ? az : uk)['record.save'] }))
   }
 
-  const fieldError = () => document.getElementById('code-error')?.textContent
+  const fieldError = () => document.querySelector('[id$="-code-error"]')?.textContent
 
   it('words a known code in az, over the form and beside the field', async () => {
     stub(taken)
@@ -346,8 +399,9 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
     renderPage('product', 'p-1')
     expect((await screen.findByRole('alert')).textContent).toBe('Qeyd tapılmadı.')
 
+    fireEvent.click(screen.getByRole('button', { name: az['product.close'] }))
     fireEvent.doubleClick((await screen.findByText('A-1')).closest('tr')!)
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Qeyd tapılmadı.'))
+    expect((await screen.findByRole('alert')).textContent).toBe('Qeyd tapılmadı.')
   })
 
   it('words a refused list', async () => {
@@ -393,8 +447,10 @@ describe('typed values are not dropped without asking (GH #418)', () => {
     )
   }
 
-  const name = () => (document.getElementById('name') as HTMLInputElement).value
-  const type = (value: string) => fireEvent.change(document.getElementById('name')!, { target: { value } })
+  // The id carries the key of the card's window.
+  const field = () => document.querySelector<HTMLInputElement>('[id$="-name"]')!
+  const name = () => field().value
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
   const press = (label: string) => fireEvent.click(screen.getByRole('button', { name: label }))
 
   it('asks before Reload replaces what was typed, and Stay keeps it', async () => {
@@ -529,7 +585,9 @@ describe('EntityPage partner details', () => {
     render(
       <IntlProvider locale="az" messages={az} defaultLocale="en">
         <main>
-          <EntityPage entity="customer" initialRecordId="x-1" />
+          <InWindows first={{ type: 'customer', id: 'x-1' }}>
+            <EntityPage entity="customer" />
+          </InWindows>
         </main>
         <StatusBar />
       </IntlProvider>,
@@ -571,9 +629,9 @@ describe('EntityPage partner details', () => {
     renderPage(entity, 'x-1')
 
     const own = await screen.findByRole('group', { name: 'Where' })
-    expect(within(own).getAllByRole('textbox').map((box) => box.id)).toEqual(['x_region', 'name'])
+    expect(within(own).getAllByRole('textbox').map((box) => box.id)).toEqual(['document:0-x_region', 'document:0-name'])
     const rest = screen.getByRole('group', { name: (az as Record<string, string>)['partner.extraFields'] })
-    expect(within(rest).getAllByRole('textbox').map((box) => box.id)).toEqual(['taxId'])
+    expect(within(rest).getAllByRole('textbox').map((box) => box.id)).toEqual(['document:0-taxId'])
   })
 
   it('opens the chosen record with F2 from the list', async () => {

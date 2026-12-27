@@ -60,6 +60,7 @@ function stubApi(pageSize = 100) {
         ])
       }
 
+      if (url.pathname === '/api/reporting/stock/reconciliation') return json({ reconciliation })
       if (url.pathname !== '/api/reporting/stock') return new Response('{}', { status: 500 })
       queries.push(url.searchParams)
       const groupBy = url.searchParams.get('groupBy')
@@ -75,7 +76,6 @@ function stubApi(pageSize = 100) {
         totalQuantity: '99',
         totalValue: '990.00',
         nextCursor: next,
-        reconciliation,
       })
     }),
   )
@@ -156,7 +156,6 @@ describe('the stock report', () => {
                 totalReserved: null,
                 totalFree: null,
                 nextCursor: null,
-                reconciliation,
               }
             : []
         return new Response(JSON.stringify(body), { status: 200 })
@@ -220,11 +219,11 @@ describe('the stock report', () => {
 
     await waitFor(() => expect(screen.getByRole('columnheader', { name: en['reports.stock.column.productWarehouse'] })).toBeTruthy())
     const expected = { asOf: '2026-01-31', groupBy: 'product', warehouseId: 'id-Branch', product: 'te', split: 'true' }
-    expect(Object.fromEntries(queries.at(-1)!)).toEqual(expected)
+    expect(Object.fromEntries(queries.at(-1)!)).toEqual({ ...expected, reconciliation: 'false', all: 'true' })
     const csv = new URL((await screen.findByRole('link', { name: 'CSV' })).getAttribute('href')!, 'http://localhost')
     expect(csv.pathname).toBe('/api/reporting/stock/export')
     expect(Object.fromEntries(csv.searchParams)).toEqual({ ...expected, format: 'csv' })
-    expect(screen.getByText(en['reports.note.unfilteredOnly'])).toBeTruthy()
+    expect(await screen.findByText(en['reports.note.unfilteredOnly'])).toBeTruthy()
     expect(screen.getByText(/Warehouse: Branch/).textContent).toContain('te')
   })
 
@@ -388,7 +387,6 @@ describe('the stock report with reservations', () => {
           totalReserved: '8',
           totalFree: '-3',
           nextCursor: null,
-          reconciliation,
         })
       }),
     )
@@ -455,6 +453,143 @@ describe('the stock report with reservations', () => {
   })
 })
 
+describe('the comparison with the journal comes after the rows (ERPCO-728)', () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  const agreed = { ...reconciliation, subLedger: '990.00', ledger: '990.00' }
+  const words = () => document.body.textContent!.replaceAll('\u00a0', ' ')
+
+  /** The report as `stubApi` gives it; each comparison is held until the test answers it. */
+  function holdChecks() {
+    stubApi()
+    const report = vi.mocked(fetch).getMockImplementation()!
+    const checks: { url: URL; signal?: AbortSignal | null; answer: (body: unknown, status?: number) => void }[] = []
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname !== '/api/reporting/stock/reconciliation') return report(input, init)
+      return new Promise((resolve) =>
+        checks.push({ url, signal: init?.signal, answer: (body, status = 200) => resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })) }),
+      )
+    })
+    return checks
+  }
+
+  it('shows the rows while the comparison is still being made, then its answer', async () => {
+    const checks = holdChecks()
+    open()
+
+    expect(await lines()).toHaveLength(6)
+    expect(screen.getByText(en['reports.stock.ledger.checking'])).toBeTruthy()
+    expect(words()).not.toContain('matches the journal')
+    await waitFor(() => expect(checks).toHaveLength(1))
+    expect(checks[0].url.search).toBe(`?asOf=${today}`)
+
+    checks[0].answer({ reconciliation: agreed })
+    await waitFor(() => expect(words()).toContain('Stock value matches the journal: 990.00 AZN'))
+    expect(screen.queryByText(en['reports.stock.ledger.checking'])).toBeNull()
+    expect(checks).toHaveLength(1)
+  })
+
+  it('says that it could not compare, keeps the rows, and compares again on "Try again"', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+    checks[0].answer({ title: 'Down' }, 500)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(en['reports.stock.ledger.checkFailed'].replace('{reason}', 'HTTP 500'))
+    expect(await lines()).toHaveLength(6)
+
+    fireEvent.click(within(alert).getByRole('button', { name: en['journal.retry'] }))
+    await waitFor(() => expect(checks).toHaveLength(2))
+    checks[1].answer({ reconciliation: agreed })
+    await waitFor(() => expect(words()).toContain('matches the journal'))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says in its own words that the comparison waits behind another large report (ERPCO-738)', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+    checks[0].answer({ title: 'Server words', code: 'app.report_busy' }, 503)
+
+    // What failed, and why; a quiet hint, not a fault (ERPCO-746).
+    const said = await screen.findByText(en['reports.stock.ledger.checkFailed'].replace('{reason}', en['refusal.app.report_busy']))
+    expect(said.closest('[role]')!.getAttribute('role')).toBe('status')
+    expect(said.closest('.state-banner')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(words()).not.toContain('Server words')
+    expect(await lines()).toHaveLength(6)
+  })
+
+  it('offers no retry where the comparison is too much data', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+    checks[0].answer({ title: 'Server words', code: 'app.report_too_large' }, 503)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(en['reports.stock.ledger.checkFailed'].replace('{reason}', en['refusal.app.report_too_large']))
+  })
+
+  it('does not show the last answer beside the rows of another date', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+    checks[0].answer({ reconciliation: agreed })
+    await waitFor(() => expect(words()).toContain('matches the journal'))
+
+    await settings((dialog) => fireEvent.change(within(dialog).getByLabelText(en['reports.asOf']), { target: { value: '2026-01-31' } }))
+    await waitFor(() => expect(checks).toHaveLength(2))
+    expect(words()).not.toContain('matches the journal')
+    expect(screen.getByText(en['reports.stock.ledger.checking'])).toBeTruthy()
+  })
+
+  it('compares again when the same report is generated again', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+    checks[0].answer({ reconciliation: agreed })
+    await waitFor(() => expect(words()).toContain('matches the journal'))
+
+    await settings(() => {})
+    await waitFor(() => expect(checks).toHaveLength(2))
+    expect(checks[1].url.search).toBe(checks[0].url.search)
+    expect(words()).not.toContain('matches the journal')
+    checks[1].answer({ reconciliation: { ...agreed, subLedger: '980.00', ledger: '980.00' } })
+    await waitFor(() => expect(words()).toContain('Stock value matches the journal: 980.00 AZN'))
+  })
+
+  it('does not say that it is comparing when a filter hides the comparison', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+
+    await settings((dialog) => fireEvent.change(within(dialog).getByLabelText(en['reports.stock.product']), { target: { value: 'Tea' } }))
+    await waitFor(() => expect(checks).toHaveLength(2))
+    expect(screen.queryByText(en['reports.stock.ledger.checking'])).toBeNull()
+  })
+
+  it('drops the comparison of a report that was generated again', async () => {
+    const checks = holdChecks()
+    open()
+    await waitFor(() => expect(checks).toHaveLength(1))
+
+    await settings((dialog) => fireEvent.change(within(dialog).getByLabelText(en['reports.asOf']), { target: { value: '2026-01-31' } }))
+    await waitFor(() => expect(checks).toHaveLength(2))
+    expect(checks[0].signal?.aborted).toBe(true)
+    expect(checks[1].url.search).toBe('?asOf=2026-01-31')
+    checks[0].answer({ reconciliation: { ...agreed, subLedger: '1.00' } })
+    checks[1].answer({ reconciliation: agreed })
+    await waitFor(() => expect(words()).toContain('Stock value matches the journal: 990.00 AZN'))
+    expect(words()).not.toContain('journal: 1.00')
+  })
+})
+
 describe('Stock report without the right to see costs (GH #1036)', () => {
   afterEach(() => {
     cleanup()
@@ -483,7 +618,6 @@ describe('Stock report without the right to see costs (GH #1036)', () => {
             totalQuantity: '5',
             totalValue: null,
             nextCursor: null,
-            reconciliation: null,
           }),
         )
       }),
@@ -496,7 +630,8 @@ describe('Stock report without the right to see costs (GH #1036)', () => {
       ['Total', '5'],
     ])
     expect(screen.queryByRole('columnheader', { name: en['reports.column.value'] })).toBeNull()
-    expect(screen.queryByText(/journal:|matches the journal/i)).toBeNull()
+    expect(screen.queryByText(/journal/i)).toBeNull()
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/reconciliation'))).toEqual([])
 
     fireEvent.click(screen.getByRole('button', { name: en['reports.stock.settings'] }))
     const dialog = await screen.findByRole('dialog')
@@ -544,7 +679,6 @@ describe('goods on the way in the stock report', () => {
                 totalQuantity: '5',
                 totalValue: inTotal ? '102.00' : '50.00',
                 nextCursor: null,
-                reconciliation,
               }
             : []
         return new Response(JSON.stringify(body), { status: 200 })
@@ -632,6 +766,7 @@ describe('series and states in the stock report (ERPCO-679)', () => {
         const url = new URL(String(input), 'http://localhost')
         const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
         if (url.pathname === '/api/inventory/warehouses') return json([{ id: 'id-Main', code: 'M', name: 'Main' }])
+        if (url.pathname === '/api/reporting/stock/reconciliation') return json({ reconciliation })
         if (url.pathname !== '/api/reporting/stock') return new Response('{}', { status: 500 })
         queries.push(url.searchParams)
         return json({
@@ -645,7 +780,6 @@ describe('series and states in the stock report (ERPCO-679)', () => {
           totalReserved: '4',
           totalFree: '68',
           nextCursor: null,
-          reconciliation,
         })
       }),
     )

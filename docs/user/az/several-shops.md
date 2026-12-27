@@ -22,6 +22,8 @@ ErpCore-da mağaza **anbar** kimi açılır. Ayrıca "mağaza" qeydi yoxdur. Mə
 
 Bağlanan yer silinmir: **Aktiv deyil** xanasını işarələyin.
 
+Dərhal ödəyən və adını deməyən alıcılara satmaq üçün hər mağazaya pərakəndə alıcı verin ([piştaxta satışı](counter-sale.md)).
+
 ## 2. Məhsulu mədaxil edin
 
 Məhsulun gəldiyi anbara **Mədaxil** təsdiqləyin ([anbar sənədləri](stock-documents.md)).
@@ -48,7 +50,7 @@ Yerdəyişmə dərhal baş verir və mağazadan ayrıca cavab tələb olunmur. �
 ## 5. Mağazadan satın
 
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** basın.
-2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbar özü dolmur: onu hər dəfə seçin. Cəmi bir anbarla məhdudlaşdırılmısınızsa, həmin anbar özü dolur. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
+2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbarı seçin. Cəmi bir anbarla məhdudlaşdırılmısınızsa və ya şirkətdə yalnız bir aktiv anbar varsa, həmin anbar özü dolur. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
 3. Məhsulları əlavə edib **Təsdiqlə** basın ([satış sənədləri](sales-documents.md)).
 
 Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, təsdiqləmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).

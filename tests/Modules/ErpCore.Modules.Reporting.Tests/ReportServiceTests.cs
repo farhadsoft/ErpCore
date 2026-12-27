@@ -82,6 +82,18 @@ public sealed class ReportServiceTests
         Assert.True(report.Value.Reconciliation.Matches);
     }
 
+    [Fact]
+    public async Task A_zero_value_invoice_is_not_a_pending_sale()
+    {
+        var service = Service(posting: [], failures: [], lines: [Line(Invoice, Customer, 0m)]);
+
+        var report = await service.SalesAsync(Query(), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess);
+        Assert.Equal(0, report.Value.Reconciliation.PendingPostings);
+        Assert.True(report.Value.Reconciliation.Matches);
+    }
+
     private static readonly (string Type, Guid Id) Paid = (LedgerSourceTypes.Payment, Guid.Parse("0195f000-0000-7000-8000-0000000000e1"));
 
     private static readonly (string Type, Guid Id) TakenBack = (LedgerSourceTypes.PaymentReversal, Guid.Parse("0195f000-0000-7000-8000-0000000000e2"));
@@ -323,6 +335,9 @@ public sealed class ReportServiceTests
 
         Assert.True(report.IsFailure);
         Assert.Equal("reporting.mixed_currency", report.Error!.Code);
+
+        var home = await service.DashboardAsync(new DashboardQuery(To, true, false, false, false), TestContext.Current.CancellationToken);
+        Assert.Equal("reporting.mixed_currency", home.Error!.Code);
     }
 
     private static readonly Guid Main = Guid.Parse("0195f000-0000-7000-8000-0000000000b1");
@@ -799,6 +814,34 @@ public sealed class ReportServiceTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("Warehouse")]
+    public async Task The_rows_do_not_wait_for_the_books_and_the_books_asked_apart_say_the_same(string? by)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reads = new FakeStock(
+            [new StockAsOfRow(Main, Widget, 3m, new Money(30m, new Currency("PLN")))],
+            [new CountMovement(Guid.CreateVersion7(), -5m, Now.AddMinutes(-11))],
+            []);
+        var service = Service(posting: [], failures: [], stockReads: reads);
+        var grouping = by is null ? (StockGrouping?) null : Enum.Parse<StockGrouping>(by);
+        var query = new StockReportQuery(To, ReportingLimits.PageSize, null, grouping, WithCost: true);
+
+        var rows = (await service.StockAsync(query with { WithReconciliation = false }, ct)).Value;
+        Assert.Null(rows.Reconciliation);
+        Assert.Equal(30m, rows.TotalValue);
+        Assert.Null((await service.StockReconciliationAsync(To, withCost: false, ct)).Value.Reconciliation);
+        Assert.Equal(0, reads.BooksReads);
+
+        var whole = (await service.StockAsync(query, ct)).Value;
+        var apart = (await service.StockReconciliationAsync(To, withCost: true, ct)).Value;
+        Assert.Equal(-5m, apart.Reconciliation!.NotPostedToLedger);
+        Assert.Equal(whole.Reconciliation, apart.Reconciliation);
+        Assert.Equal(rows.Rows, whole.Rows);
+        Assert.Equal(2, reads.BooksReads);
+    }
+
+    [Theory]
     [InlineData("Customer")]
     [InlineData("Period")]
     [InlineData("Product")]
@@ -854,10 +897,11 @@ public sealed class ReportServiceTests
         FakeLedger? ledger = null,
         string? goldUnit = null,
         IReadOnlyList<CountMovement>? counts = null,
-        IReadOnlyList<StockOnTheWayRow>? onTheWay = null) =>
+        IReadOnlyList<StockOnTheWayRow>? onTheWay = null,
+        FakeStock? stockReads = null) =>
         new(
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
-            new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
+            stockReads ?? new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
             new FakeWarehouses(),
             new FakeReceivables(payments ?? [], refunds ?? [], applications ?? [], debts ?? []),
             ledger ?? new FakeLedger(posting, failures, ledgerCredit),
@@ -901,9 +945,23 @@ public sealed class ReportServiceTests
             DateOnly? from, DateOnly? until, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
             Task.FromResult(lines);
 
-        public Task<IReadOnlyList<DocumentSearchHit>> SearchByNumberAsync(
-            string text, int limit, IReadOnlyCollection<Guid>? warehouseIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<DocumentSearchHit>>([]);
+        public Task<IReadOnlyList<PostedTotalInfo>> PostedTotalsAsync(PostedTotalsQuery query, CancellationToken cancellationToken) =>
+            Task.FromResult(LineSums.Totals(lines, query));
+
+        public Task<IReadOnlyList<PostedNetInfo>> PostedNetsAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
+            Task.FromResult(LineSums.Nets(lines));
+
+        public Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<MonthlyNet>>(
+            [
+                .. lines.Select(line => new MonthlyNet(new DateOnly(line.IssueDate.Year, line.IssueDate.Month, 1), line.Currency, line.Net)),
+            ]);
+
+        public Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlySet<Guid>> InWarehousesAsync(
             IReadOnlyCollection<Guid> invoiceIds, IReadOnlyCollection<Guid> warehouseIds, CancellationToken cancellationToken) =>
@@ -952,11 +1010,26 @@ public sealed class ReportServiceTests
             Task.FromResult(new StockAsOfReport(
                 rows,
                 new Money(rows.Sum(row => row.Value.Amount) + onTheWay.Sum(row => row.Value.Amount), new Currency("PLN")),
+                onTheWay));
+
+        public int BooksReads { get; private set; }
+
+        public Task<StockBooks> BooksAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+        {
+            BooksReads++;
+            return Task.FromResult(new StockBooks(
+                new Money(rows.Sum(row => row.Value.Amount) + onTheWay.Sum(row => row.Value.Amount), new Currency("PLN")),
                 Money.Zero(new Currency("PLN")),
                 [],
                 counts,
-                onTheWay,
                 []));
+        }
+
+        public Task<StockSummary> SummaryAsOfAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+            Task.FromResult(new StockSummary(
+                new Money(rows.Sum(row => row.Value.Amount) + onTheWay.Sum(row => row.Value.Amount), new Currency("PLN")),
+                rows.GroupBy(row => row.ProductId).Count(product => product.Sum(row => row.Quantity) <= 0m),
+                onTheWay));
 
         public Task<StockPartsCheck?> CheckPartsAsync(CancellationToken cancellationToken) =>
             Task.FromResult<StockPartsCheck?>(null);
@@ -986,6 +1059,8 @@ public sealed class ReportServiceTests
 
         public Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
             Task.FromResult(new ReceivablesAsOfReport([], payments, refunds, applications, debts));
+
+        public Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FakeParties : IPartyQuery
@@ -994,6 +1069,9 @@ public sealed class ReportServiceTests
 
         public Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, _ => "Acme"));
+
+        public Task<IReadOnlySet<Guid>> RetailBuyersAmongAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<PartySearchHit>> SearchAsync(string text, PartyRole role, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<PartySearchHit>>([]);

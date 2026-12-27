@@ -1,6 +1,6 @@
 import { apiFetch } from '../../auth/apiFetch'
 import { getJson, withQuery } from '../../journal/api'
-import { jsonRequest, readJson, readProblem } from '../../metadata/api'
+import { jsonRequest, priceFaultsOf, readJson, readProblem, type PriceFault } from '../../metadata/api'
 
 /** The price setting document's endpoints (GH #775). Prices stay the decimal strings of the wire. */
 
@@ -35,6 +35,8 @@ export type PriceDocument = {
   version: number
   lists: { priceListId: string; name: string; position: number }[]
   lines: PriceDocumentLine[]
+  /** The first document posted later with a price for one of the same products in the same list; only on a posted document. */
+  next?: { id: string; number: string | null } | null
 }
 
 export type DraftInput = {
@@ -95,6 +97,27 @@ export async function postPriceDocument(id: string, version: number): Promise<Pr
   return readJson<PriceDocument>(
     await send(`${DOCUMENTS}/${encodeURIComponent(id)}/post`, jsonRequest({ version }, 'POST')),
   )
+}
+
+/** A price a warning compares: the document's own, or the one in force on its date. */
+export type WarnedPrice = { priceListId: string; priceListName: string; price: string; inForce: boolean }
+
+export type PriceWarning = { row: number; productCode: string; productName: string; price: WarnedPrice; other: WarnedPrice }
+
+export type PriceCheck = {
+  faults: PriceFault[]
+  /** Missing for a member who may not read costs. */
+  belowCost?: PriceWarning[]
+  wholesaleAboveSale: PriceWarning[]
+}
+
+/** What posting the stored draft would be refused for, and what in it looks odd. Nothing is written. */
+export async function checkPriceDocument(id: string): Promise<PriceCheck> {
+  const answer = await getJson<Omit<PriceCheck, 'faults'> & { faults: unknown[] }>(`${DOCUMENTS}/${encodeURIComponent(id)}/check`)
+  const faults = priceFaultsOf(answer) ?? []
+  // Faults this bundle cannot word are not "no faults": the caller then says the check failed, and posting refuses them.
+  if (faults.length !== answer.faults.length) throw new Error('unknown price fault')
+  return { ...answer, faults }
 }
 
 export async function unpostPriceDocument(id: string): Promise<PriceDocument> {

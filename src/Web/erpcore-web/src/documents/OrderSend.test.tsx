@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetUnsavedChanges } from '../unsaved'
 import { SalesOrders } from './SalesOrders'
 import { json, preview, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /* Sending the goods of a customer order to its shop (plan H, H1w): the send window and what a transfer changes on the order. */
 
@@ -102,7 +103,7 @@ function api(current: () => object, answers: Record<string, () => Response | Pro
 }
 
 async function openOrder(openItem?: (section: string, item: string, record?: string) => void) {
-  wrap(<SalesOrders openItem={openItem} />)
+  wrap(<InWindows openItem={openItem}><SalesOrders /></InWindows>)
   fireEvent.doubleClick((await screen.findByText('Demo Müştəri MMC')).closest('tr')!)
   await screen.findByRole('heading', { name: /^Sifariş/ })
 }
@@ -208,6 +209,19 @@ describe('sending an order to its shop', () => {
     await waitFor(() => expect(quantity(dialog, 'Mal 2').getAttribute('aria-invalid')).toBe('true'))
     expect(quantity(dialog, 'Mal 1').getAttribute('aria-invalid')).not.toBe('true')
     expect(dialog.querySelector('.sell-note .error')!.textContent).toContain('Mal 2')
+  })
+
+  it('names the goods of the line a refusal points at (decision 174)', async () => {
+    api(() => order(), {
+      [`POST ${SEND}`]: () =>
+        json(409, { code: 'sales.lines_invalid', title: 'Refused.', errors: { '/lines/1/quantity': ['A quantity above 0.'] } }),
+    })
+    await openOrder()
+    const dialog = await sendWindow()
+    await waitFor(() => expect(within(dialog).getByRole<HTMLSelectElement>('combobox').value).toBe('w-1'))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Göndər/ }))
+    await waitFor(() => expect(quantity(dialog, 'Mal 2').getAttribute('aria-invalid')).toBe('true'))
+    expect(within(dialog).getByRole('alert').textContent).toContain('Göndərmək alınmadı: Mal 2: ')
   })
 
   it('asks for the series of goods kept by series before anything is sent', async () => {
@@ -321,7 +335,7 @@ describe('an order goods were sent for', () => {
     expect(save.getAttribute('aria-disabled')).toBe('true')
     expect(save.getAttribute('title')).toBe('Bu sifariş üzrə mal göndərilib; sifarişi dəyişdirmək olmur.')
     // Once, in the line under the buttons (UI Designer's look of 26 Dec).
-    expect(document.querySelector('.off-reasons')!.textContent).toContain('sifarişi dəyişdirmək olmur: Yadda saxla')
+    expect(document.querySelector('.window-pane:not([hidden]) .off-reasons')!.textContent).toContain('sifarişi dəyişdirmək olmur: Yadda saxla')
     expect(document.querySelector('.state-locked')).toBeNull()
     const lines = screen.getAllByRole('table')[0]
     expect(within(lines).getByRole('columnheader', { name: 'Köçürülüb' })).toBeTruthy()

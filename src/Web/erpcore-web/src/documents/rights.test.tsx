@@ -4,6 +4,7 @@ import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { SalesDocuments } from './SalesDocuments'
 import { json, posted, stored, stubApi, wrap } from './testing'
+import { InWindows } from './testingWindows'
 
 /* What a member's rights do not allow is not offered (GH #919). The server's own checks are unchanged. */
 
@@ -85,7 +86,11 @@ describe('what "create from" offers on an invoice (GH #919)', () => {
 describe('Create on the returns list (GH #919)', () => {
   it('is not offered without sales.credit, neither the button nor the key', async () => {
     stubApi({ 'GET /api/sales/invoices': () => json(200, []) })
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull())
     await screen.findByRole('toolbar')
 
@@ -97,7 +102,11 @@ describe('Create on the returns list (GH #919)', () => {
   it('is offered with sales.credit', async () => {
     session.permissions = [...SELLER, 'sales.credit']
     stubApi({ 'GET /api/sales/invoices': () => json(200, []) })
-    wrap(<SalesDocuments kind="credit_note" />)
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
 
     expect(await screen.findByRole('button', { name: /^Yarat/ })).toBeTruthy()
   })

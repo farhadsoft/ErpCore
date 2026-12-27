@@ -13,7 +13,7 @@ Belə mallar üçün mədaxil yox, bu sənəd istifadə olunur. Mədaxil onları
 Hər mağaza və anbar öz günündə başlayır: bu, onun ErpCore-da **ilk günüdür**. Bir gün əvvəl axşam sayın. Sonra ilk gün, satışdan əvvəl, həmin günün tarixi ilə [faylı](#fayldan-yükləmək) yükləyin (və ya [sənədi ekranda daxil edin](#ilkin-qalığı-ekranda-daxil-etmək)). Tarix günün **əvvəlini** bildirir. Bu gündən sonra ola bilməz.
 
 - **Fayl** istənilən gün, mal hərəkət etdikdən sonra da yüklənir. O, yalnız faylda olub uçotda olmayanı yazır.
-- **Ekranda yazılan** sənəd məhsulun həmin anbarda hər hansı anbar hərəkəti varsa rədd edilir və belə məhsulların hamısının adı göstərilir (`inventory.opening_stock_moved`, `StockPostingService`, `OpeningStockTests` testləri). Belə məhsul üçün fayldan istifadə edin. Tarixdən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul da rədd edilir (`inventory.opening_stock_not_received`).
+- **Ekranda yazılan** sənəd məhsulun həmin anbarda hər hansı anbar hərəkəti varsa (ləğv edilmiş mədaxil və ləğv edilmiş ilkin qalıq sənədi sayılmır) rədd edilir və belə məhsulların hamısının adı göstərilir (`inventory.opening_stock_moved`, `StockPostingService`, `OpeningStockTests` testləri). Belə məhsul üçün fayldan istifadə edin. Tarixdən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul da rədd edilir (`inventory.opening_stock_not_received`).
 - **Qəbulu təsdiqləmək tələb olunsun** seçimi yandırılmayıbsa, yerdəyişmə bir addımda təsdiqlənir: mal göndərildiyi gündən mağazanın uçotundadır. Hələ yolda olan mal uçotda olar, faylda olmaz və yükləmə mağazaya az yazar. Saymazdan əvvəl malın çatmasını gözləyin.
 - Yerdəyişmələri baş verdiyi gün daxil edin. Əslində köçürülüb, amma daxil edilməyən mal iki dəfə sayılır.
 - Yerdəyişmə iki addımda (göndərilmə və qəbul, bax [yolda olan mallar](goods-on-the-way.md)) aparılanda, mal çatan gün, mağazanın öz sayımından əvvəl də, qəbulu təsdiq edin. İlk gündən əvvəl mağazaya göndərilib həmin tarixədək qəbul edilməyən mal olan məhsul fayldan yazılmır, ekranda yazılan sənəd də onu rədd edir.
@@ -154,7 +154,7 @@ Heç nə yazılmır və nömrə sərf olunmur. API göstərilən kodlarla cavab 
 
 | Səbəb | Nə etməli |
 |---|---|
-| Yalnız ekranda yazılan sənəd: məhsulun bu anbarda artıq hərəkəti var. Belə məhsulların hamısının adı göstərilir (`409 inventory.opening_stock_moved`). | Həmin sətirləri silin və onları [fayldan](#fayldan-yükləmək) yükləyin. |
+| Yalnız ekranda yazılan sənəd: məhsulun bu anbarda artıq hərəkəti var (ləğv edilmiş mədaxil və ilkin qalıq sənədləri sayılmır). Belə məhsulların hamısının adı göstərilir (`409 inventory.opening_stock_moved`). | Həmin sətirləri silin və onları [fayldan](#fayldan-yükləmək) yükləyin. |
 | Yalnız ekranda yazılan sənəd: məhsulun malı tarixdən əvvəl bu anbara göndərilib, tarixədək qəbul edilməyib. Belə məhsulların hamısının adı göstərilir (`409 inventory.opening_stock_not_received`). | Qəbul edin, sayın, sonra bu malları qəbul edildiyi gündən sonrakı tarixli [fayldan](#fayldan-yükləmək) yükləyin. |
 | Tarix bu gündən sonradır (`400 inventory.opening_date_future`) | Bu, mağazanın ilk günüdür: həmin gün daxil edin və ya yükləyin. |
 | Tarix yoxdur və ya 1 yanvar 2000-dən əvvəldir (`400`, `asOf` sahəsi) | Tarixi düzəldin. |
@@ -164,7 +164,7 @@ Heç nə yazılmır və nömrə sərf olunmur. API göstərilən kodlarla cavab 
 | Şirkət Azərbaycanda və ya Ukraynada deyil (`400 inventory.opening_country_unsupported`) | İlkin qalıq sənədi əlçatan deyil. |
 | Hesablar planı yazılışı qəbul edə bilmir: 000 kodu başqa hesab üçün işlənib, yazılış üçün lazım olan hesab aktiv deyil və ya mallar üçün hesab təyin edilməyib (`409 inventory.opening_chart_unready`) | Mühasibə müraciət edin. Ekranda: "Bu şirkətdə ilkin qalıq daxil etmək hələ mümkün deyil." |
 
-Həmin anbarda hələ hərəkəti olmayan məhsullar üçün sonradan ekranda ikinci sənəd daxil edə bilərsiniz. İkinci fayl da birinci ilə eyni qaydalarla işləyir.
+Həmin anbarda hələ hərəkəti olmayan (ləğv edilmiş mədaxil və ilkin qalıq sənədləri sayılmır) məhsullar üçün sonradan ekranda ikinci sənəd daxil edə bilərsiniz. İkinci fayl da birinci ilə eyni qaydalarla işləyir.
 
 İlkin qalıqdan sonra, məhsulun həmin anbardakı ən son ilkin qalığından əvvəlki tarixə (bu günə yox, özünüzün yazdığı tarixə) mədaxil rədd edilir (`409 inventory.opened_since`): o vaxta qədər gələn mal ilkin qalıqda artıq var. Ekran məhsulu və tarixi göstərir. Həmin tarixdə və ya sonra gələn mal üçün o tarixi və ya daha sonrakını seçin.
 
@@ -180,7 +180,7 @@ Ləğv edilmiş sənəddə ekran qeyd göstərir: "Sənəd … tarixində ləğv
 
 - Anbar qalıqları eyni miqdar və maya dəyəri ilə əks hərəkətlərlə, sənədin tarixi ilə qaytarılır. Jurnal yazılışı ilkin qalığın yazdığı yazılışın güzgüsüdür, hesablar sonradan dəyişsə belə eynidir. Sənəd və nömrəsi qalır, kimin və nə vaxt ləğv etdiyi göstərilir.
 - İlkin qalıq hələ jurnala yazılmayıbsa, ləğv jurnala yazılmayan əməliyyatlar siyahısında gözləyir (`ledger.original_entry_missing`) və yenidən cəhd edilə bilər.
-- Sənəd artıq ləğv edilibsə (`inventory.cancel_already_cancelled`), ilkin qalıq sənədi deyilsə (`inventory.cancel_not_opening`), bağlı dövrə tarixlənibsə (`400 identity.period_closed`) və ya sənəddəki **hər hansı** məhsul sənəd təsdiqləndikdən sonra həmin anbarda hərəkət edibsə və ya inventarizasiya edilibsə (`inventory.opening_cancel_moved`, belə məhsulların hamısı göstərilir), ləğv rədd edilir (`409`). Fərq tapmayan inventarizasiya da sayılır. Sənəddən əvvəl yazılmış hərəkətlər və ləğv edilmiş ilkin qalıq sənədlərinin hərəkətləri mane olmur. Ləğv düz sənədin miqdarını və maya dəyərini geri götürür, ondan əvvəl ödənilmiş son maya dəyəri qalır. Ona görə ilk satışdan əvvəl məbləğləri yoxlayın.
+- Sənəd artıq ləğv edilibsə (`inventory.cancel_already_cancelled`), ilkin qalıq sənədi deyilsə (`inventory.cancel_not_opening`), bağlı dövrə tarixlənibsə (`400 identity.period_closed`) və ya sənəddəki **hər hansı** məhsul sənəd təsdiqləndikdən sonra həmin anbarda hərəkət edibsə və ya inventarizasiya edilibsə (`inventory.opening_cancel_moved`, belə məhsulların hamısı göstərilir), ləğv rədd edilir (`409`). Fərq tapmayan inventarizasiya da sayılır. Sənəddən əvvəl yazılmış hərəkətlər, ləğv edilmiş ilkin qalıq sənədlərinin və ləğv edilmiş mədaxillərin hərəkətləri mane olmur. Ləğv düz sənədin miqdarını və maya dəyərini geri götürür, ondan əvvəl ödənilmiş son maya dəyəri qalır. Ona görə ilk satışdan əvvəl məbləğləri yoxlayın.
 - Ləğvdən sonra eyni məhsulları yenidən daxil etmək olar.
 - Bu məhsullardan biri hərəkət etdikdən və ya inventarizasiya edildikdən sonra sənədi geri qaytarmaq olmur.
 
@@ -188,7 +188,7 @@ Ləğv edilmiş sənəddə ekran qeyd göstərir: "Sənəd … tarixində ləğv
 
 - Bir sənəd bir anbar üçündür. Ekranda yazılan sənəddə ən çox 500, fayldan yaradılan sənəddə ən çox 2000 sətir olur.
 - Bir faylda ən çox 2000 sətir və 2 MB ola bilər.
-- Köhnə qalığı artıq mədaxil kimi daxil etmisinizsə, bu sənəd təchizatçıya borcu silmir. Ekranda yazılan sənəd həmin məhsul üçün rədd ediləcək, çünki məhsulun hərəkəti var; fayl isə mədaxil edilmiş malı artıq uçotda sayır və yalnız qalanını əlavə edir. Mədaxili hələlik ləğv etmək olmur.
+- Köhnə qalığı artıq mədaxil kimi daxil etmisinizsə, bu sənəd təchizatçıya borcu silmir. Ekranda yazılan sənəd həmin məhsul üçün rədd ediləcək, çünki məhsulun hərəkəti var; fayl isə mədaxil edilmiş malı artıq uçotda sayır və yalnız qalanını əlavə edir. Proqram icazə verirsə, **Administrator** əvvəlcə həmin mədaxili ləğv edə bilər; sonra məhsulu ilkin qalıq kimi daxil edin. Arada satış olubsa, sənəd yenə rədd edilir. Bax: [Səhv mədaxilin ləğvi](cancel-goods-receipt.md).
 - Müştəri borcları, təchizatçılara borclar, kassa və bank qalıqları burada daxil edilmir.
 
 ## Əlaqəli səhifələr

@@ -10,7 +10,8 @@ namespace ErpCore.Modules.Reporting.Infrastructure;
 
 /// <summary>
 /// Sales by product and Income by product. Both start from the posted lines of the period and the grouping of the sales report, so the
-/// three cannot disagree about what was sold; a page is cut last, after the totals.
+/// three cannot disagree about what was sold; a page is cut last, after the totals. Sales has the lines added up by the database; Income
+/// reads them one by one, because a cost belongs to a document or is rounded on a line.
 /// </summary>
 internal sealed class ProductReports(
     ISalesInvoiceQuery sales,
@@ -26,14 +27,17 @@ internal sealed class ProductReports(
 
     public async Task<Result<ProductSalesView>> SalesAsync(ProductReportQuery query, CancellationToken cancellationToken)
     {
-        var read = await ReadAsync(query, cancellationToken);
+        var sums = await sales.PostedTotalsAsync(
+            new PostedTotalsQuery(query.From, query.To, PostedTotalsBy.Product, WarehouseIds: Shops(query)),
+            cancellationToken);
+        var read = await ReadAsync(query, sums, cancellationToken);
         if (read.IsFailure)
         {
             return Result.Failure<ProductSalesView>(read.Error!);
         }
 
         var source = read.Value;
-        var (quantity, unit) = ReportService.Quantity(source.Lines);
+        var (quantity, unit) = ReportService.Quantity(source.Sums);
         var (rows, next) = Page(source.Rows, query, row => row.Position);
         return Result.Success(new ProductSalesView(
             query.From,
@@ -49,7 +53,10 @@ internal sealed class ProductReports(
                 source.Rows.Sum(row => row.Gross),
                 quantity,
                 unit),
-            await LedgerCheckAsync(query, source, cancellationToken)));
+            ChecksLedger(query)
+                ? await LedgerCheckAsync(
+                    query, source, await sales.PostedNetsAsync(query.From, query.To, cancellationToken), cancellationToken)
+                : null));
     }
 
     public async Task<Result<ProductIncomeView>> IncomeAsync(
@@ -74,7 +81,8 @@ internal sealed class ProductReports(
             }
         }
 
-        var read = await ReadAsync(query, cancellationToken);
+        var lines = await sales.PostedLinesAsync(query.From, query.To, Shops(query), cancellationToken);
+        var read = await ReadAsync(query, [.. lines.Select(Alone)], cancellationToken);
         if (read.IsFailure)
         {
             return Result.Failure<ProductIncomeView>(read.Error!);
@@ -86,7 +94,9 @@ internal sealed class ProductReports(
             return Result.Failure<ProductIncomeView>(ReportService.MixedCurrency);
         }
 
-        var goods = source.Lines.Where(line => line.ProductKind != ProductKinds.Service).ToList();
+        // After the search, so no cost is asked for a product the answer does not show.
+        var shown = source.Rows.Select(row => row.ProductId).ToHashSet();
+        var goods = lines.Where(line => line.ProductKind != ProductKinds.Service && shown.Contains(line.ProductId)).ToList();
         var known = list is null
             ? await BookedCostsAsync(goods, cancellationToken)
             : await ListCostsAsync(list.Id, isCostList: list.Id == costList.Value?.Id, goods, cancellationToken);
@@ -101,7 +111,7 @@ internal sealed class ProductReports(
                 ? new ProductIncomeRow(row, null, row.Net, NoPrice: false)
                 : new ProductIncomeRow(row, cost, row.Net - cost, NoPrice: cost is null))
             .ToList();
-        var (quantity, unit) = ReportService.Quantity(source.Lines);
+        var (quantity, unit) = ReportService.Quantity(source.Sums);
         var (page, next) = Page(rows, query, row => row.Product.Position);
         return Result.Success(new ProductIncomeView(
             query.From,
@@ -121,27 +131,57 @@ internal sealed class ProductReports(
                 rows.Sum(row => row.Income ?? 0m),
                 rows.Count(row => row.NoPrice),
                 rows.Where(row => row.NoPrice).Sum(row => row.Product.Net)),
-            await LedgerCheckAsync(query, source, cancellationToken)));
+            ChecksLedger(query) ? await LedgerCheckAsync(query, source, Nets(lines), cancellationToken) : null));
     }
 
-    private async Task<Result<Source>> ReadAsync(ProductReportQuery query, CancellationToken cancellationToken)
+    private static Guid[]? Shops(ProductReportQuery query) => query.WarehouseId is { } warehouse ? [warehouse] : null;
+
+    /// <summary>One line as a sum of its own, so both reports group and add with the same code.</summary>
+    private static PostedTotalInfo Alone(PostedLineInfo line) =>
+        new(
+            null,
+            null,
+            line.ProductId,
+            line.ProductName,
+            line.Currency,
+            line.UnitCode,
+            line.Quantity != 0m,
+            Signed(line, line.Quantity),
+            Signed(line, line.Net),
+            Signed(line, line.Vat),
+            Signed(line, line.Gross),
+            line.Vat != 0m);
+
+    private static List<PostedNetInfo> Nets(IReadOnlyList<PostedLineInfo> lines) =>
+    [
+        .. lines
+            .GroupBy(line => (line.InvoiceId, line.Currency))
+            .Select(document => new PostedNetInfo(
+                document.Key.InvoiceId,
+                document.Key.Currency,
+                document.Sum(line => Signed(line, line.Net)),
+                document.Any(line => line.Gross != 0m))),
+    ];
+
+    private static decimal Signed(PostedLineInfo line, decimal amount) =>
+        line.Kind == SalesDocumentKinds.CreditNote ? -amount : amount;
+
+    private async Task<Result<Source>> ReadAsync(
+        ProductReportQuery query,
+        IReadOnlyList<PostedTotalInfo> all,
+        CancellationToken cancellationToken)
     {
         var currency = (await profiles.GetCurrentAsync(cancellationToken)
             ?? throw new InvalidOperationException("A report is read inside a company.")).BaseCurrency;
-        var all = await sales.PostedLinesAsync(
-            query.From,
-            query.To,
-            query.WarehouseId is { } warehouse ? [warehouse] : null,
-            cancellationToken);
-        if (all.Any(line => !string.Equals(line.Currency, currency.Code, StringComparison.Ordinal)))
+        if (all.Any(sum => !string.Equals(sum.Currency, currency.Code, StringComparison.Ordinal)))
         {
             return Result.Failure<Source>(ReportService.MixedCurrency);
         }
 
         // A company that stopped being a payer keeps the columns for as long as the report has VAT in it.
-        var showVat = all.Any(line => line.Vat != 0m) || await vatStatus.IsPayerOnAsync(query.To, cancellationToken);
+        var showVat = all.Any(sum => sum.HasVat) || await vatStatus.IsPayerOnAsync(query.To, cancellationToken);
 
-        var labels = await products.GetLabelsAsync([.. all.Select(line => line.ProductId).Distinct()], cancellationToken);
+        var labels = await products.GetLabelsAsync([.. all.Select(sum => sum.ProductId!.Value).Distinct()], cancellationToken);
         var rows = ReportService.ByProduct(all)
             .Select(row =>
             {
@@ -152,7 +192,7 @@ internal sealed class ProductReports(
             })
             .ToList();
 
-        var lines = all;
+        var sums = all;
         if (query.Search is { } search)
         {
             var needle = ReportService.Fold(search);
@@ -161,11 +201,11 @@ internal sealed class ProductReports(
                 || ReportService.Fold(row.Name).Contains(needle, StringComparison.Ordinal)
                 || ReportService.Fold(row.Code).Contains(needle, StringComparison.Ordinal))];
             var found = rows.Select(row => row.ProductId).ToHashSet();
-            lines = [.. all.Where(line => found.Contains(line.ProductId))];
+            sums = [.. all.Where(sum => found.Contains(sum.ProductId!.Value))];
         }
 
         rows = [.. rows.OrderBy(row => row.Position, ProductOrder.Instance)];
-        return Result.Success(new Source(currency, showVat, lines, rows));
+        return Result.Success(new Source(currency, showVat, sums, rows));
     }
 
     /// <summary>What the stock movements of the documents booked, per product: what left on invoices less what came back.</summary>
@@ -219,18 +259,23 @@ internal sealed class ProductReports(
         {
             // Null stays null: adding to it keeps the product without a cost.
             totals[line.ProductId] += prices.Value.TryGetValue(Sold(line), out var price)
-                ? ReportService.Signed(line, decimal.Round(line.Quantity * price.UnitPrice, 2, MidpointRounding.AwayFromZero))
+                ? Signed(line, decimal.Round(line.Quantity * price.UnitPrice, 2, MidpointRounding.AwayFromZero))
                 : (decimal?)null;
         }
 
         return Result.Success(totals);
     }
 
-    private async Task<ReconciliationView?> LedgerCheckAsync(ProductReportQuery query, Source source, CancellationToken cancellationToken) =>
-        query is { WithLedgerCheck: true, WarehouseId: null, Search: null, After: null }
-            ? await ReportService.SalesReconciliationAsync(
-                ledger, query.From, query.To, source.Lines, source.Currency, filtered: false, cancellationToken)
-            : null;
+    private static bool ChecksLedger(ProductReportQuery query) =>
+        query is { WithLedgerCheck: true, WarehouseId: null, Search: null, After: null };
+
+    private Task<ReconciliationView> LedgerCheckAsync(
+        ProductReportQuery query,
+        Source source,
+        IReadOnlyList<PostedNetInfo> documents,
+        CancellationToken cancellationToken) =>
+        ReportService.SalesReconciliationAsync(
+            ledger, query.From, query.To, documents, source.Currency, filtered: false, cancellationToken);
 
     private static (IReadOnlyList<T> Rows, string? NextCursor) Page<T>(
         IReadOnlyList<T> rows,
@@ -244,10 +289,10 @@ internal sealed class ProductReports(
         return (page, remaining.Count > page.Count && page.Count > 0 ? position(page[^1]).ToCursor() : null);
     }
 
-    /// <summary>The lines and rows of the answer, after the shop filter and the search, in the report's order.</summary>
+    /// <summary>The sums and rows of the answer, after the shop filter and the search, in the report's order.</summary>
     private sealed record Source(
         Currency Currency,
         bool ShowVat,
-        IReadOnlyList<PostedLineInfo> Lines,
+        IReadOnlyList<PostedTotalInfo> Sums,
         IReadOnlyList<ProductFigures> Rows);
 }

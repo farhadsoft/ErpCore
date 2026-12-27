@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.SharedKernel;
 
@@ -25,22 +26,70 @@ internal static class SalesWire
 
         if (text.ValueKind != JsonValueKind.String)
         {
-            return Format(what, field);
+            return Format(field, $"A {what} is a decimal string.");
         }
 
         return DecimalText.TryParse(text.GetString(), out value)
             ? null
-            : Format(what, field);
+            : Format(field, $"A {what} is a decimal string.");
     }
+
+    /// <summary>
+    /// The payment of a post body, or null without one. The method is judged here, before the posting compares the amount: a method that is
+    /// always refused would otherwise let a caller who may not read payments try out amounts.
+    /// </summary>
+    public static Error? Payment(PostPaymentBody? body, out InvoicePaymentInput? payment)
+    {
+        payment = null;
+        if (body is null)
+        {
+            return null;
+        }
+
+        var invalid = Amount(body.Amount, "payment amount", "/payment/amount", out var amount)
+            ?? (decimal.Round(amount, 2) == amount
+                ? null
+                : Format("/payment/amount", $"The payment amount is {body.Amount!.Value.GetString()}, with more than two decimals. Enter it with at most two."));
+        if (body.Method is null || !PaymentMethods.All.Contains(body.Method))
+        {
+            invalid = With(invalid, MethodInvalid);
+        }
+
+        DateOnly? date = null;
+        if (body.Date is not null)
+        {
+            if (Date(body.Date, "payment date", "/payment/date", out var sent) is { } undated)
+            {
+                invalid = With(invalid, undated);
+            }
+
+            date = sent;
+        }
+
+        if (invalid is not null)
+        {
+            return invalid;
+        }
+
+        payment = new InvoicePaymentInput(body.Method!, amount, date);
+        return null;
+
+        static Error With(Error? first, Error second) => first is null ? second : RefusalMerge.Together(first, second);
+    }
+
+    private static readonly string MethodMessage = $"The payment method is not one of: {string.Join(", ", PaymentMethods.All)}. Choose one of them.";
+
+    /// <summary>The code Payments gives the same fault.</summary>
+    private static readonly Error MethodInvalid = new(
+        "payments.method_invalid",
+        MethodMessage,
+        new Dictionary<string, IReadOnlyList<string>> { ["/payment/method"] = [MethodMessage] });
 
     /// <summary>True when the field is present and not JSON null; an absent optional amount is not an error.</summary>
     public static bool Present(JsonElement? element) => element is { ValueKind: not JsonValueKind.Null };
 
-    private static Error Format(string what, string field) =>
-        new(
-            "sales.amount_format",
-            $"A {what} is a decimal string.",
-            new Dictionary<string, IReadOnlyList<string>> { [field] = [$"A {what} is a decimal string."] });
+    private static Error Format(string field, string message) =>
+        new("sales.amount_format", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
 
     public static Error? Date(string? text, string what, string field, out DateOnly value)
     {
@@ -285,8 +334,12 @@ internal sealed record OrderLineBody(
 /// <summary>
 /// The optional body of a post: the employee who did the work (without one the signed-in user's own employee is stamped), and the
 /// version of the draft the caller saw. A draft changed since that version is not posted; without a version nothing is compared.
+/// <c>Payment</c> is what the retail buyer of a shop pays at the counter; no other document takes one.
 /// </summary>
-internal sealed record PostBody(Guid? EmployeeId, int? Version = null);
+internal sealed record PostBody(Guid? EmployeeId, int? Version = null, PostPaymentBody? Payment = null);
+
+/// <summary>The money goes into the till of the invoice's shop, so the body names none. Without <c>Date</c> it came in today.</summary>
+internal sealed record PostPaymentBody(string? Method, JsonElement? Amount, string? Date = null);
 
 /// <summary>
 /// A sale from an order: without <c>WarehouseId</c> the invoice takes the order's warehouse, and without <c>Lines</c> everything

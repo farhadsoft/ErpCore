@@ -1,10 +1,22 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
 import { useIntl } from 'react-intl'
 import { SelectionDialog, type CreateForm, type Search, type SelectionRow } from '../components/SelectionDialog'
 import { isSaveKey } from '../components/shellKeys'
+import { usePhone } from '../components/usePhone'
 import type { Group } from '../groups/api'
 import { message } from '../i18n/locale'
 import { foldSearch } from './foldSearch'
+import { useListPlacement } from './listPlacement'
+import {
+  opensByArrow,
+  StockCell,
+  StockDetail,
+  StockMore,
+  StockNote,
+  StockTick,
+  useStockColumn,
+  type StockChoice,
+} from './stockColumn'
 
 const SEARCH_DELAY = 250
 const MAX_OPTIONS = 10
@@ -19,6 +31,16 @@ function onlyMatch(rows: SelectionRow[], typed: string): SelectionRow | undefine
   const wanted = foldSearch(typed)
   const exact = rows.filter((row) => foldSearch(row.label) === wanted || foldSearch(row.cells[0] ?? '') === wanted)
   return exact.length === 1 ? exact[0] : undefined
+}
+
+/**
+ * The row Enter takes while a name or code is being typed, highlighted so it is seen: the entry whose whole name or code was
+ * typed, else the first one (ERPCO-752). A free text stays as typed, and a list opened without typing highlights nothing.
+ */
+function preset(rows: SelectionRow[], typed: string, freeText?: boolean): number {
+  if (freeText || typed === '' || rows.length === 0) return -1
+  const exact = onlyMatch(rows, typed)
+  return exact ? rows.indexOf(exact) : 0
 }
 
 /** What a form around the field needs on its input: the id its label points at, and how a refused value is announced. */
@@ -47,6 +69,9 @@ export function LookupField({
   inputProps,
   onQueryChange,
   freeText,
+  stock,
+  coversPhone,
+  titleName,
 }: {
   ariaLabel: string
   value: string
@@ -69,13 +94,23 @@ export function LookupField({
   onQueryChange?: (query: string) => void
   /** The typed text is itself a value (a report's part of a name): it stays as typed, and nothing is chosen for the user. */
   freeText?: boolean
+  /** The product of a document line: the tick that shows its stock. Needs `quickHead`. */
+  stock?: StockChoice
+  /** On a phone the list under the field has no room: a tap opens the selection window instead. */
+  coversPhone?: boolean
+  /** What the selection window's title calls the field, where its own name says which line it is on. */
+  titleName?: string
 }) {
   const intl = useIntl()
+  const phone = usePhone()
+  const covers = phone && Boolean(coversPhone)
   const listId = useId()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [found, setFound] = useState<{ query: string; rows: SelectionRow[] } | null>(null)
   const [active, setActive] = useState(-1)
+  // The arrows moved the highlight, so it is the person's own pick.
+  const [moved, setMoved] = useState(false)
   const [dialog, setDialog] = useState(false)
   const [focused, setFocused] = useState(false)
   // The typed text was tried and names no single entry.
@@ -83,6 +118,10 @@ export function LookupField({
   // A later keystroke or choice drops the answer still on its way.
   const attempt = useRef(0)
   const openingDialog = useRef(false)
+  // Escape just dropped the typed text: the leaving it causes in the same key press has nothing to resolve.
+  const dropped = useRef(false)
+  // What is drawn over the page: the plain list, or the pop-up around it.
+  const overlay = useRef<HTMLElement>(null)
   // The form's latest handler: an answer can arrive after the lines above it were removed.
   const change = useRef(onChange)
   useLayoutEffect(() => {
@@ -97,8 +136,10 @@ export function LookupField({
       search(query, MAX_OPTIONS).then(
         (rows) => {
           if (cancelled) return
-          setFound({ query, rows: rows.slice(0, MAX_OPTIONS) })
-          setActive(-1)
+          const listed = rows.slice(0, MAX_OPTIONS)
+          setFound({ query, rows: listed })
+          setActive(preset(listed, query.trim(), freeText))
+          setMoved(false)
         },
         () => undefined,
       )
@@ -107,11 +148,13 @@ export function LookupField({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [open, query, search])
+  }, [open, query, search, freeText])
 
   const options = found?.query === query ? found.rows : []
   const shown = open && !disabled && options.length > 0
   const highlighted = shown && options[active] ? `${listId}-${options[active].id}` : undefined
+  const column = useStockColumn(quickHead ? stock : undefined, options, shown && !dialog)
+  useListPlacement(overlay, shown)
 
   useEffect(() => {
     if (highlighted) document.getElementById(highlighted)?.scrollIntoView?.({ block: 'nearest' })
@@ -145,6 +188,16 @@ export function LookupField({
     search(typed, MATCH_LIMIT).then(settle, () => settle([]))
   }
 
+  /** Enter on the highlight the list set itself. A full page may not show the entry that was typed: it comes first (GH #913). */
+  function chooseTypedOr(first: SelectionRow) {
+    const typed = query.trim()
+    const mine = ++attempt.current
+    const settle = (rows: SelectionRow[]) => {
+      if (attempt.current === mine) choose(onlyMatch(rows, typed) ?? first)
+    }
+    search(typed, MATCH_LIMIT).then(settle, () => settle([]))
+  }
+
   function openDialog() {
     openingDialog.current = true
     attempt.current += 1
@@ -161,9 +214,21 @@ export function LookupField({
       if (!open) return setOpen(true)
       const step = event.key === 'ArrowDown' ? 1 : -1
       setActive((index) => Math.max(0, Math.min(options.length - 1, index + step)))
+      setMoved(true)
     } else if (event.key === 'Enter' && shown && options[active]) {
       event.preventDefault()
-      choose(options[active])
+      const row = options[active]
+      if (!moved && options.length === MAX_OPTIONS && !onlyMatch(options, query.trim())) chooseTypedOr(row)
+      else choose(row)
+    } else if (
+      column?.on &&
+      shown &&
+      options[active] &&
+      column.opens(options[active]) &&
+      opensByArrow(event.key, event.currentTarget)
+    ) {
+      event.preventDefault()
+      column.toggle(options[active])
     } else if ((event.key === 'Enter' || isSaveKey(event.nativeEvent)) && !freeText && !value && query.trim() !== '') {
       // Enter, Ctrl+Enter and Ctrl+S must not send the form with nothing chosen: a claimed key is left alone by the shortcuts.
       event.preventDefault()
@@ -173,13 +238,28 @@ export function LookupField({
       // A list on screen takes this Escape for itself: the pop-up around the field stays.
       if (shown) event.stopPropagation()
       setOpen(false)
+    } else if (event.key === 'Escape' && !freeText && !value && query !== '') {
+      // With no list left, Escape gives up the typed text, and its "not chosen" note with it. The key goes on to the form.
+      dropped.current = true
+      attempt.current += 1
+      setUnchosen(false)
+      setQuery('')
+      onQueryChange?.('')
     }
   }
 
   // The press on the list keeps focus in the field (Safari does not focus a clicked button), so the click still lands.
   const keepFocus = (event: MouseEvent) => event.preventDefault()
 
-  const hint = (key: string, text: 'select.hint.choose' | 'select.hint.all' | 'select.hint.close') => (
+  const hint = (
+    key: string,
+    text:
+      | 'select.hint.choose'
+      | 'select.hint.all'
+      | 'select.hint.close'
+      | 'pickStock.byWarehouseHint'
+      | 'pickStock.otherHint',
+  ) => (
     <span>
       <kbd>{key}</kbd>
       {intl.formatMessage(message(text))}
@@ -187,7 +267,13 @@ export function LookupField({
   )
 
   const list = (
-    <ul id={listId} role="listbox" aria-label={ariaLabel} onMouseDown={keepFocus}>
+    <ul
+      id={listId}
+      role="listbox"
+      aria-label={ariaLabel}
+      ref={quickHead ? undefined : (overlay as RefObject<HTMLUListElement>)}
+      onMouseDown={keepFocus}
+    >
       {options.map((row, index) => (
         <li
           key={row.id}
@@ -200,7 +286,18 @@ export function LookupField({
             choose(row)
           }}
         >
-          {row.quick ? row.quick.map((cell, column) => <span key={column}>{cell}</span>) : row.label}
+          {row.quick ? row.quick.map((cell, at) => <span key={at}>{cell}</span>) : row.label}
+          {column?.on && (
+            <>
+              <span className="stock-cell">
+                <StockCell column={column} row={row} />
+              </span>
+              <span className="stock-open">
+                <StockMore column={column} row={row} />
+              </span>
+              {column.isOpen(row) && <StockDetail column={column} row={row} />}
+            </>
+          )}
         </li>
       ))}
     </ul>
@@ -232,19 +329,23 @@ export function LookupField({
             aria-keyshortcuts={disabled ? undefined : 'F4'}
             aria-invalid={missed || inputProps?.['aria-invalid']}
             aria-describedby={describedBy || undefined}
+            inputMode={covers ? 'none' : undefined}
+            onClick={covers ? openDialog : undefined}
             value={value ? label : missed && !focused ? '' : query}
             onFocus={() => {
               openingDialog.current = false
+              dropped.current = false
               setFocused(true)
             }}
             onBlur={(event) => {
               setFocused(false)
               // Another application took the focus (the box keeps it), or the selection window did.
-              if (document.activeElement === event.target || openingDialog.current) return
+              if (document.activeElement === event.target || openingDialog.current || dropped.current) return
               resolve(true)
             }}
             onChange={(event) => {
               attempt.current += 1
+              dropped.current = false
               setUnchosen(false)
               setQuery(event.target.value)
               onQueryChange?.(event.target.value)
@@ -268,17 +369,28 @@ export function LookupField({
         </div>
         {shown &&
           (quickHead ? (
-            <div className="picker-pop" onMouseDown={keepFocus}>
+            <div
+              ref={overlay as RefObject<HTMLDivElement>}
+              className={column?.on ? 'picker-pop with-stock' : 'picker-pop'}
+              onMouseDown={keepFocus}
+            >
               <div className="picker-head" aria-hidden="true">
-                {quickHead.map((head, column) => (
-                  <span key={column}>{head}</span>
+                {quickHead.map((head, at) => (
+                  <span key={at}>{head}</span>
                 ))}
+                {column?.on && <span className="stock-cell">{column.heading}</span>}
+                {column?.on && <span className="stock-open">{column.moreHeading}</span>}
               </div>
               {list}
-              <div className="selection-hints picker-foot" aria-hidden="true">
-                {hint('Enter', 'select.hint.choose')}
-                {hint('F4', 'select.hint.all')}
-                {hint('Esc', 'select.hint.close')}
+              {column && <StockNote column={column} />}
+              <div className="picker-foot">
+                {column && <StockTick column={column} tabbable={false} />}
+                <div className="selection-hints" aria-hidden="true">
+                  {hint('Enter', 'select.hint.choose')}
+                  {column?.on && hint('→', column.all ? 'pickStock.byWarehouseHint' : 'pickStock.otherHint')}
+                  {hint('F4', 'select.hint.all')}
+                  {hint('Esc', 'select.hint.close')}
+                </div>
               </div>
             </div>
           ) : (
@@ -293,12 +405,13 @@ export function LookupField({
       {/* Outside `.picker`: React bubbles a portal's events to its ancestors, and the window's keys are its own. */}
       {dialog && !disabled && (
         <SelectionDialog
-          title={intl.formatMessage(message('select.title'), { field: ariaLabel })}
+          title={intl.formatMessage(message('select.title'), { field: titleName ?? ariaLabel })}
           columns={columns}
           search={search}
           initialQuery={value ? '' : query}
           createForm={createForm}
           loadGroups={loadGroups}
+          stock={stock}
           onChoose={(row) => choose(row)}
           onClose={() => setDialog(false)}
         />

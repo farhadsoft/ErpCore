@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate } from '../i18n/format'
+import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
@@ -15,6 +15,7 @@ import { showTyped } from './draft'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
 import { useLostAnswer } from './useLostAnswer'
+import { isAbove, isNotPositive } from './money'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 
@@ -28,6 +29,8 @@ type Paid = { invoiceId: string; debt?: never } | { debt: OpeningDebt; invoiceId
 type Props = Paid & {
   /** The invoice's shop: the till starts there. An old debt has none. */
   warehouseId?: string | null
+  /** The invoice's number, for a refusal to name it; an old debt carries its own. */
+  number?: string | null
   /** The screen's keys: a payment repeated after a lost answer must reuse its key, also after the dialog was closed. */
   keys: ActionKeys
   onPaid: () => void
@@ -61,7 +64,7 @@ async function readOwed(target: PaymentTarget, customerId: string, signal?: Abor
 }
 
 /** A payment receipt against a posted invoice or an old debt; what is still owed is the server's figure. */
-export function PaymentDialog({ invoiceId, debt, warehouseId, keys, onPaid, onClose }: Props) {
+export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPaid, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -134,18 +137,37 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, keys, onPaid, onCl
         setOwed(next)
         if (next) setError(lost(cause, 'lost.checkFigures'))
       } else if (!(await till.refused(cause))) {
-        // The app's sentence for this code names an invoice.
-        const more = debt && cause instanceof ProblemError && cause.code === 'payments.exceeds_outstanding'
-        const refusal = more ? { ...reason(cause), text: label('payment.debt.exceeds') } : reason(cause)
-        setError(inSentence(refusal, (said) => intl.formatMessage(message('payment.failed'), { reason: said })))
-        // Someone else took money on it meanwhile: the figures on screen are old.
-        if (more) await read().then((next) => next && setOwed(next), () => undefined)
+        const more = cause instanceof ProblemError && cause.code === 'payments.exceeds_outstanding'
+        let said = reason(cause, null, owed?.currency)
+        if (more) {
+          // Someone else may have taken money on it meanwhile: the figures on screen are old, and the server names none.
+          const next = await read().catch(() => null)
+          if (next) setOwed(next)
+          const text = tooMuch(input.amount, next)
+          // Without them, the app's sentence for this code names an invoice, which an old debt is not.
+          if (text || debt) said = { ...said, text: text ?? label('payment.debt.exceeds') }
+        }
+        setError(inSentence(said, (text) => intl.formatMessage(message('payment.failed'), { reason: text })))
       }
       setBusy(false)
     }
   }
 
   const label = (key: MessageKey) => intl.formatMessage(message(key))
+
+  /** Which document owes how much, and what was typed; null when that cannot be said truthfully. */
+  function tooMuch(typed: string, now: Owed | null): string | null {
+    const document = debt ? debt.number : number
+    if (!document || !now) return null
+    if (isNotPositive(now.outstanding)) return intl.formatMessage(message('moneyRefusal.paidInFull'), { number: document })
+    if (!isAbove(typed, now.outstanding)) return null
+    const money = (value: string) => formatMoney(value, now.currency, format)
+    return intl.formatMessage(message('moneyRefusal.overOwed'), {
+      number: document,
+      owed: money(now.outstanding),
+      typed: money(typed),
+    })
+  }
 
   return (
     <DocumentDialog title={label('payment.title')} onClose={onClose}>

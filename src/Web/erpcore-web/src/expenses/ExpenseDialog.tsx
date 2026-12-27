@@ -161,7 +161,14 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
       if (unknown) {
         await showLast(cause, unknown)
       } else if (!(await till.refused(cause))) {
-        setError(inSentence(reason(cause), (said) => intl.formatMessage(message('expense.failed'), { reason: said })))
+        let said = reason(cause)
+        const retired = cause instanceof ProblemError && cause.code === 'payments.article_retired'
+        const chosen = retired ? articles.find((article) => article.code === category) : undefined
+        if (chosen) {
+          const article = articleName(intl, chosen.code, chosen.name)
+          said = { ...said, text: intl.formatMessage(message('moneyRefusal.article'), { article }) }
+        }
+        setError(inSentence(said, (text) => intl.formatMessage(message('expense.failed'), { reason: text })))
       }
       // If the articles cannot be read again, the ones on screen stay.
       if (cause instanceof ProblemError && ARTICLE_REFUSALS.includes(cause.code ?? '')) {

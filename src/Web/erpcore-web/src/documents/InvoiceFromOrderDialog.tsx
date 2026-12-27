@@ -351,7 +351,10 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
       return failed({ ...reason(cause), text: t('refusal.sales.price_below_minimum') })
     }
     setRefusedLine(line ?? null)
-    failed(reason(cause))
+    const said = reason(cause)
+    // The server counts lines of the request; the window shows no numbers, so the goods name the line (decision 174).
+    const refusedRow = lines.find((shown) => shown.id === line)
+    failed(refusedRow ? { ...said, text: t('lineRefusal.named', { product: nameOf(refusedRow), reason: said.text }) } : said)
   }
 
   const title = t('order.invoice.title')

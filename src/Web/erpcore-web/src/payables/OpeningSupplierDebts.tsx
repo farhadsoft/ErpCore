@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
@@ -7,12 +7,15 @@ import { LoadError, Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
 import { showTyped } from '../documents/draft'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
+import { RowFaults } from '../documents/RowFaults'
+import { useAsked } from '../documents/useAsked'
 import { useFailureText } from '../documents/useFailureText'
+import { useGoToField } from '../documents/useGoToField'
 import { useLostAnswer } from '../documents/useLostAnswer'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { inSentence, type Said } from '../i18n/useProblemTitle'
+import type { Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
 import { ReverseForm } from '../journal/ReverseForm'
 import { useReason } from '../journal/useJournal'
@@ -30,6 +33,8 @@ type Line = { key: number; id: string; name: string; amount: string }
 
 const emptyLine = (key: number): Line => ({ key, id: '', name: '', amount: '' })
 const untouched = (line: Line) => !line.id && !line.amount.trim()
+
+type Fault = { key: number; field: 'supplier' | 'amount'; said: Said }
 
 /** What the company owed each supplier on its start date: entered once per supplier, and taken back when typed wrong. */
 export function OpeningSupplierDebts({ currency }: { currency: string }) {
@@ -161,10 +166,13 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const [lines, setLines] = useState<Line[]>(() => [emptyLine(0)])
   const [error, setError] = useState<Said | null>(null)
+  const [refused, setRefused] = useState<Fault | null>(null)
   const [busy, setBusy] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
 
   const change = (key: number, patch: Partial<Line>) => {
     setError(null)
+    setRefused((current) => (current?.key === key ? null : current))
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)))
   }
 
@@ -174,15 +182,50 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
   const complete = sent.length > 0 && sent.every((line) => line.supplierId && SUM.test(line.amount) && !isZero(line.amount))
   const total = complete ? addDecimals(sent.map((line) => line.amount)) : null
 
+  /** What is wrong on one line, with what was typed and what is allowed (decision 174). */
+  function check(line: Line): Fault[] {
+    const found: Fault[] = []
+    const amount = normalizeDecimal(line.amount.trim())
+    const first = line.id ? lines.findIndex((other) => other.id === line.id) : -1
+    if (!line.id) found.push({ key: line.key, field: 'supplier', said: { text: label('opening.suppliers.supplierMissing') } })
+    else if (lines[first].key !== line.key) {
+      // The server would call it entered already, though nothing was saved.
+      const text = intl.formatMessage(message('opening.suppliers.supplierTwice'), { line: first + 1 })
+      found.push({ key: line.key, field: 'supplier', said: { text } })
+    }
+    if (!SUM.test(amount) || isZero(amount)) {
+      const typed = line.amount.trim().slice(0, 40)
+      const text = typed ? intl.formatMessage(message('opening.debt.amountWrong'), { typed }) : label('opening.debt.amountInvalid')
+      found.push({ key: line.key, field: 'amount', said: { text } })
+    }
+    return found
+  }
+
+  // With nothing typed, the first line is the one asked about. All faults at once; each goes when its value is corrected.
+  const checked = (filled.length > 0 ? filled : lines.slice(0, 1)).flatMap(check)
+  const asked = useAsked(checked.map((fault) => ({ ...fault, id: `${fault.key}:${fault.field}` })))
+  const faults = [...asked.left, ...(refused ? [{ ...refused, id: 'refused' }] : [])]
+  const faultOf = (key: number, field: Fault['field']) => faults.find((fault) => fault.key === key && fault.field === field)
+  const reasonId = (fault: { id: string }) => `${id}${fault.id}`
+  const goTo = useGoToField(form, busy)
+
+  /** The line on screen and the supplier chosen on it. */
+  function where(key: number): string {
+    const at = lines.findIndex((line) => line.key === key)
+    const { name } = lines[at]
+    return intl.formatMessage(message(name ? 'opening.debt.lineNamed' : 'opening.debt.line'), { line: at + 1, name })
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault()
     // The debts are on their way: a second Enter must not send them again.
     if (busy) return
-    if (!complete) {
-      setError({ text: label('opening.suppliers.incomplete') })
+    setError(null)
+    setRefused(null)
+    if (!asked.ask()) {
+      goTo(checked[0].key, checked[0].field)
       return
     }
-    setError(null)
     setBusy(true)
     try {
       await keys.run(`supplier-debts:${JSON.stringify(sent)}`, (key) => recordSupplierDebts(sent, key))
@@ -190,15 +233,14 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
       onChanged('form.saved')
     } catch (cause) {
       const lost = lostAnswer(cause, 'lost.checkList')
-      const refusedLine = cause instanceof ProblemError ? Number(/^\/lines\/(\d+)\//.exec(Object.keys(cause.errors)[0] ?? '')?.[1]) : NaN
       // The server counts the lines it was sent: the one on screen is named.
-      const onScreen = Number.isInteger(refusedLine) ? lines.indexOf(filled[refusedLine]) + 1 : 0
-      setError(
-        lost ??
-          (onScreen > 0
-            ? inSentence(failure(cause), (reason) => intl.formatMessage(message('opening.suppliers.line'), { line: onScreen, reason }))
-            : failure(cause)),
-      )
+      const at = cause instanceof ProblemError ? /^\/?lines\/(\d+)\/(\w+)/.exec(Object.keys(cause.errors)[0] ?? '') : null
+      const line = at ? filled[Number(at[1])] : undefined
+      if (!lost && line && at) {
+        const field = at[2] === 'amount' ? 'amount' : 'supplier'
+        setRefused({ key: line.key, field, said: failure(cause) })
+        goTo(line.key, field)
+      } else setError(lost ?? failure(cause))
       // They may be recorded after all: the list is read again.
       if (lost) onChanged(null)
     } finally {
@@ -207,27 +249,47 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
   }
 
   return (
-    <form className="opening-suppliers-form" noValidate aria-label={label('opening.suppliers')} onSubmit={(event) => void save(event)}>
+    <form
+      ref={form}
+      className="opening-suppliers-form"
+      noValidate
+      aria-label={label('opening.suppliers')}
+      onSubmit={(event) => void save(event)}
+    >
+      <RowFaults
+        heading={label('opening.debt.notSaved')}
+        faults={faults.map((fault) => ({
+          ...fault,
+          where: where(fault.key),
+          reason: <ProblemText said={fault.said} />,
+          reasonId: reasonId(fault),
+        }))}
+        onGo={(fault) => goTo(fault.key, fault.field)}
+      />
       {lines.map((line, index) => {
         const nth = intl.formatMessage(message('opening.suppliers.nth'), { line: index + 1 })
+        const supplierFault = faultOf(line.key, 'supplier')
+        const amountFault = faultOf(line.key, 'amount')
         return (
-          <div className="opening-supplier-line" key={line.key}>
-            <div className="field">
+          <div className="opening-supplier-line" key={line.key} data-line={line.key}>
+            <div className="field" data-field="supplier">
               <span>{label('form.field.supplier')}</span>
               <ReferenceSelect
                 entity="supplier"
                 ariaLabel={`${label('form.field.supplier')}, ${nth}`}
                 value={line.id}
                 label={line.name}
+                inputProps={supplierFault ? { 'aria-invalid': true, 'aria-describedby': reasonId(supplierFault) } : {}}
                 onChange={(chosen, name) => change(line.key, { id: chosen, name })}
               />
             </div>
-            <label>
+            <label data-field="amount">
               {label('payment.amount')}
               <DecimalInput
                 label={`${label('payment.amount')}, ${nth}`}
                 value={line.amount}
-                describedBy={error ? `${id}error` : undefined}
+                invalid={amountFault !== undefined}
+                describedBy={amountFault && reasonId(amountFault)}
                 show={(wire) => showTyped(wire, format)}
                 onChange={(amount) => change(line.key, { amount })}
               />
@@ -243,7 +305,7 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
         {label('opening.suppliers.add')}
       </button>
       {error && (
-        <p id={`${id}error`} role="alert" className="field-error">
+        <p role="alert" className="field-error">
           <ProblemText said={error} />
         </p>
       )}

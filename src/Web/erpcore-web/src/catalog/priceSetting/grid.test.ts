@@ -7,6 +7,7 @@ import {
   emptyRow,
   inputOf,
   percentCells,
+  pinFaults,
   rowFaults,
   withList,
   withoutCells,
@@ -110,5 +111,22 @@ describe('the table of a price setting document (GH #775)', () => {
     expect(withList(['a', 'c'], 'b', 1)).toEqual(['a', 'b', 'c'])
     expect(withList(['a'], 'b', undefined)).toEqual(['a', 'b'])
     expect(withoutCells([row('r', 'p-1', { a: '1', b: '2' })], 'a')[0].cells).toEqual({ b: '2' })
+  })
+})
+
+describe('a fault the server named is held to its row (decision 174)', () => {
+  it('counts only the rows that were sent', () => {
+    const rows = [emptyRow('blank'), row('a', 'p-1', { retail: '12' }), row('b', 'p-2', { retail: '-3' })]
+    const facts = { productCode: 'p', productName: 'P', priceListId: 'retail', priceListName: 'Satış' }
+    const pinned = pinFaults(
+      [
+        { kind: 'already_set', row: 1, date: '2026-12-24', setPrice: '9', ...facts },
+        { kind: 'price_invalid', row: 2, ...facts },
+        { kind: 'list_currency', priceListId: 'retail', priceListName: 'Satış' },
+      ],
+      rows,
+    )
+
+    expect(pinned.map((fault) => fault.key)).toEqual(['a', 'b', undefined])
   })
 })
