@@ -25,7 +25,9 @@ import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { invoiceState } from './orderInvoices'
 import { WarehouseSelect } from './WarehouseSelect'
 import { useAuth } from '../auth/AuthProvider'
-import { onlyWarehouse } from '../auth/session'
+import { can, onlyWarehouse } from '../auth/session'
+import { NOBODY, SellSums } from './SellSums'
+import { above, useOrderMoney } from './useOrderMoney'
 
 type Props = {
   /** The order as it is on screen: one changed elsewhere since is not invoiced unseen (decision 122). */
@@ -80,7 +82,8 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<R
 /**
  * "Əsasında yarat → Satış qaiməsi" ("Sell"): the warehouse (the order's, when it has one), the invoice's date, and which lines
  * go to this invoice and how much of each; every line with something left, all of it, unless unticked or typed otherwise. A price
- * or discount is never sent: the invoice takes the order's.
+ * or discount is never sent: the invoice takes the order's. On an order with money taken in advance a line whose price went down
+ * may be sold at today's price instead, which the server finds (decision 85).
  */
 export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, onClose }: Props) {
   const intl = useIntl()
@@ -114,6 +117,13 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   /** The lines the sale was asked for without the series they need. */
   const [unchosen, setUnchosen] = useState<ReadonlySet<string>>(new Set())
   const { book } = useSeries(order.lines.map((line) => line.productId))
+  /** The lines to sell at today's price; every other line keeps the order's. */
+  const [atToday, setAtToday] = useState<ReadonlySet<string>>(new Set())
+  /** The line whose price at today's turned out not to be lower any more. */
+  const [dearer, setDearer] = useState<string | null>(null)
+  // Money may have been taken since the order on screen was read, and with it today's prices are offered.
+  const [fresh, setFresh] = useState<OrderDetail | null>(null)
+  const { money } = useOrderMoney(order.id, can(user, 'payments.read'), String(order.version))
 
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
   const lines = order.lines.map((line) => ({ ...line, open: openOf(line), sellable: !none(openOf(line)) }))
@@ -126,6 +136,48 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   )
   const nameOf = (line: OrderLine) => line.productName || products[line.productId]?.name || String(line.lineNo)
   const figure = (quantity: string) => formatTrimmedQuantity(quantity, format)
+  const todayOf = (id: string) => (fresh ?? order).lines.find((line) => line.id === id)?.todayPrice ?? null
+  /** Today's price, when this line is to be sold at it. */
+  const chosen = (line: OrderLine) => (atToday.has(line.id) ? todayOf(line.id) : null)
+  // Money taken and not all given back keeps the order's prices, also once invoices used it up.
+  const deposit =
+    sellable.some((line) => todayOf(line.id) !== null) ||
+    (money !== null && above(addDecimals(money.rows.map((row) => row.amount)) ?? ''))
+  const ticks = sellable.filter((line) => !cleared.has(line.id))
+  const amounts = ticks.map((line) => ({ line, quantity: quantityOf(sell(line)) }))
+  // What the server is asked to price for the sums under the table; none while a ticked quantity cannot be sold.
+  const sold =
+    deposit && money && issueDate && ticks.length > 0 && amounts.every(({ line, quantity }) => quantity !== null && !difference(line.open, quantity)?.startsWith('-'))
+      ? {
+          customerId: NOBODY,
+          warehouseId: warehouseId || NOBODY,
+          issueDate,
+          saleDate: issueDate,
+          dueDate: null,
+          exemptionBasis: null,
+          lines: amounts.map(({ line, quantity }) => {
+            const today = chosen(line)
+            const { id } = seriesOf(line)
+            return {
+              productId: line.productId,
+              quantity: quantity!,
+              unitPrice: today ?? line.unitPrice,
+              discountPercent: today ? '0' : line.discountPercent,
+              ...(book.get(line.productId) && id ? { characteristicId: id } : {}),
+            }
+          }),
+        }
+      : null
+
+  useEffect(() => {
+    const abort = new AbortController()
+    // Without the answer the prices of the order on screen stand; the server checks what is chosen.
+    getOrder(order.id, abort.signal).then(
+      (now) => !abort.signal.aborted && setFresh(now),
+      () => undefined,
+    )
+    return () => abort.abort()
+  }, [order.id, order.version])
   /** A unit price in the company's money format, unless that would round it: a price is shown as it is. */
   const priced = (wire: string) => {
     const value = trimZeros(wire)
@@ -161,6 +213,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     const was: Record<string, string> = {}
     const unticked = new Set<string>()
     const kept = new Set<string>()
+    const today = new Set<string>()
     let replaced = false
     // Saving an order gives its lines new ids: an old line is then the next one alike, in table order.
     const renamed = lines.filter((shown) => !now.lines.some((line) => line.id === shown.id))
@@ -177,6 +230,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
         continue
       }
       kept.add(before.id)
+      if (atToday.has(before.id)) today.add(line.id)
       if (!before.sellable) {
         // Open again since the window was opened: not ticked by itself either.
         if (!none(open)) unticked.add(line.id)
@@ -195,6 +249,8 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     const known = new Set((order.invoices ?? []).map((invoice) => invoice.id))
     setTyped(held)
     setCleared(unticked)
+    setAtToday(today)
+    setFresh(now)
     const made = (now.invoices ?? []).filter((invoice) => !known.has(invoice.id) && !invoice.markedForDeletion)
     setChanged({ made, was, replaced })
   }
@@ -206,6 +262,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     setWrong({})
     setRefusedLine(null)
     setChanged(null)
+    setDearer(null)
     if (!warehouseId || !issueDate) {
       setError({ text: t('order.invoice.incomplete') })
       return
@@ -227,7 +284,12 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
         const { id } = seriesOf(line)
         if (kept && !id) bare.add(line.id)
         // A product known to be kept by no series sends none; while that is not known, the order line's own goes.
-        named.push({ orderLineId: line.id, quantity, ...(kept && id ? { characteristicId: id } : {}) })
+        named.push({
+          orderLineId: line.id,
+          quantity,
+          ...(kept && id ? { characteristicId: id } : {}),
+          ...(chosen(line) !== null ? { useTodayPrice: true } : {}),
+        })
       }
     }
     setUnchosen(bare)
@@ -265,6 +327,16 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
       if (now) {
         reread(now)
         onReread(now)
+        return
+      }
+    }
+    if (cause.code === 'sales.today_price_not_lower' && line !== undefined) {
+      const now = await getOrder(order.id).catch(() => null)
+      if (now) {
+        setFresh(now)
+        onReread(now)
+        setAtToday((current) => toggled(current, [line], false))
+        setDearer(line)
         return
       }
     }
@@ -315,7 +387,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   const allTicked = sellable.every((line) => !cleared.has(line.id))
 
   return (
-    <DocumentDialog title={title} onClose={onClose}>
+    <DocumentDialog title={title} onClose={onClose} className="order-lines-window">
       <form ref={form} onSubmit={(event) => void create(event)}>
         {changed && (
           <div role="alert" className="state-locked sell-changed">
@@ -351,6 +423,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
               <input type="date" {...ownDay} value={issueDate} onChange={(event) => setIssueDate(event.target.value)} />
             </label>
           </div>
+          {deposit && <p className="dialog-note sell-deposit">{t('order.sell.deposit')}</p>}
           {/* On a phone each line is a card. */}
           <table className="sell-lines">
             <thead>
@@ -374,7 +447,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                   </label>
                 </th>
                 <th scope="col">{t('form.line.product')}</th>
-                <th scope="col" className="amount">
+                <th scope="col" className="amount sell-price">
                   {t('form.line.price')}
                 </th>
                 <th scope="col" className="amount">
@@ -395,6 +468,8 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
               const note = wrong[line.id]
               const noteId = `sell-note-${line.id}`
               const code = products[line.productId]?.code
+              const today = line.sellable ? todayOf(line.id) : null
+              const discount = trimZeros(line.discountPercent)
               const invalid = note !== undefined || refusedLine === line.id
               return (
                 // One group per line: the line, and what is said about it under it.
@@ -434,8 +509,34 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                         />
                       )}
                     </td>
-                    <td className="amount sell-price" data-label={t('form.line.price')}>
-                      {priced(line.unitPrice)}
+                    <td className="amount sell-price" data-label={today === null ? t('form.line.price') : undefined}>
+                      {today === null ? (
+                        priced(line.unitPrice)
+                      ) : (
+                        <span role="radiogroup" className="sell-choice" aria-label={t('order.sell.priceChoice', { product: nameOf(line) })}>
+                          {[false, true].map((use) => (
+                            <label key={String(use)}>
+                              <input
+                                type="radio"
+                                name={`sell-price-${line.id}`}
+                                checked={atToday.has(line.id) === use}
+                                disabled={busy || !ticked}
+                                onChange={() => {
+                                  setAtToday(toggled(atToday, [line.id], use))
+                                  setWrong((current) => without(current, line.id))
+                                  setDearer(null)
+                                }}
+                              />
+                              <span className="sell-choice-price">{priced(use ? today : line.unitPrice)}</span>
+                              <span className="muted">
+                                {t(use ? 'order.sell.priceToday' : 'order.sell.priceOrder')}
+                                {/* Today's price carries no discount, so the order's says its own. */}
+                                {!use && discount !== '0' && ` −${figure(discount)}%`}
+                              </span>
+                            </label>
+                          ))}
+                        </span>
+                      )}
                     </td>
                     <td className="amount sell-figure" data-label={t('order.sell.col.ordered')}>
                       {figure(line.quantity)}
@@ -469,11 +570,15 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                       )}
                     </td>
                   </tr>
-                  {(note !== undefined || was !== undefined) && (
+                  {(note !== undefined || was !== undefined || dearer === line.id) && (
                     <tr className="sell-note">
                       <td />
                       <td colSpan={6} id={noteId}>
-                        {note !== undefined ? (
+                        {dearer === line.id ? (
+                          <span role="alert" className="error">
+                            {t('order.sell.notLower', { productName: nameOf(line) })}
+                          </span>
+                        ) : note !== undefined ? (
                           <span className="error">{note}</span>
                         ) : (
                           <span className="muted">{t('order.sell.was', { quantity: figure(was!) })}</span>
@@ -485,6 +590,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
               )
             })}
           </table>
+          {sold && money && <SellSums body={sold} held={money.held} currency={money.currency} />}
           {lines.some((line) => !none(difference(line.quantity, line.open) ?? '')) && (
             <p className="dialog-note under">{t('order.sell.drafts')}</p>
           )}

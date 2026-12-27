@@ -16,6 +16,8 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 {
     private const string Before = "20261215000002_AddIdempotencySweepFunction";
 
+    private const string BeforeReceiptCancel = "20261226030143_IndexStockMovementDocument";
+
     private const string BeforeOpening = "20261222131729_AddMovementDate";
 
     private const string BeforeStateParts = "20261224053627_AddStockStates";
@@ -216,6 +218,55 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             var mark = await Assert.ThrowsAsync<PostgresException>(
                 () => TestDatabase.ExecuteAsync(owner, "UPDATE inventory.stock_documents SET transit_state = NULL", Ct));
             Assert.Equal(PostgresErrorCodes.RestrictViolation, mark.SqlState);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Receipt_cancel_cannot_be_reverted_while_a_cancelled_receipt_exists_and_goes_back_once_none_is_left()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            var tenant = Guid.CreateVersion7();
+            var receipt = Guid.CreateVersion7();
+            await using (var owner = new NpgsqlConnection(DatabaseConnection(database)))
+            {
+                await owner.OpenAsync(Ct);
+                await TestDatabase.ExecuteAsync(
+                    owner,
+                    $"""
+                    INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, number, document_date, warehouse_id, deletion_marked, created_at, posted_at, cancelled_at, cancelled_by, reversal_document_id, cancel_reason)
+                    VALUES ('{receipt}', '{tenant}', 'receipt', 'posted', 'IR/2026/0001', DATE '2026-12-22', '{Guid.CreateVersion7()}', false, now(), now(), now(), '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'Wrong supplier')
+                    """,
+                    Ct);
+            }
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeReceiptCancel, role));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+            Assert.Contains("AddReceiptCancel", refused.MessageText, StringComparison.Ordinal);
+
+            await using var after = new NpgsqlConnection(DatabaseConnection(database));
+            await after.OpenAsync(Ct);
+            Assert.Equal(1L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM inventory.stock_documents WHERE kind = 'receipt' AND cancelled_at IS NOT NULL", Ct));
+            Assert.Equal(1L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'inventory' AND table_name = 'stock_documents' AND column_name = 'cancel_reason'", Ct));
+
+            // With none left it goes back (the column is gone), and forward again.
+            await TestDatabase.ExecuteAsync(after, "SET session_replication_role = replica", Ct);
+            await TestDatabase.ExecuteAsync(after, "DELETE FROM inventory.stock_documents", Ct);
+            await MigrateAsync(database, BeforeReceiptCancel, role);
+            const string guardsReason =
+                "SELECT count(*) FROM pg_proc WHERE proname = 'guard_stock_documents' AND pronamespace = 'inventory'::regnamespace AND prosrc LIKE '%cancel_reason%'";
+            Assert.Equal(0L, await TestDatabase.CountAsync(after, guardsReason, Ct));
+            Assert.Equal(0L, await TestDatabase.CountAsync(after, "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'inventory' AND table_name = 'stock_documents' AND column_name = 'cancel_reason'", Ct));
+            await MigrateAsync(database, target: null, role);
+            Assert.Equal(1L, await TestDatabase.CountAsync(after, guardsReason, Ct));
         }
         finally
         {

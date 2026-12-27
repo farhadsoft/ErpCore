@@ -42,7 +42,7 @@ internal static class TillEndpoints
             .RequirePermission(PaymentsPermissions.Out)
             .ScopeFiltered()
             .WithSummary("Shows what happened in a till today")
-            .WithDescription("`warehouseId` names the till, `noShop=true` the cash recorded without a shop; without either it is all tills together. The day is the company's today. `start` holds an opening dated today; `now` is `start` + `sales` - `returned` + `advancesIn` - `advancesBack` - `expenses`. Each figure is net of what was undone. `waiting` counts the rows the ledger has no entry for and what they do to the till. A member limited to locations names one of their own, else 403 access.out_of_scope.");
+            .WithDescription("`warehouseId` names the till, `noShop=true` the cash recorded without a shop; without either it is all tills together. The day is the company's today. `start` holds an opening dated today; `now` is `start` + `sales` - `returned` + `advancesIn` - `advancesBack` - `expenses` - `supplierPayments` + `transfers` + `ownerMoney`; the last two are what came in less what went out, so they may be below zero. Each figure is net of what was undone. `waiting` counts the rows the ledger has no entry for and what they do to the till. A member limited to locations names one of their own, else 403 access.out_of_scope.");
 
         group.MapGet("/openings", async (IOpeningService openings, CancellationToken cancellationToken) =>
             {
@@ -69,7 +69,7 @@ internal static class TillEndpoints
             .RequirePermission(PaymentsPermissions.Opening)
             .ScopeRefused()
             .WithSummary("Sets the day from whose start the company keeps its bank, cards and supplier debts here")
-            .WithDescription("`date` (yyyy-MM-dd) is not after the company's today. Refused with 409 `payments.start_has_earlier_rows`, with `earliest`, while bank or card money, cash without a shop or a goods receipt is dated before it, and with 409 `payments.start_date_in_use` while an opening figure relies on the date that is set. Afterwards nothing of these is accepted with an earlier date (`payments.before_start_date`).");
+            .WithDescription("`date` (yyyy-MM-dd) is not after the company's today. Refused with 409 `payments.start_has_earlier_rows`, with `earliest`, while bank or card money, cash without a shop or a goods receipt is dated before it, and with 409 `payments.start_date_in_use` while an opening figure or an old debt that is not reversed relies on the date that is set. Afterwards nothing of these is accepted with an earlier date (`payments.before_start_date`).");
 
         group.MapPost("/openings", async (
                 OpeningBody body,
@@ -147,6 +147,9 @@ internal static class TillEndpoints
         advancesIn = DecimalText.Amount(day.AdvancesIn),
         advancesBack = DecimalText.Amount(day.AdvancesBack),
         expenses = DecimalText.Amount(day.Expenses),
+        transfers = DecimalText.Amount(day.Transfers),
+        ownerMoney = DecimalText.Amount(day.OwnerMoney),
+        supplierPayments = DecimalText.Amount(day.SupplierPayments),
         now = DecimalText.Amount(day.Now),
         waiting = new { count = day.WaitingCount, amount = DecimalText.Amount(day.WaitingAmount) },
         currency = day.Currency,

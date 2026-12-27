@@ -52,6 +52,7 @@ const pageKeys = () =>
     onScreen('main .members').length > 0 ? 'members' : '',
     onScreen('main .audit').length > 0 ? 'audit' : '',
     onScreen('main [data-deletes-draft]').length > 0 ? 'drafts' : '',
+    onScreen('main [data-insert-pays]').length > 0 ? 'pays' : '',
     ...['F9', ...FORM_KEYS.map(([key]) => key)].filter((key) => onScreen(`main [aria-keyshortcuts="${key}"]`).length > 0),
   ].join(' ')
 
@@ -87,7 +88,7 @@ export function StatusBar({ email }: StatusBarProps) {
   } else if (keys.includes('audit')) {
     if (rows) hints.push(['→', 'status.details'], ['←', 'status.closeDetails'])
   } else {
-    if (keys.includes('Insert')) hints.push(['Ins', 'status.create'])
+    if (keys.includes('Insert')) hints.push(['Ins', keys.includes('pays') ? 'status.pay' : 'status.create'])
     if (rows) hints.push(['Enter', 'status.openRow'])
     if (keys.includes('F9')) hints.push(['F9', 'status.copyRow'])
     if (keys.includes('Delete')) hints.push(['Del', keys.includes('drafts') ? 'status.deleteDraft' : 'status.markRow'])

@@ -61,6 +61,7 @@ const DAY = {
     row('r-1', { kind: 'refund', amount: '-59.00', createdBy: null, warehouseId: null }),
   ],
   otherDate: [row('p-9', { date: '2026-12-19', method: 'bank', amount: '236.00' })],
+  paidFromAdvances: { total: '0.00', orders: [] },
 }
 
 const LISTED = [
@@ -249,7 +250,7 @@ describe('day total', () => {
   })
 
   it('says a day has no entries, with every figure zero', async () => {
-    const server = api({ day: { currency: 'AZN', ...nothing, people: [], rows: [], otherDate: [] } })
+    const server = api({ day: { currency: 'AZN', ...nothing, people: [], rows: [], otherDate: [], paidFromAdvances: DAY.paidFromAdvances } })
     open()
 
     await screen.findByText(az['dayTotal.empty'])

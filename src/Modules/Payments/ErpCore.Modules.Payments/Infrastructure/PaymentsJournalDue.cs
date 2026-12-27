@@ -1,12 +1,13 @@
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Payments.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
-/// The payments, refunds, expenses, advances, uses of an advance on an invoice and opening figures the journal should have, each undo as
-/// a row of its own. An opening figure of zero books nothing. <c>created_at</c> is the clock time in all of them; the payment's own date may be days earlier.
+/// The payments, refunds, expenses, transfers, owner's money, supplier payments, opening debts to suppliers, advances, uses of an advance on an invoice, opening figures and old debts of customers the journal should have, each undo as
+/// a row of its own. An opening figure of zero books nothing, and neither does cash moved between two tills. <c>created_at</c> is the clock time in all of them; the payment's own date may be days earlier.
 /// </summary>
 internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuery
 {
@@ -22,9 +23,10 @@ internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuer
             .Where(refund => refund.CreatedAt < before && (from == null || refund.CreatedAt >= from))
             .Select(refund => new { refund.Id, refund.CreatedAt, Undo = refund.ReversesRefundId != null })
             .ToListAsync(cancellationToken);
-        var expenses = await db.MoneyOut.AsNoTracking()
-            .Where(money => money.CreatedAt < before && (from == null || money.CreatedAt >= from))
-            .Select(money => new { money.Id, money.CreatedAt, money.Number, Undo = money.ReversesId != null })
+        var moneyOut = await db.MoneyOut.AsNoTracking()
+            .Where(money => (money.Method != PaymentMethods.Cash || money.TargetMethod != PaymentMethods.Cash)
+                && money.CreatedAt < before && (from == null || money.CreatedAt >= from))
+            .Select(money => new { money.Id, money.CreatedAt, money.Kind, money.Number, Undo = money.ReversesId != null })
             .ToListAsync(cancellationToken);
         var advances = await db.OrderAdvances.AsNoTracking()
             .Where(advance => advance.CreatedAt < before && (from == null || advance.CreatedAt >= from))
@@ -38,6 +40,14 @@ internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuer
             .Where(opening => opening.Amount != 0m && opening.CreatedAt < before && (from == null || opening.CreatedAt >= from))
             .Select(opening => new { opening.Id, opening.CreatedAt, Undo = opening.ReversesId != null })
             .ToListAsync(cancellationToken);
+        var supplierDebts = await db.SupplierOpeningDebts.AsNoTracking()
+            .Where(debt => debt.CreatedAt < before && (from == null || debt.CreatedAt >= from))
+            .Select(debt => new { debt.Id, debt.CreatedAt, Undo = debt.ReversesDebtId != null })
+            .ToListAsync(cancellationToken);
+        var debts = await db.CustomerOpeningDebts.AsNoTracking()
+            .Where(debt => debt.CreatedAt < before && (from == null || debt.CreatedAt >= from))
+            .Select(debt => new { debt.Id, debt.CreatedAt, debt.OldNumber, Undo = debt.ReversesDebtId != null })
+            .ToListAsync(cancellationToken);
 
         return
         [
@@ -47,9 +57,12 @@ internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuer
             .. refunds.Select(row => row.Undo
                 ? new JournalDue(typeof(RefundReversed), LedgerSourceTypes.RefundReversal, row.Id.Value, row.CreatedAt)
                 : new JournalDue(typeof(PaymentRefunded), LedgerSourceTypes.Refund, row.Id.Value, row.CreatedAt)),
-            .. expenses.Select(row => row.Undo
-                ? new JournalDue(typeof(ExpenseReversed), LedgerSourceTypes.ExpenseReversal, row.Id.Value, row.CreatedAt, row.Number)
-                : new JournalDue(typeof(ExpenseRecorded), LedgerSourceTypes.Expense, row.Id.Value, row.CreatedAt, row.Number)),
+            .. moneyOut.Select(row => new JournalDue(
+                MessageOf(row.Kind, row.Undo),
+                MoneyOutBooks.SourceType(row.Kind, row.Undo),
+                row.Id.Value,
+                row.CreatedAt,
+                row.Number)),
             .. advances.Select(row => row.Undo
                 ? new JournalDue(typeof(AdvanceReversed), LedgerSourceTypes.AdvanceReversal, row.Id.Value, row.CreatedAt)
                 : row.Kind == AdvanceKinds.Refund
@@ -61,6 +74,20 @@ internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuer
             .. openings.Select(row => row.Undo
                 ? new JournalDue(typeof(OpeningMoneyReversed), LedgerSourceTypes.OpeningReversal, row.Id.Value, row.CreatedAt)
                 : new JournalDue(typeof(OpeningMoneyRecorded), LedgerSourceTypes.Opening, row.Id.Value, row.CreatedAt)),
+            .. supplierDebts.Select(row => row.Undo
+                ? new JournalDue(typeof(SupplierOpeningDebtReversed), LedgerSourceTypes.OpeningPayableReversal, row.Id.Value, row.CreatedAt)
+                : new JournalDue(typeof(SupplierOpeningDebtRecorded), LedgerSourceTypes.OpeningPayable, row.Id.Value, row.CreatedAt)),
+            .. debts.Select(row => row.Undo
+                ? new JournalDue(typeof(CustomerOpeningDebtReversed), LedgerSourceTypes.OpeningReceivableReversal, row.Id.Value, row.CreatedAt, row.OldNumber)
+                : new JournalDue(typeof(CustomerOpeningDebtRecorded), LedgerSourceTypes.OpeningReceivable, row.Id.Value, row.CreatedAt, row.OldNumber)),
         ];
     }
+
+    private static Type MessageOf(string kind, bool undo) => kind switch
+    {
+        MoneyOutKinds.Expense => undo ? typeof(ExpenseReversed) : typeof(ExpenseRecorded),
+        MoneyOutKinds.Supplier => undo ? typeof(SupplierPaymentReversed) : typeof(SupplierPaid),
+        MoneyOutKinds.Transfer => undo ? typeof(MoneyTransferReversed) : typeof(MoneyTransferred),
+        _ => undo ? typeof(OwnerMoneyReversed) : typeof(OwnerMoneyRecorded),
+    };
 }

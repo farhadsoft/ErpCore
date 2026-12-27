@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
+import { byState, bySeries, nothingToSell, type StateQuantity } from '../series/parts'
+import { NothingToSell, StateLine } from '../series/StockMarks'
 import { amount, type StockReport, type StockRow, type WayDirection } from './api'
 import { quantityText } from './quantityText'
 import type { StockSettings } from './stockSettings'
@@ -58,12 +60,13 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
     </td>
   )
   // The unit stands apart: a phone says it once, in the quantity's label, and leaves it off the three figures.
-  const count = (quantity: string | null, unit: string | null, label: string) =>
+  const count = (quantity: string | null, unit: string | null, label: string, states: readonly StateQuantity[] = []) =>
     figure(
       quantity ?? '0',
       <>
         {quantityText(intl, format, quantity, null)}
         {quantity !== null && unit && <span className="unit">{` ${unitName(intl, unit)}`}</span>}
+        <StateLine states={states} figure={(held) => quantityText(intl, format, held, null)} />
       </>,
       { 'data-label': label },
     )
@@ -72,9 +75,10 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
   const figures = (
     line: { quantity: string | null; unit: string | null; reserved: string | null; free: string | null },
     value: string | null,
+    states?: readonly StateQuantity[],
   ) => (
     <>
-      {showQuantity && count(line.quantity, line.unit, quantityLabel(line.quantity, line.unit))}
+      {showQuantity && count(line.quantity, line.unit, quantityLabel(line.quantity, line.unit), states)}
       {reservations && (
         <>
           {count(line.reserved, line.unit, t('reports.column.reserved'))}
@@ -128,6 +132,56 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
     )
   }
 
+  // A series row holds a quantity only: the server reserves and values by product, not by series.
+  const seriesRows = showQuantity && settings.detailRows
+  const detailRow = (row: StockRow) => {
+    const id = `${row.warehouseId}.${row.productId}`
+    const name = byWarehouse ? row.productName : warehouseName(row.warehouseId, row.warehouseName)
+    const lines = seriesRows ? bySeries(row.parts) : []
+    const open = !closed.has(id)
+    const blank = <td role="cell" data-empty="" />
+
+    return (
+      <Fragment key={id}>
+        <tr role="row" className="detail">
+          <td role="cell" data-card="title">
+            {lines.length > 0 ? (
+              <button type="button" aria-expanded={open} onClick={() => toggle(id)}>
+                <span aria-hidden="true">{open ? FOLD.open : FOLD.closed}</span> {name}
+              </button>
+            ) : (
+              name
+            )}
+            {nothingToSell(row.quantity, row.sellableQuantity) && (
+              <>
+                {' '}
+                <NothingToSell />
+              </>
+            )}
+          </td>
+          {figures(row, row.value, byState(row.parts))}
+        </tr>
+        {open &&
+          lines.map((line) => (
+            <tr key={line.id ?? ''} role="row" className="detail series-row">
+              <td role="cell" data-card="title">
+                {line.name ?? t('series.none')}
+              </td>
+              {count(line.quantity, row.unit, quantityLabel(line.quantity, row.unit), line.states)}
+              {reservations && (
+                <>
+                  {blank}
+                  {blank}
+                </>
+              )}
+              {showValue && row.value != null && <td role="cell" data-empty="" data-card="aside" />}
+            </tr>
+          ))}
+      </Fragment>
+    )
+  }
+  const hasSeriesRows = seriesRows && report.rows.some((row) => bySeries(row.parts).length > 0)
+
   // Nothing is reserved out of goods on the way, so their lines leave those two columns empty.
   const wayFigures = (line: { quantity: string | null; unit: string | null; value: string | null }) => (
     <>
@@ -179,14 +233,7 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
         {report.groups.map((total) => {
           const id = total.id ?? ''
           const name = byWarehouse ? warehouseName(total.id, total.name) : total.name
-          return group(id, name, figures(total, total.value), (row) => (
-            <tr key={`${row.warehouseId}.${row.productId}`} role="row" className="detail">
-              <td role="cell" data-card="title">
-                {byWarehouse ? row.productName : warehouseName(row.warehouseId, row.warehouseName)}
-              </td>
-              {figures(row, row.value)}
-            </tr>
-          ))
+          return group(id, name, figures(total, total.value), detailRow)
         })}
         {!wayApart && way}
         {settings.grandTotals &&
@@ -203,6 +250,7 @@ export function StockReportTable({ report, settings }: { report: StockReport; se
             ),
           )}
       </table>
+      {hasSeriesRows && <p className="stock-report-series-note">{t('reports.stock.seriesNoValue')}</p>}
       {!wayApart && wayGroups.length > 0 && settings.grandTotals && showValue && wayValue != null && (
         <p className="stock-report-way-note">
           {intl.formatMessage(message('reports.stock.way.included'), {

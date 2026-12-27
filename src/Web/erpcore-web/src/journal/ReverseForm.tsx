@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
 import { DocumentDialog } from '../documents/DocumentDialog'
 import { useFailureText } from '../documents/useFailureText'
+import { useLostAnswer } from '../documents/useLostAnswer'
 import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
@@ -25,7 +26,14 @@ const STALE = [
   'payments.refund_not_found',
   'payments.expense_not_found',
   'payments.opening_not_found',
+  'payments.opening_debt_not_found',
+  'payments.opening_debt_reversed',
+  'payments.opening_debt_not_booked',
+  'payments.opening_debt_has_payments',
   'payments.advance_not_found',
+  'payments.move_not_found',
+  'payments.supplier_payment_not_found',
+  'payments.supplier_debt_not_found',
 ]
 
 type Props<Undo> = {
@@ -34,13 +42,17 @@ type Props<Undo> = {
   record: { id: string; date: string }
   /** The server dates this undo today and takes no date: it is shown, not asked for. */
   fixedDate?: boolean
+  /** The date starts on the row's own date, not on today: the undo then clears what the row closed as of that day. */
+  fromRecordDate?: boolean
   /** What the row says, above the fields. */
   children: ReactNode
   /** The notes under the fields. */
   hint: MessageKey
   personalHint: MessageKey
-  /** The undo takes the row's own date: none is asked for, `send` gets an empty one, and `closed` says what a closed period then means. */
-  undated?: { closed: MessageKey }
+  /** No date is asked for and `send` gets an empty one. `closed` says what a closed period means where the undo takes the row's own date. */
+  undated?: { closed?: MessageKey }
+  /** The word on the button that does it, where "Reverse" is not it. */
+  action?: MessageKey
   /** Said when the row is from an earlier year. */
   earlierYear?: MessageKey
   send: (input: { date: string; reason: string }, idempotencyKey: string) => Promise<Undo>
@@ -57,10 +69,12 @@ export function ReverseForm<Undo>({
   title,
   record,
   fixedDate = false,
+  fromRecordDate = false,
   children,
   hint,
   personalHint,
   undated,
+  action = 'journal.action.reverse',
   earlierYear,
   send,
   keys,
@@ -69,16 +83,19 @@ export function ReverseForm<Undo>({
 }: Props<Undo>) {
   const intl = useIntl()
   const failure = useFailureText()
+  const lostAnswer = useLostAnswer()
   const [date, setDate] = useState('')
   // The company's today, or the record's own date when that is later: the server takes nothing after the later of the two.
   const today = useCompanyToday((day) => {
-    if (day) setDate((typed) => typed || (fixedDate || day > record.date ? day : record.date))
+    if (day) setDate((typed) => typed || (fixedDate || (!fromRecordDate && day > record.date) ? day : record.date))
   }, !undated)
   // A member limited to shops undoes on that same day only.
   const ownDay = useOwnDayOnly(today && (today > record.date ? today : record.date))
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Errors>({})
   const [stale, setStale] = useState(false)
+  // No answer came: the undo may be booked, so closing reads the list again.
+  const [lost, setLost] = useState(false)
   const [busy, setBusy] = useState(false)
   const label = (key: MessageKey) => intl.formatMessage(message(key))
 
@@ -97,15 +114,22 @@ export function ReverseForm<Undo>({
     try {
       onReversed(await keys.run(`reverse:${record.id}:${JSON.stringify(input)}`, (key) => send(input, key)))
     } catch (cause) {
+      const unknown = lostAnswer(cause, 'lost.checkList')
+      if (unknown) {
+        setLost(true)
+        setErrors({ other: unknown })
+        setBusy(false)
+        return
+      }
       const code = (cause instanceof ProblemError && cause.code) || ''
-      const text = undated && code === 'identity.period_closed' ? { text: label(undated.closed) } : failure(cause)
+      const text = undated?.closed && code === 'identity.period_closed' ? { text: label(undated.closed) } : failure(cause)
       setErrors(ON_DATE.includes(code) && !undated ? { date: text } : code === 'payments.reason_invalid' ? { reason: text } : { other: text })
       setStale(STALE.includes(code))
       setBusy(false)
     }
   }
 
-  const close = () => onClose(stale)
+  const close = () => onClose(stale || lost)
 
   return (
     <DocumentDialog title={label(title)} onClose={close}>
@@ -169,7 +193,7 @@ export function ReverseForm<Undo>({
             <kbd>Tab</kbd> {label('dialog.tabHint')}
           </span>
           <button type="submit" className="journal-button" disabled={busy || stale}>
-            {label('journal.action.reverse')}
+            {label(action)}
             <kbd aria-hidden="true">Enter</kbd>
           </button>
           <button type="button" className="journal-button" onClick={close}>

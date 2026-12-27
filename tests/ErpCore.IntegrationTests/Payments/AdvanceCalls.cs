@@ -70,7 +70,11 @@ internal static class AdvanceCalls
 
     public static Task<HttpResponseMessage> GiveBackAsync(
         this SalesHarness company, Guid order, string amount, string method = "bank", string? reason = "Order cancelled", Guid? till = null) =>
-        SendAsync(company.Client, $"{PathOf(order)}/refunds", new { method, amount, reason, warehouseId = till });
+        GiveBackAsync(company.Client, order, amount, method, reason, till);
+
+    public static Task<HttpResponseMessage> GiveBackAsync(
+        HttpClient browser, Guid order, string amount, string method, string? reason = "Order cancelled", Guid? till = null) =>
+        SendAsync(browser, $"{PathOf(order)}/refunds", new { method, amount, reason, warehouseId = till });
 
     /// <summary>The id of money given back.</summary>
     public static async Task<Guid> GivenBackAsync(this SalesHarness company, Guid order, string amount, string method = "bank") =>

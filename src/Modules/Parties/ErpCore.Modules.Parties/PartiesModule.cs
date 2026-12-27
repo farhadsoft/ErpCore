@@ -6,6 +6,7 @@ using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Parties.Application;
 using ErpCore.Modules.Parties.Contracts;
 using ErpCore.Modules.Parties.Endpoints;
+using ErpCore.Modules.Parties.Handlers;
 using ErpCore.Modules.Parties.Infrastructure;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
@@ -27,6 +28,8 @@ public sealed class PartiesModule : IModule
         services.AddScoped<IPartyService, PartyService>();
         services.AddScoped<IPartyQuery, PartyQuery>();
         services.AddScoped<IPartyGroupService, PartyGroupService>();
+        services.AddScoped<IRetailBuyerService, RetailBuyerService>();
+        services.AddScoped<IRetailBuyerNaming, RetailBuyerService>();
 
         // One provider per definition, both over the same table: a party is a customer, a supplier or both.
         services.AddScoped<IRecordProvider>(provider => new PartyRecordProvider(
@@ -43,5 +46,5 @@ public sealed class PartiesModule : IModule
             customer: false));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/parties").ScopeNotLocationData("customers and suppliers are shared by every location; no balance or document is read here").MapPartyGroups().MapParties();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/parties").ScopeNotLocationData("customers and suppliers are shared by every location; no balance or document is read here").MapPartyGroups().MapParties().MapRetailBuyers();
 }

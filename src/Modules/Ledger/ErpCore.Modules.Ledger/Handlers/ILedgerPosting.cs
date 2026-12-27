@@ -39,6 +39,14 @@ public interface ILedgerPosting
 
     Task<Result> PostAsync(OpeningMoneyReversed message, CancellationToken cancellationToken);
 
+    Task<Result> PostAsync(MoneyTransferred message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(MoneyTransferReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(OwnerMoneyRecorded message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(OwnerMoneyReversed message, CancellationToken cancellationToken);
+
     Task<Result> PostAsync(AdvanceReceived message, CancellationToken cancellationToken);
 
     Task<Result> PostAsync(AdvanceRefunded message, CancellationToken cancellationToken);
@@ -52,4 +60,12 @@ public interface ILedgerPosting
     Task<Result> PostAsync(CustomerOpeningDebtRecorded message, CancellationToken cancellationToken);
 
     Task<Result> PostAsync(CustomerOpeningDebtReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(SupplierPaid message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(SupplierPaymentReversed message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(SupplierOpeningDebtRecorded message, CancellationToken cancellationToken);
+
+    Task<Result> PostAsync(SupplierOpeningDebtReversed message, CancellationToken cancellationToken);
 }

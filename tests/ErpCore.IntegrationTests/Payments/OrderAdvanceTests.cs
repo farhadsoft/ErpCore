@@ -3,9 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
-using ErpCore.Modules.Payments.Application;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Npgsql;
 using static ErpCore.IntegrationTests.Auth.LocationScopeSetup;
 using static ErpCore.IntegrationTests.Payments.RefundCompany;
@@ -22,8 +19,6 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
     private const string AboveOpen = "payments.advance_above_open";
 
     private const string AboveHeld = "payments.exceeds_held";
-
-    private const string Off = "payments.advances_off";
 
     private const string Marked = "sales.order_marked";
 
@@ -215,12 +210,15 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
     {
         var order = await OrderAsync();
         await _sales.TakenAsync(order, "30.00");
+        await AssertMoneyAsync(order, "30.00", "70.00");
         await _sales.VatStatusAsync(_sales.Today, isPayer: true);
 
+        // The screen offers the button on this figure alone.
+        await AssertMoneyAsync(order, "30.00", "0.00");
         await RefusedAsync(_sales.TakeAsync(order, "10.00"), HttpStatusCode.Conflict, "payments.advance_vat_not_supported");
         var givenBack = await _sales.GivenBackAsync(order, "20.00");
         await RefusedAsync(_sales.UndoAdvanceAsync(givenBack), HttpStatusCode.Conflict, "payments.advance_vat_not_supported");
-        Assert.Equal("10.00", Text(await _sales.AdvancesAsync(order), "held"));
+        await AssertMoneyAsync(order, "10.00", "0.00");
     }
 
     [Fact]
@@ -421,6 +419,86 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
         await AssertMoneyAsync(order, "0.00", "100.00");
     }
 
+    /// <summary>The till nobody named is the shop the order is in when the money is recorded, not the one it was in when the request came.</summary>
+    [Theory]
+    [InlineData("cash")]
+    [InlineData("bank")]
+    public async Task Money_of_an_order_that_moves_to_another_shop_meanwhile_goes_through_the_new_shop(string method)
+    {
+        var secondShop = await _sales.CreateWarehouseAsync("SECOND");
+        var order = await OrderAsync();
+        var body = await BodyAsync(order);
+
+        var answers = await _sales.QueuedAsync(
+            order,
+            () => EditAsync(order, body, ("warehouseId", secondShop)),
+            () => _sales.TakeAsync(order, "30.00", method),
+            () => _sales.TakeAsync(order, "20.00", method, till: method == "cash" ? _shop : null),
+            () => _sales.GiveBackAsync(order, "10.00", method));
+
+        Assert.Equal(HttpStatusCode.OK, answers[0].StatusCode);
+        Assert.All(answers[1..], answer => Assert.Equal(HttpStatusCode.Created, answer.StatusCode));
+        var named = method == "cash" ? _shop : secondShop;
+        Assert.Equal(
+            [$"10.00 {secondShop} {secondShop}", $"20.00 {named} {secondShop}", $"30.00 {secondShop} {secondShop}"],
+            await StringsAsync(
+                "SELECT to_char(amount, 'FM990.00') || ' ' || warehouse_id || ' ' || order_warehouse_id "
+                + $"FROM payments.order_advances WHERE order_id = '{order}' ORDER BY amount"));
+    }
+
+    /// <summary>The first money fixes the prices, so what passes only by the override is recorded then, once and without an amount.</summary>
+    [Fact]
+    public async Task The_first_money_an_override_holder_takes_below_the_lowest_price_leaves_one_entry()
+    {
+        // At 80 the order was allowed when it was saved: no list had a price. Then the list says 100.
+        var order = await _sales.AdvanceOrderAsync(_customer, _shop, _product, "4", "80.00");
+        await ListPriceAsync("100");
+        Assert.Empty(await PriceEntriesAsync(order));
+
+        await RefusedAsync(_sales.TakeAsync(order, "320.01"), HttpStatusCode.Conflict, AboveOpen);
+        Assert.Empty(await PriceEntriesAsync(order));
+
+        await _sales.TakenAsync(order, "10.00");
+        var entry = Assert.Single(await PriceEntriesAsync(order));
+        Assert.StartsWith("true below_floor ", entry, StringComparison.Ordinal);
+        Assert.Contains("sales.price_below_minimum", entry, StringComparison.Ordinal);
+        Assert.Contains("line 1", entry, StringComparison.Ordinal);
+        Assert.Contains(_product.ToString(), entry, StringComparison.Ordinal);
+        Assert.DoesNotContain("80", entry.Replace(_product.ToString(), string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+
+        // More money fixes nothing new. Once all of it went back, undoing that is a first money again.
+        await _sales.TakenAsync(order, "10.00");
+        var givenBack = await _sales.GivenBackAsync(order, "20.00");
+        Assert.Single(await PriceEntriesAsync(order));
+        await UndoneAsync(givenBack);
+        Assert.Equal(2, (await PriceEntriesAsync(order)).Count);
+    }
+
+    /// <summary>As on a save, an override is measured against the limit of whoever wrote the order.</summary>
+    [Fact]
+    public async Task The_first_money_on_an_order_its_seller_could_write_at_that_price_leaves_no_entry()
+    {
+        await ListPriceAsync("100");
+        var seller = await MemberAsync(host.Harness, _sales.Client, "Sales");
+        var limited = await _sales.PutJsonAsync(
+            $"/api/identity/members/{await MembershipAsync(_sales.Client, seller.Email)}/selling-limit", new { maxDiscountPercent = "10" });
+        Assert.Equal(HttpStatusCode.NoContent, limited.StatusCode);
+        var order = Id(await CreatedAsync(BffHarness.PostJsonAsync(
+            seller.Browser,
+            "/api/sales/orders",
+            new
+            {
+                customerId = _customer,
+                orderDate = _sales.Today,
+                warehouseId = _shop,
+                lines = new[] { new { productId = _product, quantity = "4", unitPrice = "95.00", discountPercent = "0" } },
+            })));
+
+        await _sales.TakenAsync(order, "10.00");
+
+        Assert.Empty(await PriceEntriesAsync(order));
+    }
+
     [Fact]
     public async Task The_first_money_checks_the_sellers_limit_and_the_order_then_keeps_its_prices()
     {
@@ -462,31 +540,6 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
 
         await RefusedAsync(AdvanceCalls.UndoAdvanceAsync(accountant.Browser, givenBack), HttpStatusCode.Conflict, "sales.price_below_minimum");
         await UndoneAsync(givenBack);
-    }
-
-    [Fact]
-    public async Task A_server_takes_no_money_in_advance_unless_it_is_switched_on()
-    {
-        await using var closed = new SalesHarness(
-            postgres, "advance-closed", new Dictionary<string, string?> { ["Payments__Advances__Enabled"] = null }, "AZ", "AZN");
-        await closed.InitializeAsync();
-        await closed.StopVatAsync("2026-01-01");
-        var order = await closed.AdvanceOrderAsync(
-            await closed.CreateCustomerAsync(), await closed.CreateWarehouseAsync(), await closed.CreateProductAsync(vatRate: "18"), "4", "25.00");
-        await RefusedAsync(closed.TakeAsync(order, "10.00"), HttpStatusCode.Conflict, Off);
-
-        // Money that is held already can always go back and be put right.
-        var door = closed.Handler.Factory.Services.GetRequiredService<IOptions<AdvanceOptions>>().Value;
-        Assert.Equal("0.00", Text(await closed.AdvancesAsync(order), "canTake"));
-        door.Enabled = true;
-        Assert.Equal("100.00", Text(await closed.AdvancesAsync(order), "canTake"));
-        var taken = await closed.TakenAsync(order, "10.00");
-        door.Enabled = false;
-        await RefusedAsync(closed.TakeAsync(order, "10.00"), HttpStatusCode.Conflict, Off);
-        var givenBack = await closed.GivenBackAsync(order, "10.00");
-        await CreatedAsync(closed.UndoAdvanceAsync(givenBack));
-        await CreatedAsync(closed.UndoAdvanceAsync(taken));
-        Assert.Equal("0.00", Text(await closed.AdvancesAsync(order), "held"));
     }
 
     private Task<Guid> OrderAsync() => _sales.AdvanceOrderAsync(_customer, _shop, _product, "4", "25.00");
@@ -544,6 +597,10 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
             $"/api/catalog/price-lists/{standard}/items", new { productId = _product, unitPrice, validFrom = _sales.Today });
         Assert.True(priced.IsSuccessStatusCode, await priced.Content.ReadAsStringAsync(Ct));
     }
+
+    private Task<List<string>> PriceEntriesAsync(Guid order) => StringsAsync(
+        "SELECT (user_id IS NOT NULL)::text || ' ' || action || ' ' || changes::text FROM audit.entries "
+        + $"WHERE entity_type = 'sales.price_limit' AND entity_id = '{order}' AND tenant_id = '{_sales.Tenant.Value}' ORDER BY occurred_at, id");
 
     private static Guid Id(JsonElement element) => element.GetProperty("id").GetGuid();
 

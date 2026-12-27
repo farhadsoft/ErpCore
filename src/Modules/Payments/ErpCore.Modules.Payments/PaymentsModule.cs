@@ -24,22 +24,28 @@ public sealed class PaymentsModule : IModule
         services.AddIdempotency<PaymentsDbContext>(config, "payments", "payments");
         services.AddPermissions(PaymentsPermissions.All);
         services.AddScoped<TillReader>();
+        services.AddScoped<AdvanceRegister>();
         services.AddScoped<IPaymentsService, PaymentsService>();
         services.AddScoped<OrderMoneyQuery>();
         services.AddScoped<IOrderMoneyQuery>(provider => provider.GetRequiredService<OrderMoneyQuery>());
         services.AddScoped<IAdvanceApplier, AdvanceApplier>();
-        services.AddOptions<AdvanceOptions>().Bind(config.GetSection(AdvanceOptions.Section));
         services.AddScoped<IAdvanceService, AdvanceService>();
         services.AddScoped<IExpenseService, ExpenseService>();
+        services.AddScoped<IMoneyMoveService, MoneyMoveService>();
+        services.AddScoped<SupplierDebtReader>();
+        services.AddScoped<ISupplierDebtQuery>(provider => provider.GetRequiredService<SupplierDebtReader>());
+        services.AddScoped<ISupplierPaymentService, SupplierPaymentService>();
+        services.AddScoped<ISupplierOpeningDebtService, SupplierOpeningDebtService>();
         services.AddScoped<ExpenseArticleService>();
         services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
         services.AddScoped<IReceivableQuery, ReceivableQuery>();
         services.AddScoped<IMoneyStartQuery, MoneyStartQuery>();
         services.AddScoped<StartDates>();
         services.AddScoped<IOpeningService, OpeningService>();
+        services.AddScoped<IOpeningDebtService, OpeningDebtService>();
         services.AddScoped<ITillService, TillService>();
         services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts();
 }

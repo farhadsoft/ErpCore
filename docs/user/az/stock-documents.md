@@ -64,7 +64,8 @@ Orta maya dəyəri tarixə yox, təsdiqləmə ardıcıllığına görə hesablan
 - Nişan **Təsdiqlənib** olur və forma yazır: "Təsdiqləndi. Sənədi artıq dəyişmək olmaz; «Mədaxil» jurnalında görünür." Məxaric və yerdəyişmədə həmin sənədin öz jurnalının adı yazılır.
 - **Təsdiqlə və bağla** və **Təsdiqlə** düymələri yox olur.
 - **Yarat** əsas düymə olur. O, boş sənəd açır.
-- Təsdiqlənmiş sənəd dəyişdirilmir və ləğv edilmir.
+- Təsdiqlənmiş sənəd dəyişdirilmir. Məxaric və yerdəyişmə ləğv də edilmir.
+- Təsdiqlənmiş mədaxili Administrator ləğv edə bilər (`inventory.receipt.cancel` icazəsi): sənədi açın, **Sənədi ləğv et** basın, **Səbəb** yazın və **Sənədi ləğv et** basın. Mədaxil jurnalda **Ləğv edilib** işarəsi ilə qalır: kim, nə vaxt və nə səbəbə. Mallar artıq həmin anbarda tam deyilsə, sonradan inventarizasiya edilibsə və ya borc qismən, yaxud tam ödənilibsə, ləğv rədd edilir və səbəbi ekranda yazılır. Bax: [Səhv mədaxilin ləğvi](cancel-goods-receipt.md).
 - Mədaxil və məxaric mühasibata arxa planda yazılır ([müxabirləşmələr arayışı](posting-reference.md)). Yerdəyişmənin təsdiqi jurnala yazılış yaratmır.
 
 ![](../img/stock-documents/03-posted.png)

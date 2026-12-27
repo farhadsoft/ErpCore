@@ -217,7 +217,20 @@ internal sealed class PartyGroupService(PartiesDbContext db, ITenantContext tena
         }
 
         var now = clock.UtcNow;
-        var moved = parties.Count(party => party.MoveToGroup(groupId, now, tenant.UserId));
+        var moved = 0;
+        foreach (var party in parties)
+        {
+            // One refused record refuses the whole request: nothing is saved and the transaction rolls back.
+            var move = party.MoveToGroup(groupId, now, tenant.UserId);
+            if (move.IsFailure)
+            {
+                db.ChangeTracker.Clear();
+                return Result.Failure<int>(move.Error!);
+            }
+
+            moved += move.Value ? 1 : 0;
+        }
+
         try
         {
             await db.SaveChangesAsync(cancellationToken);

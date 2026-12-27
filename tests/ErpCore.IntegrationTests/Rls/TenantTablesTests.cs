@@ -39,6 +39,8 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["numbering.number_series.year"] = 2026,
         ["numbering.series_formats.digits"] = (short)5,
         ["numbering.series_formats.year_part"] = (short)0,
+        // A debt is older than the day it is booked on, which today's date for both is not.
+        ["payments.customer_opening_debts.document_date"] = new DateOnly(2000, 1, 1),
         ["payments.expense_articles.code"] = "other",
         ["payments.money_openings.method"] = "cash",
         ["payments.money_out.category"] = "other",
@@ -46,6 +48,8 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["payments.money_out.method"] = "cash",
         ["payments.order_advances.kind"] = "received",
         ["payments.order_advances.method"] = "cash",
+        // A payment names one target, an invoice or an old debt, and both columns are nullable (ck_payments_target).
+        ["payments.payments.invoice_id"] = new Guid("0193f0a0-0000-7000-8000-000000000683"),
         ["payments.refunds.method"] = "cash",
     };
 

@@ -17,7 +17,7 @@ The append-only double-entry journal and its reports (`src/Modules/Ledger/`).
 | Reversal and retrying a single posting failure on screen | NOT STARTED | API only |
 | Chart of accounts screen | DONE (list, add, rename, deactivate) | **Settings > Chart of accounts** (`src/Web/erpcore-web/src/ledger/ChartOfAccounts.tsx`, `chartOfAccounts.test.tsx`, PR #308); `GET`/`POST /api/ledger/accounts`, `PUT /api/ledger/accounts/{code}` |
 
-Opening cash and bank money posts to the journal too, against the account of the role `opening_balance` (`000` in the Azerbaijani and Ukrainian charts; the Polish and German charts have none until the role is mapped); see [payments.md](payments.md), workflow 9. Such an entry is not reversed in the journal (`409 ledger.reverse_payment_instead`, `LedgerService.cs`), and a figure not yet posted counts as a document without a journal entry (`PaymentsJournalDue.cs`).
+Opening cash and bank money posts to the journal too, against the account of the role `opening_balance` (`000` in the Azerbaijani, Ukrainian and Polish charts, `9000` in the German one); see [payments.md](payments.md), workflow 9. Such an entry is not reversed in the journal (`409 ledger.reverse_payment_instead`, `LedgerService.cs`), and a figure not yet posted counts as a document without a journal entry (`PaymentsJournalDue.cs`).
 
 ## User workflow: trial balance
 

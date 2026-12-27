@@ -328,7 +328,7 @@ internal sealed record RoleBody(string AccountCode);
 
 internal sealed record ReverseBody(string? Date);
 
-/// <summary>Ledger's RFC 7807 mapping: a missing account, entry or failure is 404, a second reversal, an entry of the payments module or a taken code is 409, the rest is 400.</summary>
+/// <summary>Ledger's RFC 7807 mapping: a missing account, entry or failure is 404, a second reversal, an entry of a payment or a stock document or a taken code is 409, the rest is 400.</summary>
 internal static class LedgerProblems
 {
     public static IResult Failure(Error error)
@@ -337,7 +337,7 @@ internal static class LedgerProblems
         {
             "ledger.account_unknown" or "ledger.entry_not_found" or "ledger.posting_failure_not_found" => StatusCodes.Status404NotFound,
             "ledger.already_reversed" or "ledger.code_taken" or "ledger.write_contended" or "ledger.reverse_payment_instead"
-                or "ledger.opening_not_reversible" or "ledger.reverse_date_early" => StatusCodes.Status409Conflict,
+                or "ledger.opening_not_reversible" or "ledger.stock_entry_not_reversible" or "ledger.reverse_date_early" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };
 

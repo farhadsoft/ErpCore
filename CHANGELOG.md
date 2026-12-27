@@ -2,6 +2,69 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.11] - 2026-12-27
+
+**Advances: every company that pays no VAT can now take money in advance on a customer order. This needs an account for customer advances in the chart; today only the Azerbaijani chart has one. The account that holds this money, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+### Read before you upgrade
+
+- **Six new database migrations, applied by the upgrade itself.** Make a backup first. No new `.env` keys.
+- **Upgrading from 0.1.9 or older:** read 0.1.10 below first.
+- **Going back means restoring the backup made before the upgrade.** Once a money move, the owner's money, an old debt, a payment to a supplier or a cancelled goods receipt exists, the database refuses to roll its migration back. Before going back, see [what is new in 0.1.11](docs/user/en/whats-new-0.1.11.md#going-back-to-0110).
+- **The server setting `Payments:Advances:Enabled` is gone** and does nothing. Remove it if you set it. A company that pays no VAT, and whose chart has an account for `customer_advances`, takes money in advance.
+- **A program that reads payments** (the API, CSV or XLSX): the payment file has five new last columns: `Order id`, `Order number`, `Opening debt id`, `Old document number`, `Customer`. A payment of an old debt has no invoice (`invoiceId` is `null`, `openingDebtId` is set). On a row of money on an order `invoiceId` is also `null` and the kind is `advance`, `advance_refund`, `advance_undo` or `advance_refund_undo`. Add these to the net money.
+- **Cash given back on an order is limited** to what is left of the cash taken on it. More needs the right to reverse payments (`409` `payments.cash_above_taken`).
+- **The journal no longer reverses the entry of a stock document** (`409` `ledger.stock_entry_not_reversible`). It changed the books and left the stock and the debt to the supplier as they were.
+
+### Added
+
+- **Cancel a wrong goods receipt:** **Cancel document** on a posted receipt, with a reason. The goods leave stock again and the debt to the supplier goes down. It is refused, with the reason, when the books or the stock can no longer take it. A cancel cannot be undone. New right `inventory.receipt.cancel` (Admin).
+- **Old debts of customers:** what customers owed on the company's start date is typed under **Cash and bank > Opening money and debts** (before: **Opening money**), and each debt can be paid in full or in part. For a company in Azerbaijan or Ukraine that is not a VAT payer.
+- **Whom we owe, and paying a supplier:** **Purchases > Reports > Whom we owe**, **Pay** there and after a posted goods receipt, and the list **Cash and bank > Payments to suppliers**. What suppliers were owed on the start date is typed once per supplier. For a company that is not a VAT payer.
+- **Moving money and the owner's money:** **Move money** and **Owner's money** on **Cash and bank > Tills**, each record with its own number and a reversal.
+- **Money on customer orders in the lists:** payment receipts and the day total show it with the order's number, and a new tab **Money on orders** lists the orders that hold money.
+- **An order's money on its invoice:** each use is shown and can be taken back; a draft invoice shows what comes from the order and what is left to pay.
+- **Paid, Moved and Sold** of a customer order in the list and on the order.
+- **Today's lower price** can be chosen when the goods of a paid order are sold, and **Sales > Sales at an old price** lists what was sold below the lowest price.
+- **Warehouse > Send for orders:** send the goods of a customer order to its shop.
+- **Stock by series** in **Reports > Stock balances** and in the product search, with a **Nothing to sell** mark.
+- **New series are shown** before an opening stock file is loaded.
+
+### Added (API only, no screen)
+
+- **A retail buyer for each shop:** one "retail buyer" customer for each warehouse, for counter sales (`PUT` and `GET /api/parties/retail-buyers`). Its orders are accepted for its own shop only.
+
+### Changed
+
+- **The demo company is German and keeps its books in EUR** (`scripts/local-up.sh --seed`). `--locale pl`, `az` or `uk` picks another country. A database that already has a demo company keeps it.
+- **The windows that send and sell an order's goods** are wider, and a locked field is grey. The list of sales at an old price shows the unit's name.
+
+### Fixed
+
+- **`scripts/local-up.sh` says in one sentence why it cannot start:** Docker missing or not running, or port 8080 taken.
+- **The first money on an order priced below the lowest price** leaves an audit entry, and money on an order that moves to another shop goes through the new shop's till.
+- **The message after Take back** says that money was taken back from the invoice.
+- **A reversal with no answer from the server** says so. On a phone, the choice buttons of the expense and owner's money windows are centred.
+- **Whom we owe, paying and old debts:** larger buttons on a phone, a clearer refusal, and wording in Ukrainian and Polish.
+- **The customer order list** no longer scrolls the whole page sideways.
+- **Series:** long names no longer push buttons off a phone's screen, stock with no series is marked, and the **Nothing to sell** mark stands apart from the name.
+- **German and Polish companies: opening money, the owner's money and expenses post to the journal.** Their charts now name accounts for them. A company that already has entries gets each account with its next such posting; retry the failures already listed. An account the company already has under the same code stays as it is, and the role is then set through the API only (`PUT /api/ledger/roles/{role}`).
+
+### Documentation
+
+- New pages (az, en): what is new in 0.1.11, old debts, paying a supplier, cancelling a goods receipt. A short **On Windows** part for the first start. The first-week page ends with a checklist to print.
+
+### Known limits
+
+- Account 543 waits for the accountant. The owner's money goes to account 002 in the Azerbaijani and Ukrainian charts until the accountant names the right one.
+- The German and Polish charts are drafts: an accountant of the country still has to confirm their accounts.
+- Old debts of customers cannot be loaded from a file, and are only for Azerbaijan and Ukraine without VAT.
+- Debts to suppliers and paying a supplier are not there yet for a VAT payer.
+- The one-step counter sale comes in a later release.
+- The screens for old debts, paying a supplier, moving money and cancelling a receipt were not tried by hand in a browser. Try them in a test company first.
+- The Windows steps were not tried on a clean Windows computer.
+- The Azerbaijani, Ukrainian and Polish texts have no native read.
+
 ## [0.1.10] - 2026-12-26
 
 ### Read before you upgrade

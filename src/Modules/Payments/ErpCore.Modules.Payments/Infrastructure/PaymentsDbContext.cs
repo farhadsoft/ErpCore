@@ -27,6 +27,9 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     /// <summary>The same rule for a refund row.</summary>
     internal const string RefundReversalCheck = "(reverses_refund_id" + OriginalRow + ") OR (reverses_refund_id" + UndoRow + ")";
 
+    /// <summary>The same rule for an opening debt to a supplier.</summary>
+    internal const string SupplierDebtReversalCheck = "(reverses_debt_id" + OriginalRow + ") OR (reverses_debt_id" + UndoRow + ")";
+
     /// <summary>The same rule for a row of money paid out.</summary>
     internal const string MoneyOutReversalCheck = "(reverses_id" + OriginalRow + ") OR (reverses_id" + UndoRow + ")";
 
@@ -41,6 +44,15 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     /// <summary>An opening figure may be zero, and so may the row that takes it back.</summary>
     internal const string OpeningReversalCheck =
         "(reverses_id IS NULL AND amount >= 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount <= 0 AND " + ReasonLine + ")";
+
+    /// <summary>The same rule for a row of an old debt.</summary>
+    internal const string DebtReversalCheck = "(reverses_debt_id" + OriginalRow + ") OR (reverses_debt_id" + UndoRow + ")";
+
+    /// <summary>The old number goes into journal texts and files: one line, nothing around it.</summary>
+    internal const string DebtNumberCheck =
+        @"char_length(old_number) BETWEEN 1 AND 64 AND old_number = btrim(old_number) AND old_number !~ '[\x01-\x1f\x7f-\x9f]'";
+
+    internal const string DebtDatesCheck = "document_date < entry_date AND (due_date IS NULL OR due_date >= document_date)";
 
     /// <summary>The bank belongs to no shop; a till's shop is stored with its name.</summary>
     internal const string OpeningShopCheck =
@@ -60,6 +72,26 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     internal const string ExpenseArticleCheck =
         "kind <> 'expense' OR (category IS NOT NULL AND (category IN " + BuiltInCodes + ") = (category_name IS NULL) "
         + "AND target_warehouse_id IS NULL AND supplier_id IS NULL AND (method = '" + PaymentMethods.Cash + "' OR warehouse_id IS NULL))";
+
+    /// <summary>
+    /// Only a transfer has a receiving side, and it is another place than the one the money left: two tills, or a till and the bank. The
+    /// bank belongs to no shop on either side.
+    /// </summary>
+    internal const string MoneyOutTransferCheck =
+        "(kind = '" + MoneyOutKinds.Transfer + "') = (target_method IS NOT NULL) "
+        + "AND (target_method IS NOT NULL OR target_warehouse_id IS NULL) "
+        + "AND (target_method IS NULL OR (target_method IN ('" + PaymentMethods.Cash + "', '" + PaymentMethods.Bank + "') "
+        + "AND (target_method = '" + PaymentMethods.Cash + "' OR target_warehouse_id IS NULL) "
+        + "AND NOT (method = target_method AND warehouse_id IS NOT DISTINCT FROM target_warehouse_id)))";
+
+    /// <summary>Only an expense names an article and only a payment to a supplier names a supplier; the bank belongs to no shop.</summary>
+    internal const string MoneyOutMoveCheck =
+        "kind = '" + MoneyOutKinds.Expense + "' OR (category IS NULL AND category_name IS NULL AND (kind = '" + MoneyOutKinds.Supplier + "') = (supplier_id IS NOT NULL) "
+        + "AND (method = '" + PaymentMethods.Cash + "' OR warehouse_id IS NULL))";
+
+    internal const string MoneyOutKindCheck =
+        "kind IN ('" + MoneyOutKinds.Expense + "', '" + MoneyOutKinds.Transfer + "', '" + MoneyOutKinds.OwnerIn + "', '" + MoneyOutKinds.OwnerOut
+        + "', '" + MoneyOutKinds.Supplier + "')";
 
     /// <summary>One of the five articles has no name of its own; every other article has one, on one line.</summary>
     internal const string ArticleNameCheck =
@@ -84,6 +116,9 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     /// <summary>An employee is stored with the name or not at all; a row recorded before employees existed has neither.</summary>
     internal const string EmployeeCheck = "(employee_id IS NULL) = (employee_name IS NULL)";
 
+    /// <summary>A payment names the invoice it pays or the old debt it pays, never both and never neither.</summary>
+    internal const string PaymentTargetCheck = "num_nonnulls(invoice_id, opening_debt_id) = 1";
+
     public DbSet<IdempotencyEntry> IdempotencyKeys => Set<IdempotencyEntry>();
 
     public DbSet<Payment> Payments => Set<Payment>();
@@ -97,6 +132,10 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     public DbSet<AdvanceApplication> AdvanceApplications => Set<AdvanceApplication>();
 
     public DbSet<MoneyOpening> MoneyOpenings => Set<MoneyOpening>();
+
+    public DbSet<SupplierOpeningDebt> SupplierOpeningDebts => Set<SupplierOpeningDebt>();
+
+    public DbSet<CustomerOpeningDebt> CustomerOpeningDebts => Set<CustomerOpeningDebt>();
 
     public DbSet<CompanyMoneyStart> MoneyStarts => Set<CompanyMoneyStart>();
 
@@ -113,6 +152,7 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             {
                 table.HasCheckConstraint("ck_payments_reversal", ReversalCheck);
                 table.HasCheckConstraint("ck_payments_employee", EmployeeCheck);
+                table.HasCheckConstraint("ck_payments_target", PaymentTargetCheck);
             });
             payment.HasKey(entity => entity.Id);
             payment.Property(entity => entity.Method).HasMaxLength(8).IsRequired();
@@ -123,9 +163,10 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
                 .HasDatabaseName("ix_payments_tenant_invoice");
             payment.Property(entity => entity.Reason).HasMaxLength(500);
             payment.Property(entity => entity.EmployeeName).HasMaxLength(100);
-            payment.HasIndex(entity => new { entity.TenantId, entity.Id, entity.InvoiceId, entity.Currency, entity.Method, entity.Amount })
-                .IsUnique()
-                .HasDatabaseName("ux_payments_link");
+            payment.HasIndex(entity => new { entity.TenantId, entity.OpeningDebtId })
+                .HasDatabaseName("ix_payments_tenant_debt");
+
+            // ux_payments_link, which an undo is held to, is on generated columns the model does not map: see AddDebtPayments.
             payment.HasIndex(entity => new { entity.TenantId, entity.ReversesPaymentId })
                 .IsUnique()
                 .HasDatabaseName("ux_payments_one_reversal");
@@ -163,10 +204,12 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
         {
             money.ToTable("money_out", table =>
             {
-                table.HasCheckConstraint("ck_money_out_kind", "kind IN ('expense')");
+                table.HasCheckConstraint("ck_money_out_kind", MoneyOutKindCheck);
                 table.HasCheckConstraint("ck_money_out_method", MethodCheck(PaymentMethods.OfExpenses));
                 table.HasCheckConstraint("ck_money_out_reversal", MoneyOutReversalCheck);
                 table.HasCheckConstraint("ck_money_out_expense", ExpenseArticleCheck);
+                table.HasCheckConstraint("ck_money_out_transfer", MoneyOutTransferCheck);
+                table.HasCheckConstraint("ck_money_out_move", MoneyOutMoveCheck);
                 table.HasCheckConstraint("ck_money_out_names", MoneyOutNamesCheck);
                 table.HasCheckConstraint("ck_money_out_comment", CommentCheck);
             });
@@ -187,6 +230,7 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             money.Property(entity => entity.Amount).HasPrecision(18, 2);
             money.Property(entity => entity.Currency).HasColumnType("character(3)");
             money.Property(entity => entity.WarehouseName).HasMaxLength(200);
+            money.Property(entity => entity.TargetMethod).HasMaxLength(8);
             money.Property(entity => entity.TargetWarehouseName).HasMaxLength(200);
             money.Property(entity => entity.SupplierName).HasMaxLength(200);
             money.Property(entity => entity.EmployeeName).HasMaxLength(100).IsRequired();
@@ -194,6 +238,12 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             money.Property(entity => entity.Reason).HasMaxLength(500);
             money.HasIndex(entity => new { entity.TenantId, entity.Kind, entity.Date })
                 .HasDatabaseName("ix_money_out_tenant_kind_date");
+            money.HasIndex(entity => new { entity.TenantId, entity.SupplierId })
+                .HasFilter("supplier_id IS NOT NULL")
+                .HasDatabaseName("ix_money_out_tenant_supplier");
+            money.HasIndex(entity => new { entity.TenantId, entity.Id, entity.SupplierId })
+                .IsUnique()
+                .HasDatabaseName("ux_money_out_supplier_link");
             money.HasIndex(entity => new { entity.TenantId, entity.Number })
                 .IsUnique()
                 .HasFilter("reverses_id IS NULL")
@@ -285,6 +335,48 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             opening.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
                 .IsUnique()
                 .HasDatabaseName("ux_money_openings_one_reversal");
+        });
+        modelBuilder.Entity<SupplierOpeningDebt>(debt =>
+        {
+            debt.ToTable("supplier_opening_debts", table =>
+                table.HasCheckConstraint("ck_supplier_opening_debts_reversal", SupplierDebtReversalCheck));
+            debt.HasKey(entity => entity.Id);
+            debt.Property(entity => entity.Amount).HasPrecision(18, 2);
+            debt.Property(entity => entity.Currency).HasColumnType("character(3)");
+            debt.Property(entity => entity.Reason).HasMaxLength(500);
+            debt.HasIndex(entity => new { entity.TenantId, entity.SupplierId })
+                .HasDatabaseName("ix_supplier_opening_debts_tenant_supplier");
+            debt.HasIndex(entity => new { entity.TenantId, entity.Id, entity.SupplierId, entity.EntryDate, entity.Currency, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_supplier_opening_debts_link");
+            debt.HasIndex(entity => new { entity.TenantId, entity.ReversesDebtId })
+                .IsUnique()
+                .HasDatabaseName("ux_supplier_opening_debts_one_reversal");
+        });
+        modelBuilder.Entity<CustomerOpeningDebt>(debt =>
+        {
+            debt.ToTable("customer_opening_debts", table =>
+            {
+                table.HasCheckConstraint("ck_customer_opening_debts_reversal", DebtReversalCheck);
+                table.HasCheckConstraint("ck_customer_opening_debts_number", DebtNumberCheck);
+                table.HasCheckConstraint("ck_customer_opening_debts_dates", DebtDatesCheck);
+            });
+            debt.HasKey(entity => entity.Id);
+            debt.Property(entity => entity.OldNumber).HasMaxLength(64).IsRequired();
+            debt.Property(entity => entity.Amount).HasPrecision(18, 2);
+            debt.Property(entity => entity.Currency).HasColumnType("character(3)");
+            debt.Property(entity => entity.Reason).HasMaxLength(500);
+            debt.HasIndex(entity => new { entity.TenantId, entity.CustomerId })
+                .HasDatabaseName("ix_customer_opening_debts_tenant_customer");
+            debt.HasIndex(entity => new { entity.TenantId, entity.Id, entity.CustomerId, entity.EntryDate, entity.Currency, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_customer_opening_debts_link");
+            debt.HasIndex(entity => new { entity.TenantId, entity.Id })
+                .IsUnique()
+                .HasDatabaseName("ux_customer_opening_debts_tenant_id");
+            debt.HasIndex(entity => new { entity.TenantId, entity.ReversesDebtId })
+                .IsUnique()
+                .HasDatabaseName("ux_customer_opening_debts_one_reversal");
         });
         modelBuilder.Entity<CompanyMoneyStart>(start =>
         {

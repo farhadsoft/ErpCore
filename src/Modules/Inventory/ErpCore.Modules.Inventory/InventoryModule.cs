@@ -49,6 +49,7 @@ public sealed class InventoryModule : IModule
         services.AddScoped<ICharacteristicLines, CharacteristicLines>();
         services.AddScoped<IWarehouseQuery, WarehouseQuery>();
         services.AddScoped<IGoodsReceiptDates, GoodsReceiptDates>();
+        services.AddScoped<ISupplierReceiptQuery, SupplierReceiptQuery>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<ICostAccess, CostAccess>();
         services.AddScoped<IWarehouseCodes, WarehouseCodes>();

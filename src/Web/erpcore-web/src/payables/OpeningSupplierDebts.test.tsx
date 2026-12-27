@@ -1,0 +1,134 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { json } from '../expenses/testing'
+import az from '../locales/az.json'
+import { OpeningSupplierDebts } from './OpeningSupplierDebts'
+import { serveSuppliers, supplierDebt, text } from './testing'
+
+vi.setConfig({ testTimeout: 15_000 })
+const session = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-me', permissions: session.permissions } }) }))
+
+// The picker has its own tests; here a choice is one click: the first line takes one supplier and the next lines another.
+vi.mock('../documents/ReferenceSelect', () => ({
+  ReferenceSelect: (props: { ariaLabel: string; label: string; onChange: (id: string, label: string) => void }) => (
+    <button
+      type="button"
+      aria-label={props.ariaLabel}
+      onClick={() => (props.ariaLabel.endsWith(' 1') ? props.onChange('s-1', 'Alfa MMC') : props.onChange('s-2', 'Şirin Süd'))}
+    >
+      {props.label || '…'}
+    </button>
+  ),
+}))
+
+beforeEach(() => {
+  session.permissions = ['payments.out', 'payments.opening', 'parties.read', 'inventory.cost.read']
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const show = () =>
+  render(
+    <IntlProvider locale="az" messages={az} defaultLocale="en">
+      <OpeningSupplierDebts currency="AZN" />
+    </IntlProvider>,
+  )
+const form = () => screen.findByRole('form', { name: az['opening.suppliers'] })
+function fill(entry: HTMLElement, line: number, value: string) {
+  fireEvent.click(within(entry).getByRole('button', { name: `${az['form.field.supplier']}, sətir ${line}` }))
+  const field = within(entry).getByLabelText(`${az['payment.amount']}, sətir ${line}`)
+  fireEvent.change(field, { target: { value } })
+  fireEvent.blur(field)
+}
+
+describe('the opening debts to suppliers', () => {
+  it('sends the lines together and leaves an empty one out', async () => {
+    const { sent } = serveSuppliers({ answer: () => json({ rows: [] }, 201) })
+    show()
+    const entry = await form()
+    fill(entry, 1, '500')
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    fill(entry, 2, '200,50')
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    expect(within(entry).getByRole('button', { name: /700,50\s₼/ })).toBeTruthy()
+    fireEvent.submit(entry)
+
+    expect(await screen.findByText(az['form.saved'])).toBeTruthy()
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([
+      [
+        '/api/payments/supplier-opening-debts',
+        {
+          lines: [
+            { supplierId: 's-1', amount: '500' },
+            { supplierId: 's-2', amount: '200.50' },
+          ],
+        },
+      ],
+    ])
+    expect(sent[0].key).toBeTruthy()
+  })
+
+  it('asks for both the supplier and the debt before anything is sent', async () => {
+    const { sent } = serveSuppliers()
+    show()
+    const entry = await form()
+    fireEvent.click(within(entry).getByRole('button', { name: `${az['form.field.supplier']}, sətir 1` }))
+    fireEvent.submit(entry)
+
+    expect((await within(entry).findByRole('alert')).textContent).toBe(az['opening.suppliers.incomplete'])
+    expect(sent).toEqual([])
+  })
+
+  it('names the line on screen that the server refused', async () => {
+    const code = 'payments.supplier_debt_exists'
+    serveSuppliers({
+      answer: () => json({ title: code, status: 409, code, errors: { '/lines/0/supplierId': [code] } }, 409),
+    })
+    show()
+    const entry = await form()
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    // The first line stays empty: what the server calls line 1 is the second on screen.
+    fill(entry, 2, '10')
+    fireEvent.submit(entry)
+
+    expect((await within(entry).findByRole('alert')).textContent).toMatch(/^Sətir 2: /)
+  })
+
+  it('takes a debt back with a reason and no date', async () => {
+    const { sent } = serveSuppliers({ debts: () => [supplierDebt('d-1')], answer: () => json(supplierDebt('d-2'), 201) })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: `${az['journal.action.reverse']}: Alfa MMC` }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByLabelText(az['journal.reverse.date'])).toBeNull()
+    fireEvent.change(within(dialog).getByLabelText(az['journal.reverse.reason']), { target: { value: 'səhv' } })
+    fireEvent.submit(dialog.querySelector('form')!)
+
+    expect(await screen.findByText(az['opening.suppliers.reverse.done'])).toBeTruthy()
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([
+      ['/api/payments/supplier-opening-debts/d-1/reverse', { reason: 'səhv' }],
+    ])
+  })
+
+  it('shows a VAT payer what is recorded and no way to add', async () => {
+    serveSuppliers({ debts: () => [supplierDebt('d-1')], vatPayer: true })
+    show()
+
+    expect(await screen.findByText(az['opening.suppliers.vatPayer'])).toBeTruthy()
+    expect(text(document.querySelector('.opening-figures'))).toContain('Alfa MMC')
+    expect(screen.queryByRole('form')).toBeNull()
+  })
+
+  it('only shows the debts to a member who may not enter them', async () => {
+    session.permissions = ['payments.out', 'inventory.cost.read']
+    serveSuppliers({ debts: () => [supplierDebt('d-1')] })
+    show()
+
+    await screen.findByText('Alfa MMC')
+    expect(screen.queryByRole('form')).toBeNull()
+    expect(screen.queryByRole('button', { name: `${az['journal.action.reverse']}: Alfa MMC` })).toBeNull()
+  })
+})

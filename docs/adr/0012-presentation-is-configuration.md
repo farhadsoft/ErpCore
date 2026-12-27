@@ -36,7 +36,7 @@ Chosen option: **3. A company display format, with presets as starting values.**
 - **One formatter, no Intl.** `src/Web/erpcore-web/src/i18n/format.ts` formats money, numbers, quantities, percents, dates and date-times from the format by string operations on the server's decimal string. UI code calls no `Intl`, `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString` or `toFixed`; a tripwire test enforces it. Instants are shown in the company's time zone (#53): `i18n/zone.ts` holds the offsets of the zones the server offers, and the browser's zone is used only until the company's is read.
 - **Reference data, not a setting.** The currency sign table (AZN ₼, UAH ₴); any other currency prints its ISO code.
 - **Display only.** Exports (CSV, XLSX), wire dates and amounts and the e-qaimə formats stay machine formats. The PDF and email keep today's layout and follow the setting only when one is saved, in a later PR with its own approval.
-- **Cut from v1, each on request:** currency by name, month names, first weekday, Indian grouping, time zone (#53), parsing typed input in the company format.
+- **Cut from v1, each on request:** currency by name, month names, first weekday, Indian grouping, parsing typed input in the company format.
 
 ### Consequences
 

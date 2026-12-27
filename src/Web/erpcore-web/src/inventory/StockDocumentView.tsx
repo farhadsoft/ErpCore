@@ -15,6 +15,7 @@ import { quantityText } from '../reporting/quantityText'
 import { SeriesText } from '../series/SeriesText'
 import { useSeriesNames } from '../series/useSeriesNames'
 import { getStockDocument, type DocumentKind, type StockDocument, type StockDocumentLine } from './api'
+import { CancelledReceiptNotice, CancelReceiptButton } from './CancelReceipt'
 import {
   CancelledNotice,
   CancelQuestion,
@@ -25,6 +26,7 @@ import {
 } from './OpeningDocument'
 import type { OpenItem } from './StockPostingForm'
 import { TransferView } from './TransferView'
+import { OrderLink } from './OrderLink'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useWarehouses } from './useWarehouses'
 
@@ -52,7 +54,7 @@ type Props = {
   openItem?: OpenItem
 }
 
-/** A posted stock document, read only. Opening stock can also be cancelled from here. */
+/** A posted stock document, read only. Opening stock and a goods receipt can also be cancelled from here. */
 export function StockDocumentView({ kind, id, onClose, onCreate, openItem }: Props) {
   const intl = useIntl()
   const reason = useInventoryFailure()
@@ -79,7 +81,7 @@ export function StockDocumentView({ kind, id, onClose, onCreate, openItem }: Pro
   return (
     <section className="records document" ref={section}>
       {loaded && kind === 'transfer' && loaded.transitState ? (
-        <TransferView document={loaded} close={close} onChange={setLoaded} />
+        <TransferView document={loaded} close={close} onChange={setLoaded} openItem={openItem} />
       ) : loaded ? (
         <Posted
           kind={kind}
@@ -197,11 +199,16 @@ function Posted({
             onMovements={() => setMovements(true)}
           />
         )}
+        {kind === 'receipt' && <CancelReceiptButton document={document} products={products} onChange={onChange} />}
         <span className="journal-toolbar-end">{close}</span>
       </div>
 
       {cancelled ? (
-        <CancelledNotice document={document} />
+        kind === 'receipt' ? (
+          <CancelledReceiptNotice document={document} />
+        ) : (
+          <CancelledNotice document={document} />
+        )
       ) : (
         <LockedNotice>{text(opening ? 'openingStock.locked' : 'stockDoc.locked')}</LockedNotice>
       )}
@@ -233,6 +240,12 @@ function Posted({
             <input type="text" readOnly value={value} />
           </label>
         ))}
+        {document.salesOrder && (
+          <div>
+            <span>{text('journal.column.order')}</span>
+            <OrderLink order={document.salesOrder} openItem={openItem} />
+          </div>
+        )}
       </div>
 
       <div role="tablist" className="document-tabs">

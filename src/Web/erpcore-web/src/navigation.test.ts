@@ -23,9 +23,12 @@ const REACHABLE = [
   'incomeByProduct',
   'members',
   'movements',
+  'oldPriceSales',
   'openingMoney',
   'openingStock',
+  'orderShipments',
   'orders',
+  'payables',
   'payments',
   'postingFailures',
   'priceLists',
@@ -43,6 +46,7 @@ const REACHABLE = [
   'settings:formats',
   'stocktaking',
   'studio:customer',
+  'supplierPayments',
   'tills',
   'transferDifferences',
   'trialBalance',
@@ -84,7 +88,7 @@ describe('the menu follows permissions', () => {
 
     expect(idsOf(menu)).toEqual(ALL_ITEMS.filter((item) => item.dest !== undefined).map((item) => item.id))
     expect(menu.map((section) => section.id)).toEqual(['sales', 'purchases', 'warehouse', 'cash', 'reports', 'settings'])
-    expect(menu[1].groups.map((group) => group.id)).toEqual(['purchases.catalogs'])
+    expect(menu[1].groups.map((group) => group.id)).toEqual(['purchases.catalogs', 'purchases.reports'])
   })
 
   it('cuts the menu to the member\'s permissions: an item with no sales.read is gone, one with a listed permission stays', () => {
@@ -212,6 +216,7 @@ describe('expenses (ERPCO-145)', () => {
     const all = [
       ['cash.tills', 'tills'],
       ['cash.expenses', 'expenses'],
+      ['cash.supplierPayments', 'supplierPayments'],
       ['cash.openingMoney', 'openingMoney'],
     ]
     expect(cash(member('payments.out'))).toEqual(all)
@@ -227,11 +232,24 @@ describe('expenses (ERPCO-145)', () => {
     expect(cash(member('payments.out', 'payments.articles')).map(([id]) => id)).toEqual([
       'cash.tills',
       'cash.expenses',
+      'cash.supplierPayments',
       'cash.openingMoney',
       'cash.expenseArticles',
     ])
     expect(cash(member('payments.articles'))).toEqual([['cash.expenseArticles', 'expenseArticles']])
     expect(cash(member('payments.out')).map(([id]) => id)).not.toContain('cash.expenseArticles')
+  })
+})
+
+describe('what we owe suppliers (ERPCO-712)', () => {
+  const ids = (user: SessionUser) => idsOf(visibleNavigation(user))
+
+  it('asks for the right to see costs for "Whom we owe", and for money out for both screens', () => {
+    expect(ids(member('payments.out'))).toContain('cash.supplierPayments')
+    expect(ids(member('payments.out'))).not.toContain('purchases.payables')
+    expect(ids(member('inventory.cost.read'))).not.toContain('purchases.payables')
+    expect(ids(member('payments.out', 'inventory.cost.read'))).toContain('purchases.payables')
+    expect(ids(member('inventory.cost.read'))).not.toContain('cash.supplierPayments')
   })
 })
 
@@ -248,6 +266,8 @@ describe('the menu of a member limited to some shops', () => {
     for (const refused of [
       'accountCard',
       'accounts',
+      'payables',
+      'supplierPayments',
       'audit',
       'dashboard',
       'expenseArticles',

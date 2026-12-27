@@ -136,9 +136,9 @@ Sertifikat və poçt serveri lazım deyil. Klonun qovluğunda bunu işə salın:
 scripts/local-up.sh --seed
 ```
 
-Skript imici qurur, PostgreSQL ilə işə salır və nümayiş şirkəti yaradır (Polşa, PLN). 8080 portu boş olmalıdır. <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Safari bu lokal quraşdırmada işləmir.
+Skript imici qurur, PostgreSQL ilə işə salır və nümayiş şirkəti yaradır (Almaniya, EUR). 8080 portu boş olmalıdır. <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Safari bu lokal quraşdırmada işləmir.
 
-Azərbaycan, Ukrayna və ya Almaniya üzrə nümayiş şirkəti üçün ilk işə salmada `--locale az`, `uk` və ya `de` əlavə edin:
+Azərbaycan, Ukrayna və ya Polşa üzrə nümayiş şirkəti üçün ilk işə salmada `--locale az`, `uk` və ya `pl` əlavə edin:
 
 ```sh
 scripts/local-up.sh --seed --locale az
@@ -153,7 +153,7 @@ Nümayiş şirkəti artıq yaradılıbsa, `--reset` də əlavə edin. O, lokal v
 
 Hər ikisinin şifrəsi: `Demo!Passw0rd#1`.
 
-Nümayiş qaimələrinin tarixi 20 gün geridir. Ayın əvvəlində onları görmək üçün satış hesabatında "Başlanğıc" tarixini daha əvvələ çəkin.
+Nümayiş qaimələrinin tarixi 75 günə qədər geridir. Ayın əvvəlində onları görmək üçün satış hesabatında "Başlanğıc" tarixini daha əvvələ çəkin.
 
 ```sh
 scripts/local-down.sh        # stop
@@ -161,6 +161,22 @@ scripts/local-down.sh -v     # stop and delete the database
 ```
 
 Bu quraşdırma yalnız lokal sınaq üçündür. O, Development rejimində, məlum şifrələrlə işləyir və məktubları konteyner jurnalına yazır.
+
+### Windows-da
+
+**Nə sınaqdan keçib:** ilk istifadəçi bu təlimatları Windows-da bu hissə olmadan izlədi. Başlanğıc `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine` xətası ilə dayandı, çünki Docker Desktop işləmirdi. İkinci cəhddə (sahibin məlumatı) 2-ci addımdakı WSL halı ilə qarşılaşdılar, sonra işlədi. 16 GB yaddaş və başqa ağır proqramlar açıq olanda ilk build üçün darısqal ola bilər: əvvəl onları bağlayın. TODO(verify): aşağıdakı dörd addımı təmiz Windows kompüterində əvvəldən axıra qədər keçin.
+
+1. Docker Desktop-u quraşdırın və işə salın. "Engine running" yazısını gözləyin. O yazılmayana qədər `scripts/local-up.sh` yuxarıdakı xəta ilə dayanır.
+2. Git for Windows quraşdırın və Başlat menyusundan **Git Bash** açın. Növbəti əmrləri orada işlədin. `scripts/local-up.sh` bash skriptidir. PowerShell-də `bash` sözü Git Bash əvəzinə WSL-i (ayrıca Linux) işə sala bilər. O zaman Docker orada `unix:///var/run/docker.sock ... no such file` xətası verir. PowerShell-də qalırsınızsa, Git Bash-ı tam yolla çağırın: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
+3. Kodu endirin və işə salın:
+
+   ```sh
+   git clone https://github.com/farhadsoft/ErpCore.git
+   cd ErpCore
+   scripts/local-up.sh --seed --locale az
+   ```
+
+4. <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın.
 
 ### Serverdə işə salın
 

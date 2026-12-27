@@ -30,6 +30,7 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 | `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (`templates/charts-of-accounts/az.json`) |
+| `owner_money` | 002 | Sahibkarın pulu (köməkçi) | Owner's money (auxiliary) (mühasib təsdiqləməlidir) |
 | `customer_advances` | 543 | Alınmış qısamüddətli avanslar | Short-term advances received (mühasib təsdiqləməlidir) |
 
 Şirkət rolu başqa hesaba yönəldə bilər (`PUT /api/ledger/roles/{role}`, `ledger.manage` icazəsi). Artıq yaranmış yazılışlar dəyişmir.
@@ -68,6 +69,8 @@ Qiymət dəyişikliyi üzrə kredit qaiməsi anbarı hərəkət etdirmir, ona g�
 
 Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə nömrəsi} (nağd)`, `(kart)` və ya `(bank)`, digər ölkələrdə `Payment, invoice {qaimə nömrəsi} (cash)`, `(card)` və ya `(bank)`. Alıcıya qaytarılmış pul eyni qayda ilə yazılır: `Pul qaytarılması, qaimə {qaimə nömrəsi} (nağd)` / `Money returned, invoice {qaimə nömrəsi} (cash)`. Geri alınmış ödənişin və ya qaytarmanın yazılışı `Storno: {köhnə mətn}` / `Reversal: {köhnə mətn}` olur (köhnə mətn daxili identifikator idisə, yalnız `Storno` / `Reversal`). Qaimə nömrəsi oxuna bilmirsə, mətn onsuz yazılır: `Ödəniş (nağd)` / `Payment (cash)`. Ödənişin daxili identifikatoru artıq yazılmır.
 
+Alıcının köhnə borcuna ödəniş də eyni hesablara yazılır; onun mətni nömrəsiz olur: `Ödəniş (nağd)` / `Payment (cash)`.
+
 | Üsul | Debet | Kredit | Məbləğ |
 |---|---|---|---|
 | **Nağd** | 221 | 211 | Ödənilən məbləğ |
@@ -100,7 +103,7 @@ Tarix: **ödəniş tarixi**. Təsvir: Azərbaycanda `Ödəniş, qaimə {qaimə n
 
 ## Alıcının əvvəlki borcu
 
-Şirkət ErpCore-da pulu uçota almağa başladığı gün alıcının artıq olan borcu. **Onu hələ daxil etmək olmur:** mühasibat hissəsi hazırdır, ekran və API sonra gələcək. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `İlkin borc {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening debt {köhnə sənədin nömrəsi}`.
+Şirkət ErpCore-da pulu uçota almağa başladığı gün alıcının artıq olan borcu. O, **Pul vəsaitləri > Başlanğıc pul və borclar** ekranında ([köhnə borclar](old-debts.md)) və ya API ilə (`POST /api/payments/opening-debts`) daxil edilir. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `İlkin borc {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening debt {köhnə sənədin nömrəsi}`.
 
 | Debet | Kredit | Məbləğ |
 |---|---|---|
@@ -119,13 +122,13 @@ Gəlir hesabına yox, ilkin qalıqlar hesabına qarşı yazılır. Səhvən daxi
 | **İcarə, əməkhaqqı, kommunal, digər** | 721 | 221 (nağd) və ya 223 (bank) | Xərclənən məbləğ, ƏDV daxil |
 | **Xərcin əks yazılışı** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ |
 
-- Ukraynada hesablar 93 (nəqliyyat) və 92-dir (qalanları). Polşa və Almaniya planlarında bu iki rolun hesabı yoxdur: administrator `expense_transport` və `expense_other` rollarını təyin edənə qədər hər xərc **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
+- Ukraynada hesablar 93 (nəqliyyat) və 92-dir (qalanları), Almaniyada 4730 və 4905, Polşada 402 və 409. Almaniya və Polşa hesablarını həmin ölkənin mühasibi hələ təsdiqləməlidir.
 - Jurnalında yazılış olan şirkət hesabı və onun rolunu ilk xərclə alır. Həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: rolu özünüz təyin edin.
 - Jurnala yazılmış xərcin əks yazılışı xərclər siyahısında **Əks yazılış et** ilə edilir, həmin yazılışın öz hesabları ilə.
 
 ## Başlanğıc pul
 
-**Pul vəsaitləri > Başlanğıc pul** bəndində bir dəfə yazılır ([kassa](tills.md)). Tarix: **kassanın başladığı gün**, bank üçün şirkətin başlanğıc tarixi. Təsvir: Azərbaycanda `Kassanın ilkin qalığı` və ya `Bankın ilkin qalığı`, digər ölkələrdə `Opening cash` və ya `Opening bank balance`.
+**Pul vəsaitləri > Başlanğıc pul və borclar** bəndində bir dəfə yazılır ([kassa](tills.md)). Tarix: **kassanın başladığı gün**, bank üçün şirkətin başlanğıc tarixi. Təsvir: Azərbaycanda `Kassanın ilkin qalığı` və ya `Bankın ilkin qalığı`, digər ölkələrdə `Opening cash` və ya `Opening bank balance`.
 
 | Rəqəm | Debet | Kredit | Məbləğ |
 |---|---|---|---|
@@ -134,8 +137,38 @@ Gəlir hesabına yox, ilkin qalıqlar hesabına qarşı yazılır. Səhvən daxi
 | **Əks yazılış** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ, ilkin yazılışın tarixi ilə |
 
 - Sıfır rəqəmi yazılış yaratmır.
-- Qarşı tərəf `opening_balance` roludur. Planda onun hesabı yoxdursa (Polşa planı), administrator rolu təyin edənə qədər rəqəm **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
+- Qarşı tərəf `opening_balance` roludur: Azərbaycan, Ukrayna və Polşa planlarında 000, Almaniya planında 9000. Artıq yazılışları olan şirkətdə hesab və rol belə ilk rəqəmlə əlavə olunur. Şirkətdə həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: administrator rolu təyin edənə qədər rəqəm **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
 - Bütün kassaların nağd pulu 221 hesabının qalığına bərabərdir; fərq yalnız hələ jurnala yazılmamış puldan yarana bilər.
+
+## Pul köçürməsi və sahibkarın pulu
+
+**Pul vəsaitləri > Kassa** ekranında yazılır ([kassa](tills.md#pulu-köçürmək)); API [API əlavəsində](api-appendix.md) var. Tarix: göstərilən tarix. Təsvir: Azərbaycanda `Pul köçürməsi {nömrə} (kassadan banka)`, `Pul köçürməsi {nömrə} (bankdan kassaya)`, `Sahibkar pul qoydu {nömrə}` və ya `Sahibkar pul götürdü {nömrə}`; digər ölkələrdə `Transfer {nömrə} (till to bank)`, `Transfer {nömrə} (bank to till)`, `Money from the owner {nömrə}` və ya `Money to the owner {nömrə}`.
+
+| Əməliyyat | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Kassadan banka** | 223 | 221 | Köçürülən məbləğ |
+| **Bankdan kassaya** | 221 | 223 | Köçürülən məbləğ |
+| **Kassadan kassaya** | — | — | Yazılış yoxdur: bütün kassalar bir hesabdır |
+| **Sahibkar pul qoyur** | 221 (nağd) və ya 223 (bank) | 002 | Məbləğ |
+| **Sahibkar pul götürür** | 002 | 221 (nağd) və ya 223 (bank) | Məbləğ |
+| **Əks yazılış** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ |
+
+- **002 müvəqqəti hesabdır.** Mühasib düzgün hesabı deyənə qədər qalır; sonra administrator `owner_money` rolunu təyin edir. Bu nə gəlirdir, nə də xərc.
+- Almaniya planında hesab 0730 (iştirakçılar qarşısında öhdəliklər), Polşa planında 241-dir (sahiblərlə hesablaşmalar). Fərdi sahibkara başqa hesab lazım ola bilər; mühasib təsdiqləyir. Şirkətdə həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: administrator rolu təyin edənə qədər qeyd **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür, sonra təkrar cəhd onu jurnala yazır.
+
+## Təchizatçıya ödəniş və ilkin borc
+
+Ekranda: [Kimə borcluyuq və təchizatçıya ödəniş](supplier-payments.md). Yalnız ƏDV ödəyicisi olmayan şirkət üçün. Tarix: göstərilən tarix; ilkin borcda şirkətin **başlanğıc tarixi**. Təsvir: Azərbaycanda `Təchizatçıya ödəniş {nömrə}` və ya `Təchizatçıya ilkin borc`, digər ölkələrdə `Payment to supplier {nömrə}` və ya `Opening debt to a supplier`.
+
+| Əməliyyat | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Ödəniş** | 531 | 221 (nağd) və ya 223 (bank) | Ödənilən məbləğ |
+| **İlkin borc** | 000 | 531 | Həmin gün təchizatçıya olan borc |
+| **Əks yazılış** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ; ilkin borcda onun öz tarixi ilə |
+
+- Ödəniş mədaxilin adını çəkmir. O, əvvəlcə ən köhnə borcu bağlayır: ilkin borcu, sonra mədaxilləri təsdiqləndikləri ardıcıllıqla.
+- Bütün qeydlər jurnala yazılıbsa və bu hesaba əl ilə yazılış edilməyibsə, API-nin göstərdiyi borc 531 hesabının qalığına bərabərdir. Təchizatçısı göstərilməyən mədaxil ümumi borca daxildir, amma burada ödənilmir.
+- İlkin borc üçün `opening_balance` rolunun hesabı lazımdır (`409 ledger.role_unmapped`). Planlarda belə hesab var (000; Almaniya planında 9000); həmin kodu başqa hesab üçün istifadə edən şirkət əvvəlcə rolu təyin edir.
 
 ## Əl ilə anbar mədaxili və məxarici
 
@@ -146,7 +179,19 @@ Bunlar **Anbar > Mədaxil** və **Anbar > Məxaric** sənədləridir. Tarix: mə
 | Mədaxil | 205 | 531 | Miqdar × daxil edilən ƏDV-siz vahid maya |
 | Məxaric | 701 | 205 | Miqdar × orta maya |
 
-Maya dəyəri sıfır olan hərəkət yazılış yaratmır. Mədaxildə alış ƏDV-si uçota alınmır və təchizatçı göstərilmir. Proqramda heç nə 531 hesabını sonradan bağlamır: alış qaimələri və təchizatçıya ödəniş yoxdur.
+Maya dəyəri sıfır olan hərəkət yazılış yaratmır. Mədaxildə alış ƏDV-si uçota alınmır. 531 hesabını [təchizatçıya ödəniş](#təchizatçıya-ödəniş-və-ilkin-borc) bağlayır; alış qaimələri yoxdur.
+
+### Ləğv edilən mədaxil
+
+Təsdiqlənmiş mədaxildə **Sənədi ləğv et** hər məhsul üçün (seriya ilə uçota alınan məhsulda hər seriya üçün) bir yazılış yaradır, tarixi ləğv gününün tarixidir (şirkətinizin saat qurşağı üzrə). Təsvir: Azərbaycanda `Mal mədaxilinin ləğvi`, digər ölkələrdə `Stock receipt cancelled`.
+
+| Nə | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| Mala görə borc silinir | 531 | | Mədaxilin maya dəyəri |
+| Mal anbardan çıxır | | 205 | Anbarın həmin mal üçün hələ verə bildiyi dəyər |
+| Fərq, varsa | 701 (yazılışı tarazlayan tərəf: debet və ya kredit) | | Mədaxilin mayası ilə anbar dəyərinin fərqi |
+
+Anbarda başqa qiymətə alınmış mal da varsa, orta maya mədaxilin mayasından fərqlənə bilər. Ləğvdən əvvəlki satışların mayası dəyişmir.
 
 Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrıca yazılış yaratmır: onların mayası həmin sənədin yazılışındadır.
 
@@ -177,15 +222,16 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - İlkin qalıq yazılışı əl ilə əks yazılışla geri qaytarılmır (`409 ledger.opening_not_reversible`). Əvəzinə ilkin qalıq sənədini ləğv edin.
 - Bir yazılışa bir dəfə əks yazılış edilir. İkinci cəhd rədd edilir. Əks yazılış özü ayrıca yazılışdır və ona da əks yazılış etmək olar.
 - Tarix ilkin yazılışın tarixindən əvvəl ola bilməz (`409 ledger.reverse_date_early`), həmin tarixlə şirkətin vaxt qurşağında bu gündən hansı gecdirsə, ondan sonra da ola bilməz (`400 ledger.reverse_date_future`).
-- Ödənişin, pul qaytarmanın, xərcin, avansın, başlanğıc pulun və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin, qaytarmanın, xərcin, avansın və ya başlanğıc rəqəmin özünü geri alın.
+- Ödənişin, pul qaytarmanın, xərcin, avansın, köçürmənin, sahibkarın pulunun, təchizatçıya ödənişin və ilkin borcun, başlanğıc pulun və onların geri alınmasının yazılışına burada əks yazılış edilmir (`409`): ödənişin, qaytarmanın, xərcin, avansın, köçürmənin, sahibkarın pulunun, təchizatçıya ödənişin və ya borcun, yaxud başlanğıc rəqəmin özünü geri alın.
+- Anbar sənədinin (mədaxil, məxaric, inventarizasiya, silinmə) yazılışına da burada əks yazılış edilmir (`409 ledger.stock_entry_not_reversible`): anbar və təchizatçıya borc olduğu kimi qalardı.
 - **Yalnız jurnal dəyişir.** Qaimə və ya kredit qaiməsi təsdiqlənmiş qalır, anbar hərəkət etmir, qaimə üzrə borc dəyişmir.
-- Əl ilə anbar sənədinin hər sətri ayrıca yazılışdır, ona görə hər birinə ayrıca əks yazılış edilir.
 
 ## Yazılış yaratmayanlar
 
 - **Anbarlar arası yerdəyişmə.** Yazılış yoxdur, mal əvvəl göndərilib sonra qəbul ediləndə də. Yeganə istisna yolda olan malın zərər kimi yazılmasıdır: Dt 701, Kt 205, malın göndərildiyi maya dəyəri ilə.
+- **Bir kassadan digərinə köçürülən pul.** Yazılış yoxdur: bütün kassalar bir hesabdır.
 - **Müştəri sifarişləri** və təsdiqlənməmiş qaralamalar.
-- **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları, təchizatçıya ödənişlər və alış ƏDV-si hələ hazırlanmayıb.
+- **Alış:** alış sənədləri, təchizatçı sifarişləri, qaytarmaları və alış ƏDV-si hələ hazırlanmayıb. Mal mədaxili və təchizatçıya ödəniş isə yazılış yaradır.
 - Kassa orderləri və bank çıxarışları hazırlanmayıb. Müştəri ödənişi qaimədən, xərc isə **Pul vəsaitləri > Xərclər** bəndindən qeyd edilir.
 - **Əl ilə jurnal yazılışı** və **hesabların ilkin qalıqları:** daxil etmək üçün ekran və ya API yoxdur. Başlanğıc nağd pulun və bank pulunun ([kassa](tills.md)), malların ilkin qalığının isə ([İlkin qalıqlar](opening-stock.md)) öz ekranı var.
 

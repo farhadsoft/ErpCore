@@ -6,7 +6,7 @@
 #   scripts/local-up.sh --seed          # the same, plus the demo company once the host is up
 #   scripts/local-up.sh --reset         # drop the database and volume first, then start
 #   scripts/local-up.sh --reset --seed  # a clean demo every time
-#   scripts/local-up.sh --reset --seed --locale az   # the demo company of one country: az (AZN), uk (UAH), de (EUR) or pl (PLN, the default)
+#   scripts/local-up.sh --reset --seed --locale az   # the demo company of one country: az (AZN), uk (UAH), pl (PLN) or de (EUR, the default)
 #   scripts/local-up.sh --no-cache      # cold build of this image only
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,6 +16,7 @@ SEED=false
 NO_CACHE=false
 LOCALE=""
 DEMO_LOCALES="az uk pl de"
+ARGS="$*"
 
 usage() {
   sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
@@ -52,6 +53,43 @@ fi
 
 COMPOSE=(docker compose -f deploy/docker-compose.local.yml)
 
+errors=$(mktemp "${TMPDIR:-/tmp}/local-up-errors.XXXXXX")
+trap 'rm -f "$errors"' EXIT
+
+# Asked before anything is built or dropped, so a machine that cannot run the stack gets one plain sentence.
+refuse() {
+  echo "local-up: $1" >&2
+  exit 1
+}
+# A plain "bash" in PowerShell starts WSL's Linux, which cannot reach Docker Desktop without its WSL integration; the
+# advice for Windows or Linux would mislead there. scripts/test-local-up.sh names another file than /proc/version.
+refuse_docker() {
+  if grep -qi microsoft "${LOCAL_UP_PROC_VERSION:-/proc/version}" 2>/dev/null; then
+    refuse "this is the Linux bash of WSL and Docker does not answer in it; with Docker Desktop running, open Git Bash, or in PowerShell: & \"C:\\Program Files\\Git\\bin\\bash.exe\" scripts/local-up.sh${ARGS:+ $ARGS}"
+  fi
+  refuse "$1"
+}
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  refuse_docker "Docker is not installed (or its Compose plugin is missing); on Windows and Mac install Docker Desktop, on Linux Docker Engine with the Compose plugin, then run the command again."
+fi
+# An older docker client exits 0 with no daemon, so the server's version must be there too.
+server=$(docker info -f '{{.ServerVersion}}' 2>"$errors") || server=""
+if [[ -z "$server" ]]; then
+  # On Linux the daemon may well run and only refuse this user: docker's own message says so, ours would mislead.
+  if grep -qi "permission denied" "$errors"; then
+    cat "$errors" >&2
+    exit 1
+  fi
+  refuse_docker 'Docker is not running; on Windows and Mac start Docker Desktop, wait for "Engine running", run the command again.'
+fi
+# The port is read from the compose file (scripts/docs-screenshots.sh moves it). A daemon named by DOCKER_HOST or
+# DOCKER_CONTEXT may publish on another machine, so nothing is asked here. Our own running container is a restart, not a clash.
+port=$(sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\):8080.*/\1/p' deploy/docker-compose.local.yml)
+if [[ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" ]] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null &&
+  [[ -z "$("${COMPOSE[@]}" ps -q erpcore-app)" ]]; then
+  refuse "Port $port is already in use by another program; stop that program and run the command again."
+fi
+
 if $RESET; then
   echo "reset: dropping the database volume"
   "${COMPOSE[@]}" down -v --remove-orphans
@@ -63,9 +101,6 @@ if $SEED; then
     export ERPCORE_DEMO_LOCALE=$LOCALE
   fi
 fi
-
-ps_errors=$(mktemp "${TMPDIR:-/tmp}/local-up-ps.XXXXXX")
-trap 'rm -f "$ps_errors"' EXIT
 
 start=$SECONDS
 build=("${COMPOSE[@]}" build)
@@ -94,12 +129,12 @@ fi
 passes=${LOCAL_UP_HEALTH_PASSES:-150}
 health=starting
 for _ in $(seq 1 "$passes"); do
-  if ! container=$("${COMPOSE[@]}" ps -q erpcore-app 2>"$ps_errors"); then
+  if ! container=$("${COMPOSE[@]}" ps -q erpcore-app 2>"$errors"); then
     container=""
   fi
   if [[ -z "$container" ]] && $up_failed; then
     # up failed and compose cannot name a container: nothing is starting, so waiting would only hide compose's own message.
-    cat "$ps_errors" >&2
+    cat "$errors" >&2
     echo "local-up: compose up failed and no erpcore-app container exists" >&2
     exit 1
   fi

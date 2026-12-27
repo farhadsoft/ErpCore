@@ -5,6 +5,7 @@
 import { getJson } from '../journal/api'
 import { jsonRequest, readJson } from '../metadata/api'
 import { apiFetch } from '../auth/apiFetch'
+import type { StockPart } from './parts'
 
 export type Series = { id: string; value: string; isActive: boolean; version: number }
 
@@ -13,7 +14,8 @@ export type Tracking = { isTracked: boolean; isSwitchedOn: boolean }
 /** A quantity of one series in one warehouse; a decimal string. */
 export type SeriesQuantity = { productId: string; warehouseId: string; characteristicId: string; quantity: string }
 
-export type TotalQuantity = { productId: string; warehouseId: string; quantity: string }
+/** `parts` come with a row that holds stock of a series or in a state other than New. */
+export type TotalQuantity = { productId: string; warehouseId: string; quantity: string; parts?: readonly StockPart[] | null }
 
 /** The stock reads take 100 products a request. */
 const PAGE = 100

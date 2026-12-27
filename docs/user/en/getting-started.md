@@ -9,6 +9,7 @@ Register your company in ErpCore, confirm your email address and sign in for the
 ## Prerequisites
 
 - No role or permission is required — sign-up is open.
+- ErpCore must be running. On a Windows PC, start Docker Desktop first and follow [On Windows](../../self-hosting.md#on-windows).
 - You need a company name, a country code (ISO 3166, for example `AZ`), a base currency (ISO 4217, for example `AZN`), an email address and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
 - The tax ID is optional; for AZ you can enter a 10-digit VÖEN.
 - In the demo setup the only password used anywhere is the public demo password from the README: `Demo!Passw0rd#1`.

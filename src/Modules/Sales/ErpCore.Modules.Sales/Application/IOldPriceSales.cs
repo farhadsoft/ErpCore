@@ -7,8 +7,9 @@ internal interface IOldPriceSales
     Task<IReadOnlyList<OldPriceSaleView>> ListAsync(OldPriceSaleFilter filter, CancellationToken cancellationToken);
 }
 
-/// <summary><c>From</c> and <c>To</c> bound the invoice's issue date; <c>Cursor</c> is the last id of the page before.</summary>
-internal sealed record OldPriceSaleFilter(DateOnly? From, DateOnly? To, int Limit, Guid? Cursor);
+/// <summary><c>From</c> and <c>To</c> bound the invoice's issue date; <c>Cursor</c> is the last id of the page before;
+/// <c>WarehouseId</c> narrows to one shop, inside the member's own.</summary>
+internal sealed record OldPriceSaleFilter(DateOnly? From, DateOnly? To, int Limit, Guid? Cursor, Guid? WarehouseId = null);
 
 /// <summary><c>Deposit</c> is money taken for the order: only a caller who may read payments is shown it.</summary>
 internal sealed record OldPriceSaleView(

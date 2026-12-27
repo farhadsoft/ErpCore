@@ -20,7 +20,7 @@ Hər hansı seriya anbarda və ya yoldadırsa, yaxud tamamlanmamış sifarişdə
 ## Məhsulu işarələmək
 
 1. Məhsulun kartını açın və **Seriya üzrə uçot** qeydini işarələyin. Qeyd dərhal, ayrıca yadda saxlanılır. Kartdakı başqa dəyişiklikləri əvvəlcə yadda saxlayın.
-2. Əvvəldən olan qalığın seriyası yoxdur. Kartda "Seriyasız qalıq" və miqdarı yazılır: onu [inventarizasiyada](#seriyalar-üzrə-sayım) seriyalar üzrə sayın. Şirkətdə «Yeni»-dən başqa mal vəziyyətləri işlədildiyi müddətdə kart bu miqdarı göstərmir; həmin qalığı yenə də seriyalar üzrə sayın.
+2. Əvvəldən olan qalığın seriyası yoxdur. Kartda "Seriyasız qalıq" və miqdarı yazılır: onu [inventarizasiyada](#seriyalar-üzrə-sayım) seriyalar üzrə sayın. Şirkətdə «Yeni»-dən başqa mal vəziyyətləri işlədildiyi müddətdə bu miqdara yalnız «Yeni» vəziyyətindəki mal daxildir.
 
 Məhsulun seriyaları anbarda və ya tamamlanmamış sifarişlərdə olduqca qeyd götürülmür. Mesajda onlar göstərilir.
 
@@ -49,6 +49,10 @@ Seriya üzrə uçotda olan məhsulun sətrində məhsulun altında **Seriya** xa
 Bir seriya bir sətirdə yazılır. Bir məhsulun iki seriyası üçün iki sətir əlavə edin. Söndürülmüş, amma qalığı olan seriyanı yenə satmaq və çıxarmaq olar.
 
 Təsdiqlənmiş sənədlərdə və jurnal yazılışının sətirlərində seriyanın adı görünür. İki addımla göndərilən yerdəyişmədə seriya qəbul, qaytarma və silinmə zamanı, həmçinin çap vərəqində göstərilir. Qaimənin PDF-ində seriya məhsulun adının altında çap olunur.
+
+## Seriyalar üzrə anbar hesabatı
+
+**Hesabatlar > Anbar qalıqları** hər anbarda məhsulun hər seriyasını göstərə bilir: [hesabatlar](reports.md), **Seriya və vəziyyətlər**.
 
 ## Seriyalar üzrə sayım
 

@@ -8,6 +8,7 @@ using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Parties.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +41,9 @@ internal sealed partial class StockDocumentService(
     IIdempotencyRecorder idempotency,
     IDataScope dataScope,
     IProductCharacteristics characteristics,
-    ISalesOrderNumbers salesOrders) : IStockDocumentService
+    ISalesOrderNumbers salesOrders,
+    ISupplierDebtQuery supplierDebts,
+    ILedgerBalanceQuery ledgerBalances) : IStockDocumentService
 {
     public Task<Result<StockDocumentView>> PostAsync(
         StockPosting posting, Guid? employeeId, IReadOnlyList<string?>? typed, CancellationToken cancellationToken)
@@ -318,6 +321,84 @@ internal sealed partial class StockDocumentService(
         catch
         {
             // GH #38: a fault rolls the transaction back, so nothing this attempt tracked may stay on the scope.
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    public async Task<Result<StockDocumentDetail>> CancelReceiptAsync(Guid id, string? reason, CancellationToken cancellationToken)
+    {
+        var text = reason?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 500)
+        {
+            return Invalid<StockDocumentDetail>("reason", "Give the reason, 1 to 500 characters.");
+        }
+
+        if (StockText.HasHidden(text))
+        {
+            return Invalid<StockDocumentDetail>("reason", "The reason cannot hold control or invisible characters.");
+        }
+
+        var employee = await EmployeeStamp.ResolveAsync(employees, null, cancellationToken);
+        if (employee.IsFailure)
+        {
+            return Result.Failure<StockDocumentDetail>(employee.Error!);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // The company row first, as the opening cancel takes it (the Auditor's note N4): a closing waits for this cancel, or this
+            // cancel sees its date.
+            var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+
+            // Then the header's row: a second cancel of this receipt waits here and then reads what the first one wrote.
+            var document = await db.Documents
+                .FromSql($"SELECT * FROM inventory.stock_documents WHERE id = {id} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken);
+            if (document is null || !(await dataScope.GetAsync(cancellationToken)).Sees(document))
+            {
+                return NotFound();
+            }
+
+            if (document.Kind != StockMovementKinds.Receipt || document.Status != StockDocumentStatus.Posted)
+            {
+                return Result.Failure<StockDocumentDetail>(new Error(
+                    "inventory.cancel_not_receipt",
+                    "Only a posted goods receipt is cancelled here."));
+            }
+
+            if (document.CancelledAt is not null)
+            {
+                return Result.Failure<StockDocumentDetail>(new Error(
+                    "inventory.cancel_already_cancelled",
+                    "The document is already cancelled."));
+            }
+
+            var reversed = await stock.ReverseReceiptAsync(document, closing, supplierDebts, ledgerBalances, cancellationToken);
+            if (reversed.IsFailure)
+            {
+                db.ChangeTracker.Clear();
+                return Result.Failure<StockDocumentDetail>(reversed.Error!);
+            }
+
+            // The reversal refused a request without a user, so there is one here.
+            document.CancelReceipt(tenant.UserId!.Value, clock.UtcNow, reversed.Value.DocumentId, employee.Value.Id, employee.Value.Name, text);
+
+            foreach (var stockMoved in reversed.Value.Events)
+            {
+                await outbox.PublishAsync(stockMoved);
+            }
+
+            var detail = await DetailAsync(document, await MovementsOfAsync(document, cancellationToken), reversed.Value.Movements, cancellationToken);
+            await idempotency.RecordAsync(db, detail);
+
+            // The flush saves the movements, the balances, the header and the key and commits this transaction.
+            await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+            return Result.Success(detail);
+        }
+        catch
+        {
             db.ChangeTracker.Clear();
             throw;
         }
@@ -779,7 +860,8 @@ internal sealed partial class StockDocumentService(
             document.CancelledEmployeeName,
             document.SupplierName,
             document.SupplierDocumentNumber,
-            document.TransitState);
+            document.TransitState,
+            document.CancelReason);
 
     private static Result<T> Invalid<T>(string field, string message) =>
         Result.Failure<T>(new Error(

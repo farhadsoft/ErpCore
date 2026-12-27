@@ -26,11 +26,16 @@ import { DocumentStructureDialog } from './DocumentStructureDialog'
 import { DocumentLines, DocumentTotals, sharedPercent } from './DocumentLines'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
 import { orderName, orderTitle } from './documentName'
+import { OrderStateLine, OrderStateRoom } from './OrderStateMark'
+import { useOrderStates } from './useOrderStates'
 import type { Draft, LineDraft } from './draft'
 import { FIELD_LABELS } from './fieldLabels'
 import { useAsked } from './useAsked'
 import { useSeries } from '../series/useSeries'
 import { InvoiceFromOrderDialog } from './InvoiceFromOrderDialog'
+import { OrderTransfers } from './OrderTransfers'
+import { SendForOrderDialog } from './SendForOrderDialog'
+import { isPositive, movedByLine } from '../sales/orderSend'
 import { missingInOrder, orderDraft, orderInput } from './orderDraft'
 import { invoiceState } from './orderInvoices'
 import { priceListOf, withPriceList } from './priceList'
@@ -45,9 +50,10 @@ import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { usePreview } from './usePreview'
 import { OrderMoneyDialog } from './OrderMoneyDialog'
 import { OrderMoneyPanel } from './OrderMoneyPanel'
-import { OrderMoneyReverse } from './OrderMoneyReverse'
+import { OrderMoneyReverse, OrderMoneyTakeBack } from './OrderMoneyReverse'
+import { useInvoiceNumbers } from './useInvoiceNumbers'
 import { above, useOrderMoney } from './useOrderMoney'
-import type { AdvanceRow, OrderAdvances } from '../sales/advances'
+import type { AdvanceApplication, AdvanceRow, OrderAdvances } from '../sales/advances'
 import { WarehouseSelect } from './WarehouseSelect'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
 
@@ -56,10 +62,12 @@ type Props = {
   id: string | null
   onClose: () => void
   onOpenInvoice: (invoiceId: string) => void
+  /** Opens a transfer made for the order; without it the numbers are plain text. */
+  onOpenTransfer?: (documentId: string) => void
 }
 
 /** Loads the order, then hands it to the editor; a new order needs no load. */
-export function OrderForm({ id, onClose, onOpenInvoice }: Props) {
+export function OrderForm({ id, onClose, onOpenInvoice, onOpenTransfer }: Props) {
   const intl = useIntl()
   const reason = useFailureText()
   const [loaded, setLoaded] = useState<OrderDetail | null>(null)
@@ -100,10 +108,10 @@ export function OrderForm({ id, onClose, onOpenInvoice }: Props) {
       <Skeleton />
     )
   }
-  return <OrderEditor initial={loaded} onClose={onClose} onOpenInvoice={onOpenInvoice} />
+  return <OrderEditor initial={loaded} onClose={onClose} onOpenInvoice={onOpenInvoice} onOpenTransfer={onOpenTransfer} />
 }
 
-function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { initial: OrderDetail | null }) {
+function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<Props, 'id'> & { initial: OrderDetail | null }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -128,6 +136,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const [leaving, setLeaving] = useState<(() => void) | null>(null)
   const [confirmMark, setConfirmMark] = useState(false)
   const [invoicing, setInvoicing] = useState(false)
+  const [sending, setSending] = useState(false)
   const [structure, setStructure] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Said | null>(null)
@@ -153,24 +162,32 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const moneyRead = useOrderMoney(order?.id, can(user, 'payments.read'), `${order?.version}:${order?.markedForDeletion}`)
   const money = moneyRead.money
   const held = money !== null && above(money.held)
+  const states = useOrderStates(order, money && `${money.held} ${money.rows.length}`)
   // From the first row on the order keeps its customer and warehouse, also after all of it was given back.
   const recorded = money !== null && money.rows.length > 0
   // The window keeps the figures it was opened with: a later read that fails must not close it over what it has to say.
   const [moneyDialog, setMoneyDialog] = useState<{ kind: 'take' | 'back'; money: OrderAdvances } | null>(null)
   const [undoing, setUndoing] = useState<AdvanceRow | null>(null)
+  const [takingBack, setTakingBack] = useState<{ use: AdvanceApplication; currency: string } | null>(null)
+  const invoiceNumbers = useInvoiceNumbers(order, money?.applications)
   // A part-sold order is still open, but what an invoice was made from stays as it was. A member of some shops is not shown
   // the other shops' invoices; what is left on the lines counts them all.
   const invoices = order?.invoices ?? []
   const live = invoices.filter((invoice) => !invoice.markedForDeletion)
   const soldSome = order?.lines.some((line) => line.openQuantity != null && Number(line.openQuantity) < Number(line.quantity)) ?? false
   const partSold = !invoiced && (soldSome || live.length > 0)
+  // Goods sent to the shop fix the order too: the server refuses a change once it has a transfer.
+  const transfers = order?.transfers ?? []
+  const toSend = order?.toSend ?? []
   const lockedBecause = invoiced
     ? 'order.invoiced'
     : partSold
       ? order?.markedForDeletion
         ? 'order.closedRest'
         : 'order.partlySold'
-      : null
+      : transfers.length > 0
+        ? 'order.send.locked'
+        : null
   const readOnly = lockedBecause !== null || !mayWrite
   // The money was taken for these goods at these prices: the lines stay while some of it is held.
   const linesLocked = readOnly || held
@@ -280,7 +297,8 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
       const next = order
         ? await updateOrder(order.id, input)
         : await keys.run(`create:${JSON.stringify(input)}`, (key) => createOrder(input, key))
-      show(next)
+      // Only the read of one order says what is left to send. The order is saved even where that read fails.
+      show(await getOrder(next.id).catch(() => next))
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
       const at = refusedAt(cause, draft)
@@ -296,15 +314,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const title = order ? orderTitle(intl, order, format) : intl.formatMessage(message('order.title.new'))
   const status = order?.markedForDeletion ? 'marked' : 'draft'
   const statusText = intl.formatMessage(
-    message(
-      invoiced
-        ? 'journal.status.invoiced'
-        : order?.markedForDeletion
-          ? 'journal.marked'
-          : partSold
-            ? 'order.status.partlySold'
-            : 'sales.status.draft',
-    ),
+    message(invoiced ? 'journal.status.invoiced' : order?.markedForDeletion ? 'journal.marked' : 'sales.status.draft'),
   )
   const invoiceOff = invoiced
     ? intl.formatMessage(message('order.invoiced'))
@@ -323,7 +333,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         ? intl.formatMessage(message('order.money.markHeld'))
         : !order.markedForDeletion && invoices.some((invoice) => invoice.status === 'draft' && !invoice.markedForDeletion)
         ? intl.formatMessage(message('order.mark.draft'))
-        : null
+        : !order.markedForDeletion && toSend.some((row) => isPositive(row.inTransit))
+          ? intl.formatMessage(message('order.send.markInTransit'))
+          : null
   /** What the mark question says it is about. */
   const facts: ConfirmDetail[] = [
     [intl.formatMessage(message('confirm.detail.document')), orderName(intl, order?.number)],
@@ -338,17 +350,29 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
   const responsible = order?.createdBy ? members.get(order.createdBy) : undefined
   const unlessUnsaved = (then: () => void) => (changed && !readOnly ? setLeaving(() => then) : then())
   const leave = () => unlessUnsaved(onClose)
+  const warehouseName = (id: string) => warehouses.find((warehouse) => warehouse.id === id)?.name
+  const movedOfLine = order && transfers.length > 0 ? movedByLine(order.lines, toSend) : null
 
   const mayTake = can(user, 'payments.write') && money !== null && above(money.canTake) && !order?.markedForDeletion
   // An order is "invoiced" once its invoices cover its goods, drafts included, and money is still taken while they are drafts:
   // the menu then stays open for the receipt alone.
   const payOnly = invoiced && mayTake
+  // Goods still go to the shop for an invoiced order: the warehouse sends what the shop does not hold.
+  const maySend = can(user, 'sales.order_transfer') && toSend.length > 0 && !order?.markedForDeletion
+  const sendOnly = invoiced && maySend && toSend.some((row) => isPositive(row.leftToSend))
+  const notInvoice = payOnly || sendOnly
+  // A transfer is opened from the warehouse's own item, which needs both rights; without them its number is plain text.
+  const openTransfer =
+    onOpenTransfer && can(user, 'inventory.write') && can(user, 'inventory.read')
+      ? (documentId: string) => unlessUnsaved(() => onOpenTransfer(documentId))
+      : undefined
   // Money is moved on the order as it is stored.
   const moneyOff = changed && !readOnly ? intl.formatMessage(message('order.saveFirst')) : null
 
   function moneyMoved(said: MessageKey) {
     setMoneyDialog(null)
     setUndoing(null)
+    setTakingBack(null)
     setError(null)
     setNotice(intl.formatMessage(message(said)))
     moneyRead.reread()
@@ -368,14 +392,18 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         status={{ state: invoiced ? 'invoiced' : status, text: statusText }}
         unsaved={changed && !readOnly}
         note={
-          money &&
-          held && (
+          states?.sold ? (
+            <OrderStateLine states={{ ...states, sold: states.sold }} />
+          ) : money && held ? (
             <>
               {intl.formatMessage(message('order.money.heldShort'))}{' '}
               <strong>
                 <MoneyText amount={money.held} currency={money.currency} />
               </strong>
             </>
+          ) : (
+            // The line's room is kept while it is read, so the form below does not jump after a save.
+            order && <OrderStateRoom rows={can(user, 'payments.read') ? 3 : 2} />
           )
         }
       />
@@ -408,11 +436,12 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           />
         )}
         <span className="journal-toolbar-end">
-          {(mayWrite || mayTake) && (
+          {(mayWrite || mayTake || maySend) && (
             <CreateFromMenu
-              offReason={payOnly ? null : invoiceOff}
+              offReason={notInvoice ? null : invoiceOff}
               items={[
-                ...(mayWrite && !payOnly ? [{ id: 'invoice', label: 'order.invoice.title' as const, onChoose: () => setInvoicing(true) }] : []),
+                ...(mayWrite && !notInvoice ? [{ id: 'invoice', label: 'order.invoice.title' as const, onChoose: () => setInvoicing(true) }] : []),
+                ...(maySend ? [{ id: 'transfer', label: 'nav.item.transfer' as const, onChoose: () => setSending(true) }] : []),
                 ...(mayTake ? [{ id: 'payment', label: 'payment.title' as const, onChoose: () => money && setMoneyDialog({ kind: 'take', money }) }] : []),
               ]}
             />
@@ -449,7 +478,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           {notice}
         </p>
       )}
-      {lockedBecause && <LockedNotice>{intl.formatMessage(message(lockedBecause))}</LockedNotice>}
+      {lockedBecause && !mayWrite && <LockedNotice>{intl.formatMessage(message(lockedBecause))}</LockedNotice>}
       {!readOnly && recorded && (
         <LockedNotice>{intl.formatMessage(message(held ? 'order.money.locked' : 'order.money.partyLocked'))}</LockedNotice>
       )}
@@ -463,6 +492,34 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           onOpenInvoice={onOpenInvoice}
           onReread={show}
           onClose={() => setInvoicing(false)}
+        />
+      )}
+      {sending && order && (
+        <SendForOrderDialog
+          order={order}
+          rows={toSend}
+          keys={keys}
+          reread={async () => {
+            const next = await getOrder(order.id)
+            show(next)
+            return next.toSend ?? []
+          }}
+          onSent={() => {
+            setSending(false)
+            setError(null)
+            getOrder(order.id).then(show, (cause: unknown) =>
+              setError(inSentence(reason(cause), (said) => intl.formatMessage(message('form.loadFailed'), { reason: said }))),
+            )
+          }}
+          onClose={() => setSending(false)}
+          sent={
+            <OrderTransfers
+              compact
+              transfers={transfers}
+              warehouseName={warehouseName}
+              onOpen={openTransfer}
+            />
+          }
         />
       )}
 
@@ -542,6 +599,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           onProduct={prices.productChosen}
           priceHint={prices.hint}
           series={{ book, warehouseId: draft.warehouseId }}
+          moved={movedOfLine ? (index) => movedOfLine[index] ?? null : undefined}
           progress={
             soldSome
               ? (index) => {
@@ -589,6 +647,14 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
         </div>
       )}
 
+      {transfers.length > 0 && (
+        <OrderTransfers
+          transfers={transfers}
+          warehouseName={warehouseName}
+          onOpen={openTransfer}
+        />
+      )}
+
       <div className="document-foot">
         <fieldset className="form-body" disabled={busy}>
           <CommentField value={draft.comment} disabled={readOnly} onChange={(comment) => edit({ comment })} />
@@ -603,10 +669,12 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
       {money && recorded && (
         <OrderMoneyPanel
           money={money}
+          invoiceNumbers={invoiceNumbers}
           offReason={moneyOff}
           onTake={mayTake ? () => setMoneyDialog({ kind: 'take', money }) : undefined}
           onGiveBack={can(user, 'payments.refund') ? () => setMoneyDialog({ kind: 'back', money }) : undefined}
           onReverse={can(user, 'payments.reverse') ? setUndoing : undefined}
+          onTakeBack={can(user, 'payments.reverse') ? (use) => setTakingBack({ use, currency: money.currency }) : undefined}
         />
       )}
       {moneyRead.failure && (
@@ -637,6 +705,20 @@ function OrderEditor({ initial, onClose, onOpenInvoice }: Omit<Props, 'id'> & { 
           // An answer lost on the way leaves unknown whether it was reversed: the money is read again however it is closed.
           onClose={() => {
             setUndoing(null)
+            moneyRead.reread()
+          }}
+        />
+      )}
+      {takingBack && (
+        <OrderMoneyTakeBack
+          use={takingBack.use}
+          currency={takingBack.currency}
+          invoiceNumber={invoiceNumbers.get(takingBack.use.invoiceId) ?? null}
+          keys={keys}
+          onTakenBack={() => moneyMoved('order.money.takeBack.done')}
+          // As with a reversal: after a lost answer the money is read again however the window is closed.
+          onClose={() => {
+            setTakingBack(null)
             moneyRead.reread()
           }}
         />

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { useWindowState } from '../components/windowContext'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatDate, formatDateTime, formatMoney, formatQuantity } from '../i18n/format'
@@ -8,6 +10,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { listPostingFailures } from '../ledger/api'
 import { getDashboard, getSalesByCustomer, type Dashboard, type SalesReport } from '../reporting/api'
 import { WAY_TITLE } from '../reporting/wayTitle'
+import { hasStockStates } from '../series/api'
 import { INVOICE_PAGE_SIZE, listInvoices } from '../sales/api'
 
 /** How many months the period box offers, and how many customers the top list names. */
@@ -58,6 +61,9 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
   const [error, setError] = useState<string | null>(null)
   const [attention, setAttention] = useState<Attention>({ drafts: null, failures: null })
   const [top, setTop] = useState<{ month: string; report: SalesReport } | null>(null)
+  const { user } = useAuth()
+  /** With goods states "out of stock" means nothing left that may be sold, and the tile says so in words. */
+  const [states, setStates] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -106,6 +112,21 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
       })
     return () => controller.abort()
   }, [asOf, readsSales, visit, refresh])
+
+  const readsStates = can(user, 'inventory.read') && loaded?.data.stock?.value != null
+
+  useEffect(() => {
+    if (!readsStates) return
+    const controller = new AbortController()
+    hasStockStates(controller.signal).then(
+      (next) => {
+        if (!controller.signal.aborted) setStates(next)
+      },
+      // Unknown: the tile stays as it is without states.
+      () => {},
+    )
+    return () => controller.abort()
+  }, [readsStates, visit, refresh])
 
   if (error) return <p role="alert" className="error">{error}</p>
   if (!loaded) return <p>{text('dashboard.loading')}</p>
@@ -175,9 +196,10 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
           <article className="tile">
             <h3>{text('dashboard.stockValue')}</h3>
             <p className="kpi">{money(data.stock.value)}</p>
-            <p className="muted" title={text('dashboard.outOfStock.note')}>
+            <p className="muted" title={states ? undefined : text('dashboard.outOfStock.note')}>
               {text('dashboard.outOfStock', { count: data.stock.outOfStockProducts ?? 0 })}
             </p>
+            {states && <p className="muted">{text('dashboard.outOfStock.note.states')}</p>}
             {data.stock.onTheWay && data.stock.onTheWay.length > 0 && (
               <>
                 <p className="muted">{text('dashboard.stockValue.included')}</p>

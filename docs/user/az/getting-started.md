@@ -9,6 +9,7 @@ ErpCore-da şirkətinizi qeydiyyatdan keçirmək, e-poçtunuzu təsdiqləmək v�
 ## İlkin şərtlər
 
 - Heç bir rol və ya icazə tələb olunmur — qeydiyyat açıqdır.
+- ErpCore işləməlidir. Windows kompüterində əvvəlcə Docker Desktop-u işə salın və [On Windows](../../self-hosting.md#on-windows) bölməsini izləyin (səhifə ingiliscədir).
 - Bir şirkət adı, ölkə kodu (ISO 3166, məsələn `AZ`), əsas valyuta (ISO 4217, məsələn `AZN`), e-poçt ünvanı və 12–128 simvolluq şifrə lazımdır; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
 - VÖEN istəyə bağlıdır; AZ üçün 10 rəqəmli VÖEN yazıla bilər.
 - Demo quraşdırmada yeganə şifrə README-dəki ictimai demo şifrəsidir: `Demo!Passw0rd#1`.

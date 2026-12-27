@@ -138,7 +138,7 @@ public sealed class ExpenseArticleTests(PostgresFixture postgres, RefundHost hos
         var expense = await Sales.SpentAsync(Day, "12.00", Code(tea));
         await Sales.SpentAsync(Day, "3.00", "rent");
         await Sales.SpentAsync(Day, "4.00", "transport");
-        Assert.Equal(["402=4.00", "403=15.00"], await SpentByAccountAsync());
+        Assert.Equal(["403=15.00", "412=4.00"], await SpentByAccountAsync());
 
         await ChangedAsync(tea, "Tea and coffee", active: false);
 

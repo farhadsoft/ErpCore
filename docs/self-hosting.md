@@ -11,6 +11,24 @@ Before you enter real data, read [Before you enter real data](user/en/before-rea
 
 To try ErpCore on your own computer with demo data first, run `scripts/local-up.sh --seed`. It needs no certificates and no mail server. It is for local testing only. Port 8080 must be free.
 
+## On Windows
+
+This is for trying ErpCore on a Windows PC with demo data. A server install needs a Linux host (see Requirements).
+
+**What was tried:** a first user followed these instructions on Windows without this part. The start failed with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`, because Docker Desktop was not running. A second try (the owner's report) hit the WSL case in step 2, then it ran. 16 GB of memory with other heavy programs open is tight for the first build: close them first. TODO(verify): run the four steps below from start to finish on a clean Windows PC.
+
+1. Install Docker Desktop and start it. Wait until it says "Engine running". While it does not, `scripts/local-up.sh` stops with the error above.
+2. Install Git for Windows and open **Git Bash** from the Start menu. Run the next commands there. `scripts/local-up.sh` is a bash script. In PowerShell the word `bash` may start WSL (a separate Linux) instead of Git Bash. Then Docker fails there with `unix:///var/run/docker.sock ... no such file`. If you stay in PowerShell, call Git Bash by its full path: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
+3. Clone the code and start it:
+
+   ```sh
+   git clone https://github.com/farhadsoft/ErpCore.git
+   cd ErpCore
+   scripts/local-up.sh --seed --locale az
+   ```
+
+4. Open <http://localhost:8080> in Chrome, Edge or Firefox.
+
 ## Quick start
 
 Before you start, check that the tools are there and that Docker starts when the server reboots (the containers use `restart: unless-stopped`):
@@ -406,12 +424,9 @@ start while a migration fails.
 
 ## Money in advance on customer orders
 
-`Payments:Advances:Enabled` (default `false`) lets companies take money on a customer order before its invoice. Leave it off for now: the
-printed receipt is not ready yet, and taking money back from an invoice has no screen. Money on orders is also in no payment list, CSV or XLSX file of
-that list, or day total, so checks 5 and 6 of [month end](user/en/month-end.md) come out wrong by it. And no list, report or comparison
-shows which orders hold money: the trial balance shows only the total of account 543, and each order shows its own.
-While it is off, taking money answers `409` `payments.advances_off`; giving back, undoing and reading stay open. The
-setting goes away once the feature is complete.
+Up to version 0.1.10 this was off unless `Payments:Advances:Enabled` was on. After 0.1.10 the setting is gone and does nothing:
+every company that is not a VAT payer, and whose chart has an account for `customer_advances`, can take money on a customer order
+before its invoice. Remove the setting if you had set it. There is still no printed receipt for this money.
 
 ## Sending documents and managed PostgreSQL
 

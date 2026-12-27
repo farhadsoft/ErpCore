@@ -41,7 +41,7 @@ internal static class AdvanceEndpoints
             .ScopeFiltered()
             .Idempotent<AdvanceView>("payments", Created)
             .WithSummary("Takes money in advance on a customer order")
-            .WithDescription("Needs an `Idempotency-Key` header. The money is dated the company's today: leave `date` out or send today. At most `canTake` of the order can be taken: what its goods not yet on a posted invoice are worth, less the money held. `warehouseId` names the till for cash and card; without it the order's warehouse is taken. `employeeId` names the employee; without it the signed-in user's own is taken. From the first money on the order keeps its customer and warehouse, and its lines while money is held. A member limited to some warehouses who names another date gets `409` `payments.date_not_today`. Refused with 409 unless the server setting `Payments:Advances:Enabled` is on, for a VAT payer, an order marked for deletion or without a warehouse, and while the ledger has no account for customer advances.");
+            .WithDescription("Needs an `Idempotency-Key` header. The money is dated the company's today: leave `date` out or send today. At most `canTake` of the order can be taken: what its goods not yet on a posted invoice are worth, less the money held. `warehouseId` names the till for cash and card; without it the order's warehouse is taken. `employeeId` names the employee; without it the signed-in user's own is taken. From the first money on the order keeps its customer and warehouse, and its lines while money is held. A member limited to some warehouses who names another date gets `409` `payments.date_not_today`. Refused with 409 for a VAT payer, an order marked for deletion or without a warehouse, and while the ledger has no account for customer advances.");
 
         group.MapPost("/orders/{orderId:guid}/advances/refunds", async (
                 Guid orderId,
@@ -69,7 +69,7 @@ internal static class AdvanceEndpoints
             .ScopeFiltered()
             .Idempotent<AdvanceView>("payments", Created)
             .WithSummary("Gives advance money of a customer order back")
-            .WithDescription("Needs an `Idempotency-Key` header. At most the money held on the order, dated the company's today. `reason` is required: 1 to 500 characters on one line. The answer is the row of the order's money: kind `refund`, amount negative.");
+            .WithDescription("Needs an `Idempotency-Key` header. At most the money held on the order, dated the company's today. Cash is given back up to the cash taken on the order; more needs `payments.reverse` too, else `409` `payments.cash_above_taken`. `reason` is required: 1 to 500 characters on one line. The answer is the row of the order's money: kind `refund`, amount negative.");
 
         group.MapPost("/advances/{id:guid}/reverse", async (
                 Guid id,
@@ -124,10 +124,28 @@ internal static class AdvanceEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Reads the advance money of one customer order")
-            .WithDescription("`held` is what was taken less what was given back or used on invoices; `canTake` is how much more the order's open goods allow, `0.00` while this server takes no money in advance. `rows` are newest first: kind `received` or `refund`, the amount positive when it raised what is held. An undone row names its undo in `reversedById`, and the undo names it in `reversesId`. `applications` are the amounts posted invoices used; one taken back names its opposite row in `reversedById`.");
+            .WithDescription("`held` is what was taken less what was given back or used on invoices; `canTake` is how much more the order's open goods allow, `0.00` for a VAT payer, an order marked for deletion or without a warehouse. `rows` are newest first: kind `received` or `refund`, the amount positive when it raised what is held. An undone row names its undo in `reversedById`, and the undo names it in `reversesId`. `applications` are the amounts posted invoices used; one taken back names its opposite row in `reversedById`.");
+
+        group.MapGet("/advances/held", async (string? date, IPaymentsService payments, CancellationToken cancellationToken) =>
+            {
+                var result = await payments.HeldAsync(date, cancellationToken);
+                return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
+            })
+            .RequirePermission(PaymentsPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Lists the customer orders that hold advance money at the end of a date")
+            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out. `amount` is what was taken on the order less what was given back or used on invoices, each by its own date; orders holding nothing are left out. `total` over all warehouses is the balance of the account for customer advances on that date. A member limited to some warehouses gets the orders of those only.");
 
         return group;
     }
+
+    private static object Response(HeldMoney held) => new
+    {
+        date = Day(held.Date),
+        currency = held.Currency,
+        total = DecimalText.Amount(held.Orders.Sum(order => order.Amount)),
+        orders = held.Orders.Select(PaymentsEndpoints.Response),
+    };
 
     private static readonly Error AmountFormat = new("payments.amount_format", "An amount is a decimal string.");
 

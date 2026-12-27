@@ -58,7 +58,11 @@ describe('Azerbaijani invoice terms', () => {
 describe('Azerbaijani posting word', () => {
   // The owner's decision of 24 Dec 2026: posting a document is "Təsdiqlə", a posted one "Təsdiqlənib". "Keçir" is still right
   // where something else is meant, such as moving goods to another warehouse: name that message's key here.
-  const otherSense: readonly string[] = []
+  const otherSense: readonly string[] = [
+    // "inventarizasiya keçirilib": a stocktake was held, nothing was posted.
+    'refusalFacts.inventory.cancel_counted_after',
+    'refusal.inventory.cancel_counted_after',
+  ]
 
   it('never says "keçir" for posting', () => {
     const stale = Object.entries(az).filter(([key, text]) => /keçir/i.test(text) && !otherSense.includes(key))

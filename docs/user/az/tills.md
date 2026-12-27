@@ -2,25 +2,27 @@
 
 ## Məqsəd
 
-Hər kassada indi nə qədər nağd pul olduğunu və bu gün orada nə baş verdiyini görmək. Burada işə başladığınız gün kassalarda və bankda olan pulu bir dəfə yazmaq.
+Hər kassada indi nə qədər nağd pul olduğunu və bu gün orada nə baş verdiyini görmək. Kassalar və bank arasında köçürülən pulu və sahibkarın öz pulunu yazmaq. Burada işə başladığınız gün kassalarda və bankda olan pulu bir dəfə yazmaq.
 
-Kassalar arasında pul köçürmək, sahibkarın öz pulu və təchizatçıya ödəniş hələ burada yoxdur.
+Təchizatçıya ödəniş [Kimə borcluyuq](supplier-payments.md) səhifəsindədir, kassalar onu hesaba alır.
 
 ## Kim nəyi görür
 
 | Rol | Nə edə bilər |
 |---|---|
 | Administrator | Bu səhifədəki hər şeyi |
-| Mühasib | Kassaları və başlanğıc pulu görür, əgər şirkət xərclər ekranından sonra yaradılıbsa. Köhnə şirkətdə bunu yalnız Administrator görür: yenilənmə rola yeni icazə vermir |
+| Mühasib | Kassaları və başlanğıc pulu görür, pulu köçürür, sahibkarın pulunu yazır və bu yazılışların əks yazılışını edir, əgər şirkət xərclər ekranından sonra yaradılıbsa. Köhnə şirkətdə bunu yalnız Administrator görür: yenilənmə rola yeni icazə vermir |
 | Satıcı-menecer, Satış, Anbar | Bu səhifəni görmür |
 
-Bəzi mağazalarla məhdudlaşdırılmış istifadəçi yalnız həmin mağazaların kassalarını görür, şirkətin cəmini isə görmür.
+Bəzi mağazalarla məhdudlaşdırılmış istifadəçi yalnız həmin mağazaların kassalarını görür, şirkətin cəmini isə görmür. Belə istifadəçi öz kassasından istənilən kassaya pul köçürür və sahibkarın pulunu öz kassasında yazır: hər ikisi bu günün tarixi ilə olur, banka və ya bankdan isə olmur. Köçürmənin yanında **Əks yazılış et** yalnız onun hər iki tərəfi öz kassası olanda görünür.
 
 ## Başlanğıc pulu yazmaq
 
 Bunu qalıqlara güvənməzdən əvvəl bir dəfə edin. Yalnız Administrator edə bilər.
 
-1. **Pul vəsaitləri > Başlanğıc pul** açın.
+> Hər başlanğıc rəqəminin müxabir hesabı olan `000` hesabı mühasibin təsdiqini gözləyir. Təsdiqdən əvvəl başlanğıc pulla həqiqi şirkət məlumatı daxil etməyin. [Başlanğıc pulun mühasibat uçotu](posting-reference.md#başlanğıc-pul) bölməsinə baxın.
+
+1. **Pul vəsaitləri > Başlanğıc pul və borclar** açın. (Müştərilərin başlamazdan əvvəlki borcları eyni ekrandadır: [köhnə borclar](old-debts.md).)
 2. **Başlanğıc tarixi** seçin və **Yadda saxla** basın. Şirkət pulunu burada həmin günün əvvəlindən yazır. Gələcək tarix olmaz.
 3. Hər kassa üçün orada olan nağd pulu, **Hansı gündən** sahəsində isə kassanın başladığı günü yazın: başlanğıc tarixi və ya ondan sonrakı gün. Rəqəm həmin günün **əvvəlində**, ilk satışdan qabaq olan nağd puldur. Sıfır yazmaq olar.
 4. **Bank** üçün başlanğıc tarixinin əvvəlinə olan rəqəmi bank çıxarışından yazın.
@@ -47,20 +49,51 @@ Bundan sonra:
 
 **Kassada** başlanğıc pul, üstəgəl daxil olan nağd pul, çıxılsın çıxan nağd puldur, tarixi nə olursa olsun. Kart və bank pulu kassada sayılmır. Müştərinin nağd verdiyi avans sayılır.
 
-**Bu gün kassada** günü sətir-sətir göstərir: günün əvvəli, satışdan gələn, müştərilərdən alınan avans, müştərilərə qaytarılan, qaytarılan avans, xərclər və indi olan pul. Geri alınmış qeyd öz sətrini geri alındığı gün azaldır.
+**Bu gün kassada** günü sətir-sətir göstərir: günün əvvəli, satışdan gələn, müştərilərdən alınan avans, müştərilərə qaytarılan, qaytarılan avans, xərclər, təchizatçılara ödənilən, köçürmələr, sahibkarın pulu və indi olan pul. Kassaya köçürülən və sahibkarın qoyduğu pul artırır, kassadan köçürülən və sahibkarın götürdüyü pul azaldır. **Bütün mağazalar** seçiləndə iki kassa arasındakı köçürmə sıfır göstərilir. Geri alınmış qeyd öz sətrini geri alındığı gün azaldır.
 
 Aşağıda bu ay həmin kassadan ödənilmiş nağd xərclər durur. **Xərc yaz** və **Əks yazılış et** [xərclər](expenses.md) səhifəsindəki kimi işləyir.
+
+## Pulu köçürmək
+
+Pul həqiqətən köçürüləndə istifadə edin: bir kassadan o birinə, kassadan banka və ya bankdan kassaya.
+
+1. **Pul vəsaitləri > Kassa** açın və pulun çıxdığı mağazanı seçin.
+2. **Pulu köçür** basın.
+3. **Haradan** sahəsini yoxlayın və **Hara** seçin.
+4. Məbləği yazın və tarixi yoxlayın. Şərh əlavə edə bilərsiniz.
+5. **Köçür** basın.
+
+Pəncərə hər kassada indi nə qədər pul olduğunu və sonra nə qədər olacağını göstərir. Kassa sıfırdan aşağı düşəcəksə, xəbərdarlıq edir, köçürməni isə yenə də yaza bilərsiniz.
+
+İki kassa arasındakı köçürmə hesablarda heç nəyi dəyişmir, çünki onlar bir nağd pul hesabıdır. Banka və ya bankdan köçürmə jurnala yazılır. Bankınıza heç nə göndərilmir: köçürməni pulu banka verdikdən və ya bankdan götürdükdən sonra yazın.
+
+## Sahibkarın pulu
+
+Sahibkar biznesə öz pulunu qoyanda və ya pul götürəndə istifadə edin. Bu, satış və ya xərc sayılmır.
+
+1. **Sahibkarın pulu** basın.
+2. **Pul qoydu** və ya **Pul götürdü** seçin.
+3. Kassanı və ya bankı seçin, məbləği yazın və tarixi yoxlayın.
+4. **Yadda saxla** basın.
+
+## Köçürmələrin siyahısı
+
+Kassanın altındakı **Köçürmələr və sahibkarın pulu** siyahısı **Bu ay** və ya **Keçən ay** yazılışlarını göstərir. Bir mağaza seçiləndə həmin kassaya daxil olanı və ya ondan çıxanı göstərir. **Bütün mağazalar** seçiləndə **Kassalarda dəyişiklik** və **Bankda dəyişiklik** bu yazılışların ay ərzində etdiyini toplayır. Daha köhnə yazılışlar bu ekranda yoxdur.
+
+Səhv yazılışı düzəltmək üçün yanında **Əks yazılış et** basın, tarixi seçin və səbəbi yazın. Əks yazılış eyni nömrəni alır. Pul həqiqətən geri qayıdıbsa, yeni köçürmə yazın. Banka və ya bankdan köçürmənin və sahibkarın pulunun əks yazılışı yazılış jurnala düşəndən sonra edilə bilər.
 
 ## Mesajlar
 
 | Mesaj | Nə etməli |
 |---|---|
-| **Kassa sıfırdan aşağıdır** | Daxil olan nağd pulun bir hissəsi yazılmayıb, ya da xərc və ya başlanğıc pul səhvdir. Heç nə bloklanmır |
+| **Kassa sıfırdan aşağıdır** | Daxil olan nağd pulun bir hissəsi yazılmayıb, ya da xərc, köçürmə və ya başlanğıc pul səhvdir. Heç nə bloklanmır |
+| **…: kassa sıfırdan aşağı düşəcək. Yenə də qeydə ala bilərsiniz.** | Məbləği və pulun çıxdığı kassanı yoxlayın |
+| **İki fərqli yer seçin: pul elə yerində qalardı.** | **Haradan** və ya **Hara** sahəsini dəyişin |
 | **Bu kassanın başlanğıc pulu yazılmayıb** | Yalnız qeydə alınmış pul sayılır. Başlanğıc pulu yazın |
 | **Hələ jurnalda olmayan** | Bir az gözləyin və səhifəni yeniləyin. Qalırsa, [jurnala yazılmayan əməliyyatlara](reports.md) baxın |
 | **Mühasibatda nağd pul: …** | Jurnal ilə kassalar hələ jurnala yazılmamış pul qədər fərqlənir |
 
-Söndürülmüş anbar nağd yazılışları olduqca siyahıda «bağlıdır» qeydi ilə qalır. Onun kassasına yeni heç nə yazılmır.
+Söndürülmüş anbar nağd yazılışları olduqca siyahıda «bağlıdır» qeydi ilə qalır. Onun kassasına yeni heç nə yazılmır: orada **Xərc yaz** və **Sahibkarın pulu** düymələri yoxdur, oradan pul yalnız köçürülə bilər. Mağazaları olan şirkətdə mağazasız yazılmış nağd pul üçün də belədir.
 
 ## Əlaqəli səhifələr
 

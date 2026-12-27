@@ -29,10 +29,10 @@ Understand the main application screen: the top bar, the section bar, the sectio
 
    | Section | Items |
    |---|---|
-   | Sales | Sales documents, Customer orders, Payment receipts, Returns ([sales documents](sales-documents.md)); Customers ([partners](partners.md)); Products ([products](products.md)); Price lists, [Price setting](set-prices.md#price-setting) (shown with `catalog.write`); Sales analysis, Receivables, Stock balances ([reports](reports.md)) |
-   | Purchases | Suppliers; Products |
-   | Warehouse | Goods receipt, Goods issue, Warehouse transfer, Stocktaking, Warehouses ([warehouses and stocktaking](stocktaking.md)); Products; Units (read-only); Stock balances; Stock movements |
-   | Cash and bank | Tills, Expenses, Opening money, Expense articles ([tills](tills.md), [expenses](expenses.md)) |
+   | Sales | Sales documents, Customer orders, Payment receipts, Returns, Sales at an old price (shown with the right to override a price) ([sales documents](sales-documents.md)); Customers ([partners](partners.md)); Products ([products](products.md)); Price lists, [Price setting](set-prices.md#price-setting) (shown with `catalog.write`); Sales analysis, Receivables, Stock balances ([reports](reports.md)) |
+   | Purchases | Suppliers; Products; Whom we owe (shown with the rights to pay money out and to see costs) ([paying a supplier](supplier-payments.md)) |
+   | Warehouse | Goods receipt, Goods issue, Warehouse transfer, Send for orders, Stocktaking, Warehouses ([warehouses and stocktaking](stocktaking.md)); Products; Units (read-only); Stock balances; Stock movements |
+   | Cash and bank | Tills, Expenses, Payments to suppliers, Opening money and debts, Expense articles ([tills](tills.md), [expenses](expenses.md), [paying a supplier](supplier-payments.md)) |
    | Reports | Key figures ([dashboard](dashboard.md)), Sales analysis, Receivables, Stock balances, Trial balance, Account card, Posting failures ([reports](reports.md)) |
    | Settings | **System:** Studio ([studio](studio.md)); Company, Formats ([settings](settings.md)); [Audit log](audit-log.md); Users and roles ([invitations](invitations.md)). [Employees](settings.md#employees) (shown with `identity.employees.manage`). **Accounting:** [Chart of accounts](chart-of-accounts.md); VAT rates (read-only) |
 

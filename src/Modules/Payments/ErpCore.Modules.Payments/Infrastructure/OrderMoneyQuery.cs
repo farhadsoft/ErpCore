@@ -39,8 +39,8 @@ internal sealed class OrderMoneyQuery(PaymentsDbContext db) : IOrderMoneyQuery
             .Select(group => new { group.Key.OrderId, group.Key.InvoiceId, Amount = group.Sum(row => row.Amount) })
             .ToListAsync(cancellationToken);
         var payments = await db.Payments.AsNoTracking()
-            .Where(payment => invoices.Contains(payment.InvoiceId))
-            .GroupBy(payment => payment.InvoiceId)
+            .Where(payment => payment.InvoiceId != null && invoices.Contains(payment.InvoiceId.Value))
+            .GroupBy(payment => payment.InvoiceId!.Value)
             .Select(group => new { InvoiceId = group.Key, Amount = group.Sum(payment => payment.Amount) })
             .ToListAsync(cancellationToken);
         var refunds = await db.Refunds.AsNoTracking()
@@ -78,6 +78,19 @@ internal sealed class OrderMoneyQuery(PaymentsDbContext db) : IOrderMoneyQuery
             kinds.Count > 0,
             kinds.Sum(kind => kind.Kind == AdvanceKinds.Refund ? -kind.Amount : kind.Amount),
             applied);
+    }
+
+    /// <summary>
+    /// The cash that may still be given back on the order: taken in cash, less given back in cash on the order and on its invoices. The order
+    /// and its invoices share one amount, so the same note never leaves the till twice (decision 159). An undo row carries the opposite
+    /// amount, so an undone pair adds up to nothing.
+    /// </summary>
+    public async Task<decimal> CashAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        var onOrder = await db.OrderAdvances.AsNoTracking()
+            .Where(row => row.OrderId == orderId && row.Method == PaymentMethods.Cash)
+            .SumAsync(row => row.Kind == AdvanceKinds.Refund ? -row.Amount : row.Amount, cancellationToken);
+        return onOrder - await InvoiceCash.OfOrderGivenBackAsync(db, orderId, except: null, cancellationToken);
     }
 }
 

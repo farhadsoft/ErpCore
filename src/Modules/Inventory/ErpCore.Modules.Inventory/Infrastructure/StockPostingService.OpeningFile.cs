@@ -176,6 +176,7 @@ internal sealed partial class StockPostingService
             [
                 .. cancelled.Select(document => document.Id.Value),
                 .. cancelled.Select(document => document.ReversalDocumentId!.Value),
+                .. await CancelledReceiptIdsAsync(warehouses, cancellationToken),
             ]);
     }
 

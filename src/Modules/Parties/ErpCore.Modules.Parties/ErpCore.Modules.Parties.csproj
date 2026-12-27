@@ -5,6 +5,8 @@
     <ProjectReference Include="..\..\..\Kernel\ErpCore.Contracts\ErpCore.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Kernel\ErpCore.Infrastructure\ErpCore.Infrastructure.csproj" />
     <ProjectReference Include="..\ErpCore.Modules.Parties.Contracts\ErpCore.Modules.Parties.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\ErpCore.Modules.Identity.Contracts\ErpCore.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Inventory\ErpCore.Modules.Inventory.Contracts\ErpCore.Modules.Inventory.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

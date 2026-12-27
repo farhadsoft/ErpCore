@@ -12,10 +12,11 @@ import { message, type MessageKey } from '../i18n/locale'
 export type JournalAction =
   /** `label` replaces the button's usual name, for a toggle such as taking a deletion mark off again, or a list's own word. */
   /** `deletesDraft`: this list's Del removes a draft for good, and the key bar says so instead of "mark for deletion". */
+  /** `pays`: this list's Ins pays instead of creating, and the key bar says so. */
   (
     | { kind: 'live'; onClick: () => void; busy?: boolean; label?: MessageKey }
     | { kind: 'off'; reason: string; label?: MessageKey }
-  ) & { deletesDraft?: boolean }
+  ) & { deletesDraft?: boolean; pays?: boolean }
 
 /** A journal names only the actions it really has; the others get no button and no key. */
 export type JournalActions = {
@@ -131,6 +132,7 @@ export function JournalToolbar({
         )
       })}
       {actions.markDeleted?.deletesDraft && <span hidden data-deletes-draft />}
+      {actions.create?.pays && <span hidden data-insert-pays />}
       <span className="journal-toolbar-end">
         {selected && <span className="muted">{intl.formatMessage(message('journal.selected'), { name: selected })}</span>}
         {columns}

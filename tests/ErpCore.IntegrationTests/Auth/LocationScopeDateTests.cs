@@ -128,6 +128,20 @@ public sealed partial class LocationScopeTests
             Assert.Equal(today, (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("date").GetString());
         }
 
+        // Cash moved to another shop, and the owner's money.
+        var second = await company.CreateWarehouseAsync("DATE-B");
+        foreach (var (path, body) in new (string, Func<string?, object>)[]
+        {
+            (MoneyMoveCalls.Transfers, date => MoneyMoveCalls.TransferBody(Place.Till(shop.Warehouse), Place.Till(second), "5.00", date)),
+            (MoneyMoveCalls.OwnerMoney, date => new { date, direction = "in", method = "cash", amount = "5.00", warehouseId = shop.Warehouse }),
+        })
+        {
+            await AssertProblemAsync(HttpStatusCode.Conflict, MoneyDateNotToday, await BffHarness.PostJsonAsync(member, path, body(yesterday), Key()));
+            var response = await BffHarness.PostJsonAsync(member, path, body(null), Key());
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            Assert.Equal(today, (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("date").GetString());
+        }
+
         var expense = await company.SpentAsync(yesterday, shop: shop.Warehouse);
         await AssertProblemAsync(
             HttpStatusCode.Conflict,

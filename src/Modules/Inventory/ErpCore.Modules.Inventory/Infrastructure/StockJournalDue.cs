@@ -18,7 +18,9 @@ internal sealed class StockJournalDue(InventoryDbContext db) : IJournalDueQuery
         var due = await OpeningsAsync(from, before, cancellationToken);
 
         var moved = await db.Movements.AsNoTracking()
-            .Where(movement => (movement.Kind == StockMovementKinds.Receipt || movement.Kind == StockMovementKinds.Issue)
+            .Where(movement => (movement.Kind == StockMovementKinds.Receipt
+                    || movement.Kind == StockMovementKinds.ReceiptCancel
+                    || movement.Kind == StockMovementKinds.Issue)
                 && movement.TotalCost != 0m
                 && (movement.SourceKey == null || !movement.SourceKey.StartsWith("sales:"))
                 && movement.OccurredAt < before
@@ -29,6 +31,17 @@ internal sealed class StockJournalDue(InventoryDbContext db) : IJournalDueQuery
         var numbers = await db.Documents.AsNoTracking()
             .Where(document => documentIds.Contains(document.Id))
             .ToDictionaryAsync(document => document.Id.Value, document => document.Number, cancellationToken);
+
+        // A cancel's movements sit under the reversal document, which has no header: they carry the number of the receipt it took back.
+        var reversed = await db.Documents.AsNoTracking()
+            .Where(document => document.ReversalDocumentId != null && document.Kind == StockMovementKinds.Receipt)
+            .Select(document => new { Reversal = document.ReversalDocumentId!.Value, document.Number })
+            .ToListAsync(cancellationToken);
+        foreach (var document in reversed)
+        {
+            numbers.TryAdd(document.Reversal, document.Number);
+        }
+
         due.AddRange(moved.Select(movement => new JournalDue(
             typeof(StockMoved),
             LedgerSourceTypes.InventoryMovement,

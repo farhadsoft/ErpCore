@@ -9,8 +9,12 @@ import { StockDocuments } from './StockDocuments'
 
 vi.setConfig({ testTimeout: 15_000 })
 
+let permissions = ['*']
+/** The company's switch for series, as a member who may see the settings reads it. */
+let useCharacteristics = false
+
 vi.mock('../auth/AuthProvider', () => ({
-  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['*'] } }),
+  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions } }),
 }))
 
 const PREVIEW = '/api/inventory/opening-stock/import'
@@ -80,6 +84,8 @@ beforeEach(() => {
   localStorage.clear()
   today = TODAY
   sent = []
+  permissions = ['*']
+  useCharacteristics = false
   check = () => json(200, preview())
   apply = () => json(200, loaded)
   vi.stubGlobal(
@@ -97,6 +103,7 @@ beforeEach(() => {
         })
         return pathname === APPLY ? apply() : check()
       }
+      if (pathname === '/api/inventory/settings') return json(200, { useCharacteristics })
       if (pathname === '/api/identity/company/calendar') return json(200, { today })
       if (pathname === '/api/inventory/warehouses') return json(200, [])
       if (pathname === '/api/inventory/documents') return json(200, { items: [], nextCursor: null })
@@ -252,10 +259,266 @@ describe('opening stock from a file', () => {
 
     expect(plain(rows)).toContain(az['openingFile.error.seriesRequired'])
     fireEvent.click(screen.getByRole('checkbox', { name: az['openingFile.onlyBad'] }))
-    expect(plain(rows)).toContain(`DT-1 · Detal · ${az['series.value'].replace('{series}', 'L-2409')}`)
+    expect(plain(rows)).toContain(`DT-1 · Detal${az['series.value'].replace('{series}', 'L-2409')}`)
     expect(plain(screen.getByRole('table', { name: az['openingFile.notInFile'] }))).toContain(
-      `DT-1 · Detal · ${az['series.value'].replace('{series}', 'L-2301')}`,
+      `DT-1 · Detal${az['series.value'].replace('{series}', 'L-2301')}`,
     )
+  })
+
+  const ofSeries = (row: number, series: string, more: object = {}) => ({ ...newRow, row, characteristic: series, ...more })
+  /** A listed name is drawn with a hyphen that does not end a line. */
+  const whole = (name: string) => name.replaceAll('-', '\u2011')
+  const listed = (...names: string[]) => names.map(whole).join(', ')
+  const newSeries = (list: string) => az['openingFile.newSeries'].replace('{list}', list)
+  /** The words as drawn, character for character. */
+  const exact = (element: Element) => element.textContent!
+  const fileOf = async (rows: object[], more: object = {}) => {
+    check = () => json(200, preview({ counts: counts({ total: rows.length, new: rows.length }), rows, ...more }))
+    await open()
+    choose()
+    return checked()
+  }
+  const question = () => {
+    fireEvent.click(loadButton())
+    return exact(screen.getByRole('alertdialog'))
+  }
+  const asked = (value: string) => `${az['openingFile.confirm.newSeries']}${value}${az['journal.column.totalCost']}`
+
+  it('marks a series the load would create, names each once and counts them in the question', async () => {
+    check = () =>
+      json(
+        200,
+        preview({
+          counts: counts({ total: 3, new: 3 }),
+          rows: [
+            ofSeries(2, 'L-2409'),
+            ofSeries(3, 'L-2501', { newCharacteristic: true }),
+            // The same series in another shop: the server takes the two spellings for one.
+            ofSeries(4, 'l-2501', { newCharacteristic: true, warehouseCode: 'SHOP' }),
+          ],
+        }),
+      )
+    await open()
+    choose()
+    const rows = await checked()
+
+    const marked = [...rows.querySelectorAll('tbody tr')].filter((row) => plain(row).includes(az['openingFile.row.newSeries']))
+    expect(marked.map((row) => row.querySelector('td')!.textContent)).toEqual(['3', '4'])
+    // The series name and its mark are pieces of their own, which the stylesheet keeps whole.
+    expect([...marked[0].querySelectorAll('.opening-series > *')].map((piece) => piece.className)).toEqual(['', 'tag new-series'])
+    expect(exact(document.body)).toContain(newSeries(listed('L-2501 (DT-1)')))
+    expect(question()).toContain(asked(`1 (${listed('L-2501')})`))
+  })
+
+  it('counts by the key the server takes a series for one with', async () => {
+    const spellings = ['QIRMIZI', 'Qırmızı', 'İpək', 'ipək', 'Weiß', 'Weiss']
+    const rows = spellings.map((series, i) => ofSeries(i + 2, series, { newCharacteristic: true }))
+    check = () => json(200, preview({ counts: counts({ total: 6, new: 6 }), rows }))
+    await open()
+    choose()
+    await checked()
+
+    fireEvent.click(loadButton())
+    // İ and ı count as I; ß does not become SS on the server.
+    expect(plain(screen.getByRole('alertdialog'))).toContain(`${az['openingFile.confirm.newSeries']}4 (QIRMIZI, İpək, Weiß, Weiss)`)
+  })
+
+  it('names a series that several products get once in the question', async () => {
+    const rows = [
+      ofSeries(2, '42', { newCharacteristic: true }),
+      ofSeries(3, '42', { newCharacteristic: true, productCode: 'DT-2' }),
+    ]
+    check = () => json(200, preview({ counts: counts({ total: 2, new: 2 }), rows }))
+    await open()
+    choose()
+    await checked()
+
+    expect(exact(document.body)).toContain(newSeries(listed('42 (DT-1)', '42 (DT-2)')))
+    expect(question()).toContain(asked('2 (42)'))
+  })
+
+  it('counts the new series it does not name', async () => {
+    const rows = Array.from({ length: 23 }, (_, i) => ofSeries(i + 2, `S-${i + 1}`, { newCharacteristic: true }))
+    check = () => json(200, preview({ counts: counts({ total: 23, new: 23 }), rows }))
+    await open()
+    choose()
+    await checked()
+
+    const named = (most: number, one: (i: number) => string) => listed(...Array.from({ length: most }, (_, i) => one(i + 1)))
+    expect(exact(document.body)).toContain(newSeries(`${named(20, (i) => `S-${i} (DT-1)`)}, …\u00a0+3`))
+    expect(question()).toContain(asked(`23 (${named(5, (i) => `S-${i}`)}, …\u00a0+18)`))
+  })
+
+  const long = (letter: string, length: number) => letter.repeat(length)
+
+  it('names in the question only what fits in 60 characters', async () => {
+    // Two names of 29 and their comma are 60; the third would pass it.
+    const names = [long('A', 29), long('B', 29), 'C']
+    await fileOf(names.map((name, i) => ofSeries(i + 2, name, { newCharacteristic: true })))
+    expect(question()).toContain(asked(`3 (${listed(names[0], names[1])}, …\u00a0+1)`))
+  })
+
+  it('gives only the count in the question when the first name is longer than 60 characters', async () => {
+    const name = long('A', 61)
+    const rows = await fileOf([ofSeries(2, name, { newCharacteristic: true }), ofSeries(3, 'B', { newCharacteristic: true })])
+    expect(question()).toContain(asked('2'))
+    // The rows themselves still hold the name as written.
+    expect(exact(rows)).toContain(name)
+  })
+
+  it('names at most 400 characters above the rows, and at least one name', async () => {
+    // With " (DT-1)" each entry is 97 characters: four and their commas are 394.
+    const names = ['A', 'B', 'C', 'D', 'E'].map((letter) => long(letter, 90))
+    await fileOf(names.map((name, i) => ofSeries(i + 2, name, { newCharacteristic: true })))
+    const entries = names.slice(0, 4).map((name) => `${name} (DT-1)`)
+    expect(exact(document.body)).toContain(newSeries(`${listed(...entries)}, …\u00a0+1`))
+  })
+
+  it('names the first series above the rows however long it is', async () => {
+    const name = long('A', 450)
+    await fileOf([ofSeries(2, name, { newCharacteristic: true }), ofSeries(3, 'B', { newCharacteristic: true })])
+    expect(exact(document.body)).toContain(newSeries(`${listed(`${name} (DT-1)`)}, …\u00a0+1`))
+  })
+
+  it('narrows the table to the rows with a new series on the tick for rows to look at', async () => {
+    const rows = await fileOf([ofSeries(2, 'L-2409'), ofSeries(3, 'L-2501', { newCharacteristic: true })])
+    const numbers = () => [...rows.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')!.textContent)
+    expect(numbers()).toEqual(['2', '3'])
+    fireEvent.click(screen.getByRole('checkbox', { name: az['openingFile.onlyLook'] }))
+    expect(numbers()).toEqual(['3'])
+  })
+
+  it('says which stock in the book has no series, of a product the file shows to be kept by series', async () => {
+    const held = (productCode: string, more: object = {}) => ({
+      warehouseCode: 'MAIN',
+      productCode,
+      productName: 'Mal',
+      quantity: '7',
+      ...more,
+    })
+    const refused = (row: number, productCode: string, code: string) =>
+      ofSeries(row, 'L-1', { productCode, outcome: 'invalid', errors: [{ code, message: 'server words' }] })
+    await fileOf(
+      [
+        ofSeries(2, 'L-2409', { productCode: 'BY-ROW' }),
+        refused(3, 'NOT-KEPT', 'inventory.opening_row_characteristic_not_tracked'),
+        refused(4, 'OFF', 'inventory.opening_row_characteristic_off'),
+        { ...newRow, row: 5, productCode: 'PLAIN' },
+      ],
+      {
+        notInFile: [
+          held('BY-ROW'),
+          held('BY-LINE', { characteristic: 'L-7' }),
+          held('BY-LINE'),
+          held('NOT-KEPT'),
+          held('OFF'),
+          held('PLAIN'),
+          held('UNNAMED'),
+        ],
+        notInFileCount: 7,
+      },
+    )
+
+    const lines = [...screen.getByRole('table', { name: az['openingFile.notInFile'] }).querySelectorAll('tbody tr')]
+    expect(lines.filter((line) => plain(line).includes(az['series.none'])).map((line) => plain(line.querySelector('td')!))).toEqual([
+      `BY-ROW · Mal${az['series.none']}`,
+      `BY-LINE · Mal${az['series.none']}`,
+    ])
+  })
+
+  it('says nothing about new series when the load creates none', async () => {
+    check = () => json(200, preview({ rows: [ofSeries(2, 'L-2409')] }))
+    await open()
+    choose()
+    await checked()
+
+    expect(plain(document.body)).not.toContain(az['openingFile.newSeries'].split('{list}')[0].trim())
+    fireEvent.click(loadButton())
+    expect(plain(screen.getByRole('alertdialog'))).not.toContain(az['openingFile.confirm.newSeries'])
+  })
+
+  it('says in its own words that a series is switched off, not a series name, or written twice', async () => {
+    const wrong = (row: number, series: string, code: string, more: object = {}) =>
+      ofSeries(row, series, { outcome: 'invalid', errors: [{ code, message: 'server words', ...more }] })
+    check = () =>
+      json(
+        200,
+        preview({
+          counts: counts({ total: 3, new: 0, invalid: 3 }),
+          rows: [
+            wrong(2, 'L-2311', 'catalog.characteristic_inactive', { field: 'characteristic' }),
+            wrong(3, 'L-long', 'catalog.characteristic_invalid', { field: 'characteristic' }),
+            wrong(4, 'L-2411', 'metadata.import_duplicate_row', { rows: [4, 5] }),
+          ],
+        }),
+      )
+    await open()
+    choose()
+    const rows = plain(await checked())
+
+    expect(rows).toContain(az['series.switchedOff'].replace('{series}', 'L-2311'))
+    expect(rows).toContain(az['openingFile.error.seriesInvalid'])
+    expect(rows).toContain(az['openingFile.error.duplicateSeries'].replace('{rows}', '4, 5'))
+    expect(rows).not.toContain('server words')
+  })
+
+  const intro = () => plain(document.body)
+
+  it('speaks of series to a company that keeps them', async () => {
+    useCharacteristics = true
+    await open()
+
+    await waitFor(() => expect(intro()).toContain(az['openingFile.intro.series']))
+  })
+
+  it('does not speak of series to a company that does not', async () => {
+    check = () => json(200, preview({ rows: [ofSeries(2, 'L-2409')] }))
+    await open()
+    choose()
+    await checked()
+
+    expect(intro()).toContain(az['openingFile.intro'])
+    expect(intro()).not.toContain(az['openingFile.intro.series'])
+  })
+
+  it('learns from the checked file that series are kept, for a member who may not see the settings', async () => {
+    permissions = ['inventory.opening', 'inventory.read']
+    check = () => json(200, preview({ rows: [ofSeries(2, 'L-2409')] }))
+    await open()
+    expect(intro()).toContain(az['openingFile.intro'])
+    choose()
+    await checked()
+
+    expect(intro()).toContain(az['openingFile.intro.series'])
+  })
+
+  it('does not take a series written by a company that has none for one kept by series', async () => {
+    permissions = ['inventory.opening', 'inventory.read']
+    const error = { code: 'inventory.opening_row_characteristic_off', field: 'characteristic', message: 'server words' }
+    check = () =>
+      json(200, preview({ counts: counts({ new: 0, invalid: 1 }), rows: [ofSeries(2, 'L-1', { outcome: 'invalid', errors: [error] })] }))
+    await open()
+    choose()
+    await checked()
+
+    expect(intro()).toContain(az['openingFile.intro'])
+    expect(intro()).not.toContain(az['openingFile.intro.series'])
+  })
+
+  it('takes one row refused as switched off over the series written on the others', async () => {
+    permissions = ['inventory.opening', 'inventory.read']
+    const off = { code: 'inventory.opening_row_characteristic_off', field: 'characteristic', message: 'server words' }
+    const unknown = { code: 'inventory.opening_row_unknown_product', field: 'productCode', message: 'server words' }
+    const rows = [
+      ofSeries(2, 'L-1', { outcome: 'invalid', errors: [unknown] }),
+      ofSeries(3, 'L-2', { outcome: 'invalid', errors: [off] }),
+    ]
+    check = () => json(200, preview({ counts: counts({ total: 2, new: 0, invalid: 2 }), rows }))
+    await open()
+    choose()
+    await checked()
+
+    expect(intro()).not.toContain(az['openingFile.intro.series'])
   })
 
   it('gives every row it does not book its own words', async () => {

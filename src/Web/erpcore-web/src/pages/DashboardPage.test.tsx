@@ -6,6 +6,9 @@ import en from '../locales/en.json'
 import { WindowContext } from '../components/windowContext'
 import { DashboardPage } from './DashboardPage'
 
+const member = vi.hoisted(() => ({ user: null as { permissions: string[] } | null }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: member.user }) }))
+
 /* The dashboard was English in every language. The data below carries no English word, so any hit is the page's own. */
 
 const ENGLISH =
@@ -63,6 +66,35 @@ function renderInAzerbaijani(onOpen?: (sectionId: string, itemId: string) => voi
     </IntlProvider>,
   )
 }
+
+describe('DashboardPage: what "out of stock" means with goods states (ERPCO-679)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    member.user = null
+  })
+
+  const withStates = (isNew: boolean) => (url: string) =>
+    url.startsWith('/api/inventory/states') ? [{ isNew: true }, { isNew }] : answer(url)
+
+  it('says it in words under the figure', async () => {
+    member.user = { permissions: ['*'] }
+    stubApi(withStates(false))
+    renderInAzerbaijani()
+
+    expect(await screen.findByText(az['dashboard.outOfStock.note.states'])).toBeTruthy()
+  })
+
+  it('keeps the tile as it was where New is the only state', async () => {
+    member.user = { permissions: ['*'] }
+    const fetch = stubApi(withStates(true))
+    renderInAzerbaijani()
+
+    await waitFor(() => expect(fetch.mock.calls.map(([url]) => String(url))).toContain('/api/inventory/states'))
+    expect(screen.queryByText(az['dashboard.outOfStock.note.states'])).toBeNull()
+    expect(screen.getByTitle(az['dashboard.outOfStock.note'])).toBeTruthy()
+  })
+})
 
 describe('DashboardPage (GH #472)', () => {
   afterEach(() => {

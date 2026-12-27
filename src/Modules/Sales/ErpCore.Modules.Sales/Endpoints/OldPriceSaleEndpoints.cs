@@ -19,10 +19,11 @@ internal static class OldPriceSaleEndpoints
                 Guid? cursor,
                 DateOnly? from,
                 DateOnly? to,
+                Guid? warehouseId,
                 IOldPriceSales sales,
                 CancellationToken cancellationToken) =>
             {
-                var rows = await sales.ListAsync(new OldPriceSaleFilter(from, to, limit ?? 50, cursor), cancellationToken);
+                var rows = await sales.ListAsync(new OldPriceSaleFilter(from, to, limit ?? 50, cursor, warehouseId), cancellationToken);
                 return (IResult)new CallerAwareResult(
                     StatusCodes.Status200OK,
                     sees => Results.Ok(rows.Select(row => Response(row, sees.Payments))));
@@ -34,7 +35,7 @@ internal static class OldPriceSaleEndpoints
                 "One row per posted invoice line at the price and discount of an order of an earlier day, when that is below the lowest price "
                 + "the invoice's creator could give on the day of posting (`lowestPrice`; the default list's price when nothing limits them, null when no list had the product), "
                 + "or when only the order's money let the line through; `lowestPrice` is then the one of the member who posted, unless the creator's was already above the price. "
-                + "`from` and `to` (yyyy-MM-dd, inclusive) bound the invoice's issue date; pass the last id of a page as `cursor`. "
+                + "`from` and `to` (yyyy-MM-dd, inclusive) bound the invoice's issue date and `warehouseId` names one shop; pass the last id of a page as `cursor`. "
                 + "`recordedAt` is the moment of posting. `deposit` is all the money taken on the order less what was given back, also what its earlier "
                 + "invoices used; it needs `payments.read` and is null otherwise.");
 

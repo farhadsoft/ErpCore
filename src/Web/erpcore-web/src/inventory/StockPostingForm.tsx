@@ -19,6 +19,7 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatDate, formatMoney, formatQuantity } from '../i18n/format'
 import { addDecimals, multiplyAndRound } from '../journal/decimal'
 import { PostConfirm } from '../journal/PostConfirm'
+import { PayAfterReceipt } from '../payables/PayAfterReceipt'
 import { WarnIcon } from '../journal/ZeroCostNote'
 import { message, type MessageKey } from '../i18n/locale'
 import { normalizeDecimal } from '../metadata/fields'
@@ -65,7 +66,7 @@ type Fault =
   | { id: string; kind: 'switchedOff'; line: number; key: string; series: string }
 
 /** Where a link from a document leads: a section of the menu and an item in it. */
-export type OpenItem = (sectionId: string, itemId: string) => void
+export type OpenItem = (sectionId: string, itemId: string, recordId?: string) => void
 
 /** The first day the server takes for opening stock. */
 const FIRST_AS_OF = '2000-01-01'
@@ -655,6 +656,7 @@ function PostingEditor({ kind, onNew, onClose, openItem }: FormProps & { onNew: 
           {intl.formatMessage(message('posting.done'), journal)}
         </p>
       )}
+      {posted && receipt && supplier.id && <PayAfterReceipt supplierId={supplier.id} />}
       {answer &&
         freeLines(kind, answer).map((line) => (
           <Banner key={line} role="alert">

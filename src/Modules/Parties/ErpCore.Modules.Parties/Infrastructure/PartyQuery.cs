@@ -35,7 +35,8 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery
             party.IsActive,
             address is null
                 ? null
-                : new PartyAddressInfo(address.Line1, address.Line2, address.City, address.PostalCode, address.Country));
+                : new PartyAddressInfo(address.Line1, address.Line2, address.City, address.PostalCode, address.Country),
+            party.RetailWarehouseId);
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(

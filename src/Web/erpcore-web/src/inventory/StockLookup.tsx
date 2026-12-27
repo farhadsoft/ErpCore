@@ -8,6 +8,8 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatTrimmedQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { addDecimals } from '../journal/decimal'
+import { byState, bySeries, nothingToSell } from '../series/parts'
+import { NothingToSell, StateLine } from '../series/StockMarks'
 import { findStock, listed, moreStock, type Found, type Page, type Product } from './stockLookupApi'
 
 /** The search starts by itself at this length, after a pause; Enter (and so a scanner) searches anything at once. */
@@ -15,6 +17,8 @@ const MIN_TYPED = 2
 const PAUSE = 300
 /** Up to this many products open by themselves. */
 const OPEN_AT_ONCE = 3
+/** More series rows than this under a warehouse wait behind a button. */
+const SERIES_AT_ONCE = 5
 
 /** One search as asked; a new object is a new search, the same words included. */
 type Asked = { q: string }
@@ -225,8 +229,10 @@ function Products({
   onToggle: (id: string) => void
 }) {
   const intl = useIntl()
-  const t = (key: MessageKey) => intl.formatMessage(message(key))
+  const t = (key: MessageKey, values?: Record<string, number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
+  /** The places whose series are all shown, by product and warehouse. */
+  const [all, setAll] = useState<ReadonlySet<string>>(new Set())
   const names = new Map(found.warehouses.map((warehouse) => [warehouse.id, warehouse.name]))
   const figure = (quantity: string | null) => (quantity === null ? '—' : formatTrimmedQuantity(quantity, format))
   const tone = (quantity: string | null) => (quantity?.startsWith('-') ? 'fig negative' : 'fig')
@@ -261,6 +267,9 @@ function Products({
           const canOpen = !product.service && places.length > 0
           const open = canOpen && opened.has(product.id)
           const total = places.length > 0 ? addDecimals(places.map((place) => place.quantity)) : null
+          // A warehouse with no split may sell all it holds.
+          const sellable =
+            places.length > 0 ? addDecimals(places.map((place) => place.sellableQuantity ?? place.quantity)) : null
           const elsewhere = found.warehouses.some(
             (warehouse) => warehouse.isActive && !stock.some((place) => place.warehouseId === warehouse.id),
           )
@@ -286,6 +295,12 @@ function Products({
                       <span className="name">{product.name}</span>
                     </span>
                   )}
+                  {!product.service && nothingToSell(total, sellable) && (
+                    <>
+                      {' '}
+                      <NothingToSell />
+                    </>
+                  )}
                 </th>
                 <td role="cell" className="code">
                   {product.code}
@@ -305,16 +320,48 @@ function Products({
               </tr>
               {open && (
                 <>
-                  {places.map((place) => (
-                    <tr role="row" key={place.warehouseId} className="detail">
-                      <td role="cell" colSpan={3}>
-                        {names.get(place.warehouseId) ?? '—'}
-                      </td>
-                      <td role="cell" className={tone(place.quantity)}>
-                        {figure(place.quantity)}
-                      </td>
-                    </tr>
-                  ))}
+                  {places.map((place) => {
+                    const id = `${product.id}.${place.warehouseId}`
+                    const series = bySeries(place.parts)
+                    const rows = all.has(id) ? series : series.slice(0, SERIES_AT_ONCE)
+                    return (
+                      <Fragment key={place.warehouseId}>
+                        <tr role="row" className="detail">
+                          <td role="cell" colSpan={3}>
+                            {names.get(place.warehouseId) ?? '—'}
+                            <StateLine states={byState(place.parts)} figure={figure} />
+                          </td>
+                          <td role="cell" className={tone(place.quantity)}>
+                            {figure(place.quantity)}
+                          </td>
+                        </tr>
+                        {rows.map((line) => (
+                          <tr role="row" key={line.id ?? ''} className="detail series-row">
+                            <td role="cell" colSpan={3}>
+                              {line.name ?? t('series.none')}
+                              <StateLine states={line.states} figure={figure} />
+                            </td>
+                            <td role="cell" className={tone(line.quantity)}>
+                              {figure(line.quantity)}
+                            </td>
+                          </tr>
+                        ))}
+                        {rows.length < series.length && (
+                          <tr role="row" className="detail series-row">
+                            <td role="cell" colSpan={4}>
+                              <button
+                                type="button"
+                                className="journal-button"
+                                onClick={() => setAll((before) => new Set(before).add(id))}
+                              >
+                                {t('stockLookup.moreSeries', { count: series.length - rows.length })}
+                              </button>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
                   {elsewhere && (
                     <tr role="row" className="detail rest">
                       <td role="cell" colSpan={4}>

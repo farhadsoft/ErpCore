@@ -29,6 +29,8 @@ const ROW_ERRORS: Record<string, MessageKey> = {
   'inventory.opening_row_characteristic_required': 'openingFile.error.seriesRequired',
   'inventory.opening_row_characteristic_off': 'openingFile.error.seriesOff',
   'inventory.opening_row_characteristic_not_tracked': 'openingFile.error.seriesNotTracked',
+  'catalog.characteristic_inactive': 'series.switchedOff',
+  'catalog.characteristic_invalid': 'openingFile.error.seriesInvalid',
   'metadata.import_duplicate_row': 'openingFile.error.duplicate',
   'metadata.import_cell_not_text': 'openingFile.error.notText',
   'metadata.import_cell_without_header': 'openingFile.error.noHeader',
@@ -67,9 +69,12 @@ export function useOpeningFileText() {
     field && Object.hasOwn(COLUMNS, field) ? text(COLUMNS[field]) : (field ?? '')
 
   /** One fault of one row. A code this bundle has no words for keeps the server's sentence and the code. */
-  function rowError(error: OpeningRowError): string {
+  function rowError(error: OpeningRowError, series?: string | null): string {
     if (!Object.hasOwn(ROW_ERRORS, error.code)) return `${error.message} (${error.code})`
-    return text(ROW_ERRORS[error.code], {
+    // Two rows of one series repeat one another, not two rows of the product.
+    const key = series && error.code === 'metadata.import_duplicate_row' ? 'openingFile.error.duplicateSeries' : ROW_ERRORS[error.code]
+    return text(key, {
+      series: series ?? '',
       column: error.field ? columnName(error.field) : text('openingFile.columnNumber', { number: error.column ?? '' }),
       rows: (error.rows ?? []).join(', '),
     })

@@ -13,7 +13,10 @@ namespace ErpCore.IntegrationTests.Messaging;
 /// The 0.1.6 samples were not captured from a running 0.1.6: they are its events (unchanged since that release) as Wolverine's
 /// serializer writes them without settings of ours, which is how 0.1.6 stored them.
 /// The expenses and the customer advances first ship in 0.1.8, where nothing publishes the advances yet. The customers' old debts
-/// first ship in 0.1.9, the opening money in 0.1.10.
+/// first ship in 0.1.9, the opening money in 0.1.10, the money moves, the owner's money and what suppliers are paid in 0.1.11, and so
+/// does the receipt cancel's receipt cost, where nothing publishes it yet.
+/// The warehouse rename (the retail buyer of a shop follows it) first ships in 0.1.11 as well.
+/// A payment of an old debt, with no invoice, ships in 0.1.11 too.
 /// </summary>
 internal static class StoredEvents
 {
@@ -29,6 +32,12 @@ internal static class StoredEvents
             new StockMoved(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), "sale", new Guid("0199f000-0000-7000-8000-000000000004"), new Guid("0199f000-0000-7000-8000-000000000005"), -2.5m, new Money(-25.00m, Azn), At, "sales:invoice:0199f000-0000-7000-8000-000000000006", new Guid("0199f000-0000-7000-8000-000000000009"), Day, new Guid("0199f000-0000-7000-8000-000000000007")),
             """
             {"movementId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"documentId":"0199f000-0000-7000-8000-000000000003","kind":"sale","warehouseId":"0199f000-0000-7000-8000-000000000004","productId":"0199f000-0000-7000-8000-000000000005","quantity":-2.5,"totalCost":{"amount":-25.00,"currency":{"code":"AZN"}},"occurredAt":"2026-12-24T21:30:00+04:00","sourceKey":"sales:invoice:0199f000-0000-7000-8000-000000000006","actorUserId":"0199f000-0000-7000-8000-000000000009","documentDate":"2026-12-24","reversesMovementId":"0199f000-0000-7000-8000-000000000007"}
+            """),
+        (
+            "0.1.11",
+            new StockMoved(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), StockMovementKinds.ReceiptCancel, new Guid("0199f000-0000-7000-8000-000000000004"), new Guid("0199f000-0000-7000-8000-000000000005"), -10m, new Money(-150.00m, Azn), At, null, new Guid("0199f000-0000-7000-8000-000000000009"), Day, null, new Money(200.00m, Azn)),
+            """
+            {"movementId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"documentId":"0199f000-0000-7000-8000-000000000003","kind":"receipt_cancel","warehouseId":"0199f000-0000-7000-8000-000000000004","productId":"0199f000-0000-7000-8000-000000000005","quantity":-10,"totalCost":{"amount":-150.00,"currency":{"code":"AZN"}},"occurredAt":"2026-12-24T21:30:00+04:00","sourceKey":null,"actorUserId":"0199f000-0000-7000-8000-000000000009","documentDate":"2026-12-24","reversesMovementId":null,"receiptCost":{"amount":200.00,"currency":{"code":"AZN"}}}
             """),
         (
             "0.1.6",
@@ -91,6 +100,54 @@ internal static class StoredEvents
             {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalExpenseId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
             """),
         (
+            "0.1.11",
+            new MoneyTransferred(new Guid("0199f000-0000-7000-8000-000000000002"), Company, "PK/2026/0001", Day, "cash", "bank", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"transferId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"number":"PK/2026/0001","transferDate":"2026-12-24","fromMethod":"cash","toMethod":"bank","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new MoneyTransferReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "cash", "bank", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalTransferId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","fromMethod":"cash","toMethod":"bank","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new OwnerMoneyRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, "SP/2026/0001", Day, true, "cash", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"ownerMoneyId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"number":"SP/2026/0001","moneyDate":"2026-12-24","moneyIn":true,"method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new OwnerMoneyReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, true, "cash", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalOwnerMoneyId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","moneyIn":true,"method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new SupplierPaid(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), "TO/2026/0001", Day, "cash", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"paymentId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"supplierId":"0199f000-0000-7000-8000-000000000003","number":"TO/2026/0001","paymentDate":"2026-12-24","method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new SupplierPaymentReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), new Guid("0199f000-0000-7000-8000-000000000004"), Day, "cash", new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalPaymentId":"0199f000-0000-7000-8000-000000000003","supplierId":"0199f000-0000-7000-8000-000000000004","reversalDate":"2026-12-24","method":"cash","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new SupplierOpeningDebtRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"debtId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"supplierId":"0199f000-0000-7000-8000-000000000003","entryDate":"2026-12-24","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new SupplierOpeningDebtReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, new Money(118.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalDebtId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","amount":{"amount":118.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
             "0.1.8",
             new AdvanceReceived(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, "cash", new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
             """
@@ -133,6 +190,18 @@ internal static class StoredEvents
             {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalOpeningId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","method":"cash","amount":{"amount":120.50,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
             """),
         (
+            "0.1.11",
+            new PaymentRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, null, Day, "cash", new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009"), new Guid("0199f000-0000-7000-8000-000000000003")),
+            """
+            {"paymentId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"invoiceId":null,"paymentDate":"2026-12-24","method":"cash","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009","openingDebtId":"0199f000-0000-7000-8000-000000000003"}
+            """),
+        (
+            "0.1.11",
+            new PaymentReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), null, Day, "cash", new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009"), new Guid("0199f000-0000-7000-8000-000000000004")),
+            """
+            {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalPaymentId":"0199f000-0000-7000-8000-000000000003","invoiceId":null,"reversalDate":"2026-12-24","method":"cash","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009","openingDebtId":"0199f000-0000-7000-8000-000000000004"}
+            """),
+        (
             "0.1.9",
             new CustomerOpeningDebtRecorded(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), "INV-17", Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
             """
@@ -143,6 +212,12 @@ internal static class StoredEvents
             new CustomerOpeningDebtReversed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000003"), Day, new Money(50.00m, Azn), new Guid("0199f000-0000-7000-8000-000000000009")),
             """
             {"reversalId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"originalDebtId":"0199f000-0000-7000-8000-000000000003","reversalDate":"2026-12-24","amount":{"amount":50.00,"currency":{"code":"AZN"}},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
+            """),
+        (
+            "0.1.11",
+            new WarehouseRenamed(new Guid("0199f000-0000-7000-8000-000000000002"), Company, new Guid("0199f000-0000-7000-8000-000000000009")),
+            """
+            {"warehouseId":"0199f000-0000-7000-8000-000000000002","tenantId":{"value":"0199f000-0000-7000-8000-000000000001"},"actorUserId":"0199f000-0000-7000-8000-000000000009"}
             """),
     ];
 }

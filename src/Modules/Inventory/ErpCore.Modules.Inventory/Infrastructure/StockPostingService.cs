@@ -68,9 +68,9 @@ internal sealed partial class StockPostingService(
     {
         ArgumentNullException.ThrowIfNull(posting);
 
-        // Opening stock goes through the document path only, which asks its own right and runs its own refusals. Refused here, ahead of
-        // both branches below, so no caller of the contract can post it with or without a transaction.
-        if (posting.Kind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel)
+        // Opening stock and document cancellations go through their own paths, which ask their own rights and run their own refusals.
+        // Refused here, ahead of both branches below, so no caller of the contract can post them with or without a transaction.
+        if (posting.Kind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel or StockMovementKinds.ReceiptCancel)
         {
             return Result.Failure<StockPostingResult>(Invalid($"'{posting.Kind}' is not posted through this service.", "/kind"));
         }
@@ -1059,7 +1059,8 @@ internal sealed partial class StockPostingService(
     private async Task<Error?> ValidateAsync(StockPosting posting, CancellationToken cancellationToken)
     {
         // A cancellation is written by the cancel itself, from the movements it reverses; it is never asked for as a posting.
-        if (!StockMovementKinds.Contains(posting.Kind) || posting.Kind == StockMovementKinds.OpeningCancel)
+        if (!StockMovementKinds.Contains(posting.Kind)
+            || posting.Kind is StockMovementKinds.OpeningCancel or StockMovementKinds.ReceiptCancel)
         {
             return Invalid($"'{posting.Kind}' is not a stock movement kind.", "/kind");
         }
@@ -1266,8 +1267,20 @@ internal sealed partial class StockPostingService(
                 cancellationToken);
     }
 
+    /// <summary>A cancelled receipt and its reversal took each other back and count for nothing: the ids of both, for the warehouses.</summary>
+    private async Task<List<Guid>> CancelledReceiptIdsAsync(List<WarehouseId> warehouses, CancellationToken cancellationToken)
+    {
+        var cancelled = await db.Documents.AsNoTracking()
+            .Where(document => warehouses.Contains(document.WarehouseId)
+                && document.Kind == StockMovementKinds.Receipt
+                && document.CancelledAt != null)
+            .Select(document => new { document.Id, document.ReversalDocumentId })
+            .ToListAsync(cancellationToken);
+        return [.. cancelled.SelectMany(document => new[] { document.Id.Value, document.ReversalDocumentId!.Value })];
+    }
+
     /// <summary>
-    /// Which of the products the warehouse has a movement of that still counts. A cancelled opening document and its reversal took each
+    /// Which of the products the warehouse has a movement of that still counts. A cancelled opening or receipt document and its reversal took each
     /// other back and count for nothing. What decides is that a movement exists, never its date.
     /// </summary>
     private async Task<HashSet<Guid>> MovedAsync(
@@ -1276,7 +1289,9 @@ internal sealed partial class StockPostingService(
         CancellationToken cancellationToken)
     {
         var cancelled = await db.Documents.AsNoTracking()
-            .Where(document => document.WarehouseId == warehouse && document.Kind == StockMovementKinds.Opening && document.CancelledAt != null)
+            .Where(document => document.WarehouseId == warehouse
+                && (document.Kind == StockMovementKinds.Opening || document.Kind == StockMovementKinds.Receipt)
+                && document.CancelledAt != null)
             .Select(document => new { document.Id, document.ReversalDocumentId })
             .ToListAsync(cancellationToken);
         var ignored = cancelled.SelectMany(document => new[] { document.Id.Value, document.ReversalDocumentId!.Value }).ToList();
@@ -1316,6 +1331,7 @@ internal sealed partial class StockPostingService(
         [
             .. openings.Select(other => other.Id.Value),
             .. openings.Where(other => other.ReversalDocumentId is not null).Select(other => other.ReversalDocumentId!.Value),
+            .. await CancelledReceiptIdsAsync([warehouse], cancellationToken),
         ];
         var plain = db.Movements.AsNoTracking()
             .Where(movement => movement.WarehouseId == warehouse

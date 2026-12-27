@@ -322,6 +322,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
           today={today}
           warehouses={warehouses}
           seesCost={can(user, 'inventory.cost.read')}
+          offersSplit={!stockSettings.split || (stockReport?.rows.some((row) => row.parts?.length) ?? false)}
           onCancel={() => setSettingsOpen(false)}
           onApply={(settings, date) => {
             saveStockSettings(settings)

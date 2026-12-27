@@ -128,12 +128,37 @@ The steps here do not give the 10.00 back. How to do it: [Give money back](sales
 
 The money of one day is under [Day total](sales-documents.md#day-total). What is in each till: [tills](tills.md).
 
-## Days without a screen yet
+## Checklist to print
 
-These days have no screens yet, so skip them in the trial:
+Tick each line on paper. "Screen" says whether the step can be done by clicking. Read from the menus in `main` (585ce17ba); not clicked in a browser. The 11 February line was read from `main` after PR #1354 (b9638c76). Stock at a chosen price (14 February) has no screen: skip that line.
 
-- **11 February, paying the supplier:** the screens for what we owe and for paying a supplier.
-- **12 February, expense:** recorded under **Cash and bank > Expenses** ([expenses](expenses.md)). What is in each till: [tills](tills.md).
+| Done | Day | Step | Screen | Where |
+|---|---|---|---|---|
+| ☐ | 8 Feb | VAT status, company and tax number | Yes | Settings > Company, Tax |
+| ☐ | 8 Feb | Two warehouses | Yes | Warehouse > Warehouses |
+| ☐ | 8 Feb | Check the price lists | Yes | Sales > Price lists |
+| ☐ | 8 Feb | Product with its price | Yes | Warehouse > Products |
+| ☐ | 8 Feb | Supplier, customer | Yes | Purchases > Suppliers, Sales > Customers |
+| ☐ | 8 Feb | Invite the seller | Yes | Settings > Users and roles |
+| ☐ | 8 Feb | Goods receipt, stock balances | Yes | Warehouse > Goods receipt, Stock balances |
+| ☐ | 9 Feb | Sale, post it, payment receipt | Yes | Sales > Sales documents, Create based on |
+| ☐ | 9 Feb | Refused sale (not enough stock) | Yes | Sales > Sales documents |
+| ☐ | 10 Feb | Sale and return (credit note) | Yes | Sales > Sales documents, Create based on |
+| ☐ | 10 Feb | Extra, not a step of the script: give the 10.00 back to the buyer | Yes | Sales > Sales documents ([give money back](sales-documents.md#give-money-back)) |
+| ☐ | 11 Feb | What we owe, paying the supplier | Yes | Purchases > Reports > Whom we owe ([paying a supplier](supplier-payments.md)); not for a VAT payer |
+| ☐ | 12 Feb | Expense | Yes | Cash and bank > Expenses |
+| ☐ | 12 Feb | What is in each till | Yes | Cash and bank > Tills |
+| ☐ | 13 Feb | Last sale | Yes | Sales > Sales documents |
+| ☐ | 13 Feb | Stock count | Yes | Warehouse > Stocktaking |
+| ☐ | 14 Feb | Stock at a chosen price | **No** | the stock report shows cost only |
+| ☐ | 14 Feb | Other reports (sales by product, trial balance, day total) | Yes | Reports; Sales > Payment receipts, Day total |
+
+Not in the script but on screen now: money taken on a customer order, and Paid / Moved / Sold on the order list ([sales documents](sales-documents.md)); sales at an old price; opening money; send goods of an order to its shop. Moving money between tills and the bank, and the owner's money, are under **Cash and bank > Tills** ([tills](tills.md#move-money)).
+
+## Steps without a screen yet
+
+This step has no screen yet, so skip it in the trial:
+
 - **14 February, reports:** stock at a chosen price.
 
 The list of functions without a screen: [Not yet on screen](not-yet-on-screen.md).

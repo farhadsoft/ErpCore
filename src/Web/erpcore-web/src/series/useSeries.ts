@@ -27,13 +27,13 @@ export function useSeries(productIds: readonly string[], { unnamed = false } = {
       const tracking = await getTracking(productId)
       off.current = !tracking.isSwitchedOn
       if (!tracking.isTracked || !tracking.isSwitchedOn) return null
-      const [list, stock, total] = await Promise.all([
+      const [list, stock, total, states] = await Promise.all([
         listSeries(productId),
         stocked ? seriesStock([productId]) : null,
-        // Series quantities count New goods only: with states of its own a company's totals are not comparable.
-        stocked && unnamed ? hasStockStates().then((states) => (states ? null : totalStock([productId]))) : null,
+        stocked && unnamed ? totalStock([productId]) : null,
+        stocked && unnamed ? hasStockStates() : false,
       ])
-      return { list, stock, total }
+      return { list, stock, total, states }
     },
     [stocked, unnamed],
   )

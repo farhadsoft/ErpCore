@@ -61,17 +61,32 @@ internal static class InvoiceCash
 
         // What the order cannot hold any more went into its invoices.
         var inInvoices = Math.Max(0m, taken - held);
-        var others = await db.AdvanceApplications.AsNoTracking()
-            .Where(row => row.OrderId == order && row.InvoiceId != invoiceId)
-            .Select(row => row.InvoiceId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        foreach (var other in others)
-        {
-            inInvoices -= Math.Max(0m, -await PaidLessGivenBackAsync(db, other, cancellationToken));
-        }
+        inInvoices -= await OfOrderGivenBackAsync(db, order, invoiceId, cancellationToken);
 
         return Math.Clamp(inInvoices, 0m, Math.Max(0m, used));
+    }
+
+    /// <summary>
+    /// The order's cash that its invoices have given back. An invoice gives back the cash paid on it first; only what is above that was the
+    /// order's. The one place of this rule, for the order's side and the invoice's side; <paramref name="except"/> leaves one invoice out.
+    /// </summary>
+    public static async Task<decimal> OfOrderGivenBackAsync(
+        PaymentsDbContext db, Guid orderId, Guid? except, CancellationToken cancellationToken)
+    {
+        var invoices = db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.OrderId == orderId && (except == null || row.InvoiceId != except))
+            .Select(row => row.InvoiceId);
+        var paid = await db.Payments.AsNoTracking()
+            .Where(row => row.Method == PaymentMethods.Cash && row.InvoiceId != null && invoices.Contains(row.InvoiceId.Value))
+            .GroupBy(row => row.InvoiceId!.Value)
+            .Select(group => new { Invoice = group.Key, Amount = group.Sum(row => row.Amount) })
+            .ToDictionaryAsync(row => row.Invoice, row => row.Amount, cancellationToken);
+        var givenBack = await db.Refunds.AsNoTracking()
+            .Where(row => row.Method == PaymentMethods.Cash && invoices.Contains(row.InvoiceId))
+            .GroupBy(row => row.InvoiceId)
+            .Select(group => new { Invoice = group.Key, Amount = group.Sum(row => row.Amount) })
+            .ToListAsync(cancellationToken);
+        return givenBack.Sum(row => Math.Max(0m, row.Amount - paid.GetValueOrDefault(row.Invoice)));
     }
 
     /// <summary>The cash paid on the invoice itself less the cash given back on it.</summary>

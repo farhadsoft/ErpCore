@@ -185,8 +185,9 @@ public sealed class ExpenseTests(PostgresFixture postgres, RefundHost host) : IA
     [Fact]
     public async Task An_expense_the_ledger_has_not_posted_is_not_undone_and_the_list_says_so()
     {
-        // A second Polish company, whose accountant has not chosen the expense accounts.
+        // A second Polish company, with no account chosen for the expense.
         await using var company = await OpenAsync(host, "expense-unmapped");
+        await company.Sales.UnmapAsync("expense_other");
         var expense = await company.Sales.SpentAsync(Day);
 
         await RefusedAsync(company.Sales.UndoExpenseAsync(expense, Day), HttpStatusCode.Conflict, "payments.original_not_booked");

@@ -53,6 +53,8 @@ type Props<Row> = {
   selection?: { key: string | null; onSelect: (row: Row) => void; onOpen: (row: Row) => void }
   /** A question or a note between the filters and the table. */
   notice?: ReactNode
+  /** The note stands above the filters: a total that the search only narrows the rows under. */
+  noticeFirst?: boolean
   /** Why this list lacks a button one might look for, said under its toolbar (GH #820). */
   why?: MessageKey
   /** Why the last toolbar action failed. */
@@ -109,6 +111,7 @@ export function JournalView<Row>({
   empty = { none: 'journal.empty.rows', filtered: 'journal.empty.rowsFiltered' },
   hint,
   embedded = false,
+  noticeFirst = false,
 }: Props<Row>) {
   const intl = useIntl()
   const totals = columns.some((column) => column.total)
@@ -128,13 +131,14 @@ export function JournalView<Row>({
       )}
       <JournalToolbar actions={actions} selected={selected} columns={chooser} exports={exports} />
       {why && <OffLines lines={[intl.formatMessage(message(why))]} />}
+      {noticeFirst && notice}
       <FilterRow
         count={error || loading ? undefined : intl.formatMessage(message(count), { n: seen })}
         onClear={filtered ? onClear : undefined}
       >
         {filters}
       </FilterRow>
-      {notice}
+      {!noticeFirst && notice}
       {error &&
         (cause instanceof ForbiddenError ? (
           <NoPermission text={error} onRetry={onRetry} />

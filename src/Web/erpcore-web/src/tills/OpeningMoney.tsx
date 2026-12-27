@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, isLimited } from '../auth/session'
 import { ProblemText } from '../components/ProblemText'
 import { LoadError, Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
@@ -17,9 +17,12 @@ import { ReverseForm } from '../journal/ReverseForm'
 import { useReason } from '../journal/useJournal'
 import { useRead } from '../ledger/useRead'
 import { normalizeDecimal } from '../metadata/fields'
+import { OpeningSupplierDebts } from '../payables/OpeningSupplierDebts'
 import { ActionKeys } from '../sales/actionKeys'
 import {
   listTills,
+  readCountry,
+  readOpeningDebts,
   readOpenings,
   recordOpening,
   reverseOpening,
@@ -29,6 +32,7 @@ import {
   type OpeningInput,
   type Till,
 } from './api'
+import { OpeningDebts } from './OpeningDebts'
 
 /** One figure the company starts with: a till's cash or the money in the bank. */
 type Figure = { key: string; method: 'cash' | 'bank'; warehouseId: string | null; name: string; live?: Opening }
@@ -53,9 +57,18 @@ export function OpeningMoney() {
     const [openings, tills] = await Promise.all([readOpenings(signal), listTills(signal)])
     return { openings, tills: tills.rows }
   })
+  // The old debts are a read of their own: a failure there leaves the money figures usable. A member limited to shops has none.
+  const readsDebts = can(user, 'payments.read') && !isLimited(user)
+  const debtsRead = useRead(`openingDebts:${readsDebts}:${version}`, async (signal) => {
+    if (!readsDebts) return null
+    const [debts, country] = await Promise.all([readOpeningDebts(signal), readCountry(signal)])
+    return { rows: debts.rows, country }
+  })
   // The fields keep what is typed in them while the figures are read again.
   const [shown, setShown] = useState(read.data)
   if (read.data && read.data !== shown) setShown(read.data)
+  const [debts, setDebts] = useState(debtsRead.data)
+  if (debtsRead.data && debtsRead.data !== debts) setDebts(debtsRead.data)
 
   function changed(text: MessageKey | null) {
     setSaid(text)
@@ -86,11 +99,32 @@ export function OpeningMoney() {
           tills={shown.tills}
           enters={can(user, 'payments.opening')}
           keys={keys}
+          owes={(debts?.rows.length ?? 0) > 0}
           onChanged={changed}
           onReverse={(figure) => {
             setSaid(null)
             setReversing(figure)
           }}
+        />
+      )}
+      {readsDebts && debtsRead.failure !== null && (
+        <LoadError
+          text={intl.formatMessage(message('journal.error'), { reason: reason(debtsRead.failure) })}
+          cause={debtsRead.failure}
+          onRetry={debtsRead.retry}
+        />
+      )}
+      {shown && readsDebts && debts && shown.openings.startDate !== null && (
+        <OpeningDebts
+          rows={debts.rows}
+          country={debts.country}
+          startDate={shown.openings.startDate}
+          currency={shown.openings.currency}
+          enters={can(user, 'payments.opening')}
+          pays={can(user, 'payments.write')}
+          keys={keys}
+          onChanged={changed}
+          onAsk={() => setSaid(null)}
         />
       )}
       {reversing?.live && (
@@ -120,6 +154,8 @@ export function OpeningMoney() {
           </dl>
         </ReverseForm>
       )}
+      {/* Debts are dated the start date, and they are cost figures: without the right to see costs they are not shown. */}
+      {shown?.openings.startDate && can(user, 'payments.out') && can(user, 'inventory.cost.read') && <OpeningSupplierDebts currency={shown.openings.currency} />}
     </section>
   )
 }
@@ -140,11 +176,13 @@ type FiguresProps = {
   tills: readonly Till[]
   enters: boolean
   keys: ActionKeys
+  /** Whether an old debt stands: the start date cannot move under it. */
+  owes: boolean
   onChanged: (said: MessageKey | null) => void
   onReverse: (figure: Figure) => void
 }
 
-function Figures({ openings, tills, enters, keys, onChanged, onReverse }: FiguresProps) {
+function Figures({ openings, tills, enters, keys, owes, onChanged, onReverse }: FiguresProps) {
   const intl = useIntl()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const { startDate, currency, rows } = openings
@@ -169,7 +207,7 @@ function Figures({ openings, tills, enters, keys, onChanged, onReverse }: Figure
 
   return (
     <>
-      <StartDate date={startDate} changes={enters && entered.length === 0} onSaved={() => onChanged('form.saved')} />
+      <StartDate date={startDate} changes={enters && entered.length === 0 && !owes} onSaved={() => onChanged('form.saved')} />
       <p className="muted">{label('opening.once')}</p>
       {startDate !== null && (
         <>

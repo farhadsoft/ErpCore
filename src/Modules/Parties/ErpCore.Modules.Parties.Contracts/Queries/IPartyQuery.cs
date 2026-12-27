@@ -34,7 +34,8 @@ public sealed record PartySearchHit(Guid Id, string Name, string? TaxId, bool Is
 
 /// <summary>
 /// A customer or supplier with the address a document prints: the primary billing address, else the primary registered one, else
-/// nothing. The tax id and the address are what a tax document has to carry.
+/// nothing. The tax id and the address are what a tax document has to carry. <see cref="RetailWarehouseId"/> is set on a shop's retail
+/// buyer and names its warehouse.
 /// </summary>
 public sealed record PartyInfo(
     Guid Id,
@@ -45,7 +46,8 @@ public sealed record PartyInfo(
     bool IsCustomer,
     bool IsSupplier,
     bool IsActive,
-    PartyAddressInfo? Address);
+    PartyAddressInfo? Address,
+    Guid? RetailWarehouseId = null);
 
 /// <summary>One postal address of a party, as a document prints it.</summary>
 public sealed record PartyAddressInfo(string Line1, string? Line2, string City, string? PostalCode, string Country);

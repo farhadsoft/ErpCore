@@ -37,18 +37,20 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 | 2 | **Reports > Receivables**, **As of** = last day, no customer: **Total** row, **Total** column | Account 211 | Period with no start, end = last day |
 | 3 | **Reports > Sales analysis**, **From** and **To** = the month, no customer or product: **Total**, **Net** | Account 601, credit minus debit (the screen shows it with a minus) | The month only |
 | 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
-| 5 | **Sales > Payment receipts**, period = the month: all **Cash** rows added up with their signs, minus the month's cash expenses, plus the cash of each till under **Cash and bank > Opening money** that is dated in the month | Account 221, debit minus credit | The month only |
-| 6 | The same list: all **Bank** and **Card** rows added up with their signs, minus the month's bank expenses, plus the **Bank** figure under **Cash and bank > Opening money**, if it is dated in the month | Account 223, debit minus credit | The month only |
+| 5 | **Sales > Payment receipts**, period = the month: all **Cash** rows added up with their signs, minus the month's cash expenses, plus the cash of each till under **Cash and bank > Opening money and debts** that is dated in the month, plus **Change in the tills** (see the notes) | Account 221, debit minus credit | The month only |
+| 6 | The same list: all **Bank** and **Card** rows added up with their signs, minus the month's bank expenses, plus the **Bank** figure under **Cash and bank > Opening money and debts**, if it is dated in the month, plus **Change in the bank** (see the notes) | Account 223, debit minus credit | The month only |
+| 7 | **Sales > Payment receipts**, tab **Money on orders**, date = last day: total (only if you take money on customer orders) | Account 543, credit balance | Period with no start, end = last day |
 
 Notes:
 
-- Checks 1 and 2 read **Closing balance**. Checks 3 to 6 read **Turnover**.
+- Checks 1, 2 and 7 read **Closing balance**. Checks 3 to 6 read **Turnover**.
 - **Cash and bank > Tills** has no figure for a past day. With **All shops** chosen, **In all tills** is today's figure and equals the closing balance of account 221 up to today, apart from money that is not in the journal yet (see [tills](tills.md)).
-- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method with the sign it has in the file: `payment`, `refund`, and their undos `payment_undo` and `refund_undo`. In the file the method reads `cash`, `card` or `bank`.
+- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method, with the sign it has in the file: `payment` and `refund`, `advance` and `advance_refund` (money on customer orders), and their undos, whose kind ends in `_undo`. In the file the method reads `cash`, `card` or `bank`.
 - An undo is a row of its own with the opposite sign, and it stands on the other side of the account. So compare debit **minus** credit: **Debit** alone does not agree after any undo.
 - The month's expenses are the total in **Cash and bank > Expenses**, period = the month, **Paid from** = **Till (cash)** for check 5 and **Bank** for check 6. An expense not in the journal yet, or whose posting failed, is in that total but not in the account: the line under the totals says how much.
-- Account 531 grows with every goods receipt. Nothing clears it, because purchase invoices and supplier payments are not built. No report shows the same figure.
-- Account 701 is the cost of what was sold or issued. No report shows the whole of it. Goods written off on the way are in **Warehouse > Transfer differences and losses**, column **Loss (cost)**. Its period is the day the difference was first recorded, not the day of the write-off, so a loss noticed in an earlier month is not in this month's list. Clear **From** (or set it before the oldest difference), then take the rows whose **Written off on** date is in the month. The total under **Loss (cost)** is of every row shown, not of the month. A line written off on two days shows the last day, with the cost of both.
+- **Change in the tills** and **Change in the bank** are what moves of money and the owner's money did in the month. Open **Cash and bank > Tills**, choose **All shops** (a company with one till has no such choice and needs none), and under **Moves and owner's money** set **Month** to the month you close. They are added with their signs; with no records in the list they are zero. You need the right to pay money out. The list shows this month and last month only, so do these two checks before the month after next begins. A record to or from the bank, or of the owner's money, that is not in the journal yet is in the figure but not in the account.
+- Account 531 grows with every goods receipt. It falls when you pay the supplier ([paying a supplier](supplier-payments.md), [posting reference](posting-reference.md#payment-to-a-supplier-and-the-opening-debt)); a VAT payer cannot do that here yet.
+- Account 701 is the cost of what was sold or issued. No report shows the whole of it. Goods written off on the way are in **Warehouse > Transfer differences and losses**, column **Loss (cost)**. Its period is the day the difference was first recorded, not the day of the write-off, so a loss noticed in an earlier month is not in this month's list. Clear **From** (or set it before the oldest difference), then take the rows whose **Written off on** date is in the month. The screen shows 100 rows at a time, so press **Show … more lines** until every row is there, or download the file, before you add up the month. In the file the columns are **Written off on** and **Written off cost**. The total under **Loss (cost)** is of every row the filters match, also rows not yet on screen, not of the month. A line written off on two days shows the last day, with the cost of both.
 - To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
 
 ## Reading the message above a report
@@ -88,7 +90,7 @@ While one of the first two shows, a difference is not shown. A customer, product
 
 - Manual journal entries, and opening balances of accounts other than the opening cash, bank money and stock.
 - A VAT report or return.
-- Purchases, supplier payments, cash orders and bank statements. Expenses have a screen: [expenses](expenses.md).
+- Purchases, cash orders and bank statements. Expenses have a screen: [expenses](expenses.md).
 - Editing a recorded payment. A wrong one is taken back with **Reverse** (Admin and Accountant): [Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake).
 - A download of the trial balance or the account card. Use **Print**.
 

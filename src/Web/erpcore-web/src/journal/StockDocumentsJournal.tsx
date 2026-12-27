@@ -132,7 +132,7 @@ export function StockDocumentsJournal({
           ? undefined
           : {
               of: (row) => (row.cancelledAt ? 'cancelled' : row.status),
-              legend: kind === 'opening' ? ['posted', 'cancelled'] : ['posted'],
+              legend: kind === 'opening' || kind === 'receipt' ? ['posted', 'cancelled'] : ['posted'],
             }
       }
       empty={kind === 'opening' ? { none: 'openingStock.empty', filtered: 'journal.empty.rowsFiltered' } : undefined}

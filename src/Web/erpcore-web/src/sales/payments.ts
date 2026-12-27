@@ -1,8 +1,9 @@
 import { apiFetch } from '../auth/apiFetch'
-import type { Payment } from '../journal/api'
+import type { Payment, PaymentKind } from '../journal/api'
+import { reverseAdvance } from './advances'
 import { failure } from './api'
 
-/* A payment receipt against one posted invoice, and what that invoice is still owed (`/api/payments`). */
+/* A payment receipt against one posted invoice or old debt, and what that invoice is still owed (`/api/payments`). */
 
 export type PaymentMethod = 'cash' | 'card' | 'bank'
 
@@ -19,8 +20,10 @@ export interface Receivable {
   latestDocumentDate?: string | null
 }
 
-export interface PaymentInput {
-  invoiceId: string
+/** What a payment pays: the request names exactly one of the two. */
+export type PaymentTarget = { invoiceId: string } | { openingDebtId: string }
+
+export type PaymentInput = PaymentTarget & {
   paymentDate: string
   method: PaymentMethod
   /** A decimal string with a dot, never a JSON number. */
@@ -37,10 +40,13 @@ export async function getReceivable(invoiceId: string, signal?: AbortSignal): Pr
 
 /** Takes a payment or a refund recorded by mistake back: the server adds the opposite row and answers it. */
 export async function reverseEntry(
-  entry: Pick<Payment, 'id' | 'kind'>,
+  entry: { id: string; kind?: PaymentKind },
   input: { date: string; reason: string },
   idempotencyKey: string,
-): Promise<Payment> {
+): Promise<{ id: string }> {
+  // An order's money has a route of its own, which dates the undo itself.
+  if (entry.kind === 'advance' || entry.kind === 'advance_refund')
+    return reverseAdvance(entry.id, { reason: input.reason }, idempotencyKey)
   const list = entry.kind === 'refund' ? 'refunds' : 'payments'
   const response = await apiFetch(`/api/payments/${list}/${encodeURIComponent(entry.id)}/reverse`, {
     method: 'POST',

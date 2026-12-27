@@ -84,6 +84,8 @@ async function sellWindow() {
   fireEvent.click(screen.getByRole('button', { name: 'Əsasında yarat ▾' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Satış qaiməsi' }))
   const dialog = await screen.findByRole('dialog', { name: 'Satış qaiməsi' })
+  // The wider window (UI Designer's look of 26 Dec).
+  expect(dialog.closest('.modal-frame')!.classList.contains('order-lines-window')).toBe(true)
   await waitFor(() => expect(dialog.querySelector<HTMLInputElement>('input[type="date"]')!.value).not.toBe(''))
   return dialog
 }
@@ -494,11 +496,14 @@ describe('an order with an invoice', () => {
       partSold({
         invoices: [posted('i-9', 'INV/2026/000007'), invoice('i-1'), invoice('i-2', { markedForDeletion: true, warehouseId: 'w-9' })],
         invoiceId: 'i-9',
+        sold: 'part',
       }),
     )
     await openOrder()
-    expect(status()).toBe(az['order.status.partlySold'])
-    expect(screen.getAllByText(az['order.partlySold']).length).toBeGreaterThan(0)
+    // The badge stays "draft"; the line under the heading says how far it is sold.
+    expect(status()).toBe(az['sales.status.draft'])
+    expect(screen.getByText(az['order.sold.part'])).toBeTruthy()
+    expect(save().getAttribute('title')).toBe(az['order.partlySold'])
     expect(off(save())).toBe(true)
     expect(screen.getByRole<HTMLInputElement>('button', { name: 'Müştəri' }).disabled).toBe(true)
     expect(orderCells('order.line.sold')).toEqual(['4', '3'])
@@ -531,9 +536,9 @@ describe('an order with an invoice', () => {
   })
 
   it('is locked, with no list and no link, when the invoice is of a shop the member is not shown', async () => {
-    api(() => order({ lines: [line(1, '10', '6')] }))
+    api(() => order({ lines: [line(1, '10', '6')], sold: 'part' }))
     await openOrder()
-    expect(status()).toBe(az['order.status.partlySold'])
+    expect(screen.getByText(az['order.sold.part'])).toBeTruthy()
     expect(off(save())).toBe(true)
     expect(screen.queryByRole('table', { name: 'Sifarişin qaimələri' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Qaiməni aç' })).toBeNull()
@@ -551,7 +556,7 @@ describe('an order with an invoice', () => {
     await openOrder()
     expect(orderCells('order.line.sold')).toEqual(['10'])
     expect(orderCells('order.line.open')).toEqual(['0'])
-    expect(status()).not.toBe(az['order.status.partlySold'])
+    expect(status()).toBe(az['journal.status.invoiced'])
   })
 
   it('is not locked, and has no sold columns, when its only invoice is marked for deletion', async () => {
@@ -580,7 +585,7 @@ describe('an order with an invoice', () => {
     const question = await screen.findByRole('alertdialog')
     expect(question.textContent).toContain(az['order.mark.closesRest'])
     fireEvent.click(within(question).getByRole('button', { name: 'Bəli' }))
-    await screen.findByText(az['order.closedRest'], { selector: '.state-locked' })
+    await waitFor(() => expect(save().getAttribute('title')).toBe(az['order.closedRest']))
     expect(screen.queryByText(az['order.partlySold'])).toBeNull()
     expect(status()).toBe(az['journal.marked'])
     expect(off(screen.getByRole('button', { name: 'İşarəni götür' }))).toBe(false)

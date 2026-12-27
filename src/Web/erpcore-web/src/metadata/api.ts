@@ -56,6 +56,39 @@ export function limitOf(body: unknown): InputLimit | undefined {
   return typeof limit?.rule === 'string' && typeof limit.max === 'string' ? { rule: limit.rule, max: limit.max } : undefined
 }
 
+/** The codes of a cancelled receipt's refusals that name the products at fault (ERPCO-713). */
+const PRODUCT_REFUSALS = [
+  'inventory.cancel_not_enough_stock',
+  'inventory.cancel_counted_after',
+  'inventory.cancel_no_value',
+] as const
+
+/** A product a refusal names; the two quantities come with a lack of stock only, as the wire's decimal text. */
+export type RefusedProduct = { name: string; unit: string | null; received?: string; available?: string }
+
+export type ProductRefusal = { code: (typeof PRODUCT_REFUSALS)[number]; products: RefusedProduct[] }
+
+/** The products a refused cancellation names, or undefined when the problem is another one or any of them is not well formed. */
+export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
+  const facts = body as { code?: unknown; products?: unknown } | null
+  const code = PRODUCT_REFUSALS.find((one) => one === facts?.code)
+  if (!code || !Array.isArray(facts?.products) || facts.products.length === 0) return undefined
+  const figure = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)
+  const products: RefusedProduct[] = []
+  for (const item of facts.products as ({ [key: string]: unknown } | null)[]) {
+    const { productName, unit, received, available } = item ?? {}
+    if (typeof productName !== 'string' || productName === '' || productName.length > 400) return undefined
+    const lack = code === 'inventory.cancel_not_enough_stock'
+    if (lack && !(figure(received) && figure(available))) return undefined
+    products.push({
+      name: productName,
+      unit: typeof unit === 'string' ? unit : null,
+      ...(lack ? { received: received as string, available: available as string } : {}),
+    })
+  }
+  return { code, products }
+}
+
 /** What a refused price rule says about itself (GH #841): names as stored, the price and dates as the wire sends them. */
 export type PriceFacts =
   | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
@@ -68,11 +101,15 @@ export type PriceFacts =
   // The same for a receipt dated before a product's opening stock in the warehouse (ERPCO-659).
   | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string }
   | { code: 'identity.period_closed'; closedUntil: string }
+  // The same day, met by the cancellation of a goods receipt (ERPCO-713).
+  | { code: 'inventory.cancel_period_closed'; closedUntil: string }
   // The day money is kept here from, and the earliest row that stands before a new one (ERPCO-682).
   | { code: 'payments.before_start_date'; startDate: string }
   | { code: 'payments.start_has_earlier_rows' | 'payments.till_earlier_than_company'; earliest: string }
   // Not before the latest posted document of its kind and year (decision 117).
   | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string }
+  // The most that may still be paid; `date` when the day of the payment sets the limit (ERPCO-712).
+  | { code: 'payments.exceeds_outstanding'; most: string; date?: string }
 
 /*
  * The longest text taken for each name: twice what the server stores (64, 200 and 100 characters), because JavaScript counts some
@@ -90,11 +127,13 @@ const PRICE_FACTS = {
   'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
   'inventory.opened_since': { productCode: name(128), productName: name(400), openedOn: day },
   'identity.period_closed': { closedUntil: day },
+  'inventory.cancel_period_closed': { closedUntil: day },
   'payments.before_start_date': { startDate: day },
   'payments.start_has_earlier_rows': { earliest: day },
   'payments.till_earlier_than_company': { earliest: day },
   'sales.issue_date_before_last': { lastDate: day },
   'sales.credit_note_date_before_last': { lastDate: day },
+  'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
 }
 
 /** The price facts a problem body carries, or undefined when its code has none or any of them is missing or not well formed. */
@@ -122,6 +161,8 @@ export class ProblemError extends Error {
   readonly moved: string[] | undefined
   /** What keeps a product's series mark, or the company's switch, where it is. */
   readonly blocked: SeriesBlock | undefined
+  /** The products that stand in the way of cancelling a receipt. */
+  readonly refused: ProductRefusal | undefined
 
   constructor(
     status: number,
@@ -135,6 +176,7 @@ export class ProblemError extends Error {
     price?: PriceFacts,
     moved?: string[],
     blocked?: SeriesBlock,
+    refused?: ProductRefusal,
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -148,6 +190,7 @@ export class ProblemError extends Error {
     this.price = price
     this.moved = moved
     this.blocked = blocked
+    this.refused = refused
   }
 }
 
@@ -189,7 +232,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), refusedProductsOf(body))
 }
 
 export async function readJson<T>(response: Response): Promise<T> {

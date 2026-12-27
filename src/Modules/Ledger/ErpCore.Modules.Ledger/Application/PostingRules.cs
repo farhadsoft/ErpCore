@@ -74,6 +74,14 @@ internal static class PostingRules
 
     public const string Opening = LedgerSourceTypes.Opening;
 
+    public const string Transfer = LedgerSourceTypes.Transfer;
+
+    public const string OwnerMoney = LedgerSourceTypes.OwnerMoney;
+
+    public const string SupplierPayment = LedgerSourceTypes.SupplierPayment;
+
+    public const string OpeningPayable = LedgerSourceTypes.OpeningPayable;
+
     // The reversals have no rule below: each mirrors the lines stored for its original, whatever the chart maps today.
     public const string PaymentReversal = LedgerSourceTypes.PaymentReversal;
 
@@ -82,6 +90,14 @@ internal static class PostingRules
     public const string ExpenseReversal = LedgerSourceTypes.ExpenseReversal;
 
     public const string OpeningReversal = LedgerSourceTypes.OpeningReversal;
+
+    public const string TransferReversal = LedgerSourceTypes.TransferReversal;
+
+    public const string OwnerMoneyReversal = LedgerSourceTypes.OwnerMoneyReversal;
+
+    public const string SupplierPaymentReversal = LedgerSourceTypes.SupplierPaymentReversal;
+
+    public const string OpeningPayableReversal = LedgerSourceTypes.OpeningPayableReversal;
 
     /// <summary>The role an expense is booked to: transport has an account of its own, every other category shares one.</summary>
     public static string ExpenseRole(string category) =>
@@ -109,7 +125,13 @@ internal static class PostingRules
     /// <summary>The role of the account every opening figure is booked against.</summary>
     public const string OpeningBalance = "opening_balance";
 
+    /// <summary>The role of the account that holds what the owner put in and took out.</summary>
+    public const string OwnerMoneyRole = "owner_money";
+
     public const string Receivables = "receivables";
+
+    /// <summary>The role of what the company owes suppliers for goods it received.</summary>
+    public const string SupplierDebts = "grni";
 
     public static bool IsOpening(string movementKind) =>
         movementKind is StockMovementKinds.Opening or StockMovementKinds.OpeningCancel;
@@ -304,6 +326,48 @@ internal static class PostingRules
             OpeningBalance,
             moneyIn: true);
 
+    /// <summary>Cash taken to the bank or fetched from it: one money account up, the other down.</summary>
+    public static Result<JournalPosting> For(MoneyTransferred posted, Chart chart, Currency baseCurrency) =>
+        Settlement(
+            Transfer,
+            posted.TransferId,
+            PostingTexts.Transfer(chart.Language, posted.Number, posted.ToMethod),
+            posted.TransferDate,
+            posted.ToMethod,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            MoneyRole(posted.FromMethod),
+            moneyIn: true);
+
+    /// <summary>Money the owner put in or took out: against an account of its own, never an income or an expense.</summary>
+    public static Result<JournalPosting> For(OwnerMoneyRecorded posted, Chart chart, Currency baseCurrency) =>
+        Settlement(
+            OwnerMoney,
+            posted.OwnerMoneyId,
+            PostingTexts.OwnerMoney(chart.Language, posted.Number, posted.MoneyIn),
+            posted.MoneyDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            OwnerMoneyRole,
+            posted.MoneyIn);
+
+    /// <summary>A supplier paid for goods received: the debt goes down, and so does the till or the bank.</summary>
+    public static Result<JournalPosting> For(SupplierPaid posted, Chart chart, Currency baseCurrency) =>
+        Settlement(
+            SupplierPayment,
+            posted.PaymentId,
+            PostingTexts.SupplierPayment(chart.Language, posted.Number),
+            posted.PaymentDate,
+            posted.Method,
+            posted.Amount,
+            chart,
+            baseCurrency,
+            SupplierDebts,
+            moneyIn: false);
+
     /// <summary>An invoice paid from an advance: the debt to the customer and the customer's debt go down together; no money moves.</summary>
     public static Result<JournalPosting> For(AdvanceApplied posted, Chart chart, Currency baseCurrency, string? invoiceNumber = null)
     {
@@ -370,6 +434,35 @@ internal static class PostingRules
         });
     }
 
+    /// <summary>What the company owed a supplier before the money start date: the opening balances account against the debts to suppliers.</summary>
+    public static Result<JournalPosting> For(SupplierOpeningDebtRecorded posted, Chart chart, Currency baseCurrency)
+    {
+        if (posted.Amount.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Amount.Currency, baseCurrency);
+        }
+
+        var description = PostingTexts.SupplierOpeningDebt(chart.Language);
+        return Build(posted.EntryDate, OpeningPayable, posted.DebtId, description, posted.Amount.Currency, lines =>
+        {
+            var opening = chart.Resolve(OpeningBalance);
+            if (opening.IsFailure)
+            {
+                return Refuse(opening);
+            }
+
+            var debts = chart.Resolve(SupplierDebts);
+            if (debts.IsFailure)
+            {
+                return Refuse(debts);
+            }
+
+            lines.Add(JournalLine.DebitOf(opening.Value, posted.Amount.Amount, posted.Amount.Currency));
+            lines.Add(JournalLine.CreditOf(debts.Value, posted.Amount.Amount, posted.Amount.Currency));
+            return Result.Success();
+        });
+    }
+
     /// <summary>Money against the account of <paramref name="counterRole"/>. Only cash is the cash account; a card and the bank are both the bank account.</summary>
     private static Result<JournalPosting> Settlement(
         string sourceType,
@@ -426,6 +519,11 @@ internal static class PostingRules
             return ForOpeningCancel(moved, [], baseCurrency, chart.Language);
         }
 
+        if (moved.Kind == StockMovementKinds.ReceiptCancel)
+        {
+            return ForReceiptCancel(moved, chart, baseCurrency);
+        }
+
         if (moved.TotalCost.Currency != baseCurrency)
         {
             return Mismatch(moved.TotalCost.Currency, baseCurrency);
@@ -477,7 +575,7 @@ internal static class PostingRules
                     return Refuse(stock);
                 }
 
-                var grni = chart.Resolve("grni");
+                var grni = chart.Resolve(SupplierDebts);
                 if (grni.IsFailure)
                 {
                     return Refuse(grni);
@@ -526,6 +624,95 @@ internal static class PostingRules
 
                 lines.Add(JournalLine.DebitOf(gain ? stock.Value : counter.Value, amount, moved.TotalCost.Currency));
                 lines.Add(JournalLine.CreditOf(gain ? counter.Value : stock.Value, amount, moved.TotalCost.Currency));
+            }
+
+            return Result.Success();
+        });
+    }
+
+    /// <summary>
+    /// The cancellation of a goods receipt: the receipt's own cost (<c>ReceiptCost</c>, c) leaves GRNI, what stock still holds
+    /// (<c>-TotalCost</c>, v) leaves inventory, and the difference (<c>d = c - v</c>) goes to COGS with the sign that balances the
+    /// entry. Zero lines are left out, and the entry is empty only when c and v are both zero.
+    /// </summary>
+    private static Result<JournalPosting> ForReceiptCancel(StockMoved moved, Chart chart, Currency baseCurrency)
+    {
+        if (moved.TotalCost.Currency != baseCurrency)
+        {
+            return Mismatch(moved.TotalCost.Currency, baseCurrency);
+        }
+
+        if (moved.ReceiptCost is not { } receiptCost)
+        {
+            return Result.Failure<JournalPosting>(new Error(
+                "ledger.receipt_cost_invalid",
+                "A cancelled receipt movement requires the receipt's cost."));
+        }
+
+        if (receiptCost.Currency != baseCurrency)
+        {
+            return Mismatch(receiptCost.Currency, baseCurrency);
+        }
+
+        if (receiptCost.Amount < 0m)
+        {
+            return Result.Failure<JournalPosting>(new Error(
+                "ledger.receipt_cost_invalid",
+                "A cancelled receipt movement's receipt cost cannot be negative."));
+        }
+
+        if (moved.TotalCost.Amount > 0m)
+        {
+            return Result.Failure<JournalPosting>(new Error(
+                "ledger.receipt_cost_invalid",
+                "A cancelled receipt movement's stock cost cannot be positive."));
+        }
+
+        var date = DateOf(moved);
+        var description = PostingTexts.Stock(chart.Language, moved.Kind);
+        var receiptAmount = receiptCost.Amount;
+        var stockAmount = -moved.TotalCost.Amount;
+        return Build(date, InventoryMovement, moved.MovementId, description, baseCurrency, lines =>
+        {
+            if (receiptAmount == 0m && stockAmount == 0m)
+            {
+                return Result.Success();
+            }
+
+            if (receiptAmount > 0m)
+            {
+                var grni = chart.Resolve("grni");
+                if (grni.IsFailure)
+                {
+                    return Refuse(grni);
+                }
+
+                lines.Add(JournalLine.DebitOf(grni.Value, receiptAmount, baseCurrency));
+            }
+
+            if (stockAmount > 0m)
+            {
+                var stock = chart.Resolve("inventory");
+                if (stock.IsFailure)
+                {
+                    return Refuse(stock);
+                }
+
+                lines.Add(JournalLine.CreditOf(stock.Value, stockAmount, baseCurrency));
+            }
+
+            var difference = receiptAmount - stockAmount;
+            if (difference != 0m)
+            {
+                var cogs = chart.Resolve("cogs");
+                if (cogs.IsFailure)
+                {
+                    return Refuse(cogs);
+                }
+
+                lines.Add(difference > 0m
+                    ? JournalLine.CreditOf(cogs.Value, difference, baseCurrency)
+                    : JournalLine.DebitOf(cogs.Value, -difference, baseCurrency));
             }
 
             return Result.Success();

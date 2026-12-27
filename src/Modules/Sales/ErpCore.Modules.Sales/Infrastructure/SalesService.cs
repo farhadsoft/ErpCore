@@ -81,6 +81,10 @@ internal sealed partial class SalesService(
     /// <summary>The stable answer to a sale from an order with nothing left, whoever lost the race for it.</summary>
     private static readonly Error AlreadyInvoiced = new("sales.order_already_invoiced", "The order is already invoiced.");
 
+    private static readonly Error RetailBuyerElsewhere = new(
+        "sales.order_advance_other_shop",
+        "A shop's retail buyer orders in that shop. Choose this shop's buyer or another customer, or the buyer's own warehouse.");
+
     private static readonly Error CustomerFixed = new(
         "sales.order_invoice_customer_fixed",
         "An invoice made from an order keeps the order's customer.");
@@ -275,6 +279,11 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(unknown);
         }
 
+        if (await RetailBuyerShopAsync(input.CustomerId, input.WarehouseId, cancellationToken) is { } elsewhere)
+        {
+            return Result.Failure<OrderView>(elsewhere);
+        }
+
         // Only on create: a change that names no list clears it, as the client asked.
         input = input with { PriceListId = input.PriceListId ?? await priceFloor.StartingListAsync(cancellationToken) };
         if (await PriceListAsync(input.PriceListId, cancellationToken) is { } unlisted)
@@ -384,6 +393,11 @@ internal sealed partial class SalesService(
         if (await OrderWarehouseAsync(input.WarehouseId, cancellationToken) is { } unknown)
         {
             return Result.Failure<OrderView>(unknown);
+        }
+
+        if (await RetailBuyerShopAsync(input.CustomerId, input.WarehouseId, cancellationToken) is { } elsewhere)
+        {
+            return Result.Failure<OrderView>(elsewhere);
         }
 
         if (await PriceListAsync(input.PriceListId, cancellationToken) is { } unlisted)
@@ -2405,6 +2419,12 @@ internal sealed partial class SalesService(
             ? null
             : new Error("sales.customer_invalid", "The customer is not an active customer of this company.");
     }
+
+    /// <summary>A shop's retail buyer orders in that shop only (ERPCO-512); any other customer in every shop.</summary>
+    private async Task<Error?> RetailBuyerShopAsync(Guid customerId, Guid? warehouseId, CancellationToken cancellationToken) =>
+        (await parties.GetAsync(customerId, cancellationToken))?.RetailWarehouseId is { } shop && shop != warehouseId
+            ? RetailBuyerElsewhere
+            : null;
 
     /// <summary>
     /// The lines with their price and discount as the columns keep them, so that what is checked and totalled is what is saved. A value

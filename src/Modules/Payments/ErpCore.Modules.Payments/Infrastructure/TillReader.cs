@@ -85,6 +85,22 @@ internal sealed class TillReader(IWarehouseQuery warehouses, IDataScope dataScop
         };
     }
 
+    /// <summary>
+    /// The till a transfer takes money from. Unlike everywhere else it may be a closed shop's, or the cash recorded without a shop: that
+    /// is how what is left there gets out.
+    /// </summary>
+    public async Task<Result<Guid?>> ResolveSourceAsync(string method, Guid? named, bool noShop, CancellationToken cancellationToken)
+    {
+        if (noShop)
+        {
+            return named is null && PaymentMethods.HasTill(method) ? Result.Success<Guid?>(null) : Result.Failure<Guid?>(Invalid);
+        }
+
+        return named is { } till && PaymentMethods.HasTill(method)
+            ? (await ListAsync([till], cancellationToken)).Any(shop => shop.Id == till) ? Result.Success<Guid?>(till) : Result.Failure<Guid?>(Invalid)
+            : await ResolveAsync(method, named, documentShop: null, cancellationToken);
+    }
+
     /// <summary>Every active till, and of <paramref name="others"/> the ones that are not active any more.</summary>
     public async Task<List<(Guid Id, string Name, bool Active)>> ListAsync(IReadOnlyCollection<Guid> others, CancellationToken cancellationToken)
     {

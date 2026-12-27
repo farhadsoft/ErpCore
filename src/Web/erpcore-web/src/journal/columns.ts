@@ -21,6 +21,9 @@ export const ORDER_COLUMNS = [
   ['status', 'journal.column.status'],
   ['comment', 'journal.column.comment'],
   ['responsible', 'journal.column.responsible'],
+  ['paid', 'order.paid.column'],
+  ['moved', 'order.moved.column'],
+  ['sold', 'order.sold.column'],
 ] as const satisfies ReadonlyArray<readonly [string, MessageKey]>
 
 export type ColumnId = (typeof COLUMNS)[number][0] | (typeof ORDER_COLUMNS)[number][0]

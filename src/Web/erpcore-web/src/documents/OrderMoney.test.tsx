@@ -52,10 +52,32 @@ const row = (patch: object = {}) => ({
   currency: 'AZN',
   reversesId: null,
   reversedById: null,
+  createdAt: '2026-12-20T09:00:00+00:00',
   ...patch,
 })
 
-const money = (held = '0', canTake = '133.33', rows: object[] = []) => ({ currency: 'AZN', held, canTake, rows })
+const money = (held = '0', canTake = '133.33', rows: object[] = [], applications: object[] = []) => ({
+  currency: 'AZN',
+  held,
+  canTake,
+  rows,
+  applications,
+})
+
+const application = (patch: object = {}) => ({
+  id: 'u-1',
+  invoiceId: 'i-1',
+  date: '2026-12-21',
+  amount: '20.00',
+  reversesId: null,
+  reversedById: null,
+  createdAt: '2026-12-21T09:00:00+00:00',
+  ...patch,
+})
+
+/** An order a posted invoice has taken 20.00 of its money. */
+const soldPart = (number: string | null = 'SQ-000041') =>
+  order({ invoices: [{ id: 'i-1', number, status: 'posted', issueDate: '2026-12-21', warehouseId: 'w-1', markedForDeletion: false }] })
 const nothing = () => money()
 const fifty = () => money('50.00', '83.33', [row()])
 
@@ -258,7 +280,6 @@ describe('money on a customer order', () => {
   })
 
   it.each([
-    ['payments.advances_off', undefined, az['refusal.payments.advances_off']],
     ['payments.advance_above_open', undefined, az['refusal.payments.advance_above_open']],
     [
       'sales.price_below_minimum',
@@ -405,5 +426,88 @@ describe('money on a customer order', () => {
     const region = await panel()
     fireEvent.change(box('Miqdar 1'), { target: { value: '3' } })
     expect(off(within(region).getByRole('button', { name: az['payment.title'] }))).toBe(true)
+  })
+
+  const used = () => money('30.00', '83.33', [row()], [application()])
+  const soldApi = (read: () => object, answers: Answers = {}, sold = soldPart()) =>
+    api(read, { [`GET ${ORDERS}/o-1`]: () => json(200, sold), ...answers })
+  const entries = (region: HTMLElement) => [...region.querySelectorAll('tbody tr')].map(text)
+
+  it('lists a use of the money on an invoice between the rows, as money going out', async () => {
+    const later = row({ id: 'a-2', amount: '5.00', createdAt: '2026-12-22T09:00:00+00:00' })
+    soldApi(() => money('35.00', '83.33', [later, row()], [application()]))
+    await openOrder()
+    const rows = entries(await panel())
+    expect(rows).toHaveLength(3)
+    expect(rows[1]).toContain(az['order.money.used'].replace('{invoice}', 'SQ-000041').replace(/\s/g, ''))
+    expect(rows[1]).toMatch(/[-−]\D*20,00/)
+    expect(rows[2]).toContain('5,00')
+  })
+
+  it('takes a use back with a reason only, and an Idempotency-Key', async () => {
+    let takenBack = false
+    const back = application({ id: 'u-2', amount: '-20.00', reversesId: 'u-1', createdAt: '2026-12-22T09:00:00+00:00' })
+    const server = soldApi(() => (takenBack ? money('50.00', '83.33', [row()], [application({ reversedById: 'u-2' }), back]) : used()), {
+      'POST /api/payments/advance-applications/u-1/reverse': () => {
+        takenBack = true
+        return json(201, back)
+      },
+    })
+    await openOrder()
+    await panel()
+    fireEvent.click(button(az['order.money.takeBack']))
+    const dialog = await screen.findByRole('dialog', { name: az['order.money.takeBack.title'] })
+    expect(dialog.querySelector('input[type="date"]')).toBeNull()
+    within(dialog).getByText(az['order.money.takeBack.note'])
+    expect(text(dialog)).toContain('SQ-000041')
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['order.money.takeBack']}`) }))
+    within(dialog).getByRole('alert')
+    expect(server.sent('POST', '/api/payments/advance-applications/u-1/reverse')).toHaveLength(0)
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: az['journal.reverse.reason'] }), { target: { value: 'səhv' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['order.money.takeBack']}`) }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await screen.findByText(az['order.money.takeBack.done'])
+    const [sent] = server.sent('POST', '/api/payments/advance-applications/u-1/reverse')
+    expect(sent.body).toEqual({ reason: 'səhv' })
+    expect(sent.key).toBeTruthy()
+    await waitFor(async () => expect(entries(await panel())).toHaveLength(3))
+    expect(entries(await panel())[2]).toContain(az['order.money.takenBack'].replace('{invoice}', 'SQ-000041').replace(/\s/g, ''))
+    expect(screen.queryByRole('button', { name: az['order.money.takeBack'] })).toBeNull()
+  })
+
+  it('says why a use cannot be taken back, and keeps the window', async () => {
+    soldApi(used, {
+      'POST /api/payments/advance-applications/u-1/reverse': () => json(409, { code: 'payments.undo_refund_first' }),
+    })
+    await openOrder()
+    await panel()
+    fireEvent.click(button(az['order.money.takeBack']))
+    const dialog = await screen.findByRole('dialog', { name: az['order.money.takeBack.title'] })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: az['journal.reverse.reason'] }), { target: { value: 'səhv' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['order.money.takeBack']}`) }))
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain(az['refusal.payments.undo_refund_first']))
+  })
+
+  it('offers no Take back without payments.reverse', async () => {
+    auth.permissions = EVERY_RIGHT.filter((right) => right !== 'payments.reverse')
+    soldApi(used)
+    await openOrder()
+    expect(entries(await panel())).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: az['order.money.takeBack'] })).toBeNull()
+  })
+
+  it('reads the order again for the number of an invoice posted after the order was opened', async () => {
+    let reads = 0
+    api(used, { [`GET ${ORDERS}/o-1`]: () => json(200, soldPart(++reads === 1 ? null : 'SQ-000041')) })
+    await openOrder()
+    await waitFor(async () => expect(entries(await panel())[1]).toContain('SQ-000041'))
+  })
+
+  it('shows a dash for an invoice whose number the member may not see', async () => {
+    soldApi(used, {}, order({ invoices: [] }))
+    await openOrder()
+    expect(entries(await panel())[1]).toContain(az['order.money.used'].replace('{invoice}', '—').replace(/\s/g, ''))
   })
 })

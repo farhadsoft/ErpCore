@@ -27,6 +27,7 @@ using ErpCore.Modules.Ledger.Handlers;
 using ErpCore.Modules.Metadata;
 using ErpCore.Modules.Numbering;
 using ErpCore.Modules.Parties;
+using ErpCore.Modules.Parties.Handlers;
 using ErpCore.Modules.Payments;
 using ErpCore.Modules.Reporting;
 using ErpCore.Modules.Rules;
@@ -101,10 +102,14 @@ try
     // policy. The module assemblies are named here because their handlers are not in this assembly.
     builder.UseErpWolverine(typeof(LedgerModule).Assembly, options =>
     {
-        // The two services a generated handler locates instead of receiving as an injected variable: the ledger's posting contract and
-        // the company holder its middleware fills. Naming them keeps Wolverine's default policy, which refuses service location, in
-        // force for every other type; a third one dead-letters with InvalidServiceLocationException instead of passing silently.
+        options.Discovery.IncludeAssembly(typeof(PartiesModule).Assembly);
+
+        // The services a generated handler locates instead of receiving as an injected variable: the ledger's posting contract, the
+        // retail buyer's naming and the company holder the middleware fills. Naming them keeps Wolverine's default policy, which
+        // refuses service location, in force for every other type; another one dead-letters with InvalidServiceLocationException
+        // instead of passing silently.
         options.CodeGeneration.AlwaysUseServiceLocationFor<ILedgerPosting>();
+        options.CodeGeneration.AlwaysUseServiceLocationFor<IRetailBuyerNaming>();
         options.CodeGeneration.AlwaysUseServiceLocationFor<TenantContext>();
 
         // TypeLoadMode.Static loads the pre-built handler types from ApplicationAssembly, and `codegen write` in the Docker build

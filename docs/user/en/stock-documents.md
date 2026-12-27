@@ -64,7 +64,8 @@ The average cost follows the order of posting, not the date: issues and sales al
 - The badge says **Posted** and the form says: "Posted. The document can no longer be changed; see it in the Goods receipt journal." An issue or a transfer names its own journal.
 - **Post and close** and **Post** are gone.
 - **Create** is the main button. It starts an empty document.
-- A posted document cannot be changed or cancelled.
+- A posted document cannot be changed. An issue and a transfer cannot be cancelled either.
+- A posted goods receipt can be cancelled by an Admin (right `inventory.receipt.cancel`): open it, press **Cancel document**, type the **Reason** and press **Cancel document**. The receipt stays in the journal, marked **Cancelled**, with who, when and why. It is refused, with the reason on screen, when the goods are no longer all in that warehouse, were counted afterwards, or the debt is paid in part or in full. See [Cancel a wrong goods receipt](cancel-goods-receipt.md).
 - A receipt and an issue reach the accounts in the background ([posting reference](posting-reference.md)). Posting a transfer writes no journal entry.
 
 ![](../img/stock-documents/03-posted.png)

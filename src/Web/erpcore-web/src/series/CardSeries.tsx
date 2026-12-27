@@ -24,13 +24,12 @@ type Editing = { series: Series | null }
 async function load(productId: string, stocked: boolean): Promise<Loaded> {
   const tracking = await getTracking(productId)
   if (!tracking.isSwitchedOn || !tracking.isTracked) return { tracking, list: [], stock: null, total: null, states: false }
-  const [list, stock, states] = await Promise.all([
+  const [list, stock, total, states] = await Promise.all([
     listSeries(productId),
     stocked ? seriesStock([productId]) : null,
+    stocked ? totalStock([productId]) : null,
     stocked ? hasStockStates() : false,
   ])
-  // Series quantities count New only: with states of its own a company's totals are not comparable.
-  const total = stocked && !states ? await totalStock([productId]) : null
   return { tracking, list, stock, total, states }
 }
 
@@ -175,8 +174,6 @@ export function CardSeries({
         {t('series.mark.hint')}
       </p>
       {without !== null && !isZero(without) && <p className="series-mark-note series-mark-without">{t('series.mark.without', { qty: figure(without) })}</p>}
-      {/* With stock states the figure cannot be told (see `load`): say so, or the old stock looks already split. */}
-      {loaded.stock && loaded.states && <p className="series-mark-note series-mark-without">{t('series.mark.withoutStates')}</p>}
       {markRefused && (
         <p role="alert" className="series-mark-note error">
           {sayMark(markRefused)}

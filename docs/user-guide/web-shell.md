@@ -8,7 +8,7 @@ Since Calm Ledger **PR1** (PR #189, GH #184, [ADR-0010](../adr/0010-calm-ledger-
 
 Since PR #229 (GH #213) the PR2a sidebar is gone. The shell is a top bar, a bar of seven sections and, under the active section, a sub-menu in groups. PR #230 added the document and catalog journal, and PR #231 the sales invoice form (both in [sales.md](sales.md)). After sign-in the app opens **Sales > Sales documents**; there is still no router.
 
-Since **UI redesign v1, step 1** ([ADR-0013](../adr/0013-ui-redesign-v1.md)) the colours, typeface (Inter, three self-hosted subsets), top bar and menu follow the new design: a section bar with **Home** and six sections (**Cash and bank** was hidden under GH #883 until it had a screen; it has Tills, Expenses, Opening money and Expense articles now; the **Catalogs** section is gone; its lists moved under Sales, Purchases, Warehouse and Settings), a strip of open windows, a status bar with the keys that work on the screen, and Alt+1…6 / Ctrl+F. A window tab does not keep the screen's state. Passages below that name Calm Ledger colours or fonts describe the earlier look.
+Since **UI redesign v1, step 1** ([ADR-0013](../adr/0013-ui-redesign-v1.md)) the colours, typeface (Inter, three self-hosted subsets), top bar and menu follow the new design: a section bar with **Home** and six sections (**Cash and bank** was hidden under GH #883 until it had a screen; it has Tills, Expenses, Payments to suppliers, Opening money and debts and Expense articles now; the **Catalogs** section is gone; its lists moved under Sales, Purchases, Warehouse and Settings), a strip of open windows, a status bar with the keys that work on the screen, and Alt+1…6 / Ctrl+F. A window tab does not keep the screen's state. Passages below that name Calm Ledger colours or fonts describe the earlier look.
 
 ## Feature status
 
@@ -145,9 +145,9 @@ Code: `src/components/SearchBox.tsx`, `App.search.test.tsx`.
 3. Click the sections one by one: **Purchases**, **Warehouse**, **Cash and bank**, **Reports**, **Settings**.
    - **Expected result:** each shows its own sub-menu and opens its first item.
 4. Click **Cash and bank** in the section bar.
-   - **Expected result:** the sub-menu lists **Tills**, **Expenses**, **Opening money** and **Expense articles**, and the status bar says Alt+1…6.
+   - **Expected result:** the sub-menu lists **Tills**, **Expenses**, **Payments to suppliers**, **Opening money and debts** and **Expense articles**, and the status bar says Alt+1…6.
 5. Open **Purchases**.
-   - **Expected result:** the sub-menu lists **Suppliers** and **Products** only. No item or button says "Coming soon" (az **Tezliklə**).
+   - **Expected result:** the sub-menu lists **Suppliers**, **Products** and, under **Reports**, **Whom we owe** only. No item or button says "Coming soon" (az **Tezliklə**).
 6. Use the arrow keys in the section bar (left and right) and in the sub-menu (up and down), then Enter.
    - **Expected result:** focus moves, and Enter opens the item.
 7. Click **Home**, or the ErpCore logo.
@@ -178,7 +178,7 @@ Code: `src/components/SearchBox.tsx`, `App.search.test.tsx`.
    - **Expected result:** the first frame is already dark (no light flash), because the inline script in `index.html` paints before the stylesheet.
 7. Open DevTools → **Network**, filter by `fonts`, and reload.
    - **Expected result:** only same-origin `/fonts/*.woff2` requests — `inter-latin-wght-normal.woff2` (preloaded), the other Inter subsets the page draws, and no request to any external host; no Cyrillic file on an az or en page. `document.fonts.check('16px "Inter"')` returns `true`.
-8. Check the manat sign (the demo company is PLN, so draw ₼ in a probe element with `document.body.append('₼ 12 480,00')`).
+8. Check the manat sign (the demo company is EUR, so draw ₼ in a probe element with `document.body.append('₼ 12 480,00')`).
    - **Expected result:** the ₼ glyph renders from Inter at the weight of the surrounding text.
 9. Optional, installed PWA: open the manifest (DevTools → **Application** → **Manifest**).
    - **Expected result:** `theme_color` is `#2B2B2F` and `background_color` is `#E9E9E4`. The browser chrome follows the scheme through the two `theme-color` metas in `index.html`; the splash of a dark-theme install is light for a moment, which is a known limit (GH #108).

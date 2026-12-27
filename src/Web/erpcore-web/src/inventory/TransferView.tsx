@@ -17,6 +17,8 @@ import { useSeriesNames } from '../series/useSeriesNames'
 import { getCompany } from '../settings/api'
 import { ActionKeys } from '../sales/actionKeys'
 import type { StockDocument } from './api'
+import { OrderLink } from './OrderLink'
+import type { OpenItem } from './StockPostingForm'
 import { documentMarks, expectedOf, isPositive, REASONS, sum } from './transit'
 import { quantitiesOf, type Outcome, type Received } from './transferAction'
 import { TransferConfirmReturn } from './TransferConfirmReturn'
@@ -53,10 +55,11 @@ type Props = {
   document: StockDocument
   onChange: (document: StockDocument) => void
   close: ReactNode
+  openItem?: OpenItem
 }
 
 /** A transfer whose goods are sent and then received (decision 55): where it stands, and receiving it. */
-export function TransferView({ document, onChange, close }: Props) {
+export function TransferView({ document, onChange, close, openItem }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const { user } = useAuth()
@@ -162,6 +165,14 @@ export function TransferView({ document, onChange, close }: Props) {
             <dd>{value}</dd>
           </div>
         ))}
+        {document.salesOrder && (
+          <div>
+            <dt>{text('journal.column.order')}</dt>
+            <dd>
+              <OrderLink order={document.salesOrder} openItem={openItem} />
+            </dd>
+          </div>
+        )}
       </dl>
       {document.comment && <p className="transfer-comment">{document.comment}</p>}
 

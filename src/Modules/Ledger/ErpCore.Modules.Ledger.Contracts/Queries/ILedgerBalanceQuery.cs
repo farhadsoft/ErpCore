@@ -33,6 +33,16 @@ public interface ILedgerBalanceQuery
 
     /// <summary>How many postings the ledger has refused and nobody has retried since, across the whole company.</summary>
     Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Of <paramref name="sourceIds"/>, the source event ids of <paramref name="sourceType"/> whose journal entry has been reversed
+    /// (another entry of the company names it as <c>reverses_entry_id</c>). Read-only; an empty list returns an empty set without
+    /// querying the database.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ReversedSourceIdsAsync(
+        string sourceType,
+        IReadOnlyCollection<Guid> sourceIds,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>One role family's turnover in the company's base currency.</summary>
@@ -80,6 +90,24 @@ public static class LedgerSourceTypes
     /// <summary>The booking that takes an opening figure back; its source id is the reversal row.</summary>
     public const string OpeningReversal = "payments.opening_reversal";
 
+    /// <summary>Cash taken to the bank or fetched from it. Cash moved between two tills has no entry.</summary>
+    public const string Transfer = "payments.transfer";
+
+    /// <summary>The booking that takes such a transfer back; its source id is the reversal row.</summary>
+    public const string TransferReversal = "payments.transfer_reversal";
+
+    /// <summary>Money the owner put into the company or took out of it.</summary>
+    public const string OwnerMoney = "payments.owner_money";
+
+    /// <summary>The booking that takes the owner's money back; its source id is the reversal row.</summary>
+    public const string OwnerMoneyReversal = "payments.owner_money_reversal";
+
+    /// <summary>Money paid to a supplier for goods received.</summary>
+    public const string SupplierPayment = "payments.supplier_payment";
+
+    /// <summary>The booking that takes such a payment back; its source id is the reversal row.</summary>
+    public const string SupplierPaymentReversal = "payments.supplier_payment_reversal";
+
     /// <summary>Money received on a customer order before its invoice.</summary>
     public const string Advance = "payments.advance";
 
@@ -103,4 +131,10 @@ public static class LedgerSourceTypes
 
     /// <summary>The booking that takes such a debt back; its source id is the counter-row.</summary>
     public const string OpeningReceivableReversal = "payments.opening_receivable_reversal";
+
+    /// <summary>What the company owed a supplier before it started keeping money here.</summary>
+    public const string OpeningPayable = "payments.opening_payable";
+
+    /// <summary>The booking that takes such a debt back; its source id is the counter-row.</summary>
+    public const string OpeningPayableReversal = "payments.opening_payable_reversal";
 }

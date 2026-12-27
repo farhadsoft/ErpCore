@@ -102,6 +102,12 @@ export interface InvoiceDetail extends InvoiceSummary {
   priceListId?: string | null
   /** Sent with the id, so someone who may not list the price lists still reads its name. */
   priceListName?: string | null
+  /**
+   * On a draft made from an order: what posting will use of the money held on the order, and the rest. Left out without
+   * `payments.read` and where posting would refuse the money.
+   */
+  advanceToApply?: string
+  toPay?: string
 }
 
 export type CreditKind = 'return' | 'price'

@@ -8,8 +8,17 @@ import { OrderForm } from './OrderForm'
 type View = { mode: 'list' } | { mode: 'order'; id: string | null } | { mode: 'invoice'; id: string }
 
 /** Müştəri sifarişləri: the journal, the order form, and the invoice an order was turned into. */
-export function SalesOrders({ userId, openItem }: { userId?: string; openItem?: (sectionId: string, itemId: string, recordId?: string) => void }) {
-  const [view, setView] = useState<View>({ mode: 'list' })
+export function SalesOrders({
+  userId,
+  initialId,
+  openItem,
+}: {
+  userId?: string
+  /** The order to open at once: the one a transfer was made for. */
+  initialId?: string
+  openItem?: (sectionId: string, itemId: string, recordId?: string) => void
+}) {
+  const [view, setView] = useState<View>(initialId ? { mode: 'order', id: initialId } : { mode: 'list' })
   const list = () => setView({ mode: 'list' })
   const canWrite = can(useAuth().user, 'sales.write')
 
@@ -21,6 +30,7 @@ export function SalesOrders({ userId, openItem }: { userId?: string; openItem?: 
         id={view.id}
         onClose={list}
         onOpenInvoice={(id) => setView({ mode: 'invoice', id })}
+        onOpenTransfer={openItem && ((documentId) => openItem('warehouse', 'warehouse.transfer', documentId))}
       />
     )
   }

@@ -110,6 +110,11 @@ select[aria-invalid='true'],
 textarea[aria-invalid='true'] {
   border-color: var(--error);
 }
+/* A field that cannot be typed into is grey. By attribute, not `:disabled`: a form greyed while it saves would flash. */
+:is(input, select, textarea)[disabled],
+:is(input, textarea)[readonly] {
+  background: var(--sunken);
+}
 button {
   font: inherit;
   font-weight: 600;
@@ -312,7 +317,7 @@ tr.total td {
 .stock-report tr.group th {
   text-align: start;
 }
-.stock-report tr.group button {
+.stock-report tr:is(.group, .detail) button {
   box-shadow: none;
   padding: 0;
   border: 0;
@@ -323,6 +328,9 @@ tr.total td {
 }
 .stock-report tr.detail td:first-child {
   padding-inline-start: 2rem;
+}
+.stock-report tr.series-row td:first-child {
+  padding-inline-start: 4rem;
 }
 .stock-report td.negative {
   color: var(--error);

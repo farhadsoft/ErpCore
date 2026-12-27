@@ -7,7 +7,7 @@ namespace ErpCore.IntegrationTests.Api;
 
 /// <summary>
 /// The demo seed against the running application (GH #1121). It calls the application's own address, so the host listens on a real port.
-/// The German company is one whose standard price lists are not named in Azerbaijani.
+/// No locale is set, so this is the default German company, whose standard price lists are not named in Azerbaijani.
 /// </summary>
 public sealed class DemoSeederTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
@@ -23,7 +23,6 @@ public sealed class DemoSeederTests(PostgresFixture postgres) : IClassFixture<Po
             environmentVariables: new Dictionary<string, string?>
             {
                 ["Demo__Seed"] = "true",
-                ["Demo__Locale"] = "de",
                 ["Identity__PublicOrigin"] = origin,
                 ["Identity__Bff__BackchannelBaseUrl"] = origin,
             });

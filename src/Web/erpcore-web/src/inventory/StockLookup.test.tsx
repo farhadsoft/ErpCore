@@ -21,7 +21,7 @@ const product = (id: string, name: string, code = `C-${id}`, data: Record<string
   data: { code, name, kind: 'goods', unit: 'C62', isActive: true, ...LEAKS, ...data },
 })
 
-type Line = { productId: string; warehouseId: string; quantity: string }
+type Line = { productId: string; warehouseId: string; quantity: string; sellableQuantity?: string; parts?: object[] }
 const line = (productId: string, warehouseId: string, quantity: string): Line => ({ productId, warehouseId, quantity })
 
 const warehouses = [
@@ -416,5 +416,77 @@ describe('stock screen: when it reads', () => {
     fireEvent.click(screen.getAllByRole('button', { name: en['stockLookup.clear'] })[1])
     expect(box().value).toBe('')
     expect(screen.getByText(en['stockLookup.prompt'])).toBeTruthy()
+  })
+})
+
+describe('stock screen: series and states (ERPCO-679)', () => {
+  const fresh = { state: 'New', canBeSold: true }
+  const damaged = { state: 'Damaged', stateId: 'st-1', canBeSold: false }
+  const series = (number: number) => ({ characteristicId: `c-${number}`, characteristic: `L-${number}` })
+  const rowText = () => cells().map((row) => row.map((cell) => cell!.replace(/[▸▾]/g, '').trim()))
+
+  it('shows the states under a warehouse and its series beneath it', async () => {
+    stubApi({
+      search: { milk: [[milk]] },
+      stock: [
+        {
+          ...line('p-milk', 'w-main', '30'),
+          sellableQuantity: '28',
+          parts: [
+            { ...fresh, quantity: '10' },
+            { ...fresh, ...series(1), quantity: '18' },
+            { ...damaged, ...series(1), quantity: '2' },
+          ],
+        },
+      ],
+    })
+    render(ui())
+    search('milk')
+    await table()
+
+    expect(rowText().slice(1)).toEqual([
+      ['MainNew 28 Damaged 2', '30'],
+      [en['series.none'], '10'],
+      ['L-1New 18 Damaged 2', '20'],
+      [en['stockLookup.noOther']],
+    ])
+    expect(screen.queryByText(en['stock.nothingToSell'])).toBeNull()
+  })
+
+  it('keeps series past the fifth behind a button', async () => {
+    const parts = [1, 2, 3, 4, 5, 6, 7].map((number) => ({ ...fresh, ...series(number), quantity: '1' }))
+    stubApi({ search: { milk: [[milk]] }, stock: [{ ...line('p-milk', 'w-main', '7'), sellableQuantity: '7', parts }] })
+    render(ui())
+    search('milk')
+    await table()
+
+    expect(screen.queryByText('L-6')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '2 more series' }))
+
+    expect(screen.getByText('L-6')).toBeTruthy()
+    expect(screen.getByText('L-7')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /more series/ })).toBeNull()
+  })
+
+  it('says there is nothing to sell only when no warehouse may sell any of it', async () => {
+    const bad = (warehouseId: string) => ({
+      ...line('p-milk', warehouseId, '2'),
+      sellableQuantity: '0',
+      parts: [{ ...damaged, quantity: '2' }],
+    })
+    stubApi({ search: { one: [[milk]], two: [[milk]] }, stock: [bad('w-main')] })
+    const view = render(ui())
+    search('one')
+    await table()
+    // A space before the mark, so that the name wraps on its own.
+    expect(screen.getByText(en['stock.nothingToSell']).parentElement!.textContent).toContain(` ${en['stock.nothingToSell']}`)
+    view.unmount()
+
+    // The shop's row has no split: all of it may be sold.
+    stubApi({ search: { two: [[milk]] }, stock: [bad('w-main'), line('p-milk', 'w-shop', '1')] })
+    render(ui())
+    search('two')
+    await table()
+    expect(screen.queryByText(en['stock.nothingToSell'])).toBeNull()
   })
 })

@@ -11,16 +11,37 @@ import { message, type MessageKey } from './locale'
 /** The message ids a refusal's code can have, in the order they are tried: the document screens' own, then the record pages'. */
 const CODE_KEYS = ['refusal', 'record.refusal'] as const
 
+/** A sentence and what it lists, one item each. */
+type Listed = { text: string; items: string[] }
+
 /**
  * A refusal in the app language, found by the problem's stable `code`, so the sentence never depends on a server string. The
  * stock shortage and the price rules print their own facts in the company's display format, which the server cannot apply; a
  * price refusal without well-formed facts falls back to the sentence of its code, which names none. Returns null for a problem
  * with no code or a code this bundle has no message for.
  */
-function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) => string | null {
+function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) => string | Listed | null {
   const intl = useIntl()
   const format = useDisplayFormat()
-  return ({ code, shortage, price }, unit) => {
+  return ({ code, shortage, price, refused }, unit) => {
+    if (refused) {
+      // A lack of stock is said product by product: one in the same sentence, several listed under its opening.
+      if (refused.code === 'inventory.cancel_not_enough_stock') {
+        const lead = intl.formatMessage(message('refusalFacts.inventory.cancel_not_enough_stock.lead'))
+        const lines = refused.products.map((product) =>
+          intl.formatMessage(message('refusalFacts.inventory.cancel_not_enough_stock.line'), {
+            product: product.name,
+            received: quantityText(intl, format, product.received!, product.unit),
+            available: quantityText(intl, format, product.available!, product.unit),
+          }),
+        )
+        return lines.length === 1 ? `${lead} ${lines[0]}` : { text: lead, items: lines }
+      }
+      return intl.formatMessage(message(`refusalFacts.${refused.code}`), {
+        products: refused.products.map((product) => product.name).join(', '),
+      })
+    }
+
     if (shortage) {
       // The server sends no unit with a shortage: a form that knows the line's adds it (GH #967).
       const figure = (quantity: string) =>
@@ -69,7 +90,8 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
             date: formatDate(price.openedOn, format),
           })
         case 'identity.period_closed':
-          return intl.formatMessage(message('refusalFacts.identity.period_closed'), { date: formatDate(price.closedUntil, format) })
+        case 'inventory.cancel_period_closed':
+          return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.closedUntil, format) })
         case 'payments.before_start_date':
           return intl.formatMessage(message('refusalFacts.payments.before_start_date'), { date: formatDate(price.startDate, format) })
         case 'payments.start_has_earlier_rows':
@@ -96,7 +118,7 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null) =
  * A failure as a document screen shows it (GH #814): the sentence, and apart from it the next step and what support needs.
  * `alone` marks a sentence that is never put inside a longer one.
  */
-export type Said = { text: string; next?: string; reference?: string; alone?: true }
+export type Said = { text: string; items?: string[]; next?: string; reference?: string; alone?: true }
 
 /**
  * What support needs to find a failure: `code · id` (no code part when the sentence already prints it, or the answer had none),
@@ -141,7 +163,7 @@ export function useProblemTitle(): (problem: ProblemError) => string {
   const translated = useTranslatedProblem()
   return (problem) => {
     const said = translated(problem)
-    if (said !== null) return said + referenceOf(problem)
+    if (said !== null) return (typeof said === 'string' ? said : [said.text, ...said.items].join(' ')) + referenceOf(problem)
     // A 5xx without a code is the framework's: its title can be an exception's name.
     if (problem.status >= 500 && problem.code === undefined) return intl.formatMessage(message('problem.generic')) + referenceOf(problem)
     return untranslated(problem, []) + referenceOf(problem, true)
@@ -159,7 +181,8 @@ export function useProblemDetail(): (problem: ProblemError, unit?: string | null
     const said = translated(problem, unit)
     if (said !== null) {
       const alone = problem.code !== undefined && ALONE.has(problem.code)
-      return { text: said, reference: supportReference(problem), ...(alone ? { alone } : {}) }
+      const words = typeof said === 'string' ? { text: said } : said
+      return { ...words, reference: supportReference(problem), ...(alone ? { alone } : {}) }
     }
     if (problem.status >= 500 && problem.code === undefined) {
       return { text: intl.formatMessage(message('problem.generic')), reference: supportReference(problem) }

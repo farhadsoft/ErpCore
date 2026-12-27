@@ -61,6 +61,7 @@ public sealed class ExpenseLedgerTests(PostgresFixture postgres, RefundHost host
     public async Task An_expense_without_an_account_is_a_failure_and_a_retry_posts_it_once_the_account_is_chosen()
     {
         await using var company = await OpenAsync(host, "expense-retry");
+        await company.Sales.UnmapAsync("expense_other");
         var expense = await company.Sales.SpentAsync(Day);
         Assert.Empty(await LinesAsync(company.Sales, "payments.expense", expense));
 
@@ -78,6 +79,7 @@ public sealed class ExpenseLedgerTests(PostgresFixture postgres, RefundHost host
     public async Task An_expense_and_its_undo_stored_without_a_currency_are_booked_by_the_retry()
     {
         await using var company = await OpenAsync(host, "expense-no-currency");
+        await company.Sales.UnmapAsync("expense_other");
         var expense = await company.Sales.SpentAsync(Day);
         var undo = await RefusedUndoAsync(company.Sales, expense);
         var refused = (await company.ReadAsync("/api/ledger/posting-failures")).EnumerateArray().ToList();

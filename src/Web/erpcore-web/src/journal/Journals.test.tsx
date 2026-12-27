@@ -88,12 +88,12 @@ describe('journals on existing APIs (ERPCO-247)', () => {
 
     await waitFor(() => expect(bodyRows()).toHaveLength(50))
     expect(screen.getByText('50+ sənəd')).toBeTruthy()
-    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0000', 'Alıcı 0', '2', '—', '—'])
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0000', 'Alıcı 0', '2', '—', '—', '—', '—'])
 
     fireEvent.click(button(az['records.pager.next']))
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
     expect(api.asked('/api/sales/orders').at(-1)!.searchParams.get('cursor')).toBe('o-49')
-    expect(cells(bodyRows()[0])).toEqual([az['journal.status.invoiced'], '05.12.2026', 'SF/2026/0050', '—', '2', '—', '—'])
+    expect(cells(bodyRows()[0])).toEqual([az['journal.status.invoiced'], '05.12.2026', 'SF/2026/0050', '—', '2', '—', '—', '—', '—'])
     expect(screen.getByText('51 sənəd')).toBeTruthy()
     expect(screen.getByText('51–51')).toBeTruthy()
 
@@ -125,7 +125,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     )
     show(<OrdersJournal userId="u-1" />)
     await screen.findByText('seller@example.com')
-    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0001', 'Alıcı 1', '2', 'Zəng edin', 'seller@example.com'])
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0001', 'Alıcı 1', '2', 'Zəng edin', 'seller@example.com', '—', '—'])
 
     fireEvent.click(button(az['journal.columns']))
     fireEvent.click(screen.getByRole('checkbox', { name: az['journal.column.comment'] }))
@@ -135,7 +135,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     show(<OrdersJournal userId="u-1" />)
     await screen.findByText('seller@example.com')
 
-    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0001', 'Alıcı 1', 'seller@example.com'])
+    expect(cells(bodyRows()[0])).toEqual([az['sales.status.draft'], '05.12.2026', 'SF/2026/0001', 'Alıcı 1', 'seller@example.com', '—', '—'])
     expect(api.asked('/api/identity/members').length).toBeGreaterThan(0)
     localStorage.clear()
   })

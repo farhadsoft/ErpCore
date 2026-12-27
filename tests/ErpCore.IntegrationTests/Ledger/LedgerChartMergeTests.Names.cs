@@ -80,13 +80,16 @@ public sealed partial class LedgerChartMergeTests
         var warehouse = await company.CreateWarehouseAsync();
         var product = await company.CreateProductAsync(vatRate: "18");
         await company.TrackedAsync(() => company.ReceiveAsync(warehouse, product, 5m, 10.00m));
-        var entry = Assert.Single(await StringsAsync(company, "SELECT id::text FROM ledger.journal_entries"));
+        var draft = await company.DraftAsync(await company.CreateCustomerAsync(), warehouse, product, 1m, 20.00m, company.Today);
+        JsonElement invoice = default;
+        await company.TrackedAsync(async () => invoice = await company.PostAndReadAsync(draft));
+        var entry = Assert.Single(await StringsAsync(company, "SELECT id::text FROM ledger.journal_entries WHERE source_type = 'sales.invoice'"));
 
         var reversed = await company.PostJsonAsync($"/api/ledger/entries/{entry}/reverse", new { date = company.Today });
         Assert.True(reversed.StatusCode == HttpStatusCode.OK, await reversed.Content.ReadAsStringAsync(Ct));
 
         var texts = await StringsAsync(company, "SELECT description FROM ledger.journal_entries WHERE reverses_entry_id IS NOT NULL");
-        Assert.Equal("Storno: Mal mədaxili", Assert.Single(texts));
+        Assert.Equal($"Storno: Satış qaiməsi {invoice.GetProperty("number").GetString()}", Assert.Single(texts));
     }
 
     /// <summary>The invoice id is not a posted invoice of this company, so the texts carry no number, and still no id.</summary>

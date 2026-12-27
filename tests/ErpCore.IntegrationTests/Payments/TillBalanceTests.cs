@@ -109,6 +109,7 @@ public sealed class TillBalanceTests(PostgresFixture postgres, RefundHost host) 
     public async Task A_row_the_ledger_refused_is_counted_as_waiting_until_it_is_posted()
     {
         await using var company = await OpenAsync(host, "till-waiting");
+        await company.Sales.UnmapAsync("expense_other");
         await company.Sales.SpentAsync(Text(Today), "10.00", shop: company.Shop);
 
         var before = await company.ReadAsync("/api/payments/tills");

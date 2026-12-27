@@ -177,13 +177,36 @@ describe('series on the product card', () => {
     expect(within(await list()).getByRole('columnheader', { name: en['series.card.stock.own'] })).toBeTruthy()
   })
 
-  it('tells no figure where the company keeps goods in states of its own', async () => {
-    serve({ total: [{ productId: VOILE, warehouseId: 'w-1', quantity: '20' }], states: [{ isNew: true }, { isNew: false }] })
+  it('counts only New goods with no series where the company keeps goods states of its own', async () => {
+    const part = { canBeSold: true, state: 'New' }
+    const total = [
+      // Split: only the New part with no series counts.
+      {
+        productId: VOILE,
+        warehouseId: 'w-1',
+        quantity: '20',
+        parts: [
+          { ...part, quantity: '6' },
+          { ...part, stateId: 's-1', state: 'Damaged', canBeSold: false, quantity: '4' },
+          { ...part, characteristicId: 'c-1', characteristic: 'L-2409', quantity: '10' },
+        ],
+      },
+      // Split with no such part: nothing of it is without a series.
+      { productId: VOILE, warehouseId: 'w-2', quantity: '3', parts: [{ ...part, stateId: 's-1', state: 'Damaged', quantity: '3' }] },
+      // No split: the whole quantity is New without a series.
+      { productId: VOILE, warehouseId: 'w-3', quantity: '7' },
+    ]
+    serve({ total, states: [{ isNew: true }, { isNew: false }] })
     await renderCard()
     await row('L-2409')
     expect(screen.getByText(en['series.card.stock.newOnly'])).toBeTruthy()
-    // No figure: the card says why instead of saying nothing, which would look as if nothing were left to split.
-    expect(without()).toBe(en['series.mark.withoutStates'])
+    await waitFor(() => expect(without()).toBe('Stock without a series: 13 m. Count it by series in a stock count.'))
+    cleanup()
+
+    member.user = { ...member.user, restrictLocations: true, warehouseIds: ['w-1'] }
+    serve({ total, states: [{ isNew: true }, { isNew: false }] })
+    await renderCard()
+    await waitFor(() => expect(without()).toBe('Stock without a series: 6 m. Count it by series in a stock count.'))
   })
 
   it('sets the mark at once and reads the record again, so the next save is not refused', async () => {

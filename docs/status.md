@@ -113,7 +113,7 @@ Bələdçi: [az/studio](user/az/studio.md) · [en](user/en/studio.md)
 
 Bələdçi: [az/dashboard](user/az/dashboard.md) · [en](user/en/dashboard.md)
 
-- [ ] Admin ilə daxil olunur: bu ayın satışı, ödənilməmiş qaimələr, anbar dəyəri görünür (PL demo seed: PLN, 23%).
+- [ ] Admin ilə daxil olunur: bu ayın satışı, ödənilməmiş qaimələr, anbar dəyəri görünür (demo seed: EUR, 19%).
 - [ ] Sales rolunda panel azaldılmış görünür (icazəyə görə).
 
 **Gözlənilən nəticə:** `/api/reporting/dashboard` məlumatları ledger ilə uzlaşır; rol məhdudiyyəti tətbiq olunur.
@@ -123,7 +123,7 @@ Bələdçi: [az/dashboard](user/az/dashboard.md) · [en](user/en/dashboard.md)
 
 Bələdçi: [az/reports](user/az/reports.md) · [en](user/en/reports.md)
 
-- [ ] Hesabatlar → Sales: From tarixi genişləndirilir (seed qaimələri 20 gün geriyə tarixlidir), cədvəl görünür; məhsula görə qruplaşdırma işləyir.
+- [ ] Hesabatlar → Sales: From tarixi genişləndirilir (seed qaimələri 75 günə qədər geriyə tarixlidir), cədvəl görünür; məhsula görə qruplaşdırma işləyir.
 - [ ] Stock və Receivables (ageing) hesabatları açılır.
 
 **Gözlənilən nəticə:** üç hesabat cədvəli və uyğunlaşma bannerləri ledger ilə uzlaşır; səhv sorğu `reporting.request_invalid` verir.

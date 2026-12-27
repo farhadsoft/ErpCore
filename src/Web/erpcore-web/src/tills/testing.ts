@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import { expense, json, TODAY, type Sent } from '../expenses/testing'
-import type { Opening, Openings, Till, TillDay, TillList } from './api'
+import type { Opening, OpeningDebt, Openings, OwnerMoney, Till, TillDay, TillList, Transfer } from './api'
 
 export const till = (warehouseId: string | null, name: string | null, extra: Partial<Till> = {}): Till => ({
   warehouseId,
@@ -27,7 +27,10 @@ export const DAY: TillDay = {
   advancesIn: '50.00',
   advancesBack: '10.00',
   expenses: '35.00',
-  now: '1455.00',
+  supplierPayments: '25.00',
+  transfers: '-200.00',
+  ownerMoney: '300.00',
+  now: '1530.00',
   waiting: { count: 0, amount: '0.00' },
   currency: 'AZN',
 }
@@ -47,7 +50,68 @@ export const opening = (id: string, extra: Partial<Opening> = {}): Opening => ({
   ...extra,
 })
 
+export const debt = (id: string, extra: Partial<OpeningDebt> = {}): OpeningDebt => ({
+  id,
+  customerId: 'c-1',
+  customerName: 'Sahil Market',
+  number: 'FS-57',
+  documentDate: '2026-11-20',
+  dueDate: null,
+  entryDate: '2026-12-01',
+  amount: '180.00',
+  paid: '0.00',
+  remaining: '180.00',
+  currency: 'AZN',
+  books: 'posted',
+  ...extra,
+})
+
+export const transfer = (id: string, extra: Partial<Transfer> = {}): Transfer => ({
+  id,
+  number: `PK/2026/${id}`,
+  date: TODAY,
+  fromMethod: 'cash',
+  fromWarehouseId: 'w-1',
+  fromWarehouseName: 'Gənclik',
+  toMethod: 'bank',
+  toWarehouseId: null,
+  toWarehouseName: null,
+  amount: '100.00',
+  currency: 'AZN',
+  comment: null,
+  reversesId: null,
+  reversedById: null,
+  reason: null,
+  books: 'posted',
+  createdAt: `${TODAY}T08:00:00Z`,
+  ...extra,
+})
+
+export const ownerMoney = (id: string, extra: Partial<OwnerMoney> = {}): OwnerMoney => ({
+  id,
+  number: `SP/2026/${id}`,
+  date: TODAY,
+  direction: 'in',
+  method: 'cash',
+  warehouseId: 'w-1',
+  warehouseName: 'Gənclik',
+  amount: '30.00',
+  currency: 'AZN',
+  comment: null,
+  reversesId: null,
+  reversedById: null,
+  reason: null,
+  books: 'posted',
+  createdAt: `${TODAY}T07:00:00Z`,
+  ...extra,
+})
+
 type Server = {
+  debts?: () => OpeningDebt[]
+  country?: string
+  transfers?: Transfer[]
+  owner?: OwnerMoney[]
+  warehouses?: object[]
   tills?: () => TillList
   day?: Partial<TillDay>
   openings?: () => Openings
@@ -56,7 +120,21 @@ type Server = {
 }
 
 /** The payments endpoints the two till screens call, with every write and every read kept. */
-export function serveTills({ tills = () => TILLS, day, openings, expenses = [], answer }: Server = {}) {
+export function serveTills({
+  tills = () => TILLS,
+  day,
+  openings,
+  expenses = [],
+  answer,
+  debts,
+  country = 'AZ',
+  transfers = [],
+  owner = [],
+  warehouses = [
+    { id: 'w-1', name: 'Gənclik', isActive: true },
+    { id: 'w-2', name: 'Nərimanov', isActive: true },
+  ],
+}: Server = {}) {
   const sent: Sent[] = []
   const reads: string[] = []
   vi.stubGlobal(
@@ -81,15 +159,22 @@ export function serveTills({ tills = () => TILLS, day, openings, expenses = [], 
           return json({ ...DAY, ...day })
         case '/api/payments/openings':
           return json(openings?.() ?? { startDate: null, currency: 'AZN', rows: [] })
+        case '/api/payments/opening-debts':
+          return json({ rows: debts?.() ?? [] })
+        case '/api/identity/company':
+          return json({ countryCode: country })
+        case '/api/sales/vat-status':
+          return json({ isVatPayer: false })
         case '/api/payments/expenses':
           return json({ rows: expenses, totals: [], total: '0.00', currency: 'AZN' })
         case '/api/identity/company/calendar':
           return json({ today: TODAY })
         case '/api/inventory/warehouses':
-          return json([
-            { id: 'w-1', name: 'Gənclik', isActive: true },
-            { id: 'w-2', name: 'Nərimanov', isActive: true },
-          ])
+          return json(warehouses)
+        case '/api/payments/transfers':
+          return json({ rows: transfers })
+        case '/api/payments/owner-money':
+          return json({ rows: owner })
         case '/api/payments/expense-articles':
           return json({ rows: [{ id: 'a', code: 'transport', name: null, builtIn: true, active: true, forShops: true }] })
         default:

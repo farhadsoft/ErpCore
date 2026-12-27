@@ -21,7 +21,7 @@ namespace ErpCore.Modules.Inventory.Contracts;
 /// </summary>
 public interface IStockService
 {
-    /// <summary>Posts <paramref name="posting"/>. The kinds <c>opening</c> and <c>opening_cancel</c>, a supplier and a comment are refused here.</summary>
+    /// <summary>Posts <paramref name="posting"/>. The kinds <c>opening</c>, <c>opening_cancel</c> and <c>receipt_cancel</c>, a supplier and a comment are refused here.</summary>
     Task<Result<StockPostingResult>> PostAsync(
         StockPosting posting,
         DbTransaction? transaction,
@@ -81,7 +81,10 @@ public static class StockMovementKinds
     /// <summary>The reversal of an opening document. <see cref="IStockService"/> refuses it, as it refuses <see cref="Opening"/>.</summary>
     public const string OpeningCancel = "opening_cancel";
 
-    public static IReadOnlyList<string> All { get; } = [Receipt, Issue, Transfer, CountAdjustment, Opening, OpeningCancel];
+    /// <summary>The reversal of a goods receipt. <see cref="IStockService"/> refuses it, as it refuses <see cref="Opening"/> and <see cref="OpeningCancel"/>.</summary>
+    public const string ReceiptCancel = "receipt_cancel";
+
+    public static IReadOnlyList<string> All { get; } = [Receipt, Issue, Transfer, CountAdjustment, Opening, OpeningCancel, ReceiptCancel];
 
     public static bool Contains(string kind) => All.Contains(kind, StringComparer.Ordinal);
 }

@@ -29,6 +29,10 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
 
     private const string Openings = "payments.money_openings";
 
+    private const string SupplierDebts = "payments.supplier_opening_debts";
+
+    private const string Debts = "payments.customer_opening_debts";
+
     // A real 1×1 PNG: the file is checked before the company is locked.
     private const string OnePixelPng =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -38,7 +42,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     [
         "sales.orders", "sales.invoices", "sales.invoice_lines",
         "payments.payments", "payments.refunds", "payments.money_out", "payments.order_advances", "payments.advance_applications",
-        "payments.money_openings", "payments.money_starts",
+        "payments.money_openings", "payments.money_starts", "payments.supplier_opening_debts", "payments.customer_opening_debts",
         "ledger.journal_entries",
         "inventory.stock_documents", "inventory.stock_movements", "inventory.stock_balances", "inventory.stock_counts",
         "numbering.number_series",
@@ -58,8 +62,9 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     public static TheoryData<string> Writers =>
     [
         "invoice", "credit note", "order to invoice", "invoice draft", "invoice edit", "credit note draft", "payment", "ledger reversal",
-        "refund", "payment undo", "refund undo", "expense", "expense undo", "advance", "advance refund", "advance undo",
-        "opening money", "opening money undo",
+        "refund", "payment undo", "refund undo", "expense", "expense undo", "money transfer", "money transfer undo", "owner money", "owner money undo", "advance", "advance refund", "advance undo",
+        "supplier payment", "supplier payment undo", "supplier debt", "supplier debt undo",
+        "opening money", "opening money undo", "old debt", "old debt undo",
         "advance take-back",
         "receipt", "issue", "transfer", "opening", "opening file", "stock posting", "stock posting on the caller", "count", "opening cancel",
     ];
@@ -321,6 +326,18 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
             case "expense undo":
                 var expense = await _company.SpentAsync(Dated);
                 return Sends($"/api/payments/expenses/{expense}/reverse", new { date = Dated, reason = "Typed twice" }, "payments.money_out");
+            case "money transfer":
+                return Sends(
+                    MoneyMoveCalls.Transfers, new { date = Dated, fromMethod = "cash", toMethod = "bank", amount = "1.00" }, "payments.money_out");
+            case "money transfer undo":
+                var moved = await _company.MovedAsync(Place.Till(), Place.Bank, date: Dated);
+                return Sends($"{MoneyMoveCalls.Transfers}/{moved}/reverse", new { date = Dated, reason = "Typed twice" }, "payments.money_out");
+            case "owner money":
+                return Sends(
+                    MoneyMoveCalls.OwnerMoney, new { date = Dated, direction = "in", method = "cash", amount = "1.00" }, "payments.money_out");
+            case "owner money undo":
+                var put = await _company.OwnerMovedAsync("in", date: Dated);
+                return Sends($"{MoneyMoveCalls.OwnerMoney}/{put}/reverse", new { date = Dated, reason = "Typed twice" }, "payments.money_out");
             case "opening money":
                 await _company.StartedAsync(Day(Dated));
                 return Sends(TillCalls.Openings, new { method = "bank", amount = "1.00" }, Openings);
@@ -328,6 +345,40 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
                 await _company.StartedAsync(Day(Dated));
                 var entered = await _company.OpenedAsync("1.00", "bank");
                 return Sends($"{TillCalls.Openings}/{entered}/reverse", new { reason = "Typed wrong" }, Openings);
+            case "supplier payment":
+            case "supplier payment undo":
+                var paid = await OwedSupplierAsync();
+                await _company.OwedBeforeAsync(paid, "10.00");
+                if (name == "supplier payment")
+                {
+                    return Sends(
+                        SupplierPaymentCalls.SupplierPayments,
+                        SupplierPaymentCalls.PaymentBody(paid, "1.00", "10.00", Dated),
+                        "payments.money_out");
+                }
+
+                var payment = await _company.PaidSupplierAsync(paid, "1.00", "10.00", date: Dated);
+                return Sends(
+                    $"{SupplierPaymentCalls.SupplierPayments}/{payment}/reverse", new { date = Dated, reason = "Typed twice" }, "payments.money_out");
+            case "supplier debt":
+                return Sends(
+                    SupplierPaymentCalls.OpeningDebts, SupplierPaymentCalls.OpeningDebtsBody((await OwedSupplierAsync(), "10.00")), SupplierDebts);
+            case "supplier debt undo":
+                var owed = await _company.OwedBeforeAsync(await OwedSupplierAsync(), "10.00");
+                return Sends($"{SupplierPaymentCalls.OpeningDebts}/{owed}/reverse", new { reason = "Typed wrong" }, SupplierDebts);
+            case "old debt":
+                return Sends("/api/payments/opening-debts", await OldDebtAsync(), Debts);
+            case "old debt undo":
+                var owing = await OldDebtAsync();
+                var debt = Guid.Empty;
+                await _company.TrackedAsync(async () =>
+                {
+                    var response = await PostAsync("/api/payments/opening-debts", owing);
+                    var text = await response.Content.ReadAsStringAsync(Ct);
+                    Assert.True(response.IsSuccessStatusCode, text);
+                    debt = BffHarness.Json(text).GetProperty("rows")[0].GetProperty("id").GetGuid();
+                });
+                return Sends($"/api/payments/opening-debts/{debt}/reverse", new { reason = "Typed wrong" }, Debts);
             case "stock posting":
                 return new Writer(() => PostStockAsync(warehouse, goods, onCaller: false), Movements);
             case "stock posting on the caller":
@@ -335,6 +386,23 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
             default:
                 return await ArrangeSaleAsync(name, warehouse);
         }
+    }
+
+    /// <summary>A supplier of the company, which is not a VAT payer and started on <see cref="Dated"/>.</summary>
+    private async Task<Guid> OwedSupplierAsync()
+    {
+        await _company.StopVatAsync("2026-01-01");
+        await _company.StartedAsync(Day(Dated));
+        return await _company.SupplierAsync();
+    }
+
+    /// <summary>The body that saves one old debt, once the company may have one.</summary>
+    private async Task<object> OldDebtAsync()
+    {
+        await _company.StopVatAsync(_company.TodayPlus(-400));
+        await _company.StartedAsync(Day(Dated));
+        var customer = await _company.CreateCustomerAsync();
+        return new { lines = new[] { new { customerId = customer, number = "N-1", documentDate = _company.TodayPlus(-30), amount = "1.00" } } };
     }
 
     private async Task<Writer> ArrangeSaleAsync(string name, Guid warehouse)

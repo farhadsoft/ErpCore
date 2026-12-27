@@ -30,7 +30,7 @@ internal sealed partial class DemoSeeder(
 {
     private const string CreditNoteKind = "credit_note";
 
-    // The company the seed builds: Polish unless Demo:Locale names another (az, uk, de). Read once, so a bad value fails the seed's first step.
+    // The company the seed builds: German unless Demo:Locale names another (az, uk, pl). Read once, so a bad value fails the seed's first step.
     private readonly DemoProfile profile = DemoProfile.Resolve(configuration);
 
     // The wire says yyyy-MM-dd everywhere, and every amount is a decimal string (see SalesWire).

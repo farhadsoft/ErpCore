@@ -14,12 +14,12 @@ internal static class ExpenseCalls
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
-    /// Gives a Polish company the accounts of expenses, which its chart leaves to the accountant: 402 for transport and 403 for the rest.
-    /// Without them the ledger refuses an expense, and an expense that is not in the books cannot be undone.
+    /// Gives a Polish company its own accounts of expenses in place of the chart's, as an accountant would: 412 for transport and 403
+    /// for the rest.
     /// </summary>
     public static async Task MapExpensesAsync(this SalesHarness company)
     {
-        foreach (var (role, code) in new[] { ("expense_transport", "402"), ("expense_other", "403") })
+        foreach (var (role, code) in new[] { ("expense_transport", "412"), ("expense_other", "403") })
         {
             var account = await company.PostJsonAsync(
                 "/api/ledger/accounts", new { code, name = $"Costs {code}", type = "expense", parentCode = (string?)null });

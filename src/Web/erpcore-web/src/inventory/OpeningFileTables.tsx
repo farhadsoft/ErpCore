@@ -19,13 +19,37 @@ function useTableText() {
   return (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
 }
 
-/** The product of a row, with its series: two rows may differ in nothing else. */
+/** The product of a row, with its series under it: two rows may differ in nothing else. */
 function useProductCell() {
   const text = useTableText()
-  return (row: OpeningRow | OpeningUnnamed) =>
-    [row.productCode, row.productName, row.characteristic && text('series.value', { series: row.characteristic })]
-      .filter(Boolean)
-      .join(' · ') || '—'
+  return (row: OpeningRow | OpeningUnnamed, withoutSeries = false) => {
+    const product = [row.productCode, row.productName].filter(Boolean).join(' · ')
+    if (withoutSeries) {
+      return (
+        <>
+          {product}
+          <div>
+            <strong>{text('series.none')}</strong>
+          </div>
+        </>
+      )
+    }
+    if (!row.characteristic) return product || '—'
+    return (
+      <span className="opening-product">
+        {product}
+        <span className="opening-series">
+          <strong>{text('series.value', { series: row.characteristic })}</strong>
+          {'newCharacteristic' in row && row.newCharacteristic && (
+            <>
+              {' '}
+              <span className="tag new-series">{text('openingFile.row.newSeries')}</span>
+            </>
+          )}
+        </span>
+      </span>
+    )
+  }
 }
 
 /** Why a row is not booked. Each outcome has its own words: none of them may read as "will be added". */
@@ -41,7 +65,22 @@ const NOT_BOOKED: Partial<Record<OpeningOutcome, MessageKey>> = {
 
 /** A row the person has to act on or look at before the load. */
 const needsLook = (row: OpeningRow) =>
-  row.priorOpening !== undefined || row.costDiffers === true || !['new', 'existing', 'empty'].includes(row.outcome)
+  row.priorOpening !== undefined ||
+  row.costDiffers === true ||
+  row.newCharacteristic === true ||
+  !['new', 'existing', 'empty'].includes(row.outcome)
+
+/** The refusals that say the series written on a row is not one the product has. */
+const NO_SERIES_HERE = ['inventory.opening_row_characteristic_not_tracked', 'inventory.opening_row_characteristic_off']
+
+/**
+ * The products the checked file shows to be kept by series: a row or a line of the book names one. The server sends no series
+ * both for the stock that has none and for a product kept without series; this tells them apart.
+ */
+function keptBySeries(rows: OpeningRow[], unnamed: OpeningUnnamed[]) {
+  const taken = rows.filter((row) => !row.errors.some((error) => NO_SERIES_HERE.includes(error.code)))
+  return new Set([...taken, ...unnamed].filter((line) => line.characteristic).map((line) => line.productCode))
+}
 
 /** What each warehouse gets, in pieces as the file and the book have them: the figures to compare with the old records. */
 export function WarehouseTotals({ warehouses, currency }: { warehouses: OpeningWarehouseTotals[]; currency: string }) {
@@ -127,7 +166,7 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
         <>
           <strong>{text('openingFile.outcome.invalid')}</strong>
           {row.errors.map((error, index) => (
-            <div key={index}>{rowError(error)}</div>
+            <div key={index}>{rowError(error, row.characteristic)}</div>
           ))}
         </>
       )
@@ -227,11 +266,20 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
 })
 
 /** What the book holds in the file's warehouses and the file does not name: nothing is booked for it, so it is counted. */
-export const NotInFile = memo(function NotInFile({ products, count }: { products: OpeningUnnamed[]; count: number }) {
+export const NotInFile = memo(function NotInFile({
+  products,
+  count,
+  rows,
+}: {
+  products: OpeningUnnamed[]
+  count: number
+  rows: OpeningRow[]
+}) {
   const text = useTableText()
   const productCell = useProductCell()
   const format = useDisplayFormat()
   const total = (value: number) => formatQuantity(String(value), format)
+  const bySeries = keptBySeries(rows, products)
 
   return (
     <div className="journal">
@@ -250,7 +298,9 @@ export const NotInFile = memo(function NotInFile({ products, count }: { products
         <tbody>
           {products.map((product, index) => (
             <tr key={index}>
-              <td data-card="title">{productCell(product)}</td>
+              <td data-card="title">
+                {productCell(product, !product.characteristic && bySeries.has(product.productCode))}
+              </td>
               <td data-label={text('form.field.warehouse')}>{product.warehouseCode}</td>
               <td className="amount" data-card="amount" data-label={text('openingFile.head.book')}>
                 {formatTrimmedQuantity(product.quantity, format)}

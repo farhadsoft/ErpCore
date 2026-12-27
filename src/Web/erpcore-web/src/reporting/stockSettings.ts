@@ -9,6 +9,8 @@ export interface StockSettings {
   grandTotals: boolean
   detailRows: boolean
   negativeRed: boolean
+  /** Series rows, and the states of what is in stock. */
+  split: boolean
   /** Empty for all warehouses. */
   warehouseId: string
   /** Part of a product name; empty for every product. */
@@ -22,6 +24,7 @@ export const DEFAULT_STOCK_SETTINGS: StockSettings = {
   grandTotals: true,
   detailRows: true,
   negativeRed: true,
+  split: true,
   warehouseId: '',
   product: '',
 }
@@ -32,6 +35,8 @@ export function stockQuery(settings: StockSettings, asOf: string): URLSearchPara
   if (asOf) query.set('asOf', asOf)
   if (settings.warehouseId) query.set('warehouseId', settings.warehouseId)
   if (settings.product.trim()) query.set('product', settings.product.trim())
+  // Ignored for a member who may not read stock.
+  if (settings.split) query.set('split', 'true')
   return query
 }
 
@@ -44,7 +49,7 @@ function load(key: string): StockSettings {
     // Unreadable or blocked storage: the defaults.
   }
 
-  const flag = (name: 'quantity' | 'value' | 'grandTotals' | 'detailRows' | 'negativeRed') => {
+  const flag = (name: 'quantity' | 'value' | 'grandTotals' | 'detailRows' | 'negativeRed' | 'split') => {
     const found = stored[name]
     return typeof found === 'boolean' ? found : DEFAULT_STOCK_SETTINGS[name]
   }
@@ -60,6 +65,7 @@ function load(key: string): StockSettings {
     grandTotals: flag('grandTotals'),
     detailRows: flag('detailRows'),
     negativeRed: flag('negativeRed'),
+    split: flag('split'),
     warehouseId: text('warehouseId'),
     product: text('product'),
   }

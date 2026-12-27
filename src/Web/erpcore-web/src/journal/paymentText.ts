@@ -7,6 +7,9 @@ export const PAYMENT_METHODS: Record<Payment['method'], MessageKey> = {
   bank: 'journal.method.bank',
 }
 
+/** Money given back to the buyer, on an invoice or on an order. */
+export const isGivenBack = (payment: Pick<Payment, 'kind'>) => payment.kind === 'refund' || payment.kind === 'advance_refund'
+
 /** Money taken or money given back. A row that does not say is a payment. */
 export const paymentEntry = (payment: Pick<Payment, 'kind'>): MessageKey =>
-  payment.kind === 'refund' ? 'journal.entry.refund' : 'journal.entry.payment'
+  isGivenBack(payment) ? 'journal.entry.refund' : payment.kind === 'advance' ? 'journal.entry.advance' : 'journal.entry.payment'

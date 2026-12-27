@@ -2,7 +2,7 @@ using ErpCore.Modules.Payments.Contracts;
 
 namespace ErpCore.Modules.Payments.Application;
 
-/// <summary>How many payments or refunds were undone, and what that adds to the money: an undone payment lowers it, an undone refund raises it.</summary>
+/// <summary>How many rows were undone, and what that adds to the money: undoing money taken lowers it, undoing money given back raises it.</summary>
 internal sealed record UndoneFigure(int Count, decimal Amount);
 
 /// <summary>
@@ -20,8 +20,8 @@ internal sealed record MethodFigures(decimal In, decimal Back, UndoneFigure Undo
         var recorded = ofMethod.Where(row => row.ReversesId is null).ToList();
         var undos = ofMethod.Where(row => row.ReversesId is not null).ToList();
         return new MethodFigures(
-            recorded.Where(row => row.Kind == PaymentKinds.Payment).Sum(row => row.Amount),
-            -recorded.Where(row => row.Kind == PaymentKinds.Refund).Sum(row => row.Amount),
+            recorded.Where(row => PaymentKinds.IsTaken(row.Kind)).Sum(row => row.Amount),
+            -recorded.Where(row => !PaymentKinds.IsTaken(row.Kind)).Sum(row => row.Amount),
             new UndoneFigure(undos.Count, undos.Sum(row => row.Amount)));
     }
 }
@@ -39,6 +39,8 @@ internal sealed record PersonFigures(Guid? CreatedBy, Guid? WarehouseId, MoneyFi
 /// <summary>
 /// The money recorded for one date. The totals and the people are summed from <see cref="Rows"/>, so the three always agree.
 /// <see cref="OtherDate"/> holds what was entered during that day but dated another one; it is in neither.
+/// <see cref="PaidFromAdvances"/> is what invoices used of each order's money that day less what was taken back: no money moved, so no
+/// total counts it.
 /// </summary>
 internal sealed record DayTotals(
     DateOnly Date,
@@ -46,9 +48,15 @@ internal sealed record DayTotals(
     MoneyFigures Totals,
     IReadOnlyList<PersonFigures> People,
     IReadOnlyList<PaymentView> Rows,
-    IReadOnlyList<PaymentView> OtherDate)
+    IReadOnlyList<PaymentView> OtherDate,
+    IReadOnlyList<OrderAmount> PaidFromAdvances)
 {
-    public static DayTotals Of(DateOnly date, string currency, IReadOnlyList<PaymentView> rows, IReadOnlyList<PaymentView> otherDate) => new(
+    public static DayTotals Of(
+        DateOnly date,
+        string currency,
+        IReadOnlyList<PaymentView> rows,
+        IReadOnlyList<PaymentView> otherDate,
+        IReadOnlyList<OrderAmount> paidFromAdvances) => new(
         date,
         currency,
         MoneyFigures.Of(rows),
@@ -60,5 +68,6 @@ internal sealed record DayTotals(
                 .Select(group => new PersonFigures(group.Key.CreatedBy, group.Key.WarehouseId, MoneyFigures.Of([.. group]))),
         ],
         rows,
-        otherDate);
+        otherDate,
+        paidFromAdvances);
 }

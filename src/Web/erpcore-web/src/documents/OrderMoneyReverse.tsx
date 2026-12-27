@@ -4,7 +4,7 @@ import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { ReverseForm } from '../journal/ReverseForm'
 import type { ActionKeys } from '../sales/actionKeys'
-import { reverseAdvance, type AdvanceRow } from '../sales/advances'
+import { reverseAdvance, takeBackAdvance, type AdvanceApplication, type AdvanceRow } from '../sales/advances'
 
 type Props = {
   /** The order's title, as its form shows it. */
@@ -51,6 +51,55 @@ export function OrderMoneyReverse({ order, row, keys, onReversed, onClose }: Pro
           <dt>{label('payment.amount')}</dt>
           <dd>
             <MoneyText amount={row.amount} currency={row.currency} />
+          </dd>
+        </div>
+      </dl>
+    </ReverseForm>
+  )
+}
+
+type TakeBackProps = {
+  use: AdvanceApplication
+  currency: string
+  /** Null for an invoice whose number the member may not see. */
+  invoiceNumber: string | null
+  keys: ActionKeys
+  onTakenBack: () => void
+  onClose: (stale: boolean) => void
+}
+
+/** "Take money back from the invoice": the reason only. The money is then held on the order again. */
+export function OrderMoneyTakeBack({ use, currency, invoiceNumber, keys, onTakenBack, onClose }: TakeBackProps) {
+  const intl = useIntl()
+  const format = useDisplayFormat()
+  const label = (key: MessageKey) => intl.formatMessage(message(key))
+
+  return (
+    <ReverseForm
+      title="order.money.takeBack.title"
+      action="order.money.takeBack"
+      record={use}
+      undated={{}}
+      hint="order.money.takeBack.note"
+      personalHint="journal.reverse.hintPersonal"
+      send={({ reason }, key) => takeBackAdvance(use.id, { reason }, key)}
+      keys={keys}
+      onReversed={onTakenBack}
+      onClose={onClose}
+    >
+      <dl className="dialog-summary">
+        <div>
+          <dt>{label('confirm.detail.document')}</dt>
+          <dd>{intl.formatMessage(message('form.title.invoice'), { number: invoiceNumber ?? label('sales.missing') })}</dd>
+        </div>
+        <div>
+          <dt>{label('payment.date')}</dt>
+          <dd>{formatDate(use.date, format)}</dd>
+        </div>
+        <div className="dialog-summary-total">
+          <dt>{label('payment.amount')}</dt>
+          <dd>
+            <MoneyText amount={use.amount} currency={currency} />
           </dd>
         </div>
       </dl>

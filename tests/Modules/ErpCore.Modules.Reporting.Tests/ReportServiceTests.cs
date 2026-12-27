@@ -259,6 +259,41 @@ public sealed class ReportServiceTests
             [.. names.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(name => name == "use" ? Used : UseUndone)];
     }
 
+    /// <summary>
+    /// Old debts have no sales document. One that the ledger booked stands on both sides, its take-back is compared once it is booked too,
+    /// and an unbooked one is waiting.
+    /// </summary>
+    [Theory]
+    [InlineData("a booked debt", false, "debt", "", 373, 0, 0)]
+    [InlineData("a debt the ledger has not booked yet", false, "", "", 123, 1, 0)]
+    [InlineData("a debt the ledger refused", false, "", "debt", 123, 0, 1)]
+    [InlineData("a booked take-back", true, "debt undo", "", 123, 0, 0)]
+    [InlineData("a take-back the ledger has not booked yet", true, "debt", "", 373, 1, 0)]
+    public async Task An_old_debt_is_compared_once_the_ledger_has_it(
+        string what, bool undone, string booked, string refused, decimal receivables, int pending, int failures)
+    {
+        var debt = (Type: LedgerSourceTypes.OpeningReceivable, Id: Guid.Parse("0195f000-0000-7000-8000-0000000000d1"));
+        var undo = (Type: LedgerSourceTypes.OpeningReceivableReversal, Id: Guid.Parse("0195f000-0000-7000-8000-0000000000d2"));
+        var service = Service(
+            posting: [],
+            failures: [],
+            payments: [],
+            debts: [new OpenDebtRow(debt.Id, 250m), .. undone ? new[] { new OpenDebtRow(undo.Id, -250m) } : []],
+            ledger: new FakeLedger([Invoice], [], 0m) { Booked = Rows(booked), Refused = Rows(refused), Receivables = receivables });
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken);
+
+        Assert.True(report.IsSuccess, what);
+        var reconciliation = report.Value.Reconciliation;
+        Assert.Equal(
+            (receivables, 0m, pending, failures),
+            (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+
+        List<(string Type, Guid Id)> Rows(string names) =>
+            [.. names.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(name => name == "debt" ? debt : undo)];
+    }
+
     [Fact]
     public async Task The_totals_cover_every_group_while_the_page_holds_one()
     {
@@ -815,6 +850,7 @@ public sealed class ReportServiceTests
         IReadOnlyList<OpenPayment>? payments = null,
         IReadOnlyList<OpenRefund>? refunds = null,
         IReadOnlyList<OpenApplication>? applications = null,
+        IReadOnlyList<OpenDebtRow>? debts = null,
         FakeLedger? ledger = null,
         string? goldUnit = null,
         IReadOnlyList<CountMovement>? counts = null,
@@ -823,7 +859,7 @@ public sealed class ReportServiceTests
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
             new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
             new FakeWarehouses(),
-            new FakeReceivables(payments ?? [], refunds ?? [], applications ?? []),
+            new FakeReceivables(payments ?? [], refunds ?? [], applications ?? [], debts ?? []),
             ledger ?? new FakeLedger(posting, failures, ledgerCredit),
             new FakeParties(),
             new FakeProducts(goldUnit),
@@ -896,6 +932,10 @@ public sealed class ReportServiceTests
 
         public Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken) => Task.FromResult(failures.Count + Refused.Count);
 
+        public Task<IReadOnlySet<Guid>> ReversedSourceIdsAsync(
+            string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
         private static HashSet<Guid> Of(string sourceType, IReadOnlyList<Guid> invoices, IReadOnlyList<(string Type, Guid Id)> others) =>
             [.. sourceType is LedgerSourceTypes.SalesInvoice or LedgerSourceTypes.InventoryMovement ? invoices : [], .. others.Where(other => other.Type == sourceType).Select(other => other.Id)];
     }
@@ -939,12 +979,13 @@ public sealed class ReportServiceTests
     private sealed class FakeReceivables(
         IReadOnlyList<OpenPayment> payments,
         IReadOnlyList<OpenRefund> refunds,
-        IReadOnlyList<OpenApplication> applications) : IReceivableQuery
+        IReadOnlyList<OpenApplication> applications,
+        IReadOnlyList<OpenDebtRow> debts) : IReceivableQuery
     {
         public Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<ReceivableInfo?>(null);
 
         public Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
-            Task.FromResult(new ReceivablesAsOfReport([], payments, refunds, applications));
+            Task.FromResult(new ReceivablesAsOfReport([], payments, refunds, applications, debts));
     }
 
     private sealed class FakeParties : IPartyQuery

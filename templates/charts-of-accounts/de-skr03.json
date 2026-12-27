@@ -117,6 +117,38 @@
         "de": "Sonstige betriebliche Erträge"
       },
       "type": "revenue"
+    },
+    {
+      "code": "9000",
+      "name": {
+        "en": "Opening balances",
+        "de": "Saldenvorträge, Sachkonten"
+      },
+      "type": "equity"
+    },
+    {
+      "code": "0730",
+      "name": {
+        "en": "Liabilities to shareholders",
+        "de": "Verbindlichkeiten gegenüber Gesellschaftern"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "4730",
+      "name": {
+        "en": "Outgoing freight",
+        "de": "Ausgangsfrachten"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "4905",
+      "name": {
+        "en": "Other operating and regular expenses",
+        "de": "Sonstige Aufwendungen betrieblich und regelmäßig"
+      },
+      "type": "expense"
     }
   ],
   "status": "draft – needs accountant review",
@@ -139,6 +171,10 @@
     "cash": "1000",
     "bank": "1200",
     "stock_count_gain": "2700",
-    "stock_count_loss": "4900"
+    "stock_count_loss": "4900",
+    "opening_balance": "9000",
+    "owner_money": "0730",
+    "expense_transport": "4730",
+    "expense_other": "4905"
   }
 }

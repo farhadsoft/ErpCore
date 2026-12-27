@@ -13,10 +13,19 @@ import { StockPostingForm, type OpenItem } from './StockPostingForm'
 type View = { mode: 'list' } | { mode: 'new' } | { mode: 'file' } | { mode: 'view'; id: string }
 
 /** Mədaxil, Məxaric, Yerdəyişmə and opening stock: the journal, a new document, and a posted one. */
-export function StockDocuments({ kind, openItem }: { kind: DocumentKind; openItem?: OpenItem }) {
+export function StockDocuments({
+  kind,
+  initialId,
+  openItem,
+}: {
+  kind: DocumentKind
+  /** The posted document to open at once. */
+  initialId?: string
+  openItem?: OpenItem
+}) {
   const intl = useIntl()
   const { user } = useAuth()
-  const [view, setView] = useState<View>({ mode: 'list' })
+  const [view, setView] = useState<View>(initialId ? { mode: 'view', id: initialId } : { mode: 'list' })
   const toList = () => setView({ mode: 'list' })
   const toNew = () => setView({ mode: 'new' })
 

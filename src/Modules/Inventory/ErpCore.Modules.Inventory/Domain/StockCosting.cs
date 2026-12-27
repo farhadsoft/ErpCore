@@ -117,4 +117,23 @@ internal static class StockCosting
             },
             cost);
     }
+
+    /// <summary>
+    /// Takes a cancelled receipt's own cost out of a balance, once per product (plan "cancel a wrong goods receipt", section 4).
+    /// <paramref name="quantity"/> and <paramref name="receiptCost"/> are the sums the receipt's own movements stored, never recomputed.
+    /// If the quantity left after it is zero the whole value goes; otherwise the value that goes is the receipt's cost, capped at what
+    /// the balance holds. The part of the cost that is no longer in stock is <c>receiptCost - Value</c> (it goes to cost of goods).
+    /// </summary>
+    public static (StockBalanceState Balance, decimal Value, decimal UnitCost) CancelReceipt(
+        StockBalanceState balance,
+        decimal quantity,
+        decimal receiptCost)
+    {
+        var left = balance.Quantity - quantity;
+        var value = left == 0m ? balance.TotalCost : Math.Min(receiptCost, balance.TotalCost);
+        return (
+            balance with { Quantity = left, TotalCost = balance.TotalCost - value },
+            value,
+            quantity == 0m ? 0m : Round(value / quantity, UnitDecimals));
+    }
 }

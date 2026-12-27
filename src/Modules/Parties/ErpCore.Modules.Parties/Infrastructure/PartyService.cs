@@ -33,6 +33,11 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
             return Result.Failure<PartyView>(NotFound);
         }
 
+        if (party.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PartyView>(Party.RetailBuyerProtected);
+        }
+
         if (Problem(input) is { } invalid)
         {
             return Result.Failure<PartyView>(invalid);
@@ -73,6 +78,11 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
             return Result.Failure<PartyView>(NotFound);
         }
 
+        if (party.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PartyView>(Party.RetailBuyerProtected);
+        }
+
         if (Problem(input) is { } invalid)
         {
             return Result.Failure<PartyView>(invalid);
@@ -106,6 +116,11 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
             return Result.Failure<PartyView>(NotFound);
         }
 
+        if (party.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PartyView>(Party.RetailBuyerProtected);
+        }
+
         db.Addresses.Remove(address);
         return await SaveAsync(party, cancellationToken);
     }
@@ -119,6 +134,11 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
         if (party is null)
         {
             return Result.Failure<PartyView>(NotFound);
+        }
+
+        if (party.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PartyView>(Party.RetailBuyerProtected);
         }
 
         if (Problem(input) is { } invalid)
@@ -151,6 +171,11 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
             return Result.Failure<PartyView>(NotFound);
         }
 
+        if (party.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PartyView>(Party.RetailBuyerProtected);
+        }
+
         if (Problem(input) is { } invalid)
         {
             return Result.Failure<PartyView>(invalid);
@@ -169,6 +194,11 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
         if (party is null || contact is null)
         {
             return Result.Failure<PartyView>(NotFound);
+        }
+
+        if (party.RetailWarehouseId is not null)
+        {
+            return Result.Failure<PartyView>(Party.RetailBuyerProtected);
         }
 
         db.Contacts.Remove(contact);
@@ -198,7 +228,13 @@ internal sealed class PartyService(PartiesDbContext db, ITenantContext tenant, I
             return Result.Failure<PartyView>(NotFound);
         }
 
-        if (party.Grant(customer.Value, clock.UtcNow, tenant.UserId))
+        var granted = party.Grant(customer.Value, clock.UtcNow, tenant.UserId);
+        if (granted.IsFailure)
+        {
+            return Result.Failure<PartyView>(granted.Error!);
+        }
+
+        if (granted.Value)
         {
             return await SaveAsync(party, cancellationToken);
         }

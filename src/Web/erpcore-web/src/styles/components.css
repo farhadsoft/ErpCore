@@ -1519,6 +1519,76 @@ fieldset.form-body {
   margin: 0;
 }
 
+/* Customer orders (plan 60, H5b): what is paid, moved and sold, on the list and under the order's heading. */
+.order-states,
+.order-states > span,
+.order-paid-cell,
+.order-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.order-states {
+  column-gap: var(--space-6);
+}
+
+.order-state,
+.order-paid-cell,
+.paid-figure {
+  white-space: nowrap;
+}
+
+/* The circle stays with its word: a narrow column wraps the amount beside them, not the two.
+   Positioned, so the hidden full words stay inside the table's scroll box and never widen the page. */
+.order-state {
+  position: relative;
+  flex-wrap: nowrap;
+}
+
+.order-state .ico {
+  width: 16px;
+  height: 16px;
+}
+
+.order-state[data-state='full'] {
+  color: var(--green);
+}
+
+.order-state[data-state='none'],
+.paid-figure {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The column shows one word; the full words are still read out. */
+.order-state-long {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+@media screen and (max-width: 600px) {
+  .order-state-short {
+    display: none;
+  }
+
+  .order-state-long {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .order-states {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* One line of text: the date follows the title's last word, so a long title wraps together with its date. */
 .document-title {
   font-size: var(--text-20);
@@ -1795,6 +1865,11 @@ fieldset.form-body {
   font-weight: 600;
 }
 
+/* What the order's money pays is a part taken from the total, not a total of its own. */
+.document-totals dd.held-part {
+  font-weight: 400;
+}
+
 /* Why there is no VAT, under the one total. */
 .document-totals .totals-note {
   grid-column: 1 / -1;
@@ -1832,6 +1907,21 @@ fieldset.form-body {
 
 .paid-line-mark[data-state='paid'] .ico {
   color: var(--green);
+}
+
+/* A state with its mark in a list's column. */
+.list-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* The words give the line its baseline, so they stay level with a phone card's label. */
+.list-mark .ico {
+  align-self: center;
+  width: 16px;
+  height: 16px;
 }
 
 .paid-line-top {
@@ -3070,6 +3160,33 @@ fieldset.form-body {
   font-weight: 600;
 }
 
+.till-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* In a window that moves money: what a till holds and what it would hold. */
+.journal-table + .till-lines {
+  margin-block-start: var(--space-3);
+}
+
+.expense-articles.owner-direction {
+  margin-block-end: var(--space-3);
+}
+
+.till-after {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The opening figures: one a row, each with its own fields and its own refusal. */
 .opening-start {
   display: flex;
@@ -3132,6 +3249,61 @@ fieldset.form-body {
 .opening-form p {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* Old debts of customers: the list, then the lines being entered. */
+.opening-debts {
+  margin-block-start: var(--space-4);
+}
+
+.opening-debts .opening-heading {
+  max-inline-size: none;
+}
+
+.opening-debts .form-body {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.opening-debt-entry input {
+  box-sizing: border-box;
+  inline-size: 100%;
+}
+
+.opening-debt-entry td {
+  vertical-align: top;
+}
+
+.opening-debt-entry td .field-error {
+  margin: var(--space-1) 0 0;
+}
+
+.opening-debt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.opening-debt-all {
+  margin-inline-start: auto;
+}
+
+/* Taking money and reversing are two different actions: they do not touch each other. */
+.opening-debts td > .journal-button + .journal-button {
+  margin-inline-start: var(--space-2);
+}
+
+/* The old debts on a customer's card: what is left stands at the end of the title line. */
+.customer-debts {
+  margin-block-end: var(--space-3);
+}
+
+.customer-debts-left {
+  margin-inline-start: auto;
 }
 
 .toast {
@@ -3395,6 +3567,34 @@ fieldset.form-body {
 
 /* A report table is ruled both ways; its first column is the name, every other one a figure unless marked text. */
 .report-page .report-paper table {
+  font-size: var(--text-13);
+}
+
+/* Series and states of what is in stock (ERPCO-679): the states small under the figure or the name. */
+.stock-states {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.stock-states > span + span::before {
+  content: '· ';
+}
+
+tfoot .stock-states,
+tr.total .stock-states {
+  color: inherit;
+}
+
+.tag.nothing-to-sell {
+  border-color: var(--mark);
+  white-space: nowrap;
+}
+
+.stock-report-series-note {
+  margin-block: var(--space-2) 0;
+  color: var(--muted);
   font-size: var(--text-13);
 }
 
@@ -4042,6 +4242,79 @@ fieldset.form-body {
   margin: 0 0 var(--space-1);
 }
 
+/* Cancelling a goods receipt (ERPCO-713): the sum and its document, what is taken back, and why. */
+.cancel-receipt-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 0 var(--space-3);
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.cancel-receipt-head strong {
+  color: var(--ink);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.cancel-receipt-effects {
+  margin: 0 0 var(--space-3);
+  padding-inline-start: 20px;
+}
+
+.cancel-receipt-effects li {
+  margin-block-end: var(--space-1);
+}
+
+.cancel-receipt-reason {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.cancel-receipt-reason textarea {
+  resize: vertical;
+}
+
+/* Why it cannot be done; several products that stand in the way are listed under the sentence. */
+.cancel-receipt-refusal {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--red);
+  border-inline-start-width: 3px;
+  border-radius: var(--radius-sm);
+  color: var(--red);
+  font-weight: 600;
+}
+
+.cancel-receipt-refusal ul {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: 20px;
+  font-weight: 400;
+}
+
+.cancel-receipt-refusal li + li {
+  margin-block-start: var(--space-2);
+}
+
+@media screen and (max-width: 600px) {
+  .cancel-receipt .dialog-body .modal-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cancel-receipt .modal-actions button {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .cancel-receipt-reason textarea {
+    font-size: 16px;
+  }
+}
+
 /* Payment receipts: the tabs, and the day total under the second one. */
 .payments-journal .journal-panel {
   display: flex;
@@ -4056,6 +4329,10 @@ fieldset.form-body {
 
 .day-note {
   font-size: var(--text-13);
+}
+
+.day-note.day-aside {
+  color: var(--ink-2);
 }
 
 .day-heading {
@@ -4093,8 +4370,93 @@ fieldset.form-body {
   font-weight: 600;
 }
 
-.tag.other-date {
+.tag.other-date,
+.tag.new-series {
   border-color: var(--mark);
+}
+
+/* A listed series name stays whole; one longer than its line may break anywhere, so the page never scrolls sideways. */
+.series-names,
+.opening-confirm .confirm-totals dd {
+  overflow-wrap: anywhere;
+}
+
+/* A value too long for the space beside its label moves under it, so a series name is not split there. */
+.opening-confirm .confirm-totals > div {
+  flex-wrap: wrap;
+}
+
+.opening-confirm .confirm-totals dd {
+  margin-inline-start: auto;
+}
+
+/* In the table of rows a series name and its mark move to the next line whole; they are not split at a hyphen. */
+.opening-product,
+.opening-series {
+  display: block;
+}
+
+.opening-series :is(strong, .tag) {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* UI Designer's look of 26 Dec at the tables on a computer: a name keeps room, an email address is capped. */
+@media screen and (min-width: 601px) {
+  .opening-product {
+    display: block;
+    min-inline-size: 12rem;
+  }
+
+  .order-list-customer {
+    display: block;
+    min-inline-size: 10rem;
+  }
+
+  .order-list-member {
+    display: block;
+    min-inline-size: 6rem;
+    max-inline-size: 7rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* Ten and twelve columns: closer cells keep the last ones on the screen. */
+  .journal .journal-table:is(:has(.old-price-product), :has(.order-list-customer)) :is(th, td) {
+    padding-inline: 4px;
+  }
+
+  .journal .journal-table:has(.old-price-product) thead th {
+    white-space: normal;
+  }
+
+  .journal .journal-table:has(.old-price-product) .journal-number {
+    white-space: nowrap;
+  }
+
+  .old-price-product {
+    display: block;
+    min-inline-size: 8rem;
+  }
+
+  .old-price-member {
+    display: block;
+    min-inline-size: 5rem;
+    max-inline-size: 6rem;
+    overflow-wrap: anywhere;
+  }
+
+  .old-price-none {
+    white-space: normal;
+  }
+}
+
+.day-total :is(.order-amounts, .day-aside) {
+  max-inline-size: 704px;
+}
+
+.order-amounts [data-card='title'] .link-button {
+  font-weight: inherit;
 }
 
 /* Goods on the way (decision 55): the marks of a transfer, its document and the receive form. */
@@ -4478,4 +4840,87 @@ fieldset.form-body {
     margin-block-start: 3rem;
     font-size: 11px;
   }
+}
+
+/* What the company owes suppliers: the figure and, beside it, what can be done with it. */
+.payables-total {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  max-inline-size: 36rem;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.payables-total strong {
+  font-size: var(--text-27);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drawn as the name that opens the account (the row's own button does the opening). */
+.payables-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.supplier-back {
+  justify-self: start;
+  margin-block-end: var(--space-2);
+}
+
+.opening-suppliers {
+  margin-block-start: var(--space-4);
+}
+
+.opening-suppliers-form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.opening-supplier-line {
+  display: flex;
+  justify-self: stretch;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.opening-supplier-line > * {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: min(16rem, 100%);
+}
+
+/* Paying a supplier: who is owed and how much, then the split over the debts. */
+/* The sum and the button that fills in the whole debt share the input's column. */
+.supplier-pay-amount {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.supplier-pay-amount input {
+  flex: 1 1 8rem;
+}
+
+.supplier-pay-owed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+/* The table's total row says this on a wide screen. */
+.supplier-pay-summary {
+  display: none;
+}
+
+.supplier-split {
+  padding: 0;
+  margin-block-start: var(--space-3);
 }

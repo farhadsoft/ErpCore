@@ -37,10 +37,12 @@ import { PriceSetting } from './catalog/priceSetting/PriceSetting'
 import { MovementsJournal, PaymentsJournal } from './journal/RegisterJournals'
 import { SalesDocuments } from './documents/SalesDocuments'
 import { SalesOrders } from './documents/SalesOrders'
+import { OldPriceSales } from './documents/OldPriceSales'
 import { StockLookup } from './inventory/StockLookup'
 import { GoodsOnTheWay } from './inventory/GoodsOnTheWay'
 import { TransferDifferences } from './inventory/TransferDifferences'
 import { StockCounts } from './inventory/StockCounts'
+import { OrderShipments } from './inventory/OrderShipments'
 import { StockDocuments } from './inventory/StockDocuments'
 import { Warehouses } from './inventory/Warehouses'
 import { AccountCard, type CardChoice } from './ledger/AccountCard'
@@ -55,6 +57,8 @@ import { ExpenseArticles } from './expenses/ExpenseArticles'
 import { ExpensesJournal } from './expenses/ExpensesJournal'
 import { ShopExpenses } from './expenses/ShopExpenses'
 import { OpeningMoney } from './tills/OpeningMoney'
+import { Payables } from './payables/Payables'
+import { SupplierPayments } from './payables/SupplierPayments'
 import { Tills } from './tills/Tills'
 import { Members } from './members/Members'
 import { IncomeByProductPage } from './pages/IncomeByProductPage'
@@ -414,9 +418,11 @@ function content(
     case 'returns':
       return <SalesDocuments key={openedKey ?? id} kind="credit_note" initialId={record?.id} userId={userId} openItem={onOpen} />
     case 'orders':
-      return <SalesOrders key={id} userId={userId} openItem={onOpen} />
+      return <SalesOrders key={openedKey ?? id} initialId={record?.id} userId={userId} openItem={onOpen} />
+    case 'oldPriceSales':
+      return <OldPriceSales key={id} openItem={onOpen} />
     case 'payments':
-      return <PaymentsJournal key={id} userId={userId} />
+      return <PaymentsJournal key={id} userId={userId} openItem={onOpen} />
     case 'movements':
       return <MovementsJournal key={id} />
     case 'warehouses':
@@ -426,7 +432,9 @@ function content(
     case 'goodsIssue':
       return <StockDocuments key={id} kind="issue" />
     case 'goodsTransfer':
-      return <StockDocuments key={id} kind="transfer" />
+      return <StockDocuments key={openedKey ?? id} kind="transfer" initialId={record?.id} openItem={onOpen} />
+    case 'orderShipments':
+      return <OrderShipments key={id} />
     case 'goodsOnTheWay':
       return <GoodsOnTheWay key={id} />
     case 'transferDifferences':
@@ -455,6 +463,10 @@ function content(
       return <Tills key={id} />
     case 'openingMoney':
       return <OpeningMoney key={id} />
+    case 'payables':
+      return <Payables key={id} />
+    case 'supplierPayments':
+      return <SupplierPayments key={id} />
     case 'expenseArticles':
       return <ExpenseArticles key={id} />
     case 'employees':

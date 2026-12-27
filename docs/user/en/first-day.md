@@ -2,6 +2,8 @@
 
 One page for a new shop owner: from sign-up to the first posted invoice, the payment and the debt. Every step was tried in a browser on a demo installation built from the current code on 22 December 2026. The shop and the people are invented.
 
+**Before you start:** ErpCore must be running on your computer. On Windows, start Docker Desktop first and follow [On Windows](../../self-hosting.md#on-windows).
+
 **Who can do it:** the person who creates the company. That person gets the **Admin** role.
 
 **What you end with:** 100 packs of tea in stock, one invoice for 29.50 AZN, 20.00 AZN paid in cash, 9.50 AZN still owed.
@@ -86,7 +88,7 @@ The invoice in step 8 takes this price from the list **Satış** when you choose
 
 A receipt cannot be saved as a draft. After posting it cannot be changed.
 
-> **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. No screen clears it, because purchase invoices and supplier payments are not built. The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
+> **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. It shows in **Whom we owe** until you pay it ([paying a supplier](supplier-payments.md)). The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
 
 ## 7. Customer
 

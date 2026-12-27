@@ -70,6 +70,22 @@ public static class LedgerHandlers
         posting.PostAsync(message, cancellationToken);
 
     [NonTransactional]
+    public static Task<Result> Handle(MoneyTransferred message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(MoneyTransferReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(OwnerMoneyRecorded message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(OwnerMoneyReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
     public static Task<Result> Handle(AdvanceReceived message, ILedgerPosting posting, CancellationToken cancellationToken) =>
         posting.PostAsync(message, cancellationToken);
 
@@ -95,5 +111,21 @@ public static class LedgerHandlers
 
     [NonTransactional]
     public static Task<Result> Handle(CustomerOpeningDebtReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(SupplierPaid message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(SupplierPaymentReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(SupplierOpeningDebtRecorded message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(SupplierOpeningDebtReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
         posting.PostAsync(message, cancellationToken);
 }

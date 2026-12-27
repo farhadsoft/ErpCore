@@ -97,6 +97,10 @@ namespace ErpCore.Modules.Parties.Infrastructure.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("phone");
 
+                    b.Property<Guid?>("RetailWarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retail_warehouse_id");
+
                     b.Property<string>("TaxId")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -125,12 +129,20 @@ namespace ErpCore.Modules.Parties.Infrastructure.Migrations
                     b.HasIndex("TenantId", "GroupId")
                         .HasDatabaseName("ix_parties_tenant_id_group_id");
 
+                    b.HasIndex("TenantId", "RetailWarehouseId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_parties_tenant_retail_warehouse")
+                        .HasFilter("retail_warehouse_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "Country", "TaxId")
                         .IsUnique()
                         .HasDatabaseName("ux_parties_tenant_country_tax_id")
                         .HasFilter("tax_id IS NOT NULL");
 
-                    b.ToTable("parties", "parties");
+                    b.ToTable("parties", "parties", t =>
+                        {
+                            t.HasCheckConstraint("ck_parties_retail_buyer_is_customer", "retail_warehouse_id IS NULL OR is_customer");
+                        });
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Parties.Domain.PartyAddress", b =>

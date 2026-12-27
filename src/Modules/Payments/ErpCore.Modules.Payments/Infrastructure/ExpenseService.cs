@@ -436,8 +436,12 @@ internal sealed class ExpenseService(
             return MethodInvalid;
         }
 
-        return comment is not null && (comment.Length > MaxCommentLength || HasHidden(comment)) ? CommentInvalid : null;
+        return CommentRefusal(comment);
     }
+
+    /// <summary>Why a trimmed comment cannot be kept, or null; the same for every row of money paid out.</summary>
+    internal static Error? CommentRefusal(string? comment) =>
+        comment is not null && (comment.Length > MaxCommentLength || HasHidden(comment)) ? CommentInvalid : null;
 
     /// <summary>True for a control, line-breaking or invisible formatting character, as on a stock document's comment.</summary>
     internal static bool HasHidden(string text) => text.EnumerateRunes().Any(rune => Rune.GetUnicodeCategory(rune)

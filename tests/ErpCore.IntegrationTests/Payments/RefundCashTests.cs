@@ -177,6 +177,21 @@ public sealed class RefundCashTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task An_invoice_that_gave_back_part_of_the_orders_cash_gives_back_the_rest()
+    {
+        var order = await OrderAsync("4");
+        await TakeAsync(order, "60.00", "cash");
+        await TakeAsync(order, "40.00", "bank");
+        var invoice = await UsedAsync(order, "4");
+        await CreditAsync(invoice);
+
+        await CreatedAsync(SellerGivesAsync(invoice, "20.00"));
+
+        await RefusedAsync(SellerGivesAsync(invoice, "40.01"), HttpStatusCode.Conflict, Above);
+        await CreatedAsync(SellerGivesAsync(invoice, "40.00"));
+    }
+
+    [Fact]
     public async Task Undone_cash_on_an_order_is_not_cash_taken()
     {
         var order = await OrderAsync("4");

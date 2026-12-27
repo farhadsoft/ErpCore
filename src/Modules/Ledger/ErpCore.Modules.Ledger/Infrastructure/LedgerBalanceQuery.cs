@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Ledger.Domain;
@@ -9,7 +10,7 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 /// The <c>ILedgerBalanceQuery</c>: what the reports reconcile against. It reads the journal and the recorded failures, never the
 /// documents, and it never posts or retries.
 /// </summary>
-internal sealed class LedgerBalanceQuery(LedgerDbContext db, ITenantProfileQuery profiles) : ILedgerBalanceQuery
+internal sealed class LedgerBalanceQuery(LedgerDbContext db, ITenantContext tenant, ITenantProfileQuery profiles) : ILedgerBalanceQuery
 {
     public async Task<LedgerTurnover> TurnoverAsync(
         string role,
@@ -103,5 +104,37 @@ internal sealed class LedgerBalanceQuery(LedgerDbContext db, ITenantProfileQuery
         // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
         return db.PostingFailures.CountAsync(failure => failure.ResolvedAt == null, cancellationToken);
+    }
+
+    public async Task<IReadOnlySet<Guid>> ReversedSourceIdsAsync(
+        string sourceType,
+        IReadOnlyCollection<Guid> sourceIds,
+        CancellationToken cancellationToken)
+    {
+        // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceType);
+        ArgumentNullException.ThrowIfNull(sourceIds);
+
+        if (tenant.Current is not { } tenantId)
+        {
+            throw new InvalidOperationException("The ledger is read inside a company.");
+        }
+
+        if (sourceIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var wanted = sourceIds.Distinct().ToList();
+        var ids = await (
+            from entry in db.JournalEntries.AsNoTracking()
+            where entry.TenantId == tenantId
+                && entry.SourceType == sourceType
+                && wanted.Contains(entry.SourceEventId)
+                && db.JournalEntries.AsNoTracking().Any(reversal =>
+                    reversal.TenantId == tenantId && reversal.ReversesEntryId == entry.Id)
+            select entry.SourceEventId).ToListAsync(cancellationToken);
+        return ids.ToHashSet();
     }
 }

@@ -144,13 +144,24 @@ internal sealed class InventoryService(
                 new Dictionary<string, object?> { ["documents"] = open }));
         }
 
+        var name = warehouse.Name;
         warehouse.Update(input.Code!, input.Name!, input.IsActive, input.Kind ?? warehouse.Kind, clock.UtcNow);
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
-            if (transaction is not null)
+            if (warehouse.Name != name)
             {
-                await transaction.CommitAsync(cancellationToken);
+                await outbox.PublishAsync(new WarehouseRenamed(warehouse.Id.Value, warehouse.TenantId, tenant.UserId));
+
+                // Saves the warehouse with the event and commits, also the transaction a deactivation opened.
+                await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+            }
+            else
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
             }
         }
         catch (DbUpdateConcurrencyException)

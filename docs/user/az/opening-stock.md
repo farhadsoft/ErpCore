@@ -51,12 +51,13 @@ Mənbə: `navigation.ts`, `StockPostingForm.tsx`, `OpeningDocument.tsx`, `StockD
 Məhsul çoxdursa, sənədləri əl ilə yazmaq əvəzinə faylı yükləyin. `inventory.opening` icazəsi lazımdır. Anbarlar və məhsullar əvvəlcədən yaradılmış olmalıdır.
 
 1. **Anbar > Sənədlər > İlkin qalıqlar** açın və **Fayldan yüklə** basın.
-2. **Şablonu endir** basın. Bu, **Anbar**, **Kod**, **Miqdar**, **Maya dəyəri (ƏDV-siz)** və **Ad** sütunları olan Excel faylıdır; ayrıca vərəq onları izah edir. Bir sətir bir anbardakı bir məhsuldur. **Anbar** və **Kod** artıq olan anbarın və məhsulun kodudur. **Ad** yalnız sizin oxumağınız üçündür.
+2. **Şablonu endir** basın. Bu, **Anbar**, **Kod**, **Miqdar**, **Maya dəyəri (ƏDV-siz)** və **Ad** sütunları olan Excel faylıdır; ayrıca vərəq onları izah edir. Bir sətir bir anbardakı bir məhsuldur. **Anbar** və **Kod** artıq olan anbarın və məhsulun kodudur. **Ad** yalnız sizin oxumağınız üçündür. Şirkətdə [seriya uçotu](series.md) yandırılıbsa, şablonda **Seriya** sütunu da olur: seriya üzrə uçota alınan məhsulda bir sətir onun bir seriyasıdır, başqa məhsullarda sütun boş qalır.
 3. Doldurun. `.xlsx` və ya UTF-8 `.csv` faylı qəbul edilir. Bir faylda ən çox 2000 sətir və 2 MB ola bilər. Daha çoxdursa, ondan sonra növbəti faylı yükləyin.
 4. **Tarix** yazın: mağazanın ilk günü, bütün fayl üçün eynidir. Sahə boş açılır və tarix yazılmadan fayl yoxlanılmır və yüklənmir. Bu gündən sonrakı tarix rədd edilir: "Bu, mağazanın ilk günüdür: faylı həmin gün yükləyin."
 5. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
 6. Yoxlamanın nəticəsini oxuyun:
    - Xülasə sətirləri sayır: yüklənəcək, artıq uçotda olan, qalıq olmayan, yazılmayacaq və səhvi olan. 4-dən çox onluq rəqəmi olan ədədlər yuvarlaqlaşdırılır, belə sətirlər də sayılır.
+   - Yükləmənin yaradacağı seriya öz sətrində **yeni seriya** nişanı ilə göstərilir. Sətirlərdən yuxarıdakı qeyd yeni seriyaları məhsul kodları ilə sadalayır, yükləmədən əvvəlki sual isə onların sayını göstərir. Yazılışını yoxlayın: səhv yazılan seriya ayrıca seriya olacaq.
    - **Anbarlar üzrə: köhnə uçotunuzla tutuşdurun** hər anbar üçün **Faylda**, **Uçotda**, **Əlavə olunacaq** və **Sonrakı hərəkət** miqdarlarını, yüklənəcək sətirləri, əlavə olunacaq maya dəyərini və artıq uçotda olan sətirləri göstərir.
    - **Faylın sətirləri** hər sətirlə nə olacağını göstərir: nəticə, dörd miqdar, vahidin maya dəyəri və fayldakı maya dəyəri. **Yalnız səhvi olan sətirləri göstər** və **Yalnız baxılmalı sətirləri göstər** qalanlarını gizlədir.
    - **Uçotda var, faylda yoxdur: sayın** uçotda olub faylda adı çəkilməyən məhsulları sadalayır.
@@ -87,6 +88,8 @@ Hər sətirlə nə olur:
 | Yazılmayacaq: daha sonrakı tarixli ilkin qalığı var | Sayın. |
 | Yazılmayacaq: uçotda maya dəyəri olmayan mal var | Mühasibə müraciət edin. |
 | **Səhv var** | Məsələn, naməlum kod və ya əlavə olunacaq sətirdə maya dəyərinin olmaması. Bir sətirdə səhv olduqca heç nə yüklənmir: faylı düzəldin və yenidən seçin. |
+
+Seriya uçotunda sətir bu hallarda da səhv sayılır: seriya üzrə uçota alınan məhsulda seriya yazılmayıb; seriya üzrə uçota alınmayan məhsulda seriya yazılıb; seriya söndürülüb; adı 100 simvoldan uzundur və ya sətir keçidi, görünməyən simvol var; məhsulun eyni seriyası bir anbar üçün iki dəfə yazılıb.
 
 Yazılmayan sətir başqalarını dayandırmır. `inventory.cost.read` icazəsi olmadan maya dəyəri göstərilmir.
 

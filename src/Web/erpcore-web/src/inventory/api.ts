@@ -244,6 +244,20 @@ export async function cancelOpeningStock(id: string, idempotencyKey: string, emp
   )
 }
 
+/** Cancels a posted goods receipt: its stock and what is owed for it are taken back. Answers with the cancelled document. */
+export async function cancelReceipt(id: string, reason: string, idempotencyKey: string): Promise<StockDocument> {
+  const request = jsonRequest({ reason }, 'POST')
+  return withTimeout(async (signal) =>
+    readJson<StockDocument>(
+      await apiFetch(`/api/inventory/receipts/${id}/cancel`, {
+        ...request,
+        headers: { ...request.headers, 'Idempotency-Key': idempotencyKey },
+        signal,
+      }),
+    ),
+  )
+}
+
 /*
  * The stored receipts, issues, transfers (GH #772, plan r3.1 PR C) and opening stock. A count has its own list above.
  */
@@ -260,9 +274,11 @@ export type StockDocumentHeader = {
   /** A transfer's destination. */
   targetWarehouseId: string | null
   comment?: string | null
-  /** Set on cancelled opening stock only; its status stays `posted`. */
+  /** Set on a cancelled opening stock document or goods receipt; its status stays `posted`. */
   cancelledAt?: string | null
   cancelledBy?: string | null
+  /** Why a goods receipt was cancelled (ERPCO-713). */
+  cancelReason?: string | null
   /** Who the document names; a document posted before has none (ERPCO-548). */
   employeeId?: string | null
   employeeName?: string | null
@@ -317,6 +333,8 @@ export type StockDocumentLine = {
 export type StockDocument = StockDocumentHeader & {
   transitState?: TransitState
   receipts?: TransferReceipt[]
+  /** The order a transfer was sent for. */
+  salesOrder?: { id: string; number: string | null }
   /** A receipt's supplier, by name only, and the number on the supplier's paper. */
   supplierName?: string | null
   supplierDocumentNumber?: string | null

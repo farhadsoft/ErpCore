@@ -1,5 +1,6 @@
 /* What the series tests share: one warehouse's worth of a product kept by series, and pickers that choose in one step. */
 import { vi } from 'vitest'
+import type { TotalQuantity } from './api'
 
 export const VOILE = 'p-voile'
 
@@ -26,7 +27,7 @@ export type Sent = { method: string; path: string; body: Record<string, unknown>
 type Options = {
   /** What `VOILE` holds by series and in total. */
   stock?: ReturnType<typeof held>[]
-  total?: { productId: string; warehouseId: string; quantity: string }[]
+  total?: TotalQuantity[]
   states?: { isNew: boolean }[]
   /** The company does not keep series. */
   off?: boolean

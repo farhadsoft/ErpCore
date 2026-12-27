@@ -20,15 +20,15 @@ public sealed class DemoProfileTests
     }
 
     [Fact]
-    public void No_locale_is_the_Polish_demo_company_it_always_was()
+    public void No_locale_is_the_German_demo_company_in_euros()
     {
         var profile = Resolve(null);
 
-        Assert.Equal("PL", profile.Country);
-        Assert.Equal("PLN", profile.Currency);
-        Assert.Equal("23", profile.VatRate);
-        Assert.Equal("Demo Sp. z o.o.", profile.CompanyName);
-        Assert.Equal("1234563218", profile.CompanyTaxId);
+        Assert.Equal("DE", profile.Country);
+        Assert.Equal("EUR", profile.Currency);
+        Assert.Equal("19", profile.VatRate);
+        Assert.Equal("Demo GmbH", profile.CompanyName);
+        Assert.Equal("DE123456789", profile.CompanyTaxId);
     }
 
     [Theory]

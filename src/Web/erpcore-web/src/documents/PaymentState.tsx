@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useWindowState } from '../components/windowContext'
 import { MoneyText } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
 import { getReceivable, type Receivable } from '../sales/payments'
@@ -12,12 +13,14 @@ export type PaymentStateRead =
 
 /**
  * What a posted invoice is still owed, read from the server. `invoiceId` is null when there is nothing to ask (a draft, or a member
- * without `payments.read`). A new `version` asks again, after a payment; the old figure is not shown in the meantime.
+ * without `payments.read`). A new `version` asks again, after a payment, and so does showing the window again (money may have
+ * been taken back elsewhere); the old figure is not shown in the meantime.
  */
 export function usePaymentState(invoiceId: string | null, version: number): PaymentStateRead {
+  const { visit } = useWindowState()
   const [attempt, setAttempt] = useState(0)
   const [read, setRead] = useState<{ request: string; receivable: Receivable | null; forbidden?: true } | null>(null)
-  const request = `${invoiceId}:${version}:${attempt}`
+  const request = `${invoiceId}:${version}:${attempt}:${visit}`
 
   useEffect(() => {
     if (!invoiceId) return
@@ -76,6 +79,15 @@ const MARKS: Record<Mark, ReactNode> = {
   owed: <path d="M7 5L4 8l3 3M4 8h8a4 4 0 0 1 0 8H8" />,
 }
 
+/** The mark of a payment state; an order's states use the same three circles. */
+export function MarkIcon({ mark }: { mark: Mark }) {
+  return (
+    <svg className="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      {MARKS[mark]}
+    </svg>
+  )
+}
+
 /** The one line that says paid, part paid, unpaid or owed back. The state is taken from the signs of the server's amounts. */
 export function PaymentStateLine({ state }: { state: NonNullable<PaymentStateRead> }) {
   const intl = useIntl()
@@ -113,9 +125,7 @@ export function PaymentStateLine({ state }: { state: NonNullable<PaymentStateRea
   return (
     <>
       <span className="paid-line-mark" data-state={mark}>
-        <svg className="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-          {MARKS[mark]}
-        </svg>
+        <MarkIcon mark={mark} />
         {mark === 'owed' ? (
           <span>
             {text('payment.state.owed')} {money(outstanding.slice(1))}

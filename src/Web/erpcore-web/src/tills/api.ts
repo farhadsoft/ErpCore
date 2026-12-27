@@ -1,5 +1,6 @@
 import { apiFetch } from '../auth/apiFetch'
 import { getJson, withQuery } from '../journal/api'
+import type { PeriodRange } from '../journal/period'
 import { readProblem } from '../metadata/api'
 
 /* The cash in the tills, and the money the company started with (`/api/payments`). Every amount is a decimal string. */
@@ -28,6 +29,11 @@ export type TillDay = {
   advancesIn: string
   advancesBack: string
   expenses: string
+  supplierPayments: string
+  /** Moved in less moved out; between the tills added up here it cancels out. */
+  transfers: string
+  /** What the owner put in less what the owner took. */
+  ownerMoney: string
   now: string
   /** What the ledger has no entry for yet, and how it moves the till. */
   waiting: { count: number; amount: string }
@@ -81,3 +87,117 @@ export const recordOpening = (input: OpeningInput, idempotencyKey: string) =>
 /** Adds the opposite row on the figure's own date, so none is sent. */
 export const reverseOpening = (id: string, reason: string, idempotencyKey: string) =>
   send<Opening>('POST', `/api/payments/openings/${encodeURIComponent(id)}/reverse`, { reason }, idempotencyKey)
+
+/** What a customer already owed on the company's start date. */
+export type OpeningDebt = {
+  id: string
+  customerId: string
+  customerName: string
+  /** The old document's number. */
+  number: string
+  documentDate: string
+  dueDate: string | null
+  /** The day it is booked on: the start date. */
+  entryDate: string
+  amount: string
+  paid: string
+  remaining: string
+  currency: string
+  books: 'posted' | 'pending' | 'failed'
+}
+
+export type OpeningDebtInput = { customerId: string; number: string; documentDate: string; amount: string; dueDate?: string }
+
+/** The debts that are not taken back, the oldest document first. */
+export const readOpeningDebts = (signal?: AbortSignal, customerId?: string) =>
+  getJson<{ rows: OpeningDebt[] }>(withQuery('/api/payments/opening-debts', { customerId }), signal)
+
+/** The company's country: old debts are entered in Azerbaijan and Ukraine only. */
+export const readCountry = (signal: AbortSignal) =>
+  getJson<{ countryCode?: string }>('/api/identity/company', signal).then((company) => company.countryCode ?? '')
+
+/** All the lines or none. */
+export const recordOpeningDebts = (lines: OpeningDebtInput[], key: string) =>
+  send<{ rows: OpeningDebt[] }>('POST', '/api/payments/opening-debts', { lines }, key)
+
+export const reverseOpeningDebt = (id: string, reason: string, key: string) =>
+  send<OpeningDebt>('POST', `/api/payments/opening-debts/${id}/reverse`, { reason }, key)
+
+/** Money is moved between the tills and the bank; a card is not a place of its own here. */
+export type MoveMethod = 'cash' | 'bank'
+
+type Move = {
+  id: string
+  number: string
+  date: string
+  /** An undo carries a minus. */
+  amount: string
+  currency: string
+  comment: string | null
+  reversesId: string | null
+  reversedById: string | null
+  reason: string | null
+  createdAt: string
+}
+
+/** Money moved from one place to another. Cash without a warehouse is the cash of no shop. */
+export type Transfer = Move & {
+  fromMethod: MoveMethod
+  fromWarehouseId: string | null
+  fromWarehouseName: string | null
+  toMethod: MoveMethod
+  toWarehouseId: string | null
+  toWarehouseName: string | null
+  /** `none`: between two tills there is no accounting entry to make. */
+  books: 'posted' | 'pending' | 'failed' | 'none'
+}
+
+/** What the owner put in or took out. The amount is positive either way. */
+export type OwnerMoney = Move & {
+  direction: 'in' | 'out'
+  method: MoveMethod
+  warehouseId: string | null
+  warehouseName: string | null
+  books: 'posted' | 'pending' | 'failed'
+}
+
+export const listTransfers = async (range: PeriodRange, warehouseId: string | null, signal: AbortSignal) =>
+  (await getJson<{ rows: Transfer[] }>(withQuery('/api/payments/transfers', { ...range, warehouseId }), signal)).rows
+
+export const listOwnerMoney = async (range: PeriodRange, warehouseId: string | null, signal: AbortSignal) =>
+  (await getJson<{ rows: OwnerMoney[] }>(withQuery('/api/payments/owner-money', { ...range, warehouseId }), signal)).rows
+
+export type TransferInput = {
+  date?: string
+  fromMethod: MoveMethod
+  toMethod: MoveMethod
+  /** A decimal string with a dot, never a JSON number. */
+  amount: string
+  fromWarehouseId?: string
+  /** The cash recorded without a shop, where the company has shops. */
+  fromNoShop?: true
+  toWarehouseId?: string
+  comment?: string
+}
+
+export type OwnerMoneyInput = {
+  date?: string
+  direction: 'in' | 'out'
+  method: MoveMethod
+  amount: string
+  warehouseId?: string
+  comment?: string
+}
+
+export const createTransfer = (input: TransferInput, idempotencyKey: string) =>
+  send<Transfer>('POST', '/api/payments/transfers', input, idempotencyKey)
+
+export const recordOwnerMoney = (input: OwnerMoneyInput, idempotencyKey: string) =>
+  send<OwnerMoney>('POST', '/api/payments/owner-money', input, idempotencyKey)
+
+/** Adds the opposite row and answers it. */
+export const reverseTransfer = (id: string, input: { date: string; reason: string }, idempotencyKey: string) =>
+  send<Transfer>('POST', `/api/payments/transfers/${encodeURIComponent(id)}/reverse`, input, idempotencyKey)
+
+export const reverseOwnerMoney = (id: string, input: { date: string; reason: string }, idempotencyKey: string) =>
+  send<OwnerMoney>('POST', `/api/payments/owner-money/${encodeURIComponent(id)}/reverse`, input, idempotencyKey)

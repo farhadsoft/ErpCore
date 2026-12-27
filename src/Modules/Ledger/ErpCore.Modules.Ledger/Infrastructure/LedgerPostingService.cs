@@ -46,11 +46,12 @@ internal sealed partial class LedgerPostingService(
 
     /// <summary>
     /// A payment's text names its invoice, which only the sales module knows: it is read first, on its own connection, and a number
-    /// that cannot be found (another company's id, a draft) leaves the text without one. A retry of a failed payment posts the same way.
+    /// that cannot be found (another company's id, a draft) leaves the text without one. A payment of an old debt names no invoice.
+    /// A retry of a failed payment posts the same way.
     /// </summary>
     public async Task<Result> PostPaymentAsync(PaymentRecorded message, CancellationToken cancellationToken)
     {
-        var invoice = await invoices.GetAsync(message.InvoiceId, cancellationToken);
+        var invoice = message.InvoiceId is { } invoiceId ? await invoices.GetAsync(invoiceId, cancellationToken) : null;
         return await PostAsync(
             message,
             PostingRules.Payment,
@@ -132,6 +133,38 @@ internal sealed partial class LedgerPostingService(
             message.ReversalDate,
             cancellationToken);
 
+    Task<Result> ILedgerPosting.PostAsync(MoneyTransferred message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.Transfer, message.TransferId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(MoneyTransferReversed message, CancellationToken cancellationToken) =>
+        PostTransferReversalAsync(message, cancellationToken);
+
+    public Task<Result> PostTransferReversalAsync(MoneyTransferReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.Transfer,
+            message.OriginalTransferId,
+            PostingRules.TransferReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(OwnerMoneyRecorded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.OwnerMoney, message.OwnerMoneyId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(OwnerMoneyReversed message, CancellationToken cancellationToken) =>
+        PostOwnerMoneyReversalAsync(message, cancellationToken);
+
+    public Task<Result> PostOwnerMoneyReversalAsync(OwnerMoneyReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.OwnerMoney,
+            message.OriginalOwnerMoneyId,
+            PostingRules.OwnerMoneyReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
     Task<Result> ILedgerPosting.PostAsync(AdvanceReceived message, CancellationToken cancellationToken) =>
         PostAsync(message, PostingRules.Advance, message.AdvanceId, PostingRules.For, cancellationToken);
 
@@ -203,12 +236,45 @@ internal sealed partial class LedgerPostingService(
             message.ReversalDate,
             cancellationToken);
 
+    Task<Result> ILedgerPosting.PostAsync(SupplierPaid message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.SupplierPayment, message.PaymentId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(SupplierPaymentReversed message, CancellationToken cancellationToken) =>
+        PostSupplierPaymentReversalAsync(message, cancellationToken);
+
+    public Task<Result> PostSupplierPaymentReversalAsync(SupplierPaymentReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.SupplierPayment,
+            message.OriginalPaymentId,
+            PostingRules.SupplierPaymentReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(SupplierOpeningDebtRecorded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.OpeningPayable, message.DebtId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(SupplierOpeningDebtReversed message, CancellationToken cancellationToken) =>
+        PostSupplierOpeningDebtReversalAsync(message, cancellationToken);
+
+    public Task<Result> PostSupplierOpeningDebtReversalAsync(SupplierOpeningDebtReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.OpeningPayable,
+            message.OriginalDebtId,
+            PostingRules.OpeningPayableReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
     /// <summary>The roles a chart imported before they existed is given, inside the transaction of the entry that needs them.</summary>
     private static IReadOnlyList<string> RequiredRoles(object? message) => message switch
     {
         StockMoved moved when PostingRules.IsOpening(moved.Kind) => [ChartProvisioner.OpeningBalanceRole],
-        OpeningMoneyRecorded or CustomerOpeningDebtRecorded => [ChartProvisioner.OpeningBalanceRole],
+        OpeningMoneyRecorded or CustomerOpeningDebtRecorded or SupplierOpeningDebtRecorded => [ChartProvisioner.OpeningBalanceRole],
         ExpenseRecorded expense => [PostingRules.ExpenseRole(expense.Category)],
+        OwnerMoneyRecorded => [PostingRules.OwnerMoneyRole],
         AdvanceReceived or AdvanceRefunded or AdvanceApplied => [PostingRules.CustomerAdvances],
         _ => [],
     };

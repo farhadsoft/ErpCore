@@ -73,9 +73,6 @@ internal sealed partial class BffHarness : IAsyncLifetime
 
             // With one client, the account's own limit is the one that locks; five keeps the lockout tests short.
             ["RateLimiting__AccountFailures__PermitLimit"] = "5",
-
-            // Off in a real host until the money can be used on an invoice; OrderAdvanceTests shows the default.
-            ["Payments__Advances__Enabled"] = "true",
         };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {

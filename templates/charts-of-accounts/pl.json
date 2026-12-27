@@ -109,6 +109,38 @@
         "pl": "Pozostałe koszty operacyjne"
       },
       "type": "expense"
+    },
+    {
+      "code": "000",
+      "name": {
+        "en": "Opening balances",
+        "pl": "Bilans otwarcia"
+      },
+      "type": "equity"
+    },
+    {
+      "code": "241",
+      "name": {
+        "en": "Settlements with owners",
+        "pl": "Rozrachunki z właścicielami"
+      },
+      "type": "liability"
+    },
+    {
+      "code": "402",
+      "name": {
+        "en": "External services",
+        "pl": "Usługi obce"
+      },
+      "type": "expense"
+    },
+    {
+      "code": "409",
+      "name": {
+        "en": "Other costs by nature",
+        "pl": "Pozostałe koszty rodzajowe"
+      },
+      "type": "expense"
     }
   ],
   "status": "draft – needs accountant review",
@@ -123,6 +155,10 @@
     "cash": "100",
     "bank": "120",
     "stock_count_gain": "760",
-    "stock_count_loss": "761"
+    "stock_count_loss": "761",
+    "opening_balance": "000",
+    "owner_money": "241",
+    "expense_transport": "402",
+    "expense_other": "409"
   }
 }

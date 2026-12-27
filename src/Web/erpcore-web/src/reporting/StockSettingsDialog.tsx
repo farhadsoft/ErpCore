@@ -16,6 +16,7 @@ export function StockSettingsDialog({
   today,
   warehouses,
   seesCost,
+  offersSplit,
   onApply,
   onCancel,
 }: {
@@ -25,6 +26,8 @@ export function StockSettingsDialog({
   warehouses: Warehouse[]
   /** Without it the report has no value to switch on or off. */
   seesCost: boolean
+  /** The company has series or states to show, or they are switched off here. */
+  offersSplit: boolean
   onApply: (settings: StockSettings, asOf: string) => void
   onCancel: () => void
 }) {
@@ -40,7 +43,7 @@ export function StockSettingsDialog({
     onApply(draft, date || today)
   }
 
-  const check = (name: 'quantity' | 'value' | 'grandTotals' | 'detailRows' | 'negativeRed', label: MessageKey, disabled = false) => (
+  const check = (name: 'quantity' | 'value' | 'grandTotals' | 'detailRows' | 'negativeRed' | 'split', label: MessageKey, disabled = false) => (
     <label className="check">
       <input type="checkbox" checked={draft[name]} disabled={disabled} onChange={(event) => set({ [name]: event.target.checked })} />
       {t(label)}
@@ -93,6 +96,7 @@ export function StockSettingsDialog({
         <fieldset>
           <legend>{t('reports.stock.show')}</legend>
           {check('detailRows', 'reports.stock.detailRows')}
+          {offersSplit && check('split', 'reports.stock.seriesRows')}
           {check('grandTotals', 'reports.stock.grandTotals')}
           {check('negativeRed', 'reports.stock.negativeRed')}
         </fieldset>

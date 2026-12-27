@@ -310,12 +310,12 @@ public sealed class PaymentUndoTests(PostgresFixture postgres, RefundHost host) 
         Assert.Equal(undo, earlier.GetProperty("reversedById").GetGuid());
 
         var file = await _company.FileAsync($"invoiceId={invoice.Id}");
-        Assert.EndsWith(",Reverses id,Reason", file[0], StringComparison.Ordinal);
+        Assert.EndsWith(",Reverses id,Reason,Order id,Order number,Opening debt id,Old document number,Customer", file[0], StringComparison.Ordinal);
         Assert.Contains(",-100.00,", file[1], StringComparison.Ordinal);
-        Assert.EndsWith($",{payment},'=1+1", file[1], StringComparison.Ordinal);
+        Assert.EndsWith($",{payment},'=1+1,,,,,", file[1], StringComparison.Ordinal);
         Assert.StartsWith($"{undo},payment_undo,", file[1], StringComparison.Ordinal);
         Assert.StartsWith($"{payment},payment,", file[2], StringComparison.Ordinal);
-        Assert.EndsWith(",,", file[2], StringComparison.Ordinal);
+        Assert.EndsWith(",,,,,,,", file[2], StringComparison.Ordinal);
     }
 
     [Fact]

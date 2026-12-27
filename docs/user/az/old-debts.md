@@ -1,0 +1,86 @@
+# Köhnə borclar: müştərilərin başlamazdan əvvəl nə borcu var idi
+
+> Brauzerdə yoxlanmayıb. Azərbaycanca mətni ana dilli oxucu oxumayıb.
+
+## Məqsəd
+
+Şirkətiniz pulunu ErpCore-da saxlamağa başladığı gün müştərilərin nə qədər borcu olduğunu bir dəfə yazın. Hər borc başlanğıc tarixi ilə yazılır. Satış rəqəmləri dəyişmir.
+
+Yalnız ErpCore-dan əvvəlki sənədlər üzrə borcları yazın. ErpCore-da qaimə kimi yazılmış borcu təkrar yazmayın. Ekran da eyni sözü deyir.
+
+## Kim istifadə edə bilər
+
+- Şirkət Azərbaycanda və ya Ukraynada olmalıdır. Başqa ölkədə bölmə göstərilmir.
+- Şirkət ƏDV ödəyicisi olmamalıdır. ƏDV ödəyicisi sətirlər əvəzinə bir cümlə oxuyur: "Köhnə borclar hələlik yalnız ƏDV ödəyicisi olmayan şirkətlər üçün daxil edilir." Server həm başlanğıc tarixini, həm də bu günü yoxlayır.
+- Şirkətin başlanğıc tarixi olmalıdır ([Kassa](tills.md#başlanğıc-pulu-yazmaq)).
+- Borcu Administrator yazır və əks yazılışını edir (`payments.opening` icazəsi). Ekran pulu ödəmək icazəsini, siyahı isə ödənişləri oxumaq icazəsini tələb edir: Administrator və pulu ödəmək icazəsindən sonra yaradılmış şirkətdə Mühasib. Satış və Satıcı-menecer ekranı aça bilmir.
+- Bəzi mağazalarla məhdudlaşdırılmış istifadəçi bölməni görmür.
+
+## Köhnə borcları yazmaq
+
+1. **Pul vəsaitləri > Başlanğıc pul və borclar** açın. Bu, əvvəllər **Başlanğıc pul** adlanan ekrandır.
+2. Pul rəqəmlərinin altında **Müştərilərin bizə borcu** bölməsini tapın. Hələ heç nə yazılmayıbsa, bir boş sətir açıqdır. Yazılıbsa, **+ Borc əlavə et** basın.
+3. Sətri doldurun:
+   - **Müştəri**: aktiv müştərini seçin.
+   - **Köhnə sənədin nömrəsi**: ən çoxu 64 işarə. Eyni müştəri üçün eyni nömrə iki dəfə yazılmır.
+   - **Sənədin tarixi**: başlanğıc tarixindən əvvəl, 2000-01-01-dən gec.
+   - **Ödəniş müddəti**: məcburi deyil, sənədin tarixindən əvvəl ola bilməz.
+   - **Ödənilməyən məbləğ**: sıfırdan çox, ən çoxu iki onluq.
+4. Sətir əlavə etmək üçün **+ Borc əlavə et** basın və ya son məbləğdə Enter basın. **×** sətri silir. Bir dəfəyə ən çoxu 100 sətir yazmaq olar.
+5. **Yadda saxla** basın. Düymədə cəm görünür, məsələn **Yadda saxla: 1 250,00**. Ctrl+Enter eyni işi görür.
+
+**Gözlənilən nəticə:** ya bütün sətirlər yazılır, ya heç biri. Səhv sətir adı ilə deyilir: "Heç nə yazılmadı. Sətir 2: ...", sahəsi qırmızı çərçivə alır. Düzəldin və yenidən **Yadda saxla** basın. Yazıldıqdan sonra siyahı borcları göstərir, sətirlər yenə boşdur.
+
+Cavab itərsə, təkrar eyni açarla gedir və borclar iki dəfə yazılmır; siyahı yenidən oxunur.
+
+## Siyahı
+
+Hər yazılmış borcda müştəri, köhnə sənədin nömrəsi, sənədin tarixi, ödəniş müddəti, **Borc**, **Ödənilib** və **Qalıq** görünür. Qalığın cəmi yuxarıdadır.
+
+- Ödəniş müddətinin yanında **Gecikmiş** yazılır: müddət şirkətin bu günündən əvvəldirsə və qalıq varsa. Bu yalnız işarədir: borca heç nə əlavə olunmur.
+- Hələ jurnalda olmayan borcda "Hələ jurnalda deyil" və ya "Jurnala yazılmayıb" yazılır və düymə yoxdur. Gözləyin və ya mühasibdən hesabı düzəltməyi və **Hesabatlar > Jurnala yazılmayan əməliyyatlar** bölməsində yenidən göndərməyi xahiş edin.
+- Ödəniş müddəti olmayan borc burada heç vaxt **Gecikmiş** işarələnmir, amma panel onu sənədin tarixindən gecikmiş sayır, debitor borcları hesabatı da həmin tarixdən yaşlandırır.
+- Ən köhnə sənəd birincidir. Tam ödənilmiş borc sonuncudur.
+
+## Borc üzrə ödəniş al
+
+Ödənişi iki yerdə almaq olar. Pəncərə eynidir.
+
+1. Ya **Pul vəsaitləri > Başlanğıc pul və borclar** açın, ya da müştərinin kartını açın (**Satış > Müştərilər**, müştərini seçin) və **Köhnə borclar** blokuna baxın.
+2. Borcun yanında **Ödəniş al** basın. Düymə yalnız kitablara düşmüş və qalığı olan borc üçün görünür. Ödəniş yazmaq hüququ (`payments.write`) lazımdır. Müştəri kartında ödənişləri oxumaq hüququ da lazımdır, bir neçə mağaza ilə məhdud üzv bloku görmür.
+3. **Ödəniş qəbzi** pəncərəsində müştərini, köhnə sənədi, **Borc**, **Ödənilib** və qalığı yoxlayın. **Tarix** (başlanğıc tarixindən əvvəl olmaz), **Üsul** (**Nağd**, **Kart** və ya **Bank**) və **Məbləğ** seçin. Məbləğ qalıqla doldurulur. **Nağd** və ya **Kart** üçün, şirkətin bir neçə kassası varsa, **Kassa** da seçin; onsuz ödəniş qəbul edilmir.
+4. **Yadda saxla** basın.
+
+**Gözlənilən nəticə:** "Ödəniş qeydə alındı." Borc yeni **Ödənilib** və **Qalıq** göstərir. Tam ödənmiş borc üçün "Tam ödənilib" yazılır. Ödəniş qəbzləri siyahısında köhnə sənəd nömrəsi və müştəri ilə görünür, nağd ödəniş kassanı artırır.
+
+Məhdudiyyətlər:
+
+- Qalıqdan çox məbləğ qəbul edilmir: "Ödəniş borcun qalığından çoxdur."
+- Başlanğıc tarixindən əvvəlki tarix qəbul edilmir.
+- Ödənişi geri götürmək üçün **Satış > Ödəniş qəbzləri** açın, ödənişi seçin və alətlər panelində **Əks yazılış et** basın (`payments.reverse` hüququ: Administrator və Mühasib; Satış ödəniş ala bilir, geri götürə bilmir). Sonra borcun özünü də əks yazmaq olar.
+
+## Səhv yazılmış borcun əks yazılışı
+
+1. Borcun yanında **Əks yazılış et** basın.
+2. Səbəbi yazın. O həmişəlik qalır: heç kimin adını yazmayın.
+3. Təsdiqləyin.
+
+**Gözlənilən nəticə:** "Əks yazılış edildi. Borcu yenidən yaza bilərsiniz.". Yazılış silinmir: əks məbləğli ikinci yazılış əlavə olunur.
+
+Məhdudiyyətlər:
+
+- Ödənişi olan borcun əks yazılışı olmur: əvvəlcə ödənişlərin əks yazılışını edin (yuxarıya baxın).
+- Başlanğıc tarixi bağlı dövrdədirsə, heç nə yazılmır və əks yazılış olmur. Mesaj əvvəlcə bağlanma tarixini geri çəkməyi deyir.
+- Köhnə borc durarkən başlanğıc tarixi dəyişmir.
+
+## Kitablarda nə olur
+
+Hər borc başlanğıc tarixi ilə yazılır: debitor borcları açılış qalıqlarına qarşı, `000` hesabı. Bu hesab mühasibin təsdiqini gözləyir: təsdiqdən əvvəl həqiqi şirkət məlumatı daxil etməyin ([Başlanğıc pulun mühasibat uçotu](posting-reference.md#başlanğıc-pul)). Debitor borcları hesabatı, panel və ay sonu yoxlaması bunu sayır. Hesabat müştəriləri göstərir, ayrı-ayrı borcları yox.
+
+## Hələ hazır deyil
+
+- Borcları fayldan yükləmək yoxdur.
+
+## Mənbələr
+
+`src/Web/erpcore-web/src/tills/OpeningDebts.tsx` və `OpeningMoney.tsx`; `CustomerDebts.tsx`; `PaymentDialog.tsx`; `OpeningDebtEndpoints.cs`; `OpeningDebtService.cs`.

@@ -143,6 +143,16 @@ public sealed class EntryTextTests
     }
 
     [Theory]
+    [InlineData("az", "Mal mədaxilinin ləğvi")]
+    [InlineData("en", "Stock receipt cancelled")]
+    public void A_cancelled_receipt_describes_itself_in_the_books_language(string language, string expected)
+    {
+        var moved = Stock(StockMovementKinds.ReceiptCancel, -10m) with { ReceiptCost = new Money(10m, Azn) };
+
+        Assert.Equal(expected, PostingRules.For(moved, ChartOf(language), Azn).Value.Description);
+    }
+
+    [Theory]
     [InlineData("az", 10, "İnventarizasiya: artıq")]
     [InlineData("az", -10, "İnventarizasiya: əskik")]
     [InlineData("en", 10, "Stock count surplus")]

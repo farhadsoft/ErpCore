@@ -52,3 +52,39 @@ describe('the screens after the look of 26 Dec', () => {
     expect(phone).toMatch(/\.vat-table\[data-cards\] tbody td::before\s*\{[^}]*content: attr\(data-label\);/)
   })
 })
+
+/* UI Designer's look at the owner's money window on a phone (#1336): the phone's 40px minimum left the word at the top. */
+it('keeps the word of a choice button in its middle when the button is taller than the word', () => {
+  expect(read('dialog.css')).toMatch(/\.expense-articles label \{[^}]*box-sizing: border-box;[^}]*display: flex;[^}]*align-items: center;/)
+})
+
+/* UI Designer's look of 26 Dec at the screens on a computer (look-0111). */
+describe('the order windows and tables after the look on a computer', () => {
+  const components = read('components.css')
+
+  it('gives the send and sell windows more room than other dialogs with a table', () => {
+    expect(read('dialog.css')).toMatch(/\.modal\.modal-frame\.order-lines-window \{\s*width: min\(62rem, 100%\);\s*max-width: 100%;/)
+  })
+
+  it('greys a locked field: disabled or read-only, not one that only waits for a save', () => {
+    const app = readFileSync(`${process.cwd()}/src/index.css`, 'utf8')
+
+    expect(app).toMatch(/:is\(input, select, textarea\)\[disabled\],\s*:is\(input, textarea\)\[readonly\] \{\s*background: var\(--sunken\);/)
+  })
+
+  it.each([
+    ['caps who entered an order', /\.order-list-member \{[^}]*max-inline-size: 7rem;[^}]*overflow-wrap: anywhere;/],
+    ['caps the two email addresses of sales at an old price', /\.old-price-member \{[^}]*max-inline-size: 6rem;[^}]*overflow-wrap: anywhere;/],
+    ['keeps room for the product of a file row', /\.opening-product \{[^}]*min-inline-size: 12rem;/],
+    ['keeps room for the customer of an order', /\.order-list-customer \{[^}]*min-inline-size: 10rem;/],
+    ['keeps room for a product sold at an old price', /\.old-price-product \{[^}]*min-inline-size: 8rem;/],
+    ['keeps a number on one line there', /:has\(\.old-price-product\) \.journal-number \{[^}]*white-space: nowrap;/],
+    ['keeps a series name and its mark whole', /\.opening-series :is\(strong, \.tag\) \{[^}]*display: inline-block;/],
+  ])('%s', (_, rule) => {
+    expect(components).toMatch(rule)
+  })
+
+  it('makes the order link under "Money on orders" 40px high on a phone', () => {
+    expect(narrow(read('phone.css'))).toMatch(/\.order-amounts \[data-card='title'\] \.link-button \{[^}]*min-block-size: 40px;/)
+  })
+})

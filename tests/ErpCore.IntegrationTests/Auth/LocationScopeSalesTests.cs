@@ -44,6 +44,16 @@ public sealed partial class LocationScopeTests
         var otherExpense = await company.SpentAsync(_day, shop: otherWarehouse);
         var bankExpense = await company.SpentAsync(_day, method: "bank");
 
+        // Between the two shops, and one of each shop with the bank; the owner's money in each till and in the bank.
+        await company.MapOwnerMoneyAsync();
+        var (ownTill, otherTill) = (Place.Till(ownWarehouse), Place.Till(otherWarehouse));
+        var sharedTransfer = await company.MovedAsync(otherTill, ownTill);
+        var ownTransfer = await company.MovedAsync(ownTill, Place.Bank);
+        var otherTransfer = await company.MovedAsync(otherTill, Place.Bank);
+        var ownOwner = await company.OwnerMovedAsync("in", shop: ownWarehouse);
+        var otherOwner = await company.OwnerMovedAsync("in", shop: otherWarehouse);
+        var bankOwner = await company.OwnerMovedAsync("in", method: "bank");
+
         await company.OpenForShopsAsync("utilities");
 
         // Money on an order is dated today and only a company without VAT takes it; the documents above keep their VAT.
@@ -51,15 +61,20 @@ public sealed partial class LocationScopeTests
         var otherAdvance = await company.TakenAsync(other.Orders[0], "5.00");
 
         // One order of each shop whose invoice used 5.00 of its money. It is dated yesterday, so its sale is also one at an older price.
-        (own, var ownUse) = await WithUseAsync(own, ownWarehouse);
-        (other, var otherUse) = await WithUseAsync(other, otherWarehouse);
+        (own, var ownUse, var ownUsed) = await WithUseAsync(own, ownWarehouse);
+        (other, var otherUse, var otherUsed) = await WithUseAsync(other, otherWarehouse);
 
-        async Task<(Shop Shop, Guid Application)> WithUseAsync(Shop shop, Guid warehouse)
+        // And one of shop A that holds money, as other.Orders[0] does in shop B.
+        var holding = await company.AdvanceOrderAsync(customer, ownWarehouse, product);
+        own = own with { Orders = [.. own.Orders, holding] };
+        var ownAdvance = await company.TakenAsync(holding, "5.00");
+
+        async Task<(Shop Shop, Guid Application, Guid Taken)> WithUseAsync(Shop shop, Guid warehouse)
         {
             var order = await company.AdvanceOrderAsync(customer, warehouse, product, date: company.TodayPlus(-1));
-            await company.TakenAsync(order, "5.00");
+            var taken = await company.TakenAsync(order, "5.00");
             var (invoice, application) = await company.UsedAsync(order, "1");
-            return (shop with { Orders = [.. shop.Orders, order], Invoices = [.. shop.Invoices, invoice] }, application);
+            return (shop with { Orders = [.. shop.Orders, order], Invoices = [.. shop.Invoices, invoice] }, application, taken);
         }
 
         var seller = await MemberAsync(_harness, company.Client, "Sales");
@@ -90,6 +105,12 @@ public sealed partial class LocationScopeTests
 
         async Task PutsAsync(string what, string path, object body, HttpStatusCode status, string? code = null) =>
             await AnswersAsync($"{what}: PUT {path}", await BffHarness.PutJsonAsync(member, path, body), status, code);
+
+        async Task ListsRowsAsync(string path, params Guid[] expected)
+        {
+            var listed = await member.GetFromJsonAsync<JsonElement>(path, Ct);
+            Assert.Equal(expected.Order(), listed.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("id").GetGuid()).Order());
+        }
 
         async Task ListsAsync(string path, params Guid[] expected)
         {
@@ -143,9 +164,11 @@ public sealed partial class LocationScopeTests
             {
                 Assert.Equal([other.Invoices[^1], own.Invoices[^1]], await SoldAtOlderPriceAsync(company.Client));
                 Assert.Equal([own.Invoices[^1]], await SoldAtOlderPriceAsync(member));
+                Assert.Equal([other.Invoices[^1]], await SoldAtOlderPriceAsync(company.Client, $"?warehouseId={otherWarehouse}"));
+                Assert.Empty(await SoldAtOlderPriceAsync(member, $"?warehouseId={otherWarehouse}"));
 
-                static async Task<List<Guid>> SoldAtOlderPriceAsync(HttpClient browser) =>
-                    [.. (await browser.GetFromJsonAsync<JsonElement>("/api/sales/old-price-sales", Ct)).EnumerateArray().Select(row => row.GetProperty("invoiceId").GetGuid())];
+                static async Task<List<Guid>> SoldAtOlderPriceAsync(HttpClient browser, string query = "") =>
+                    [.. (await browser.GetFromJsonAsync<JsonElement>($"/api/sales/old-price-sales{query}", Ct)).EnumerateArray().Select(row => row.GetProperty("invoiceId").GetGuid())];
             },
             ["GET /sales/invoices"] = async () =>
             {
@@ -178,7 +201,7 @@ public sealed partial class LocationScopeTests
             },
             ["GET /payments/payments"] = async () =>
             {
-                await ListsAsync("/api/payments/payments", own.Payment, own.ReturnedPayment, own.Refund);
+                await ListsAsync("/api/payments/payments", own.Payment, own.ReturnedPayment, own.Refund, ownUsed, ownAdvance);
                 await ListsAsync($"/api/payments/payments?invoiceId={own.Posted}", own.Payment);
                 await ListsAsync($"/api/payments/payments?invoiceId={own.Returned}", own.ReturnedPayment, own.Refund);
                 await ListsAsync($"/api/payments/payments?invoiceId={other.Posted}");
@@ -186,8 +209,14 @@ public sealed partial class LocationScopeTests
             },
             ["GET /payments/payments/export"] = () => FileHoldsAsync(
                 "/api/payments/payments/export?format=csv",
-                [own.Payment, own.ReturnedPayment, own.Refund],
-                [other.Payment, other.ReturnedPayment, other.Refund]),
+                [own.Payment, own.ReturnedPayment, own.Refund, ownUsed, ownAdvance],
+                [other.Payment, other.ReturnedPayment, other.Refund, otherUsed, otherAdvance]),
+            ["GET /payments/advances/held"] = async () =>
+            {
+                var held = await member.GetFromJsonAsync<JsonElement>("/api/payments/advances/held", Ct);
+                Assert.Equal("5.00", held.GetProperty("total").GetString());
+                Assert.Equal([holding], held.GetProperty("orders").EnumerateArray().Select(order => order.GetProperty("orderId").GetGuid()));
+            },
             ["GET /payments/receivables/{invoiceId:guid}"] = async () =>
             {
                 await GetsAsync($"/api/payments/receivables/{own.Posted}", HttpStatusCode.OK);
@@ -315,6 +344,47 @@ public sealed partial class LocationScopeTests
                 await PostsWithKeyAsync("from the other shop's till", "/api/payments/expenses", ExpenseBody("cash", otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
                 await PostsWithKeyAsync("from the company's bank", "/api/payments/expenses", ExpenseBody("bank"), HttpStatusCode.Forbidden, OutOfScope);
                 await PostsWithKeyAsync("own", "/api/payments/expenses", ExpenseBody("cash", ownWarehouse), HttpStatusCode.Created);
+            },
+            ["GET /payments/transfers"] = async () =>
+            {
+                // Money that came into the own till is seen, and undone only by a member who has both ends.
+                await ListsRowsAsync(MoneyMoveCalls.Transfers, sharedTransfer, ownTransfer);
+                await ListsRowsAsync($"{MoneyMoveCalls.Transfers}?warehouseId={otherWarehouse}", sharedTransfer);
+            },
+            ["POST /payments/transfers"] = async () =>
+            {
+                const string Path = MoneyMoveCalls.Transfers;
+                await PostsWithKeyAsync("from the other shop's till", Path, MoveBody(otherTill, ownTill), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("from the bank", Path, MoveBody(Place.Bank, ownTill), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("from no shop", Path, MoveBody(Place.Nowhere, ownTill), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("to the bank", Path, MoveBody(ownTill, Place.Bank), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own to the other shop", Path, MoveBody(ownTill, otherTill), HttpStatusCode.Created);
+            },
+            ["POST /payments/transfers/{id:guid}/reverse"] = async () =>
+            {
+                const string Path = MoneyMoveCalls.Transfers;
+                await PostsWithKeyAsync("other", $"{Path}/{otherTransfer}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.move_not_found");
+                await PostsWithKeyAsync("shared", $"{Path}/{sharedTransfer}/reverse", UndoBody(), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own with the bank", $"{Path}/{ownTransfer}/reverse", UndoBody(), HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["GET /payments/owner-money"] = async () =>
+            {
+                await ListsRowsAsync(MoneyMoveCalls.OwnerMoney, ownOwner);
+                await ListsRowsAsync($"{MoneyMoveCalls.OwnerMoney}?warehouseId={otherWarehouse}");
+            },
+            ["POST /payments/owner-money"] = async () =>
+            {
+                const string Path = MoneyMoveCalls.OwnerMoney;
+                await PostsWithKeyAsync("the other shop's till", Path, OwnerBody("cash", otherWarehouse), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("the bank", Path, OwnerBody("bank"), HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own", Path, OwnerBody("cash", ownWarehouse), HttpStatusCode.Created);
+            },
+            ["POST /payments/owner-money/{id:guid}/reverse"] = async () =>
+            {
+                const string Path = MoneyMoveCalls.OwnerMoney;
+                await PostsWithKeyAsync("other", $"{Path}/{otherOwner}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.move_not_found");
+                await PostsWithKeyAsync("the bank's", $"{Path}/{bankOwner}/reverse", UndoBody(), HttpStatusCode.NotFound, "payments.move_not_found");
+                await PostsWithKeyAsync("own", $"{Path}/{ownOwner}/reverse", UndoBody(), HttpStatusCode.Created);
             },
             ["GET /payments/tills"] = async () =>
             {
@@ -543,6 +613,10 @@ public sealed partial class LocationScopeTests
     /// <summary>Money given back: by bank on <paramref name="day"/>, or in cash from a till, which the server dates itself.</summary>
     private static object RefundBody(Guid invoice, Guid? till = null, string? day = null) =>
         new { invoiceId = invoice, amount = "5.00", method = day is null ? "cash" : "bank", refundDate = day, warehouseId = till };
+
+    private object MoveBody(Place from, Place to) => MoneyMoveCalls.TransferBody(from, to, "1.00", _day);
+
+    private object OwnerBody(string method, Guid? till = null) => new { date = _day, direction = "out", method, warehouseId = till, amount = "1.00" };
 
     private object ExpenseBody(string method, Guid? till = null) =>
         new { date = _day, category = "other", method, amount = "5.00", warehouseId = till };

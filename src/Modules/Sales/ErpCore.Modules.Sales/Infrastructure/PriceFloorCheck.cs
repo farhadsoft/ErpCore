@@ -117,9 +117,23 @@ internal sealed class PriceFloorCheck(
         return Result.Success<IReadOnlyList<int>>([]);
     }
 
+    /// <summary>The entry of the lines an override let through, by their 0-based positions; null when there are none.</summary>
+    public static PriceLimitEntry? Entry(Guid documentId, IReadOnlyList<PricedLine> lines, IReadOnlyList<int> below) => below.Count == 0
+        ? null
+        : new PriceLimitEntry(
+            "sales.price_limit",
+            documentId,
+            "below_floor",
+            [
+                new("rule", BelowMinimum),
+                .. below.Select(index => new KeyValuePair<string, string>(
+                    string.Create(CultureInfo.InvariantCulture, $"line {index + 1}"),
+                    lines[index].ProductId.ToString())),
+            ]);
+
     /// <summary>
     /// Records the prices an override let through, one entry per save, in the transaction <paramref name="source"/> has open: it commits
-    /// or rolls back with the lines. It names the lines, the products and the rule, never an amount.
+    /// or rolls back with the lines.
     /// </summary>
     public async Task AuditAsync(
         SalesDbContext source,
@@ -128,7 +142,7 @@ internal sealed class PriceFloorCheck(
         IReadOnlyList<int> below,
         CancellationToken cancellationToken)
     {
-        if (below.Count == 0)
+        if (Entry(documentId, lines, below) is not { } entry)
         {
             return;
         }
@@ -136,16 +150,10 @@ internal sealed class PriceFloorCheck(
         await audit.WriteAsync(
             [
                 new AuditRecord(
-                    "sales.price_limit",
-                    documentId.ToString(),
-                    "below_floor",
-                    [
-                        new AuditFieldChange("rule", null, BelowMinimum),
-                        .. below.Select(index => new AuditFieldChange(
-                            string.Create(CultureInfo.InvariantCulture, $"line {index + 1}"),
-                            null,
-                            lines[index].ProductId.ToString())),
-                    ],
+                    entry.EntityType,
+                    entry.DocumentId.ToString(),
+                    entry.Action,
+                    [.. entry.Fields.Select(field => new AuditFieldChange(field.Key, null, field.Value))],
                     tenant.UserId,
                     tenant.Current?.Value,
                     clock.UtcNow,

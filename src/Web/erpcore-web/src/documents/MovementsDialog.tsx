@@ -27,6 +27,7 @@ const KINDS: Record<Movement['kind'], MessageKey> = {
   count_adjustment: 'journal.movement.countAdjustment',
   opening: 'journal.movement.opening',
   opening_cancel: 'journal.movement.openingCancel',
+  receipt_cancel: 'journal.movement.receiptCancel',
 }
 
 type Loaded<T> = { rows: T[] } | { error: string } | null

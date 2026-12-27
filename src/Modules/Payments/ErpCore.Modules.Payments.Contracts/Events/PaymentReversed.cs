@@ -14,8 +14,9 @@ public sealed record PaymentReversed(
     Guid ReversalId,
     TenantId TenantId,
     Guid OriginalPaymentId,
-    Guid InvoiceId,
+    Guid? InvoiceId,
     DateOnly ReversalDate,
     string Method,
     Money Amount,
-    Guid? ActorUserId) : ICompanyEvent;
+    Guid? ActorUserId,
+    Guid? OpeningDebtId = null) : ICompanyEvent;

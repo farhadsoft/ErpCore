@@ -11,6 +11,13 @@ export function ProblemText({ said }: { said: Said }) {
   return (
     <>
       {said.text}
+      {said.items && (
+        <ul>
+          {said.items.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      )}
       {said.next && <span className="problem-next">{said.next}</span>}
       {said.reference && (
         <span className="problem-reference">{intl.formatMessage(message('problem.reference'), { reference: said.reference })}</span>

@@ -85,6 +85,116 @@ public sealed class MoneyOutDatabaseTests(PostgresFixture postgres) : IAsyncLife
         await RefusedAsync(
             PostgresErrorCodes.CheckViolation, "ck_money_out_expense", ($"{column}_id", "gen_random_uuid()"), ($"{column}_name", "'Name'"));
 
+    /// <summary>Each row differs from an accepted transfer or an accepted record of the owner's money in one thing.</summary>
+    [Theory]
+    [InlineData("ck_money_out_transfer", "transfer", "target_method", "NULL")]
+    [InlineData("ck_money_out_transfer", "transfer", "target_method", "'card'")]
+    [InlineData("ck_money_out_transfer", "transfer", "method", "'bank'")]
+    [InlineData("ck_money_out_transfer", "owner_in", "target_method", "'bank'")]
+    [InlineData("ck_money_out_transfer", "expense", "target_method", "'bank'")]
+    [InlineData("ck_money_out_move", "transfer", "category", "'other'")]
+    [InlineData("ck_money_out_move", "owner_out", "category", "'other'")]
+    [InlineData("ck_money_out_move", "supplier", "category", "'other'")]
+    [InlineData("ck_money_out_transfer", "supplier", "target_method", "'bank'")]
+    [InlineData("ck_money_out_names", "supplier", "supplier_name", "NULL")]
+    public async Task A_move_outside_the_rules_is_refused(string constraint, string kind, string column, string value)
+    {
+        var move = Move(kind);
+        if (kind != "expense")
+        {
+            await InsertAsync(_app, _tenant, move);
+        }
+
+        await RefusedAsync(PostgresErrorCodes.CheckViolation, constraint, [.. move.Where(change => change.Column != "number"), (column, value)]);
+    }
+
+    [Theory]
+    [InlineData("ck_money_out_transfer", "transfer", "target_warehouse", "")]
+    [InlineData("ck_money_out_transfer", "owner_in", "target_warehouse", "")]
+    [InlineData("ck_money_out_move", "transfer", "supplier", "")]
+    [InlineData("ck_money_out_move", "owner_in", "supplier", "")]
+    [InlineData("ck_money_out_move", "owner_in", "warehouse", "'bank'")]
+    [InlineData("ck_money_out_move", "supplier", "warehouse", "'bank'")]
+    public async Task The_bank_belongs_to_no_shop_and_a_move_names_no_supplier(string constraint, string kind, string named, string method) =>
+        await RefusedAsync(
+            PostgresErrorCodes.CheckViolation,
+            constraint,
+            [
+                .. Move(kind).Where(change => change.Column != "number"),
+                ($"{named}_id", "gen_random_uuid()"),
+                ($"{named}_name", "'Name'"),
+                .. method.Length == 0 ? Array.Empty<(string, string)>() : [("method", method)],
+            ]);
+
+    [Fact]
+    public async Task A_payment_names_its_supplier_and_its_undo_the_same_one()
+    {
+        (string Column, string Value)[] nobody = [("supplier_id", "NULL"), ("supplier_name", "NULL")];
+        var paid = $"'{Guid.CreateVersion7()}'";
+        await RefusedAsync(PostgresErrorCodes.CheckViolation, "ck_money_out_move", [.. Move("supplier"), .. nobody]);
+        await InsertAsync(_app, _tenant, [.. Move("supplier"), ("id", paid)]);
+
+        (string, string)[] undo = [.. Move("supplier"), ("amount", "-100.00"), ("reverses_id", paid), ("reason", "'Typed twice'")];
+        await RefusedAsync(
+            PostgresErrorCodes.ForeignKeyViolation, "fk_money_out_reverses_supplier", [.. undo, ("supplier_id", OtherSupplier)]);
+        await InsertAsync(_app, _tenant, undo);
+    }
+
+    [Theory]
+    [InlineData("amount", "-99.99")]
+    [InlineData("supplier_id", OtherSupplier)]
+    [InlineData("entry_date", "'2026-12-22'")]
+    [InlineData("currency", "'EUR'")]
+    [InlineData("reverses_debt_id", "gen_random_uuid()")]
+    public async Task An_undo_of_an_opening_debt_that_differs_from_it_is_refused(string column, string value)
+    {
+        var debt = $"'{Guid.CreateVersion7()}'";
+        await OweAsync(("id", debt));
+        (string, string)[] undo = [("amount", "-100.00"), ("reverses_debt_id", debt), ("reason", "'Typed wrong'")];
+
+        await DebtRefusedAsync(PostgresErrorCodes.ForeignKeyViolation, "fk_supplier_opening_debts_reverses", [.. undo, (column, value)]);
+        await OweAsync(undo);
+        await DebtRefusedAsync(PostgresErrorCodes.UniqueViolation, "ux_supplier_opening_debts_one_reversal", undo);
+    }
+
+    [Theory]
+    [InlineData("amount", "0")]
+    [InlineData("amount", "-100.00")]
+    [InlineData("reason", "'Typed wrong'")]
+    public async Task An_opening_debt_is_above_zero_and_has_no_reason(string column, string value) =>
+        await DebtRefusedAsync(PostgresErrorCodes.CheckViolation, "ck_supplier_opening_debts_reversal", (column, value));
+
+    [Fact]
+    public async Task An_opening_debt_is_seen_by_its_own_company_only_and_nobody_changes_it()
+    {
+        const string Count = "SELECT count(*) FROM payments.supplier_opening_debts";
+        await OweAsync();
+        await using var stranger = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, TenantId.New(), Ct);
+        Assert.Equal((1, 0), (await TestDatabase.CountAsync(_app, Count, Ct), await TestDatabase.CountAsync(stranger, Count, Ct)));
+
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        foreach (var change in new[] { "UPDATE payments.supplier_opening_debts SET amount = 1", "DELETE FROM payments.supplier_opening_debts" })
+        {
+            var failure = await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(_app, change, Ct));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
+            await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(owner, change, Ct));
+        }
+    }
+
+    [Fact]
+    public async Task A_transfer_goes_to_another_till_than_it_came_from()
+    {
+        var shop = $"'{Guid.CreateVersion7()}'";
+        (string, string)[] sameTill =
+        [
+            .. Move("transfer").Where(change => change.Column != "number"),
+            ("target_method", "'cash'"), ("warehouse_id", shop), ("warehouse_name", "'A'"), ("target_warehouse_id", shop), ("target_warehouse_name", "'A'"),
+        ];
+
+        await RefusedAsync(PostgresErrorCodes.CheckViolation, "ck_money_out_transfer", sameTill);
+        await InsertAsync(_app, _tenant, [.. sameTill, ("number", "'PK/2026/0002'"), ("target_warehouse_id", "gen_random_uuid()")]);
+    }
+
     [Fact]
     public async Task An_expense_is_on_an_article_of_its_own_company()
     {
@@ -183,6 +293,24 @@ public sealed class MoneyOutDatabaseTests(PostgresFixture postgres) : IAsyncLife
              """,
             Ct);
 
+    private const string Supplier = "'0199f000-0000-7000-8000-00000000000a'";
+
+    private const string OtherSupplier = "'0199f000-0000-7000-8000-00000000000b'";
+
+    /// <summary>What a row that is no expense changes in the default row: a transfer goes from the till to the bank.</summary>
+    private static (string Column, string Value)[] Move(string kind) => kind == "expense"
+        ? []
+        :
+        [
+            ("kind", $"'{kind}'"), ("category", "NULL"), ("number", "'PK/2026/0001'"),
+            .. kind switch
+            {
+                "transfer" => [("target_method", "'bank'")],
+                "supplier" => [("supplier_id", Supplier), ("supplier_name", "'Alfa MMC'")],
+                _ => Array.Empty<(string, string)>(),
+            },
+        ];
+
     /// <summary>What an undo of the first expense changes in the default row.</summary>
     private (string Column, string Value)[] Undo() =>
         [("number", "'XR/2026/0001'"), ("amount", "-100.00"), ("reverses_id", $"'{_expense}'"), ("reason", "'Typed twice'")];
@@ -213,6 +341,35 @@ public sealed class MoneyOutDatabaseTests(PostgresFixture postgres) : IAsyncLife
 
         return TestDatabase.ExecuteAsync(
             connection, $"INSERT INTO payments.money_out ({string.Join(", ", row.Keys)}) VALUES ({string.Join(", ", row.Values)})", Ct);
+    }
+
+    private async Task DebtRefusedAsync(string state, string constraint, params (string Column, string Value)[] changes)
+    {
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => OweAsync(changes));
+        Assert.Equal((state, constraint), (failure.SqlState, failure.ConstraintName));
+    }
+
+    /// <summary>Inserts an opening debt the rules allow, with the given columns changed; the last value named for a column counts.</summary>
+    private Task<int> OweAsync(params (string Column, string Value)[] changes)
+    {
+        var row = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["id"] = "gen_random_uuid()",
+            ["tenant_id"] = $"'{_tenant.Value}'",
+            ["supplier_id"] = Supplier,
+            ["amount"] = "100.00",
+            ["currency"] = "'PLN'",
+            ["entry_date"] = "'2026-12-23'",
+            ["created_at"] = "now()",
+            ["created_by"] = "gen_random_uuid()",
+        };
+        foreach (var (column, value) in changes)
+        {
+            row[column] = value;
+        }
+
+        return TestDatabase.ExecuteAsync(
+            _app, $"INSERT INTO payments.supplier_opening_debts ({string.Join(", ", row.Keys)}) VALUES ({string.Join(", ", row.Values)})", Ct);
     }
 
     private Task RefusedAsync(string state, string constraint, params (string Column, string Value)[] changes) =>

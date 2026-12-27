@@ -2,25 +2,27 @@
 
 ## Purpose
 
-See how much cash each till holds now and what happened in it today. Enter once what the tills and the bank held on the day you started to work here.
+See how much cash each till holds now and what happened in it today. Record money moved between tills and the bank, and the owner's own money. Enter once what the tills and the bank held on the day you started to work here.
 
-Moving money between tills, the owner's own money and paying a supplier are not here yet.
+Paying a supplier is on [Whom we owe](supplier-payments.md), and the tills count it.
 
 ## Who sees what
 
 | Role | What it can do |
 |---|---|
 | Admin | Everything on this page |
-| Accountant | Sees the tills and the opening money, in a company created after expenses came. In an older company only Admin does: an upgrade does not give a role a new right |
+| Accountant | Sees the tills and the opening money, moves money, records the owner's money and reverses these records, in a company created after expenses came. In an older company only Admin does: an upgrade does not give a role a new right |
 | Shop manager, Sales, Warehouse | Do not see this page |
 
-A member who is limited to some shops sees only the tills of those shops, and no total of the company.
+A member who is limited to some shops sees only the tills of those shops, and no total of the company. Such a member moves money out of an own till into any till, and records the owner's money in an own till: both with today's date, and never to or from the bank. **Reverse** on a move is there only when both of its ends are own tills.
 
 ## Enter the opening money
 
 Do this once, before you rely on the balances. Only the Admin can.
 
-1. Open **Cash and bank > Opening money**.
+> Account `000`, the other side of each opening figure, waits for the accountant's confirmation. Do not enter real company data with opening money before that. See [Opening money in the accounts](posting-reference.md#opening-money).
+
+1. Open **Cash and bank > Opening money and debts**. (What customers owed before you started is on the same screen: see [old debts](old-debts.md).)
 2. Choose the **Start date** and press **Save**. The company keeps its money here from the start of that day. It cannot be in the future.
 3. For each till type the cash that was in it, and under **Counts from** the day it starts: the start date or later. The figure is the cash at the **start** of that day, before the first sale. Zero is allowed.
 4. For the **Bank** type the figure from the bank statement at the start of the start date.
@@ -47,20 +49,51 @@ After that:
 
 **In the till** is the opening cash, plus the cash that came in, minus the cash that went out, whatever its date. Card and bank money is not in a till. An advance a customer paid in cash is.
 
-**Till today** shows the day in lines: the start of the day, what came in from sales, advances from customers, what was returned, advances given back, expenses, and what is there now. A record that was taken back lowers the line on the day it was taken back.
+**Till today** shows the day in lines: the start of the day, what came in from sales, advances from customers, what was returned, advances given back, expenses, what was paid to suppliers, transfers, the owner's money, and what is there now. A transfer into the till and money the owner put in count up; a transfer out of it and money the owner took count down. With **All shops** a transfer between two tills shows as zero. A record that was taken back lowers the line on the day it was taken back.
 
 Below it are the cash expenses of this month from that till. **Record expense** and **Reverse** work as on the [expenses](expenses.md) page.
+
+## Move money
+
+Use this when money really moves: from one till to another, from a till to the bank, or from the bank to a till.
+
+1. Open **Cash and bank > Tills** and choose the shop the money leaves.
+2. Press **Move money**.
+3. Check **From** and choose **To**.
+4. Type the amount and check the date. You may add a comment.
+5. Press **Move**.
+
+The window shows what each till holds now and what it would hold after. If a till would go below zero it warns you, and you can still record the move.
+
+A move between two tills changes nothing in the accounts, because they are one cash account. A move to or from the bank goes into the journal. Nothing is sent to your bank: record the move after you have paid the money in or taken it out.
+
+## The owner's money
+
+Use this when the owner puts their own money into the business or takes money out of it. This is not a sale and not an expense.
+
+1. Press **Owner's money**.
+2. Choose **Put in** or **Took out**.
+3. Choose the till or the bank, type the amount and check the date.
+4. Press **Save**.
+
+## The list of moves
+
+**Moves and owner's money**, under the till, shows the records of **This month** or **Last month**. Under one shop it shows what came into or left that till. With **All shops**, **Change in the tills** and **Change in the bank** add up what these records did in the month. Older records are not on this screen.
+
+To correct a wrong entry, press **Reverse** next to it, choose the date and write the reason. The opposite record gets the same number. If money really came back, record a new move instead. A record to or from the bank, and the owner's money, can be reversed once it is in the journal.
 
 ## Messages
 
 | Message | What to do |
 |---|---|
-| **The till is below zero** | Some cash that came in is not recorded, or an expense or the opening cash is wrong. Nothing is blocked |
+| **The till is below zero** | Some cash that came in is not recorded, or an expense, a move or the opening cash is wrong. Nothing is blocked |
+| **…: the till will be below zero. You can still record it.** | Check the amount and the till the money leaves |
+| **Choose two different places: the money would stay where it is.** | Change **From** or **To** |
 | **The opening cash of this till is not entered** | Only recorded money is counted. Enter the opening money |
 | **Not in the journal yet** | Wait a moment and refresh. If it stays, look in [posting failures](reports.md#posting-failures) |
 | **Cash in the books: …** | The journal and the tills differ by the money that is not in the journal yet |
 
-A warehouse that was switched off stays in the list, marked as closed, while it has cash records. Nothing new goes into its till.
+A warehouse that was switched off stays in the list, marked as closed, while it has cash records. Nothing new goes into its till: it has no **Record expense** and no **Owner's money** button, and money can only be moved out of it. In a company with shops the same is true of the cash recorded without a shop.
 
 ## Related pages
 

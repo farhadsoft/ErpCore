@@ -43,6 +43,8 @@ export type OpeningRow = {
   productName?: string | null
   /** The series as the file writes it. */
   characteristic?: string | null
+  /** Only on a row the load would create that series for. */
+  newCharacteristic?: boolean
   quantity?: string | null
   unitCost?: string
   totalCost?: string

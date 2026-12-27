@@ -40,6 +40,23 @@ internal static class PostingTexts
         ? Az(language) ? "Kassanın ilkin qalığı" : "Opening cash"
         : Az(language) ? "Bankın ilkin qalığı" : "Opening bank balance";
 
+    /// <summary>Money moved between a till and the bank names its document and where it went.</summary>
+    public static string Transfer(string language, string number, string toMethod) => Cut(toMethod == PaymentMethods.Cash
+        ? Az(language) ? $"Pul köçürməsi {number} (bankdan kassaya)" : $"Transfer {number} (bank to till)"
+        : Az(language) ? $"Pul köçürməsi {number} (kassadan banka)" : $"Transfer {number} (till to bank)");
+
+    public static string OwnerMoney(string language, string number, bool moneyIn) => Cut(moneyIn
+        ? Az(language) ? $"Sahibkar pul qoydu {number}" : $"Money from the owner {number}"
+        : Az(language) ? $"Sahibkar pul götürdü {number}" : $"Money to the owner {number}");
+
+    /// <summary>A payment to a supplier names its document, never the supplier.</summary>
+    public static string SupplierPayment(string language, string number) =>
+        Cut(Az(language) ? $"Təchizatçıya ödəniş {number}" : $"Payment to supplier {number}");
+
+    /// <summary>A debt to a supplier from before the money start date. It has no document number, and the supplier is not named.</summary>
+    public static string SupplierOpeningDebt(string language) =>
+        Az(language) ? "Təchizatçıya ilkin borc" : "Opening debt to a supplier";
+
     /// <summary>An invoice paid from an advance; it names its invoice the way a payment does, and no method, because no money moves.</summary>
     public static string AdvanceApplied(string language, string? invoiceNumber)
     {
@@ -89,6 +106,7 @@ internal static class PostingTexts
         StockMovementKinds.Issue => Az(language) ? "Mal məxarici" : "Stock issue",
         StockMovementKinds.Opening => Az(language) ? "Malların ilkin qalığı" : "Opening stock",
         StockMovementKinds.OpeningCancel => Az(language) ? "Malların ilkin qalığının ləğvi" : "Opening stock cancelled",
+        StockMovementKinds.ReceiptCancel => Az(language) ? "Mal mədaxilinin ləğvi" : "Stock receipt cancelled",
         _ => $"Stock {kind}",
     });
 

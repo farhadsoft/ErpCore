@@ -136,9 +136,9 @@ Certyfikaty ani serwer pocztowy nie są potrzebne. Uruchom to w folderze swojego
 scripts/local-up.sh --seed
 ```
 
-Skrypt buduje obraz, uruchamia go z PostgreSQL i tworzy firmę demo (Polska, PLN). Port 8080 musi być wolny. Otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Safari nie działa z tą lokalną konfiguracją.
+Skrypt buduje obraz, uruchamia go z PostgreSQL i tworzy firmę demo (Niemcy, EUR). Port 8080 musi być wolny. Otwórz <http://localhost:8080> w Chrome, Edge lub Firefox. Safari nie działa z tą lokalną konfiguracją.
 
-Aby utworzyć firmę demo z Azerbejdżanu, Ukrainy lub Niemiec, dodaj przy pierwszym uruchomieniu `--locale az`, `uk` lub `de`:
+Aby utworzyć firmę demo z Azerbejdżanu, Ukrainy lub Polski, dodaj przy pierwszym uruchomieniu `--locale az`, `uk` lub `pl`:
 
 ```sh
 scripts/local-up.sh --seed --locale az
@@ -153,7 +153,7 @@ Jeśli firma demo już istnieje, dodaj też `--reset`. Usuwa on lokalną bazę d
 
 Hasło do obu: `Demo!Passw0rd#1`.
 
-Faktury demo są datowane 20 dni wstecz. Na początku miesiąca przesuń wcześniej datę „Od” w raporcie sprzedaży, aby je zobaczyć.
+Faktury demo są datowane do 75 dni wstecz. Na początku miesiąca przesuń wcześniej datę „Od” w raporcie sprzedaży, aby je zobaczyć.
 
 ```sh
 scripts/local-down.sh        # stop

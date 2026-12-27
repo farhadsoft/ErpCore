@@ -2,6 +2,8 @@
 
 Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaiməyə, ödənişə və borca qədər. Hər addım 22 dekabr 2026-da cari koddan qurulmuş demo quraşdırmada brauzerdə yoxlanılıb. Şəkillər azərbaycanca interfeysdəndir. Mağaza və adlar uydurmadır.
 
+**Başlamazdan əvvəl:** ErpCore kompüterinizdə işləməlidir. Windows-da əvvəlcə Docker Desktop-u işə salın və [On Windows](../../self-hosting.md#on-windows) bölməsini izləyin (səhifə ingiliscədir).
+
 **Kim edə bilər:** şirkəti yaradan şəxs. O, **Administrator** rolunu alır.
 
 **Sonda nə olacaq:** anbarda 100 qutu çay, 29,50 AZN-lik bir qaimə, 20,00 AZN nağd ödəniş, 9,50 AZN borc.
@@ -83,7 +85,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 Mədaxilin qaralaması yoxdur. Təsdiqləndikdən sonra dəyişdirmək olmur.
 
-> **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Onu bağlayan ekran yoxdur, çünki alış qaiməsi və təchizatçıya ödəniş hazır deyil. İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
+> **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Ödəyənə qədər o, **Kimə borcluyuq** siyahısında qalır ([təchizatçıya ödəniş](supplier-payments.md)). İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
 
 ## 7. Müştəri
 

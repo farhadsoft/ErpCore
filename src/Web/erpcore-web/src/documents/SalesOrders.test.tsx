@@ -67,7 +67,8 @@ async function createFrom() {
 
 describe('the order form', () => {
   it('shows the order\'s number in the title, and on a new order once it is saved (ERPCO-584)', async () => {
-    api({ [`POST ${ORDERS}`]: () => json(201, order({ number: 'SF/2026/0007' })) })
+    const saved = order({ number: 'SF/2026/0007' })
+    api({ [`POST ${ORDERS}`]: () => json(201, saved), [`GET ${ORDERS}/o-1`]: () => json(200, saved) })
     wrap(<SalesOrders />)
     fireEvent.click(await screen.findByRole('button', { name: 'Yarat' }))
     expect(screen.getByRole('heading', { name: 'Yeni sifariş' })).toBeTruthy()

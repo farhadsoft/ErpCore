@@ -9,9 +9,11 @@ import { useSeries } from './useSeries'
 
 vi.setConfig({ testTimeout: 15_000 })
 
+/** What limits the member to some warehouses; nothing by default. */
+const limit = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({
-    user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['catalog.read', 'inventory.read'] },
+    user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: ['catalog.read', 'inventory.read'], ...limit.value },
   }),
 }))
 
@@ -114,7 +116,10 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
-beforeEach(() => resetUnsavedChanges())
+beforeEach(() => {
+  resetUnsavedChanges()
+  limit.value = {}
+})
 
 describe('the series of a count line (plan 58 part B)', () => {
   it('offers the active series and those still held, and sends the chosen one or a new name', async () => {
@@ -198,8 +203,37 @@ describe('the series of a count line (plan 58 part B)', () => {
     expect(api.sent).toEqual([])
   })
 
-  it('leaves the server to decide when the company keeps goods in states', async () => {
-    const api = saves({ total: total('10'), states: [{ isNew: true }, { isNew: false }] })
+  it('takes the New goods with no series from the split where the company keeps goods in states', async () => {
+    // 20 in all, of which only 2 are New and of no series: counting 3 of those is counting upwards.
+    const split = [
+      {
+        productId: VOILE,
+        warehouseId: 'w-1',
+        quantity: '20',
+        parts: [
+          { state: 'New', canBeSold: true, quantity: '2' },
+          { state: 'Damaged', stateId: 'st-1', canBeSold: false, quantity: '8' },
+          { characteristicId: 's-2409', characteristic: 'L-2409', state: 'New', canBeSold: true, quantity: '10' },
+        ],
+      },
+    ]
+    const api = saves({ total: split, states: [{ isNew: true }, { isNew: false }] })
+    show()
+    type(az['form.field.warehouse'], 'w-1')
+    fill(1, '3')
+    await choose(1, az['series.none'])
+
+    save()
+
+    expect(screen.getAllByText(new RegExp(az['series.countDownOnly'].slice(0, -1)))).toHaveLength(2)
+    expect(api.sent).toEqual([])
+    counted(1, '1')
+    expect(await savedLines(api)).toEqual([{ productId: VOILE, countedQuantity: '1' }])
+  })
+
+  it('tells nothing of a warehouse that is not the limited member’s, whose split the server does not send', async () => {
+    limit.value = { restrictLocations: true, warehouseIds: ['w-2'] }
+    const api = saves({ total: total('2'), states: [{ isNew: true }, { isNew: false }] })
     show()
     type(az['form.field.warehouse'], 'w-1')
     fill(1, '3')

@@ -17,7 +17,8 @@ The Inventory module (`src/Modules/Inventory/`) manages warehouses, append-only 
 | Stock count list and read (`GET /api/inventory/counts`, `GET /api/inventory/counts/{id}`) | DONE | `InventoryEndpoints.cs`, `InventoryService.cs`, `CountReadTests.cs` (PR #252); screen: `journal/CountsJournal.tsx` (PR #274) |
 | Inventory settings (`GET/PUT /api/inventory/settings`) | DONE | UI: **Settings > Warehouse settings** (`settings/InventoryTab.tsx`, PR #285); API in `InventoryEndpoints.cs` (`InventoryPermissions.SettingsManage`) |
 | Transfers sent and then received (goods on the way) | DONE | UI: the switch in **Settings > Warehouse settings** (`settings/InventoryTab.tsx`); **Warehouse > Goods on the way** (`inventory/GoodsOnTheWay.tsx`), `TransferView.tsx`, `TransferReceive.tsx`, `TransferQuestions.tsx`, `TransferConfirmReturn.tsx`, `TransferPrint.tsx`, `CountTransfers.tsx`; tests `transferScreens.test.tsx`, `transferActions.test.tsx`, `settings.test.tsx`, `TransferReceiptTests.cs`; API in `InventoryEndpoints.cs` (PR #1274, PR #1282) |
-| Stock by series (series, shade, size) | DONE (no stock report by series) | UI: the switch in **Settings > Company > Warehouse settings** (`settings/InventoryTab.tsx`); **Kept by series** and the series list on the product card (`series/CardSeries.tsx`); the **Series** field on document lines (`series/SeriesField.tsx`, `documents/DocumentLines.tsx`, `documents/InvoiceFromOrderDialog.tsx`, `inventory/StockPostingForm.tsx`, `inventory/CountForm.tsx`); tests `seriesSwitch.test.tsx`, `productCard.test.tsx`, `receiptSeries.test.tsx`, `countSeries.test.tsx`, `saleSeries.test.tsx`, `postedSeries.test.tsx`. Server: `StockPostingService.Characteristics.cs`, `InventoryService.cs`, `ProductCharacteristicEndpoints.cs`, `OpeningStockTemplate.cs`; `CharacteristicSwitchTests.cs`, `StockCharacteristicTests.cs`, `StockCountCharacteristicTests.cs` (PR #1275, PR #1294) |
+| Report of transfer differences and losses | DONE (not checked in a browser) | UI: **Warehouse > Transfer differences and losses** (`inventory/TransferDifferences.tsx`, `transferDifferences.test.tsx`); API: `GET /api/inventory/transfer-differences` and `…/export` (`TransferDifferencesReportTests.cs`); [details](#transfer-differences-and-losses) |
+| Stock by series (series, shade, size) | DONE | UI: the switch in **Settings > Company > Warehouse settings** (`settings/InventoryTab.tsx`); **Kept by series** and the series list on the product card (`series/CardSeries.tsx`); the **Series** field on document lines (`series/SeriesField.tsx`, `documents/DocumentLines.tsx`, `documents/InvoiceFromOrderDialog.tsx`, `inventory/StockPostingForm.tsx`, `inventory/CountForm.tsx`); tests `seriesSwitch.test.tsx`, `productCard.test.tsx`, `receiptSeries.test.tsx`, `countSeries.test.tsx`, `saleSeries.test.tsx`, `postedSeries.test.tsx`. Server: `StockPostingService.Characteristics.cs`, `InventoryService.cs`, `ProductCharacteristicEndpoints.cs`, `OpeningStockTemplate.cs`; `CharacteristicSwitchTests.cs`, `StockCharacteristicTests.cs`, `StockCountCharacteristicTests.cs` (PR #1275, PR #1294) |
 
 ## User workflows
 
@@ -121,13 +122,13 @@ Switching off, or unmarking a product, is refused while a series is in stock or 
 These steps are written from the code and have not been clicked through.
 
 1. Start the demo stack (`scripts/local-up.sh --seed`) and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
-2. **Warehouse > Goods receipt**, **Create**: choose **Main warehouse**, a product, quantity `10`, unit cost `5`, **Post**, confirm. **Expected:** "Posted."
+2. **Warehouse > Goods receipt**, **Create**: choose **Hauptlager**, a product, quantity `10`, unit cost `5`, **Post**, confirm. **Expected:** "Posted."
 3. **Warehouse > Goods issue**, **Create**: the same warehouse and product, quantity `2`, **Post**, confirm. **Expected:** "Posted."
 4. **Warehouse > Stock movements**. **Expected:** a receipt and an issue.
 5. **Goods issue**, **Create**, with a quantity larger than the stock, while negative stock is not allowed. **Expected:** "The document was not posted:" with the product, available and requested quantity.
 6. **Warehouse > Warehouses** > **Create**, code `SECOND`, name `Second store`, **Save**.
-7. **Warehouse > Warehouse transfer**, **Create**: **From warehouse** **Main warehouse**, **To warehouse** **Second store**, the same product, quantity `3`, **Post**, confirm. **Expected:** "Posted."
-8. **Warehouse > Stock movements**. **Expected:** two transfer rows, `3` out of **Main warehouse** and `3` into **Second store**.
+7. **Warehouse > Warehouse transfer**, **Create**: **From warehouse** **Hauptlager**, **To warehouse** **Second store**, the same product, quantity `3`, **Post**, confirm. **Expected:** "Posted."
+8. **Warehouse > Stock movements**. **Expected:** two transfer rows, `3` out of **Hauptlager** and `3` into **Second store**.
 
 ## How to test it in the UI (warehouses and stocktaking, PR #274)
 
@@ -135,7 +136,7 @@ These steps are written from the code and have not been clicked through.
 
 1. Start the demo stack (`scripts/local-up.sh --seed`) and sign in as `admin@demo.example.com` / `Demo!Passw0rd#1`.
 2. **Warehouse > Warehouses** > **Create**, code `TEST`, name `Test store`, **Save**. **Expected:** it appears in the list.
-3. **Warehouse > Stocktaking** > **Create**. Choose **Main warehouse**, choose a product, enter counted quantity `5`, **Save**. **Expected:** "Saved." and a note that the difference is worked out on posting.
+3. **Warehouse > Stocktaking** > **Create**. Choose **Hauptlager**, choose a product, enter counted quantity `5`, **Save**. **Expected:** "Saved." and a note that the difference is worked out on posting.
 4. **Post**, **Continue**. **Expected:** the count is **Posted** and each line shows **Expected** and **Difference**.
 5. **Warehouse > Stock movements**. **Expected:** an adjustment for the difference, if it is not zero.
 
@@ -237,10 +238,29 @@ Warehouse limits are opt-in: a member with no limit does everything their role a
 4. **Receive** with one line short and the reason **Short**. **Expected:** the mark **Difference**.
 5. Close the rest with **Return to sender** or **Write off**. **Expected:** **Closed**, and both steps in the history.
 
+## Transfer differences and losses
+
+The report of what went wrong with transfers sent in two steps. It reads only. Screen: **Warehouse > Transfer differences and losses** (`inventory/TransferDifferences.tsx`). API: `GET /api/inventory/transfer-differences` and `…/export` (`InventoryEndpoints.cs`, `InventoryExportEndpoints.cs`).
+
+- **Who:** `inventory.read` (Admin, Accountant, Sales, Shop manager, Warehouse). Cost columns, totals and the currency need `inventory.cost.read` (Admin, Accountant, Warehouse). CSV and XLSX also need `reporting.export` (Admin, Accountant). A member limited to some warehouses sees the transfers from or to them.
+- **Rows:** one for each sent line that was short or damaged at its first receipt, or was sent back or written off with no receipt. Goods noted as extra have rows of their own with no quantities. Short + damaged = taken into stock + sent back + written off + still open (`Domain/TransferDifferences.cs`).
+- **Filters:** **From** and **To**, sending and receiving warehouse, product, reason (**Short**, **Damaged**, **Wrong goods**, **Extra**). The screen starts with the first day of the month to today.
+- **Period:** it is the day the difference was **first recorded**. A write-off made in a later month stays under the first month (`StockDocumentService.Differences.cs`). Month-end steps: [month-end.md](../user/en/month-end.md).
+- **Pages and totals:** 100 rows on screen, then **Show … more lines** (the API takes `limit` up to 200, 50 by default). The totals of written-off and still-open cost cover every row the filters match. The download has every row; more than 100,000 is `413 reporting.export_too_large`. Each download is written to the audit log.
+- **Empty:** a company that never sent a transfer in two steps has no rows.
+
+Tests: `TransferDifferencesTests.cs` (Inventory unit), `TransferDifferencesReportTests.cs`, `transferDifferences.test.tsx`.
+
+### How to test it in the UI
+
+1. As Admin, send a transfer in two steps and receive one line short (steps above). Open **Warehouse > Transfer differences and losses**. **Expected:** one row, the quantity under **Short** and **Still open**.
+2. Choose **Write off** on the transfer, then press **Generate** on the report. **Expected:** the quantity moves to **Written off**, with **Written off on** and **Loss (cost)**.
+3. Sign in as a Sales member. **Expected:** the report has no cost column and no download.
+
 ## Limits and known gaps
 
-- A goods receipt dated before the company's start date is refused (`400 payments.before_start_date`, `StockPostingService.cs`). The start date is set under **Cash and bank > Opening money** ([payments.md](payments.md), workflow 9); a company without one is not affected.
-- **Series:** no screen shows stock by series for each warehouse. The product card adds up each series over the warehouses the member reads, and a document line shows what its warehouse has (`series/CardSeries.tsx`, `series/SeriesField.tsx`). A series is switched off, not deleted.
+- A goods receipt dated before the company's start date is refused (`400 payments.before_start_date`, `StockPostingService.cs`). The start date is set under **Cash and bank > Opening money and debts** ([payments.md](payments.md), workflow 9); a company without one is not affected.
+- **Series:** **Reports > Stock balances** (**Series and states**) and the product search show stock by series for each warehouse, quantity only: reserved, free and value are not kept by series (`reporting/StockReportTable.tsx`, `inventory/StockLookup.tsx`, `StockReport.test.tsx`, `StockLookup.test.tsx`). The warehouse and grand-total lines of the report carry no series or state figures. The product card adds up each series over the warehouses the member reads, and a document line shows what its warehouse has (`series/CardSeries.tsx`, `series/SeriesField.tsx`). A series is switched off, not deleted.
 
 - **Receipts, issues and transfers on screen:** no saved drafts, no comment field on the new form, and no copy, print or deletion mark. Closing a document resets the journal's filters and page (GH #863). Inventory settings are on **Settings > Warehouse settings** ([identity.md](identity.md), PR #285). The count form refuses a negative counted quantity, but the server accepts one (GH #273).
 - **Ledger posting:** transfers are not posted, on purpose: they net to zero inside the one inventory account. The one exception is a write-off of goods on the way (Dr 701 / Cr 205, `PostingRules.cs`). Count differences are posted; counts posted before that are never booked (GH #42). Service products accepted in stock counts is GH #44.

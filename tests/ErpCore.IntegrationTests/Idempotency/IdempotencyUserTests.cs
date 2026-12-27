@@ -34,7 +34,11 @@ public sealed class IdempotencyUserTests(PostgresFixture postgres, IdempotencyHo
     {
         var route = IdempotentRoutes.Named(name);
         var call = await route.Prepare(_world);
-        using var other = await OtherMember.WithoutCostsAsync(_company);
+
+        // Paying a supplier asks for the right to see costs; without it the member is refused before the key is looked at.
+        using var other = name is "supplier-payments"
+            ? await OtherMember.WithCostsAsync(_company)
+            : await OtherMember.WithoutCostsAsync(_company);
         var key = Guid.NewGuid().ToString();
         var first = await IdempotentRoutes.SendAsync(_company, call, key);
         Assert.Equal(route.Success, first.StatusCode);

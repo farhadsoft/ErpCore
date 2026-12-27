@@ -322,6 +322,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
                     b.Property<DateTimeOffset?>("CancelledAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancelled_at");
@@ -459,7 +464,9 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.ToTable("stock_documents", "inventory", t =>
                         {
-                            t.HasCheckConstraint("ck_stock_documents_cancel", "(cancelled_at IS NULL AND cancelled_by IS NULL AND reversal_document_id IS NULL) OR (kind = 'opening' AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND reversal_document_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_stock_documents_cancel", "(cancelled_at IS NULL AND cancelled_by IS NULL AND reversal_document_id IS NULL) OR (kind IN ('opening', 'receipt') AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND reversal_document_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_documents_cancel_reason", "cancel_reason IS NULL OR (kind = 'receipt' AND cancelled_at IS NOT NULL AND char_length(cancel_reason) BETWEEN 1 AND 500)");
 
                             t.HasCheckConstraint("ck_stock_documents_draft_number", "status <> 'draft' OR number IS NULL");
 

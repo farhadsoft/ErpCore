@@ -109,7 +109,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 table.HasCheckConstraint("ck_stock_documents_kind", "kind IN ('receipt', 'issue', 'transfer', 'opening', 'legacy')");
                 table.HasCheckConstraint(
                     "ck_stock_documents_cancel",
-                    "(cancelled_at IS NULL AND cancelled_by IS NULL AND reversal_document_id IS NULL) OR (kind = 'opening' AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND reversal_document_id IS NOT NULL)");
+                    "(cancelled_at IS NULL AND cancelled_by IS NULL AND reversal_document_id IS NULL) OR (kind IN ('opening', 'receipt') AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND reversal_document_id IS NOT NULL)");
+                table.HasCheckConstraint(
+                    "ck_stock_documents_cancel_reason",
+                    "cancel_reason IS NULL OR (kind = 'receipt' AND cancelled_at IS NOT NULL AND char_length(cancel_reason) BETWEEN 1 AND 500)");
                 table.HasCheckConstraint(
                     "ck_stock_documents_supplier",
                     "(kind = 'receipt' OR (supplier_id IS NULL AND supplier_document_number IS NULL)) AND (supplier_id IS NULL) = (supplier_name IS NULL)");
@@ -133,6 +136,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             document.Property(entity => entity.SupplierDocumentNumber).HasMaxLength(StockLimits.SupplierDocumentNumberLength);
             document.Property(entity => entity.EmployeeName).HasMaxLength(100);
             document.Property(entity => entity.CancelledEmployeeName).HasMaxLength(100);
+            document.Property(entity => entity.CancelReason).HasMaxLength(500);
             document.Property(entity => entity.TransitState).HasMaxLength(8);
             document.Property(entity => entity.SourceKind).HasMaxLength(32);
             document.HasIndex(entity => new { entity.TenantId, entity.TransitState, entity.Id })

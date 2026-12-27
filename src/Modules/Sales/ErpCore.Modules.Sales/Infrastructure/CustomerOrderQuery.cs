@@ -27,6 +27,21 @@ internal sealed class CustomerOrderQuery(
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> NumbersAsync(IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
+    {
+        if (orderIds.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var ids = orderIds.Select(id => new SalesOrderId(id)).ToArray();
+        var found = await db.Orders.AsNoTracking()
+            .Where(order => ids.Contains(order.Id))
+            .Select(order => new { order.Id, order.Number })
+            .ToListAsync(cancellationToken);
+        return found.ToDictionary(order => order.Id.Value, order => order.Number);
+    }
+
     public async Task<Result<Money>> OpenValueAsync(Guid orderId, DateOnly onDate, CancellationToken cancellationToken)
     {
         if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile
@@ -60,23 +75,29 @@ internal sealed class CustomerOrderQuery(
         return Result.Success(new Money(value, profile.BaseCurrency));
     }
 
-    public async Task<Result> CheckPricesTodayAsync(Guid orderId, CancellationToken cancellationToken)
+    public async Task<Result<PriceLimitEntry?>> CheckPricesTodayAsync(Guid orderId, CancellationToken cancellationToken)
     {
         if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
         {
-            return Result.Failure(CompanyRequired);
+            return Result.Failure<PriceLimitEntry?>(CompanyRequired);
         }
 
-        var lines = await LinesAsync(new SalesOrderId(orderId), cancellationToken);
+        var id = new SalesOrderId(orderId);
+        var createdBy = await db.Orders.AsNoTracking()
+            .Where(order => order.Id == id)
+            .Select(order => order.CreatedBy)
+            .SingleOrDefaultAsync(cancellationToken);
+        List<PricedLine> lines =
+        [
+            .. (await LinesAsync(id, cancellationToken))
+                .Select(line => new PricedLine(line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent)),
+        ];
         var allowed = await priceFloor.CheckAsync(
-            new PriceFloorRequest(
-                [.. lines.Select(line => new PricedLine(line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent))],
-                [],
-                CompanyTime.Today(clock.UtcNow, profile.TimeZone),
-                null,
-                null),
+            new PriceFloorRequest(lines, [], CompanyTime.Today(clock.UtcNow, profile.TimeZone), createdBy, null),
             cancellationToken);
-        return allowed.IsSuccess ? Result.Success() : Result.Failure(allowed.Error!);
+        return allowed.IsSuccess
+            ? Result.Success(PriceFloorCheck.Entry(orderId, lines, allowed.Value))
+            : Result.Failure<PriceLimitEntry?>(allowed.Error!);
     }
 
     private Task<List<SalesOrderLine>> LinesAsync(SalesOrderId id, CancellationToken cancellationToken) =>

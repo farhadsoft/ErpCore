@@ -61,6 +61,7 @@ internal static class LocationScopeTable
         // Opening stock is entered once per company, by whoever sets it up; day totals are refused until the web part of GH #620.
         "POST /inventory/opening-stock",
         "POST /inventory/opening-stock/{id:guid}/cancel",
+        "POST /inventory/receipts/{id:guid}/cancel",
         "POST /inventory/opening-stock/import",
         "POST /inventory/opening-stock/import/apply",
         "GET /inventory/opening-stock/import/template",
@@ -72,6 +73,16 @@ internal static class LocationScopeTable
         "GET POST /payments/openings",
         "PUT /payments/openings/start-date",
         "POST /payments/openings/{id:guid}/reverse",
+        "GET POST /payments/opening-debts",
+        "POST /payments/opening-debts/{id:guid}/reverse",
+        "GET POST /payments/supplier-opening-debts",
+        "POST /payments/supplier-opening-debts/{id:guid}/reverse",
+
+        // A supplier is owed by the company as a whole, so whoever pays sees all of its shops' goods.
+        "GET /payments/payables",
+        "GET /payments/payables/{supplierId:guid}",
+        "GET POST /payments/supplier-payments",
+        "POST /payments/supplier-payments/{id:guid}/reverse",
     ];
 
     /// <summary>Open by a named decision: stock of any warehouse, warehouse names as transfer destinations, and the expense articles.</summary>
@@ -94,10 +105,13 @@ internal static class LocationScopeTable
     [
         "POST /payments/advance-applications/{id:guid}/reverse",
         "POST /payments/advances/{id:guid}/reverse",
+        "GET /payments/advances/held",
         "GET POST /payments/expenses",
         "POST /payments/expenses/{id:guid}/reverse",
         "GET POST /payments/orders/{orderId:guid}/advances",
         "POST /payments/orders/{orderId:guid}/advances/refunds",
+        "GET POST /payments/owner-money",
+        "POST /payments/owner-money/{id:guid}/reverse",
         "GET POST /payments/payments",
         "GET /payments/payments/export",
         "POST /payments/payments/{id:guid}/reverse",
@@ -107,6 +121,9 @@ internal static class LocationScopeTable
         "GET POST /payments/shop-expenses",
         "GET /payments/tills",
         "GET /payments/tills/today",
+        // Money leaves an own till; it may go to any other till of the company.
+        "GET POST /payments/transfers",
+        "POST /payments/transfers/{id:guid}/reverse",
         "GET POST /sales/invoices",
         "GET /sales/invoices/export",
         "POST /sales/invoices/preview",
@@ -227,6 +244,8 @@ internal static class LocationScopeTable
         "POST /parties/groups/assign",
         "DELETE PUT /parties/groups/{id:guid}",
         "POST /parties/groups/{id:guid}/move",
+        "GET /parties/retail-buyers",
+        "PUT /parties/retail-buyers/{warehouseId:guid}",
         "GET /parties/{id:guid}",
         "POST /parties/{id:guid}/addresses",
         "DELETE PUT /parties/{id:guid}/addresses/{addressId:guid}",

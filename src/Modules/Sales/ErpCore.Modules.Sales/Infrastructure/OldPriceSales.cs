@@ -21,6 +21,12 @@ internal sealed class OldPriceSales(SalesDbContext db, IDataScope dataScope) : I
             rows = rows.Where(row => shops.Contains(row.WarehouseId));
         }
 
+        // Added to the member's shops above, never instead of them.
+        if (filter.WarehouseId is { } warehouse)
+        {
+            rows = rows.Where(row => row.WarehouseId == warehouse);
+        }
+
         if (filter.From is { } from)
         {
             rows = rows.Where(row => row.SoldOn >= from);

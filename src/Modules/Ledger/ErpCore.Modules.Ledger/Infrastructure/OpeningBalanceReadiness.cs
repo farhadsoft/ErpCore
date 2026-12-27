@@ -8,20 +8,38 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 
 /// <summary>
 /// The chart as an opening figure needs it: an active account for the role the figure is booked to (<c>inventory</c> for stock,
-/// <c>receivables</c> for a customer's old debt), and for <c>opening_balance</c> either an active account the company mapped or a free
+/// <c>receivables</c> for a customer's old debt, <c>grni</c> for a debt to a supplier), and for <c>opening_balance</c> either an active account the company mapped or a free
 /// template code for <see cref="ChartProvisioner"/> to create at the first opening entry. Until the company has a journal entry, the
 /// chart is read as the first posting will leave it, with the template merged in.
 /// </summary>
 internal sealed class OpeningBalanceReadiness(
     LedgerDbContext db,
     ITenantProfileQuery profiles,
-    ChartProvisioner charts) : IOpeningStockReadiness, IOpeningDebtReadiness
+    ChartProvisioner charts) : IOpeningStockReadiness, IOpeningDebtReadiness, ISupplierOpeningReadiness
 {
     Task<Result> IOpeningStockReadiness.CheckAsync(CancellationToken cancellationToken) =>
         CheckAsync(ChartProvisioner.InventoryRole, "enter the opening stock", cancellationToken);
 
     Task<Result> IOpeningDebtReadiness.CheckAsync(CancellationToken cancellationToken) =>
         CheckAsync(PostingRules.Receivables, "enter the old debts", cancellationToken);
+
+    async Task<Result> ISupplierOpeningReadiness.CheckAsync(CancellationToken cancellationToken)
+    {
+        const string then = "enter the debts to suppliers";
+        var result = await CheckAsync(PostingRules.SupplierDebts, then, cancellationToken);
+        if (result.IsFailure || await db.AccountRoles.AnyAsync(role => role.Role == ChartProvisioner.OpeningBalanceRole, cancellationToken))
+        {
+            return result;
+        }
+
+        // Nothing is mapped yet, so the posting has to add the account, and not every country's template has it.
+        var added = await profiles.GetCurrentAsync(cancellationToken) is { } profile
+            ? await charts.PlanTopUpAsync(profile.CountryCode, [ChartProvisioner.OpeningBalanceRole], cancellationToken)
+            : null;
+        return added is { Roles.Count: > 0 }
+            ? result
+            : Unmapped($"The chart of accounts maps no account to the role '{ChartProvisioner.OpeningBalanceRole}'. Map one, then {then}.");
+    }
 
     private async Task<Result> CheckAsync(string role, string then, CancellationToken cancellationToken)
     {

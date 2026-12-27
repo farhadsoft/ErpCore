@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
-import { ChevronLeft, ChevronRight } from '../components/icons'
 import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatTime } from '../i18n/format'
@@ -17,19 +16,17 @@ import {
   type MoneyFigures,
   type Payment,
 } from './api'
+import { DayPicker } from './DayPicker'
 import { addDecimals } from './decimal'
+import { OrderAmounts } from './OrderAmounts'
 import { Pager } from './Pager'
 import { PaymentEntry } from './PaymentEntry'
 import { PAYMENT_METHODS } from './paymentText'
-import { useInvoiceRefs } from './useInvoiceRefs'
 import { useJournal } from './useJournal'
+import { useMoneyDocuments } from './useMoneyDocuments'
 
 /** The date and the till asked for. An empty date is the company's today, an empty till every one of them. */
 export type DayChoice = { date: string; warehouseId: string }
-
-/** The dates the server answers (`payments.date_invalid` outside them). */
-const FIRST = '2000-01-01'
-const LAST = '2100-12-31'
 
 const METHODS = ['cash', 'card', 'bank'] as const
 
@@ -62,12 +59,6 @@ const isZero = (amount: string) => /^-?[0.]+$/.test(amount)
 const used = (figures: MoneyFigures) =>
   METHODS.filter((method) => !isZero(figures[method].in) || !isZero(figures[method].back) || figures[method].undone.count > 0)
 
-/** The day after or before a wire date; no time zone is involved. */
-function shift(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
-}
-
 /** What the payment list knows about a row and the day total does not. */
 type Marks = ReadonlyMap<string, Pick<Payment, 'reason' | 'reversedById'>>
 
@@ -79,13 +70,15 @@ type Props = {
   recorders: ReadonlyMap<string, string>
   choice: DayChoice
   onChoose: (choice: DayChoice) => void
+  /** Opens an order; left out for someone who may not read orders. */
+  onOpenOrder?: (id: string) => void
 }
 
 /**
  * The money recorded for one date, by method, by person and till, and row by row. Every figure is the server's; only the
  * "Total" lines are added here. It is not the cash in the drawer, and the line under the filters says so.
  */
-export function DayTotal({ userId, recorders, choice, onChoose }: Props) {
+export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
@@ -122,56 +115,13 @@ export function DayTotal({ userId, recorders, choice, onChoose }: Props) {
   )
   const loaded = journal.rows[0]
   const date = choice.date || (loaded?.totals.date ?? '')
-  // What is being typed into the date box while it is not yet a date the server answers: a year arrives digit by digit.
-  const [typed, setTyped] = useState<string | null>(null)
-
-  const go = (next: string) => {
-    setTyped(null)
-    onChoose({ ...choice, date: next })
-  }
-
   // In the drawing's words: nothing "failed to load" for a member who may not read it.
   if (journal.cause instanceof ForbiddenError) return <NoPermission text={t('journal.forbidden')} onRetry={journal.reload} />
-
-  const arrow = (days: -1 | 1) => {
-    const label = t(days < 0 ? 'dayTotal.previous' : 'dayTotal.next')
-    return (
-      <button
-        type="button"
-        className="journal-button"
-        aria-label={label}
-        title={label}
-        disabled={!date || date === (days < 0 ? FIRST : LAST)}
-        onClick={() => go(shift(date, days))}
-      >
-        {days < 0 ? <ChevronLeft /> : <ChevronRight />}
-      </button>
-    )
-  }
 
   return (
     <div className="journal-panel day-total" aria-busy={journal.loading}>
       <div className="journal-filters day-filters">
-        <div className="day-date">
-          {arrow(-1)}
-          <input
-            type="date"
-            aria-label={t('journal.column.date')}
-            min={FIRST}
-            max={LAST}
-            value={typed ?? date}
-            onChange={(event) => {
-              const next = event.target.value
-              if (next >= FIRST && next <= LAST) go(next)
-              else setTyped(next)
-            }}
-            onBlur={() => setTyped(null)}
-          />
-          {arrow(1)}
-          <button type="button" className="journal-button" onClick={() => go('')}>
-            {t('dayTotal.today')}
-          </button>
-        </div>
+        <DayPicker date={date} onChoose={(next) => onChoose({ ...choice, date: next })} />
         {tills.length > 1 && (
           <label className="day-till">
             {t('payment.till')}
@@ -193,6 +143,20 @@ export function DayTotal({ userId, recorders, choice, onChoose }: Props) {
       {journal.error && <LoadError text={journal.error} cause={journal.cause} onRetry={journal.reload} />}
       {journal.loading && <Skeleton />}
       {loaded && <Figures loaded={loaded} who={who} tillName={tillName} allTills={!choice.warehouseId} />}
+      {loaded && loaded.totals.paidFromAdvances.orders.length > 0 && (
+        <>
+          <h3 className="day-heading">{t('dayTotal.advances.title')}</h3>
+          <p className="day-note day-aside">{t('dayTotal.advances.note')}</p>
+          <OrderAmounts
+            name={t('dayTotal.advances.title')}
+            amountLabel="journal.column.amount"
+            orders={loaded.totals.paidFromAdvances.orders}
+            total={loaded.totals.paidFromAdvances.total}
+            currency={loaded.totals.currency}
+            onOpenOrder={onOpenOrder}
+          />
+        </>
+      )}
       {loaded && loaded.totals.rows.length === 0 && <EmptyState title={t('dayTotal.empty')} />}
       {loaded && loaded.totals.rows.length > 0 && (
         <Entries
@@ -337,7 +301,7 @@ function Figures({
   )
 }
 
-/** The rows themselves, a page at a time: each row's invoice is read when it first shows. */
+/** The rows themselves, a page at a time: each row's document is read when it first shows. */
 function Entries({
   heading,
   rows,
@@ -366,7 +330,7 @@ function Entries({
   const page = Math.min(wanted, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
   const offset = page * PAGE_SIZE
   const shown = rows.slice(offset, offset + PAGE_SIZE)
-  const invoices = useInvoiceRefs(shown.map((row) => row.invoiceId))
+  const documentOf = useMoneyDocuments(shown)
   const label = (key: MessageKey) => ({ 'data-label': t(key) })
   const plain = (key: MessageKey, text: string) => (
     <td {...label(key)} data-empty={text === missing || undefined}>
@@ -383,7 +347,7 @@ function Entries({
             <th scope="col">{t('dayTotal.recordedAt')}</th>
             {dated && <th scope="col">{t('journal.column.date')}</th>}
             <th scope="col">{t('journal.column.entry')}</th>
-            <th scope="col">{t('journal.column.invoice')}</th>
+            <th scope="col">{t('journal.column.document')}</th>
             <th scope="col">{t('journal.column.customer')}</th>
             {tillName && <th scope="col">{t('payment.till')}</th>}
             <th scope="col">{t('journal.column.method')}</th>
@@ -408,8 +372,8 @@ function Entries({
               <td {...label('journal.column.entry')}>
                 <PaymentEntry payment={{ ...marks.get(row.id), kind: row.kind, reversesId: row.reversesId }} />
               </td>
-              {plain('journal.column.invoice', invoices[row.invoiceId]?.number ?? missing)}
-              {plain('journal.column.customer', invoices[row.invoiceId]?.customer ?? missing)}
+              {plain('journal.column.document', documentOf(row).number ?? missing)}
+              {plain('journal.column.customer', documentOf(row).customer ?? missing)}
               {tillName && plain('payment.till', tillName(row.warehouseId))}
               <td {...label('journal.column.method')}>{t(PAYMENT_METHODS[row.method])}</td>
               <td className="amount" data-card="amount" {...label('journal.column.amount')}>

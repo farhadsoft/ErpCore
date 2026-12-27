@@ -2,7 +2,7 @@ using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Payments.Application;
 
-/// <summary>Whether the ledger has an expense: it posts after the answer, and may refuse until the accountant maps an account.</summary>
+/// <summary>Whether the ledger has a row of money: it posts after the answer, and may refuse until the accountant maps an account.</summary>
 internal static class BookStates
 {
     public const string Pending = "pending";
@@ -10,6 +10,9 @@ internal static class BookStates
     public const string Posted = "posted";
 
     public const string Failed = "failed";
+
+    /// <summary>Nothing to post: cash moved between two tills leaves the cash account as it was.</summary>
+    public const string None = "none";
 }
 
 /// <summary>The body of an expense, as the request sent it. The date, category, method and comment have their rules in the service.</summary>

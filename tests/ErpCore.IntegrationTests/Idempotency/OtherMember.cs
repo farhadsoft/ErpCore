@@ -10,7 +10,7 @@ namespace ErpCore.IntegrationTests.Idempotency;
 
 /// <summary>
 /// A second member of the company, in a browser of their own, whose only role holds every declared permission except the right to
-/// see costs: every keyed route lets them in.
+/// see costs. A keyed route that asks for that right too needs <see cref="WithCostsAsync"/>.
 /// </summary>
 internal sealed class OtherMember : IDisposable
 {
@@ -22,7 +22,12 @@ internal sealed class OtherMember : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<OtherMember> WithoutCostsAsync(SalesHarness company)
+    public static Task<OtherMember> WithoutCostsAsync(SalesHarness company) => CreateAsync(company, costs: false);
+
+    /// <summary>The same member, who may see costs too.</summary>
+    public static Task<OtherMember> WithCostsAsync(SalesHarness company) => CreateAsync(company, costs: true);
+
+    private static async Task<OtherMember> CreateAsync(SalesHarness company, bool costs)
     {
         var host = company.Handler;
         var email = $"other-{Guid.NewGuid():N}@example.com";
@@ -32,7 +37,7 @@ internal sealed class OtherMember : IDisposable
         await BffHarness.LoginAsync(browser, email);
 
         var role = $"r-{Guid.NewGuid():N}";
-        var permissions = host.Factory.Services.GetRequiredService<PermissionSet>().All.Where(permission => permission != CostRead).ToList();
+        var permissions = host.Factory.Services.GetRequiredService<PermissionSet>().All.Where(permission => costs || permission != CostRead).ToList();
         await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(host.OwnerConnectionString, Ct))
         {
             var tenant = company.Tenant.Value;

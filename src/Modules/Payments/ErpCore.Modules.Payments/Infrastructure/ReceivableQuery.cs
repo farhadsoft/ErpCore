@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
-/// The balance of one invoice, or of every open invoice at a date. The invoices come from Sales through its query contract
+/// The balance of one invoice, or of every open invoice and old debt at a date. The invoices come from Sales through its query contract
 /// (architecture rule 3: no cross-schema join), the payments, refunds and advance money used are this module's own rows, and the
 /// currency is the invoice's.
 /// </summary>
@@ -79,7 +79,12 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             .Where(payment => payment.PaymentDate <= asOf)
             .ToListAsync(cancellationToken);
         var paid = payments
-            .GroupBy(payment => payment.InvoiceId)
+            .Where(payment => payment.InvoiceId != null)
+            .GroupBy(payment => payment.InvoiceId!.Value)
+            .ToDictionary(group => group.Key, group => group.Sum(payment => payment.Amount));
+        var paidDebts = payments
+            .Where(payment => payment.OpeningDebtId != null)
+            .GroupBy(payment => payment.OpeningDebtId!.Value)
             .ToDictionary(group => group.Key, group => group.Sum(payment => payment.Amount));
         var applications = await db.AdvanceApplications.AsNoTracking()
             .Where(row => row.Date <= asOf)
@@ -120,10 +125,41 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
                 new Money(outstanding, currency)));
         }
 
+        // A debt and the row that takes it back share one entry date, so a debt taken back owes nothing on any day. Payments made before
+        // it was taken back were undone first; between the payment's date and the undo's it is a credit balance, as the ledger has it.
+        var debts = await db.CustomerOpeningDebts.AsNoTracking()
+            .Where(debt => debt.EntryDate <= asOf)
+            .ToListAsync(cancellationToken);
+        var reversed = debts.Where(debt => debt.ReversesDebtId is not null).Select(debt => debt.ReversesDebtId!.Value).ToHashSet();
+        foreach (var debt in debts.Where(debt => debt.ReversesDebtId is null))
+        {
+            var currency = new Currency(debt.Currency);
+            var owed = reversed.Contains(debt.Id) ? 0m : debt.Amount;
+            var paidAmount = paidDebts.GetValueOrDefault(debt.Id);
+            if (owed == paidAmount)
+            {
+                continue;
+            }
+
+            items.Add(new OpenReceivableItem(
+                InvoiceId: null,
+                debt.OldNumber,
+                debt.CustomerId,
+                debt.DocumentDate,
+                debt.DueDate,
+                ReceivableKinds.OpeningDebt,
+                new Money(owed, currency),
+                new Money(0m, currency),
+                new Money(paidAmount, currency),
+                new Money(owed - paidAmount, currency),
+                debt.Id.Value));
+        }
+
         return new ReceivablesAsOfReport(
             items,
-            [.. payments.Select(payment => new OpenPayment(payment.Id.Value, payment.InvoiceId, payment.Amount))],
+            [.. payments.Select(payment => new OpenPayment(payment.Id.Value, payment.InvoiceId, payment.Amount, payment.OpeningDebtId?.Value))],
             [.. refunds.Select(refund => new OpenRefund(refund.Id.Value, refund.InvoiceId, refund.Amount))],
-            [.. applications.Select(row => new OpenApplication(row.Id.Value, row.InvoiceId, row.Amount))]);
+            [.. applications.Select(row => new OpenApplication(row.Id.Value, row.InvoiceId, row.Amount))],
+            [.. debts.Select(debt => new OpenDebtRow(debt.Id.Value, debt.Amount))]);
     }
 }

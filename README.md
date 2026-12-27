@@ -136,9 +136,9 @@ No certificates and no mail server are needed. Run this in the folder of your cl
 scripts/local-up.sh --seed
 ```
 
-The script builds the image, starts it with PostgreSQL and creates a demo company (Poland, PLN). Port 8080 must be free. Open <http://localhost:8080> in Chrome, Edge or Firefox. Safari does not work with this local setup.
+The script builds the image, starts it with PostgreSQL and creates a demo company (Germany, EUR). Port 8080 must be free. Open <http://localhost:8080> in Chrome, Edge or Firefox. Safari does not work with this local setup.
 
-For a demo company in Azerbaijan, Ukraine or Germany, add `--locale az`, `uk` or `de` to the first run:
+For a demo company in Azerbaijan, Ukraine or Poland, add `--locale az`, `uk` or `pl` to the first run:
 
 ```sh
 scripts/local-up.sh --seed --locale az
@@ -153,7 +153,7 @@ If the demo company already exists, add `--reset` too. It deletes the local data
 
 Password for both: `Demo!Passw0rd#1`.
 
-The demo invoices are dated 20 days back. Early in a month, move the From date of the sales report earlier to see them.
+The demo invoices are dated up to 75 days back. Early in a month, move the From date of the sales report earlier to see them.
 
 ```sh
 scripts/local-down.sh        # stop
@@ -161,6 +161,22 @@ scripts/local-down.sh -v     # stop and delete the database
 ```
 
 This setup is for local testing only. It runs in Development mode with known passwords and writes emails to the container log.
+
+### On Windows
+
+**What was tried:** a first user followed these instructions on Windows without this part. The start failed with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`, because Docker Desktop was not running. A second try (the owner's report) hit the WSL case in step 2, then it ran. 16 GB of memory with other heavy programs open is tight for the first build: close them first. TODO(verify): run the four steps below from start to finish on a clean Windows PC.
+
+1. Install Docker Desktop and start it. Wait until it says "Engine running". While it does not, `scripts/local-up.sh` stops with the error above.
+2. Install Git for Windows and open **Git Bash** from the Start menu. Run the next commands there. `scripts/local-up.sh` is a bash script. In PowerShell the word `bash` may start WSL (a separate Linux) instead of Git Bash. Then Docker fails there with `unix:///var/run/docker.sock ... no such file`. If you stay in PowerShell, call Git Bash by its full path: `& "C:\Program Files\Git\bin\bash.exe" scripts/local-up.sh --seed --locale az`.
+3. Clone the code and start it:
+
+   ```sh
+   git clone https://github.com/farhadsoft/ErpCore.git
+   cd ErpCore
+   scripts/local-up.sh --seed --locale az
+   ```
+
+4. Open <http://localhost:8080> in Chrome, Edge or Firefox.
 
 ### Run it on a server
 

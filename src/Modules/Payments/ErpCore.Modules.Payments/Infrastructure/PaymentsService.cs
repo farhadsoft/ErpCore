@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Parties.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Payments.Domain;
@@ -28,12 +29,14 @@ internal sealed class PaymentsService(
     IReceivableQuery receivables,
     TillReader tills,
     StartDates startDates,
+    AdvanceRegister advances,
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IDataScope dataScope,
     IEmployeeDirectory employees,
     ITenantAccessResolver access,
-    TenantContext caller) : IPaymentsService
+    TenantContext caller,
+    IPartyQuery parties) : IPaymentsService
 {
     private const int MaxReasonLength = 500;
 
@@ -88,14 +91,30 @@ internal sealed class PaymentsService(
         "payments.method_invalid",
         $"The method is one of: {string.Join(", ", PaymentMethods.All)}.");
 
+    private static readonly Error TargetInvalid = new(
+        "payments.target_invalid",
+        "Name the invoice or the old debt the payment pays, one of the two.");
+
+    private static readonly Error DebtNotFound = new("payments.opening_debt_not_found", "This old debt was not found.");
+
+    private static readonly Error DebtReversed = new("payments.opening_debt_reversed", "This old debt is already reversed.");
+
     internal static readonly Error OutOfScope = new(DataScopeMiddleware.OutOfScopeCode, "Outside your locations");
 
     internal const string DateNotToday = "payments.date_not_today";
 
 
-    public async Task<Result<PaymentView>> RecordAsync(PaymentInput input, CancellationToken cancellationToken)
+    public Task<Result<PaymentView>> RecordAsync(PaymentInput input, CancellationToken cancellationToken) =>
+        (input.InvoiceId, input.OpeningDebtId) switch
+        {
+            ({ } invoiceId, null) => RecordOnInvoiceAsync(input, invoiceId, cancellationToken),
+            (null, { } debtId) => RecordOnDebtAsync(input, debtId, cancellationToken),
+            _ => Task.FromResult(Result.Failure<PaymentView>(TargetInvalid)),
+        };
+
+    private async Task<Result<PaymentView>> RecordOnInvoiceAsync(PaymentInput input, Guid invoiceId, CancellationToken cancellationToken)
     {
-        var prepared = await PrepareAsync(input.InvoiceId, input.Method, input.Amount, input.WarehouseId, input.EmployeeId, cancellationToken);
+        var prepared = await PrepareAsync(invoiceId, input.Method, input.Amount, input.WarehouseId, input.EmployeeId, cancellationToken);
         if (prepared.IsFailure)
         {
             return Result.Failure<PaymentView>(prepared.Error!);
@@ -127,9 +146,7 @@ internal sealed class PaymentsService(
         // Money is recorded when it arrived, not planned.
         if (date > today)
         {
-            return Result.Failure<PaymentView>(new Error(
-                "payments.date_future",
-                $"The payment date {date:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+            return Result.Failure<PaymentView>(DateFuture(date, today));
         }
 
         if (scope.DateRefusal(date, today, DateNotToday, "/paymentDate") is { } backDated)
@@ -137,12 +154,12 @@ internal sealed class PaymentsService(
             return Result.Failure<PaymentView>(backDated);
         }
 
-        await LockAsync(input.InvoiceId, cancellationToken);
+        await LockAsync(invoiceId, cancellationToken);
 
-        var balance = await receivables.GetAsync(input.InvoiceId, cancellationToken);
+        var balance = await receivables.GetAsync(invoiceId, cancellationToken);
         if (balance is null)
         {
-            return Result.Failure<PaymentView>(InvoiceNotFound(input.InvoiceId));
+            return Result.Failure<PaymentView>(InvoiceNotFound(invoiceId));
         }
 
         if (input.Amount > balance.Outstanding.Amount)
@@ -154,7 +171,7 @@ internal sealed class PaymentsService(
 
         var payment = Payment.Record(
             write.TenantId,
-            input.InvoiceId,
+            invoiceId,
             date,
             input.Method,
             input.Amount,
@@ -165,17 +182,128 @@ internal sealed class PaymentsService(
             clock.UtcNow,
             write.Actor);
 
+        return await SaveAsync(payment, View(payment), cancellationToken);
+    }
+
+    /// <summary>A payment of an old debt: no invoice, so no shop to fall back on and nothing to copy from.</summary>
+    private async Task<Result<PaymentView>> RecordOnDebtAsync(PaymentInput input, Guid debtId, CancellationToken cancellationToken)
+    {
+        var accepted = await AcceptWriteAsync(input.Method, input.Amount, cancellationToken);
+        if (accepted.IsFailure)
+        {
+            return Result.Failure<PaymentView>(accepted.Error!);
+        }
+
+        var writer = accepted.Value;
+
+        // A debt belongs to no shop, so to a member limited to some locations there is none: the same answer as for an unknown id.
+        var rowId = new CustomerOpeningDebtId(debtId);
+        var debt = (await dataScope.GetAsync(cancellationToken)).IsRestricted
+            ? null
+            : await db.CustomerOpeningDebts.AsNoTracking()
+                .SingleOrDefaultAsync(row => row.Id == rowId && row.ReversesDebtId == null, cancellationToken);
+        if (debt is null)
+        {
+            return Result.Failure<PaymentView>(DebtNotFound);
+        }
+
+        var currency = new Currency(debt.Currency);
+        if (currency != writer.BaseCurrency)
+        {
+            return Result.Failure<PaymentView>(new Error(
+                "payments.base_currency_invalid",
+                $"The old debt is in {currency} and the company's base currency is {writer.BaseCurrency}."));
+        }
+
+        var till = await tills.ResolveAsync(input.Method, input.WarehouseId, documentShop: null, cancellationToken);
+        if (till.IsFailure)
+        {
+            return Result.Failure<PaymentView>(till.Error!);
+        }
+
+        // Last before the lock, for the reason PrepareAsync gives.
+        var employee = await EmployeeStamp.ResolveAsync(employees, input.EmployeeId, cancellationToken);
+        if (employee.IsFailure)
+        {
+            return Result.Failure<PaymentView>(employee.Error!);
+        }
+
+        var names = await parties.GetNamesAsync([debt.CustomerId], cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+        if (input.PaymentDate is not { } date)
+        {
+            return Result.Failure<PaymentView>(PaymentInput.FormatInvalid);
+        }
+
+        if (ClosedPeriod.Refusal(date, closing, "/paymentDate") is { } closed)
+        {
+            return Result.Failure<PaymentView>(closed);
+        }
+
+        if (await startDates.RefusalAsync(input.Method, till.Value, date, "/paymentDate", cancellationToken) is { } early)
+        {
+            return Result.Failure<PaymentView>(early);
+        }
+
+        // Cash of a till with no opening figure has no start day, so the debt's own date is checked too. It is the company's start date,
+        // which cannot move while the debt stands.
+        if (date < debt.EntryDate)
+        {
+            return Result.Failure<PaymentView>(DateBeforeDebt(debt.EntryDate));
+        }
+
+        var today = CompanyTime.Today(clock.UtcNow, writer.TimeZone);
+        if (date > today)
+        {
+            return Result.Failure<PaymentView>(DateFuture(date, today));
+        }
+
+        // The key the debt's own reversal takes too.
+        await LockAsync(debtId, cancellationToken);
+        if (await db.CustomerOpeningDebts.AnyAsync(row => row.ReversesDebtId == rowId, cancellationToken))
+        {
+            return Result.Failure<PaymentView>(DebtReversed);
+        }
+
+        var paid = await db.Payments.Where(row => row.OpeningDebtId == rowId).SumAsync(row => row.Amount, cancellationToken);
+        if (input.Amount > debt.Amount - paid)
+        {
+            return Result.Failure<PaymentView>(new Error(
+                "payments.exceeds_outstanding",
+                $"The old debt owes {debt.Amount - paid:0.00} and the payment is {input.Amount:0.00}."));
+        }
+
+        var payment = Payment.RecordOnDebt(
+            writer.TenantId,
+            rowId,
+            date,
+            input.Method,
+            input.Amount,
+            currency,
+            till.Value,
+            employee.Value.Id,
+            employee.Value.Name,
+            clock.UtcNow,
+            writer.Actor);
+
+        return await SaveAsync(payment, WithDebt(View(payment), debt, names), cancellationToken);
+    }
+
+    private async Task<Result<PaymentView>> SaveAsync(Payment payment, PaymentView view, CancellationToken cancellationToken)
+    {
         db.Payments.Add(payment);
         await outbox.PublishAsync(new PaymentRecorded(
             payment.Id.Value,
-            write.TenantId,
-            input.InvoiceId,
-            date,
-            input.Method,
-            new Money(input.Amount, write.Currency),
-            write.Actor));
+            payment.TenantId,
+            payment.InvoiceId,
+            payment.PaymentDate,
+            payment.Method,
+            new Money(payment.Amount, new Currency(payment.Currency)),
+            payment.CreatedBy,
+            payment.OpeningDebtId?.Value));
 
-        return await CommitAsync(View(payment), cancellationToken);
+        return await CommitAsync(view, cancellationToken);
     }
 
     public async Task<Result<PaymentView>> RecordRefundAsync(RefundInput input, CancellationToken cancellationToken)
@@ -277,7 +405,7 @@ internal sealed class PaymentsService(
         // A payment row never changes, so what is read here is still true under the lock.
         var id = new PaymentId(input.Id);
         var original = await db.Payments.AsNoTracking().FirstOrDefaultAsync(payment => payment.Id == id, cancellationToken);
-        if (original is null || !await SeesInvoiceAsync(original.InvoiceId, cancellationToken))
+        if (original is null || !await SeesPaymentAsync(original, cancellationToken))
         {
             return Result.Failure<PaymentView>(PaymentNotFound);
         }
@@ -298,6 +426,12 @@ internal sealed class PaymentsService(
             return Result.Failure<PaymentView>(refused);
         }
 
+        // Read before the transaction: the names come over the Parties module's own connection.
+        var debt = original.OpeningDebtId is { } debtId
+            ? await db.CustomerOpeningDebts.AsNoTracking().SingleAsync(row => row.Id == debtId, cancellationToken)
+            : null;
+        var names = debt is null ? null : await parties.GetNamesAsync([debt.CustomerId], cancellationToken);
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         // The company row first, as for a payment.
@@ -307,46 +441,21 @@ internal sealed class PaymentsService(
             return Result.Failure<PaymentView>(closed);
         }
 
-        // Cash undone here can leave less to give back on another invoice of the same order, so a refund there waits too.
-        if (original.Method == PaymentMethods.Cash)
+        if (original.InvoiceId is { } invoiceId)
         {
-            await InvoiceCash.LockOrdersAsync(db, original.InvoiceId, cancellationToken);
+            if (await InvoiceUndoRefusalAsync(original, invoiceId, undo.Date, cancellationToken) is { } covered)
+            {
+                return Result.Failure<PaymentView>(covered);
+            }
         }
-
-        await LockAsync(original.InvoiceId, cancellationToken);
-
-        if (await db.Payments.AnyAsync(payment => payment.ReversesPaymentId == id, cancellationToken))
+        else
         {
-            return Result.Failure<PaymentView>(AlreadyReversed);
-        }
-
-        // Until its undo's date a refund still counts. A payment gone before that would leave a past report with money given back that
-        // nobody had paid.
-        var lastRefundUndo = await db.Refunds.AsNoTracking()
-            .Where(refund => refund.InvoiceId == original.InvoiceId && refund.ReversesRefundId != null)
-            .MaxAsync(refund => (DateOnly?)refund.RefundDate, cancellationToken);
-        if (undo.Date < lastRefundUndo)
-        {
-            return Result.Failure<PaymentView>(new Error(
-                "payments.reverse_date_early",
-                "The date cannot be before the last undo of a refund of this invoice."));
-        }
-
-        var balance = await receivables.GetAsync(original.InvoiceId, cancellationToken);
-        if (balance is null)
-        {
-            return Result.Failure<PaymentView>(InvoiceNotFound(original.InvoiceId));
-        }
-
-        var givenBack = await db.Refunds.AsNoTracking()
-            .Where(refund => refund.InvoiceId == original.InvoiceId)
-            .SumAsync(refund => refund.Amount, cancellationToken);
-
-        // Undone pairs add up to zero, so what was paid before refunds, less this payment, is what the other payments still hold.
-        var otherPayments = balance.Paid.Amount + givenBack - original.Amount;
-        if (!RefundsStayCovered(givenBack, otherPayments, balance.Credited.Amount, balance.Gross.Amount))
-        {
-            return Result.Failure<PaymentView>(UndoRefundFirst);
+            // Nothing is given back on an old debt, so only the second undo is refused.
+            await LockAsync(original.OpeningDebtId!.Value.Value, cancellationToken);
+            if (await db.Payments.AnyAsync(payment => payment.ReversesPaymentId == id, cancellationToken))
+            {
+                return Result.Failure<PaymentView>(AlreadyReversed);
+            }
         }
 
         var reversal = original.Reverse(undo.Date, undo.Reason, clock.UtcNow, undo.Actor);
@@ -359,9 +468,51 @@ internal sealed class PaymentsService(
             undo.Date,
             original.Method,
             new Money(original.Amount, new Currency(original.Currency)),
-            undo.Actor));
+            undo.Actor,
+            original.OpeningDebtId?.Value));
 
-        return await CommitAsync(View(reversal), cancellationToken);
+        return await CommitAsync(debt is null ? View(reversal) : WithDebt(View(reversal), debt, names!), cancellationToken);
+    }
+
+    /// <summary>Takes the locks of an invoice payment's undo and says why it is refused, or null.</summary>
+    private async Task<Error?> InvoiceUndoRefusalAsync(Payment original, Guid invoiceId, DateOnly date, CancellationToken cancellationToken)
+    {
+        // Cash undone here can leave less to give back on another invoice of the same order, so a refund there waits too.
+        if (original.Method == PaymentMethods.Cash)
+        {
+            await InvoiceCash.LockOrdersAsync(db, invoiceId, cancellationToken);
+        }
+
+        await LockAsync(invoiceId, cancellationToken);
+
+        if (await db.Payments.AnyAsync(payment => payment.ReversesPaymentId == original.Id, cancellationToken))
+        {
+            return AlreadyReversed;
+        }
+
+        // Until its undo's date a refund still counts. A payment gone before that would leave a past report with money given back that
+        // nobody had paid.
+        var lastRefundUndo = await db.Refunds.AsNoTracking()
+            .Where(refund => refund.InvoiceId == invoiceId && refund.ReversesRefundId != null)
+            .MaxAsync(refund => (DateOnly?)refund.RefundDate, cancellationToken);
+        if (date < lastRefundUndo)
+        {
+            return new Error("payments.reverse_date_early", "The date cannot be before the last undo of a refund of this invoice.");
+        }
+
+        var balance = await receivables.GetAsync(invoiceId, cancellationToken);
+        if (balance is null)
+        {
+            return InvoiceNotFound(invoiceId);
+        }
+
+        var givenBack = await db.Refunds.AsNoTracking()
+            .Where(refund => refund.InvoiceId == invoiceId)
+            .SumAsync(refund => refund.Amount, cancellationToken);
+
+        // Undone pairs add up to zero, so what was paid before refunds, less this payment, is what the other payments still hold.
+        var otherPayments = balance.Paid.Amount + givenBack - original.Amount;
+        return RefundsStayCovered(givenBack, otherPayments, balance.Credited.Amount, balance.Gross.Amount) ? null : UndoRefundFirst;
     }
 
     public async Task<Result<PaymentView>> ReverseRefundAsync(ReversalInput input, CancellationToken cancellationToken)
@@ -434,10 +585,18 @@ internal sealed class PaymentsService(
         Guid? invoiceId,
         CancellationToken cancellationToken,
         DateOnly? from = null,
-        DateOnly? to = null)
+        DateOnly? to = null,
+        Guid? openingDebtId = null)
     {
         var payments = db.Payments.AsNoTracking();
         var refunds = db.Refunds.AsNoTracking();
+        if (openingDebtId is { } debtId)
+        {
+            var debt = new CustomerOpeningDebtId(debtId);
+            payments = payments.Where(payment => payment.OpeningDebtId == debt);
+            refunds = refunds.Where(refund => false);
+        }
+
         if (invoiceId is { } id)
         {
             payments = payments.Where(payment => payment.InvoiceId == id);
@@ -478,21 +637,29 @@ internal sealed class PaymentsService(
             .Select(payment => View(payment) with { ReversedById = undone.TryGetValue(payment.Id, out var by) ? by : null })
             .Concat(givenBack.Select(refund => View(refund) with { ReversedById = undoneRefunds.TryGetValue(refund.Id, out var by) ? by : null }));
 
-        // A payment or refund belongs to the shop of its invoice. The list is not paged, so filtering what was read filters what is counted.
+        // A payment or refund belongs to the shop of its invoice, and a payment of an old debt to the shop of its till. The list is not
+        // paged, so filtering what was read filters what is counted.
         var scope = await dataScope.GetAsync(cancellationToken);
         if (scope.IsRestricted)
         {
             var own = await invoices.InWarehousesAsync(
-                [.. recorded.Select(payment => payment.InvoiceId).Concat(givenBack.Select(refund => refund.InvoiceId)).Distinct()],
+                [.. recorded.Select(payment => payment.InvoiceId).OfType<Guid>().Concat(givenBack.Select(refund => refund.InvoiceId)).Distinct()],
                 scope.WarehouseIds,
                 cancellationToken);
-            rows = rows.Where(row => own.Contains(row.InvoiceId));
+            rows = rows.Where(row => row.InvoiceId is { } invoice
+                ? own.Contains(invoice)
+                : row.WarehouseId is { } shop && scope.Allows(shop));
         }
 
-        return Result.Success<IReadOnlyList<PaymentView>>(
-        [
-            .. rows.OrderByDescending(row => row.PaymentDate).ThenByDescending(row => row.CreatedAt),
-        ]);
+        // Asked for one invoice or old debt, the list holds its money only: an order's money belongs to neither.
+        if (invoiceId is null && openingDebtId is null)
+        {
+            rows = rows.Concat(await advances.ListAsync(from, to, scope, cancellationToken));
+        }
+
+        return Result.Success(await NamedAsync(
+            [.. rows.OrderByDescending(row => row.PaymentDate).ThenByDescending(row => row.CreatedAt)],
+            cancellationToken));
     }
 
     public async Task<Result<DayTotals>> DayTotalsAsync(string? date, Guid? warehouseId, CancellationToken cancellationToken)
@@ -502,17 +669,13 @@ internal sealed class PaymentsService(
             return Result.Failure<DayTotals>(TenantRequired);
         }
 
-        var day = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
-        if (date is not null && !TryParseDate(date, out day))
+        var asked = AskedDay(date, profile);
+        if (asked.IsFailure)
         {
-            return Result.Failure<DayTotals>(DateInvalid);
+            return Result.Failure<DayTotals>(asked.Error!);
         }
 
-        // The bound also keeps the day after from running past the calendar.
-        if (day.Year is < FirstDayTotalsYear or > LastDayTotalsYear)
-        {
-            return Result.Failure<DayTotals>(DateOutOfRange);
-        }
+        var day = asked.Value;
 
         var payments = db.Payments.AsNoTracking();
         var refunds = db.Refunds.AsNoTracking();
@@ -538,8 +701,41 @@ internal sealed class PaymentsService(
         return Result.Success(DayTotals.Of(
             day,
             profile.BaseCurrency.Code,
-            NewestFirst(paid, givenBack),
-            NewestFirst(paidOther, givenBackOther)));
+            await NamedAsync(NewestFirst(paid, givenBack, await advances.OfDayAsync(day, warehouseId, cancellationToken)), cancellationToken),
+            await NamedAsync(
+                NewestFirst(paidOther, givenBackOther, await advances.EnteredForOtherDaysAsync(day, start, end, warehouseId, cancellationToken)),
+                cancellationToken),
+            await advances.UsedOnAsync(day, warehouseId, cancellationToken)));
+    }
+
+    public async Task<Result<HeldMoney>> HeldAsync(string? date, CancellationToken cancellationToken)
+    {
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return Result.Failure<HeldMoney>(TenantRequired);
+        }
+
+        var asked = AskedDay(date, profile);
+        return asked.IsFailure
+            ? Result.Failure<HeldMoney>(asked.Error!)
+            : Result.Success(new HeldMoney(
+                asked.Value,
+                profile.BaseCurrency.Code,
+                await advances.HeldAsync(asked.Value, await dataScope.GetAsync(cancellationToken), cancellationToken)));
+    }
+
+    /// <summary>The date a day's figures are asked for: the company's today when none is named. The bound also keeps the day after from running past the calendar.</summary>
+    private Result<DateOnly> AskedDay(string? date, TenantProfile profile)
+    {
+        var day = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        if (date is not null && !TryParseDate(date, out day))
+        {
+            return Result.Failure<DateOnly>(DateInvalid);
+        }
+
+        return day.Year is < FirstDayTotalsYear or > LastDayTotalsYear
+            ? Result.Failure<DateOnly>(DateOutOfRange)
+            : Result.Success(day);
     }
 
     public async Task<Result<ReceivableInfo>> ReceivableAsync(Guid invoiceId, CancellationToken cancellationToken)
@@ -595,6 +791,35 @@ internal sealed class PaymentsService(
     /// <summary>True for an amount a payment, a refund and an expense accept: positive, at most two decimals, not above what a row can hold.</summary>
     internal static bool IsAmount(decimal amount) => amount is > 0m and <= MaxAmount && decimal.Round(amount, 2) == amount;
 
+    /// <summary>What every payment and refund checks first, whatever it pays: who writes and the shape of the amount and method.</summary>
+    private async Task<Result<Writer>> AcceptWriteAsync(string method, decimal amount, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure<Writer>(TenantRequired);
+        }
+
+        if (tenant.UserId is not { } actor)
+        {
+            return Result.Failure<Writer>(ActorRequired);
+        }
+
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (profile is null)
+        {
+            return Result.Failure<Writer>(TenantRequired);
+        }
+
+        if (!IsAmount(amount))
+        {
+            return Result.Failure<Writer>(AmountInvalid);
+        }
+
+        return PaymentMethods.All.Contains(method)
+            ? Result.Success(new Writer(tenantId, actor, profile.BaseCurrency, profile.TimeZone))
+            : Result.Failure<Writer>(MethodInvalid);
+    }
+
     /// <summary>
     /// What a payment and a refund check alike before the lock: who writes, the shape of the amount and method, the invoice, its
     /// currency, the till and the employee. A posted invoice's currency and warehouse cannot change, so nothing here goes stale while
@@ -608,31 +833,13 @@ internal sealed class PaymentsService(
         Guid? namedEmployee,
         CancellationToken cancellationToken)
     {
-        if (tenant.Current is not { } tenantId)
+        var accepted = await AcceptWriteAsync(method, amount, cancellationToken);
+        if (accepted.IsFailure)
         {
-            return Result.Failure<MoneyWrite>(TenantRequired);
+            return Result.Failure<MoneyWrite>(accepted.Error!);
         }
 
-        if (tenant.UserId is not { } actor)
-        {
-            return Result.Failure<MoneyWrite>(ActorRequired);
-        }
-
-        var profile = await profiles.GetCurrentAsync(cancellationToken);
-        if (profile is null)
-        {
-            return Result.Failure<MoneyWrite>(TenantRequired);
-        }
-
-        if (!IsAmount(amount))
-        {
-            return Result.Failure<MoneyWrite>(AmountInvalid);
-        }
-
-        if (!PaymentMethods.All.Contains(method))
-        {
-            return Result.Failure<MoneyWrite>(MethodInvalid);
-        }
+        var writer = accepted.Value;
 
         // Another shop's invoice does not exist to a member limited to some locations: the same answer as no invoice (GH #620).
         var invoice = await invoices.GetAsync(invoiceId, cancellationToken);
@@ -641,11 +848,11 @@ internal sealed class PaymentsService(
             return Result.Failure<MoneyWrite>(InvoiceNotFound(invoiceId));
         }
 
-        if (invoice.Gross.Currency != profile.BaseCurrency)
+        if (invoice.Gross.Currency != writer.BaseCurrency)
         {
             return Result.Failure<MoneyWrite>(new Error(
                 "payments.base_currency_invalid",
-                $"The invoice is in {invoice.Gross.Currency} and the company's base currency is {profile.BaseCurrency}."));
+                $"The invoice is in {invoice.Gross.Currency} and the company's base currency is {writer.BaseCurrency}."));
         }
 
         var till = await tills.ResolveAsync(method, namedTill, invoice.WarehouseId, cancellationToken);
@@ -664,7 +871,7 @@ internal sealed class PaymentsService(
         var employee = await EmployeeStamp.ResolveAsync(employees, namedEmployee, cancellationToken);
         return employee.IsFailure
             ? Result.Failure<MoneyWrite>(employee.Error!)
-            : Result.Success(new MoneyWrite(tenantId, actor, invoice.Gross.Currency, profile.TimeZone, till.Value, employee.Value));
+            : Result.Success(new MoneyWrite(writer.TenantId, writer.Actor, invoice.Gross.Currency, writer.TimeZone, till.Value, employee.Value));
     }
 
     /// <summary>The date a refund is written with, or the first date rule it breaks. A refund is never dated before what it gives back.</summary>
@@ -739,12 +946,12 @@ internal sealed class PaymentsService(
         DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
     /// <summary>
-    /// One receivable change at a time per invoice — a payment, a refund, the undo of either or a credit note — because the balance read after this
+    /// One receivable change at a time per invoice or old debt — a payment, a refund, the undo of either, a credit note or a debt's reversal — because the balance read after this
     /// is only true under the key all of them take (ReceivableLock).
     /// </summary>
-    private Task<int> LockAsync(Guid invoiceId, CancellationToken cancellationToken) =>
+    private Task<int> LockAsync(Guid receivableId, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({ReceivableLock.Key(invoiceId)}))",
+            $"SELECT pg_advisory_xact_lock(hashtext({ReceivableLock.Key(receivableId)}))",
             cancellationToken);
 
     private async Task<Result<PaymentView>> CommitAsync(PaymentView view, CancellationToken cancellationToken)
@@ -761,8 +968,55 @@ internal sealed class PaymentsService(
         "payments.invoice_not_found",
         $"No posted invoice has the id {invoiceId}.");
 
-    private static IReadOnlyList<PaymentView> NewestFirst(IEnumerable<Payment> payments, IEnumerable<Refund> refunds) =>
-        [.. payments.Select(View).Concat(refunds.Select(View)).OrderByDescending(row => row.CreatedAt).ThenBy(row => row.Id)];
+    private static IReadOnlyList<PaymentView> NewestFirst(
+        IEnumerable<Payment> payments,
+        IEnumerable<Refund> refunds,
+        IEnumerable<PaymentView> orderMoney) =>
+        [.. payments.Select(View).Concat(refunds.Select(View)).Concat(orderMoney).OrderByDescending(row => row.CreatedAt).ThenBy(row => row.Id)];
+
+    /// <summary>The same code and shape as a date before the start, which the debt's date is.</summary>
+    private static Error DateBeforeDebt(DateOnly entry)
+    {
+        var message = $"The old debt is dated {entry:yyyy-MM-dd}: choose that day or a later one.";
+        return new Error(
+            MoneyStart.Code,
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/paymentDate"] = [message] },
+            new Dictionary<string, object?> { ["startDate"] = entry.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) });
+    }
+
+    private static Error DateFuture(DateOnly date, DateOnly today) =>
+        new("payments.date_future", $"The payment date {date:yyyy-MM-dd} is after today ({today:yyyy-MM-dd}).");
+
+    /// <summary>Whether the member may see a payment: its invoice's shop, or for an old debt, which has no shop, the till's.</summary>
+    private async ValueTask<bool> SeesPaymentAsync(Payment payment, CancellationToken cancellationToken) =>
+        payment.InvoiceId is { } invoiceId
+            ? await SeesInvoiceAsync(invoiceId, cancellationToken)
+            : await SeesAsync(payment.WarehouseId, cancellationToken);
+
+    /// <summary>Puts on each payment of an old debt its old number and customer, read in one batch.</summary>
+    private async Task<IReadOnlyList<PaymentView>> NamedAsync(IReadOnlyList<PaymentView> rows, CancellationToken cancellationToken)
+    {
+        var ids = rows.Select(row => row.OpeningDebtId).OfType<Guid>().Distinct().Select(id => new CustomerOpeningDebtId(id)).ToList();
+        if (ids.Count == 0)
+        {
+            return rows;
+        }
+
+        var debts = await db.CustomerOpeningDebts.AsNoTracking()
+            .Where(debt => ids.Contains(debt.Id))
+            .ToListAsync(cancellationToken);
+        var names = await parties.GetNamesAsync([.. debts.Select(debt => debt.CustomerId).Distinct()], cancellationToken);
+        var byId = debts.ToDictionary(debt => debt.Id.Value);
+        return [.. rows.Select(row => row.OpeningDebtId is { } id ? WithDebt(row, byId[id], names) : row)];
+    }
+
+    private static PaymentView WithDebt(PaymentView row, CustomerOpeningDebt debt, IReadOnlyDictionary<Guid, string> names) => row with
+    {
+        OldNumber = debt.OldNumber,
+        CustomerId = debt.CustomerId,
+        CustomerName = names.GetValueOrDefault(debt.CustomerId, debt.CustomerId.ToString()),
+    };
 
     /// <summary>Whether the member may see the shop of a payment's or refund's invoice; the row itself names only the till.</summary>
     private async ValueTask<bool> SeesInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken) =>
@@ -789,7 +1043,8 @@ internal sealed class PaymentsService(
         payment.ReversesPaymentId?.Value,
         Reason: payment.Reason,
         EmployeeId: payment.EmployeeId,
-        EmployeeName: payment.EmployeeName);
+        EmployeeName: payment.EmployeeName,
+        OpeningDebtId: payment.OpeningDebtId?.Value);
 
     private static PaymentView View(Refund refund) => new(
         refund.Id.Value,
@@ -807,7 +1062,10 @@ internal sealed class PaymentsService(
         EmployeeId: refund.EmployeeId,
         EmployeeName: refund.EmployeeName);
 
-    /// <summary>What both writes know once their request is accepted and before they take the lock.</summary>
+    /// <summary>Who writes a payment or a refund, and the company's currency and time zone.</summary>
+    private sealed record Writer(TenantId TenantId, Guid Actor, Currency BaseCurrency, string TimeZone);
+
+    /// <summary>What a payment or a refund of an invoice knows once its request is accepted and before it takes the lock.</summary>
     private sealed record MoneyWrite(TenantId TenantId, Guid Actor, Currency Currency, string TimeZone, Guid? Till, EmployeeSummary Employee);
 
     /// <summary>What an undo knows once its request is accepted.</summary>

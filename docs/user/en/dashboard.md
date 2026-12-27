@@ -15,7 +15,7 @@ See the company's state on one screen: the sales of a month and of the month bef
 ## Steps
 
 1. **Open Reports > Key figures** (under **Overview**). **Home** lists the sections and functions and shows no figures ([navigation](navigation.md)). The heading is "Key figures". Beside it are **Period** (this month and the eleven before it; a past month is read as of its last day), **Refresh**, and the line "As of <date> · AZN" with the time of the last update. In an Admin session all parts are visible:
-   - four cards: the sales of the chosen month and of the month before (without VAT), "Open receivables" with the overdue part, and "Stock value" with the number of products out of stock (products that moved and now hold nothing);
+   - four cards: the sales of the chosen month and of the month before (without VAT), "Open receivables" with the overdue part, and "Stock value" with the number of products out of stock (products that moved and now hold nothing; where the company keeps stock states, products with nothing left that can be sold);
    - "Sales, last 12 months": a bar chart of posted documents without VAT, negative months in a different colour. "Show as table" gives the same figures as a table. On a phone the chart is replaced by twelve rows, one per month, each with a bar and the figure;
    - "Needs attention": draft invoices not posted and operations missing from the journal, each leading to its screen;
    - "Top customers": the five largest by sales in the chosen month, with their share, and one line for the others.

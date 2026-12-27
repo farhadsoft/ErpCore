@@ -50,6 +50,8 @@ public sealed class UnpostedDocumentsTests(PostgresFixture postgres, SharedHost 
         var expense = default(JsonElement);
         await _company.TrackedAsync(async () =>
             expense = await (await _company.ExpenseAsync(_company.TodayPlus(-5))).Content.ReadFromJsonAsync<JsonElement>(Ct));
+        await _company.MoveUndoneAsync(MoneyMoveCalls.Transfers, await _company.MovedAsync(Place.Till(), Place.Bank));
+        await _company.MoveUndoneAsync(MoneyMoveCalls.OwnerMoney, await _company.OwnerMovedAsync("out"));
         var (customer, paid, refund) = (Guid.Empty, default(JsonElement), default(JsonElement));
         await _company.TrackedAsync(async () =>
         {
@@ -75,8 +77,10 @@ public sealed class UnpostedDocumentsTests(PostgresFixture postgres, SharedHost 
             await SentAsync($"/api/payments/payments/{paid.GetProperty("id").GetGuid()}/reverse", new { date = _company.TodayPlus(-6), reason = "Typed twice" });
             await SentAsync($"/api/payments/expenses/{expense.GetProperty("id").GetGuid()}/reverse", new { date = _company.TodayPlus(-4), reason = "Typed twice" });
 
-            // These rightly have no entry: a transfer, goods that cost nothing, and an invoice for a service given for nothing.
+            // These rightly have no entry: a transfer of goods or of cash between two shops, goods that cost nothing, and an invoice for a service given for nothing.
             var second = await _company.CreateWarehouseAsync("SECOND");
+            var between = await SentAsync(MoneyMoveCalls.Transfers, MoneyMoveCalls.TransferBody(Place.Till(_shop), Place.Till(second), "1.00", _company.Today));
+            await SentAsync($"{MoneyMoveCalls.Transfers}/{between.GetProperty("id").GetGuid()}/reverse", new { date = _company.Today, reason = "Typed twice" });
             await SentAsync("/api/inventory/transfers", new { warehouseId = _shop, targetWarehouseId = second, lines = new[] { new { productId = _product, quantity = "1" } } });
             var free = await _company.CreateProductAsync("P-FREE", vatRate: "18");
             await _company.ReceiveAsync(_shop, free, 5m, 0m);
@@ -92,13 +96,36 @@ public sealed class UnpostedDocumentsTests(PostgresFixture postgres, SharedHost 
             owner, $"SELECT source_type || ' ' || source_event_id FROM ledger.journal_entries WHERE tenant_id = '{_company.Tenant.Value}'", Ct);
         Assert.Equal(
             [
-                "inventory.movement", "inventory.opening", "payments.expense", "payments.expense_reversal", "payments.payment",
-                "payments.payment_reversal", "payments.refund", "payments.refund_reversal", "sales.credit_note", "sales.invoice",
+                "inventory.movement", "inventory.opening", "payments.expense", "payments.expense_reversal", "payments.owner_money",
+                "payments.owner_money_reversal", "payments.payment",
+                "payments.payment_reversal", "payments.refund", "payments.refund_reversal", "payments.transfer",
+                "payments.transfer_reversal", "sales.credit_note", "sales.invoice",
             ],
             booked.Select(entry => entry.Split(' ')[0]).Distinct().Order(StringComparer.Ordinal));
 
         await LoseEntriesAsync(owner);
         await AssertListedAsync(booked);
+    }
+
+    [Fact]
+    public async Task A_cancelled_receipt_that_never_reached_the_journal_is_warned_about_under_its_receipts_number()
+    {
+        var product = await _company.CreateProductAsync("P-CANCEL", vatRate: "18");
+        var receipt = Guid.Empty;
+        await _company.TrackedAsync(async () =>
+        {
+            receipt = (await SentAsync("/api/inventory/receipts", new { warehouseId = _shop, lines = new[] { new { productId = product, quantity = "5", unitCost = "10" } } })).GetProperty("documentId").GetGuid();
+            await SentAsync($"/api/inventory/receipts/{receipt}/cancel", new { reason = "Mistake" });
+        });
+        _harness.Clock.Advance(TimeSpan.FromMinutes(16));
+        await using var owner = await OwnerAsync();
+        var number = Assert.Single(await TestDatabase.StringsAsync(owner, $"SELECT number FROM inventory.stock_documents WHERE id = '{receipt}'", Ct));
+        var lost = await LoseEntriesAsync(owner, keep: "source_event_id IN (SELECT id FROM inventory.stock_movements WHERE quantity > 0)");
+        Assert.Single(lost);
+
+        var documents = (await ReadAsync(_company, "/api/ledger/unposted")).GetProperty("documents").EnumerateArray().ToList();
+
+        Assert.Contains(documents, document => document.GetProperty("number").GetString() == number);
     }
 
     [Fact]
@@ -146,6 +173,26 @@ public sealed class UnpostedDocumentsTests(PostgresFixture postgres, SharedHost 
         await using var owner = await OwnerAsync();
         var lost = await LoseEntriesAsync(owner);
         Assert.Equal(["payments.opening", "payments.opening_reversal"], lost.Select(entry => entry.Split(' ')[0]).Order(StringComparer.Ordinal));
+        await AssertListedAsync(lost);
+    }
+
+    [Fact]
+    public async Task What_a_supplier_was_owed_and_paid_is_warned_about_until_it_is_booked()
+    {
+        await _company.StopVatAsync("2026-01-01");
+        await _company.StartedAsync(DateOnly.Parse(_company.Today, System.Globalization.CultureInfo.InvariantCulture));
+        var supplier = await _company.SupplierAsync();
+        var debt = await _company.OwedBeforeAsync(supplier, "100.00");
+        await _company.MoveUndoneAsync(SupplierPaymentCalls.SupplierPayments, await _company.PaidSupplierAsync(supplier, "10.00", "100.00"));
+        await _company.OwedUndoneAsync(debt);
+        _harness.Clock.Advance(TimeSpan.FromMinutes(16));
+        await AssertListedAsync([]);
+
+        await using var owner = await OwnerAsync();
+        var lost = await LoseEntriesAsync(owner, keep: "source_type NOT LIKE 'payments.%'");
+        Assert.Equal(
+            ["payments.opening_payable", "payments.opening_payable_reversal", "payments.supplier_payment", "payments.supplier_payment_reversal"],
+            lost.Select(entry => entry.Split(' ')[0]).Order(StringComparer.Ordinal));
         await AssertListedAsync(lost);
     }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
@@ -15,34 +15,40 @@ import { useReason } from '../journal/useJournal'
 import { useRead } from '../ledger/useRead'
 import { ActionKeys } from '../sales/actionKeys'
 import { listTills, readTillDay, type Till, type TillDay, type TillList } from './api'
+import { MoneyMoves, ReverseMove, type Move } from './MoneyMoves'
+import { MoveMoneyDialog } from './MoveMoneyDialog'
+import { OwnerMoneyDialog } from './OwnerMoneyDialog'
+import { opposite as minus } from './TillAfter'
 
 const ALL = 'all'
 /** The cash of no shop, among the shops' ids. */
 const NO_SHOP = 'none'
 const keyOf = (till: Till) => till.warehouseId ?? NO_SHOP
 
-/** What the till did today, in the order it is added up; the last three went out. */
-const LINES: readonly { figure: 'start' | 'sales' | 'advancesIn' | 'returned' | 'advancesBack' | 'expenses'; label: MessageKey; out?: true }[] = [
+/** What the till did today, in the order it is added up; those marked `out` went out, and the last two have a sign of their own. */
+const LINES: readonly { figure: 'start' | 'sales' | 'advancesIn' | 'returned' | 'advancesBack' | 'expenses' | 'supplierPayments' | 'transfers' | 'ownerMoney'; label: MessageKey; out?: true }[] = [
   { figure: 'start', label: 'till.day.start' },
   { figure: 'sales', label: 'till.day.sales' },
   { figure: 'advancesIn', label: 'till.day.advancesIn' },
   { figure: 'returned', label: 'till.day.returned', out: true },
   { figure: 'advancesBack', label: 'till.day.advancesBack', out: true },
   { figure: 'expenses', label: 'till.day.expenses', out: true },
+  { figure: 'supplierPayments', label: 'till.day.supplierPayments', out: true },
+  { figure: 'transfers', label: 'till.day.transfers' },
+  { figure: 'ownerMoney', label: 'till.day.ownerMoney' },
 ]
 
-const ZERO = /^-?0+(\.0+)?$/
-/** The same amount the other way; a zero stays a zero. */
-const minus = (amount: string) => (ZERO.test(amount) ? amount : amount.startsWith('-') ? amount.slice(1) : `-${amount}`)
-
-/** The cash in each till now, what moved it today, and what was paid out of it this month. */
+/** The cash in each till now, what moved it today, what was paid out of it and the money moved. */
 export function Tills() {
   const intl = useIntl()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const reason = useReason('journal.forbidden')
   const [version, setVersion] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<MessageKey | null>(null)
+  /** The window on moving money or on the owner's money, and the till it starts at. */
+  const [moving, setMoving] = useState<{ window: 'move' | 'owner'; tillId?: string | null; currency: string } | null>(null)
+  const [undoing, setUndoing] = useState<Move | null>(null)
   const [creating, setCreating] = useState<{ warehouseId?: string; currency: string } | null>(null)
   const [reversing, setReversing] = useState<Expense | null>(null)
   const [keys] = useState(() => new ActionKeys())
@@ -50,7 +56,7 @@ export function Tills() {
   const reload = () => setVersion((current) => current + 1)
 
   function choose(key: string) {
-    setDone(false)
+    setDone(null)
     setChosen(key)
   }
 
@@ -61,7 +67,7 @@ export function Tills() {
       </div>
       {done && (
         <p role="status" className="toast">
-          {label('expense.reverse.done')}
+          {label(done)}
         </p>
       )}
       {tills.loading && <Skeleton />}
@@ -79,12 +85,20 @@ export function Tills() {
           version={version}
           onChoose={choose}
           onExpense={(warehouseId) => {
-            setDone(false)
+            setDone(null)
             setCreating({ warehouseId, currency: tills.data!.currency })
           }}
           onReverse={(expense) => {
-            setDone(false)
+            setDone(null)
             setReversing(expense)
+          }}
+          onMoving={(window, tillId) => {
+            setDone(null)
+            setMoving({ window, tillId, currency: tills.data!.currency })
+          }}
+          onUndo={(move) => {
+            setDone(null)
+            setUndoing(move)
           }}
         />
       )}
@@ -103,11 +117,46 @@ export function Tills() {
           keys={keys}
           onReversed={() => {
             setReversing(null)
-            setDone(true)
+            setDone('expense.reverse.done')
             reload()
           }}
           onClose={(stale) => {
             setReversing(null)
+            if (stale) reload()
+          }}
+        />
+      )}
+      {moving?.window === 'move' && (
+        <MoveMoneyDialog
+          tillId={moving.tillId}
+          tills={tills.data?.rows ?? []}
+          currency={moving.currency}
+          keys={keys}
+          onChanged={reload}
+          onClose={() => setMoving(null)}
+        />
+      )}
+      {moving?.window === 'owner' && (
+        <OwnerMoneyDialog
+          tillId={moving.tillId}
+          tills={tills.data?.rows ?? []}
+          currency={moving.currency}
+          keys={keys}
+          onChanged={reload}
+          onClose={() => setMoving(null)}
+        />
+      )}
+      {undoing && (
+        <ReverseMove
+          move={undoing}
+          keys={keys}
+          onReversed={() => {
+            setUndoing(null)
+            setDone('journal.reverse.done')
+            reload()
+          }}
+          onClose={(stale) => {
+            setUndoing(null)
             if (stale) reload()
           }}
         />
@@ -123,9 +172,11 @@ type BalancesProps = {
   onChoose: (key: string) => void
   onExpense: (warehouseId?: string) => void
   onReverse: (expense: Expense) => void
+  onMoving: (window: 'move' | 'owner', tillId?: string | null) => void
+  onUndo: (move: Move) => void
 }
 
-function Balances({ list, chosen, version, onChoose, onExpense, onReverse }: BalancesProps) {
+function Balances({ list, chosen, version, onChoose, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -138,7 +189,7 @@ function Balances({ list, chosen, version, onChoose, onExpense, onReverse }: Bal
 
   const balance = till ? till.balance : list.total!
   const shops = list.rows.some((row) => row.warehouseId !== null)
-  // Nothing new goes into a closed shop's till, and with shops an expense names one.
+  // Nothing new goes into a closed shop's till, and with shops an expense and the owner's money name one.
   const spends = !till || (till.warehouseId === null ? !shops : till.active)
 
   return (
@@ -165,11 +216,22 @@ function Balances({ list, chosen, version, onChoose, onExpense, onReverse }: Bal
             <MoneyText amount={balance} currency={list.currency} />
           </strong>
         </p>
-        {spends && (
-          <button type="button" className="journal-button primary" onClick={() => onExpense(till?.warehouseId ?? undefined)}>
-            {label('expense.create')}
+        <div className="till-actions">
+          {spends && (
+            <button type="button" className="journal-button primary" onClick={() => onExpense(till?.warehouseId ?? undefined)}>
+              {label('expense.create')}
+            </button>
+          )}
+          <button type="button" className="journal-button" onClick={() => onMoving('move', till && till.warehouseId)}>
+            {label('move.title')}
           </button>
-        )}
+          {/* The window would fall back to another shop's till where this one takes nothing new. */}
+          {spends && (
+            <button type="button" className="journal-button" onClick={() => onMoving('owner', till && till.warehouseId)}>
+              {label('ownerMoney.title')}
+            </button>
+          )}
+        </div>
       </div>
       {balance.startsWith('-') && <Banner>{label('till.below')}</Banner>}
       {till?.active && till.startDate === null && <p className="muted">{label('till.notStarted')}</p>}
@@ -204,13 +266,27 @@ function Balances({ list, chosen, version, onChoose, onExpense, onReverse }: Bal
           </tbody>
         </table>
       )}
-      <Today till={till} version={version} onReverse={onReverse} />
+      <Today till={till} version={version} onReverse={onReverse}>
+        {(today) => (
+          // One till of one is the whole company: its list keeps the bank's rows too.
+          <MoneyMoves
+            till={list.rows.length > 1 ? till : undefined}
+            today={today}
+            whole={list.total !== null}
+            currency={list.currency}
+            version={version}
+            onReverse={onUndo}
+          />
+        )}
+      </Today>
     </>
   )
 }
 
+type TodayProps = { till?: Till; version: number; onReverse: (expense: Expense) => void; children: (today: string) => ReactNode }
+
 /** The day of one till, or of all of them; under one till, what was paid out of it since the first of the month. */
-function Today({ till, version, onReverse }: { till?: Till; version: number; onReverse: (expense: Expense) => void }) {
+function Today({ till, version, onReverse, children }: TodayProps) {
   const intl = useIntl()
   const reason = useReason('journal.forbidden')
   const day = useRead(`day:${till ? keyOf(till) : ALL}:${version}`, (signal) => readTillDay(till && till.warehouseId, signal))
@@ -229,6 +305,7 @@ function Today({ till, version, onReverse }: { till?: Till; version: number; onR
     <>
       <DayLines day={day.data} />
       {till && <MoneyOut till={till} today={day.data.date} version={version} onReverse={onReverse} />}
+      {children(day.data.date)}
     </>
   )
 }

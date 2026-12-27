@@ -8,6 +8,8 @@ export type ProductSeries = {
   stock: readonly SeriesQuantity[] | null
   /** Asked for only where stock without a series is shown; null when it cannot be told (see `unnamed`). */
   total: readonly TotalQuantity[] | null
+  /** Whether the company keeps goods states of its own: a total then holds more than the series count, which is New only. */
+  states?: boolean
 }
 
 /**
@@ -22,7 +24,12 @@ export const NO_SERIES: SeriesValue = { id: '', name: '' }
 export type SeriesMode = 'receive' | 'count' | 'pick'
 
 /** The server's rule for "the same name": trimmed, whatever the case, İ and ı counting as I. */
-export const seriesKey = (name: string) => name.trim().normalize('NFC').replaceAll('İ', 'I').replaceAll('ı', 'I').toUpperCase()
+export const seriesKey = (name: string) =>
+  // One letter for one, as the server writes capitals: ß stays ß, not SS.
+  Array.from(name.trim().normalize('NFC').replaceAll('İ', 'I').replaceAll('ı', 'I'), (letter) => {
+    const capital = letter.toUpperCase()
+    return capital.length === letter.length ? capital : letter
+  }).join('')
 
 export const isZero = (value: string) => !/[1-9]/.test(value)
 
@@ -40,15 +47,25 @@ export function quantityOf(series: ProductSeries, seriesId: string, warehouseId:
   return line?.quantity ?? '0'
 }
 
+/** The New goods of a total's line that are of no series; a line with no parts is all of that kind. */
+const newWithoutSeries = (line: TotalQuantity) =>
+  line.parts?.length
+    ? (line.parts.find((part) => part.characteristicId == null && part.stateId == null)?.quantity ?? '0')
+    : line.quantity
+
 /**
- * The stock that has no series yet, in the warehouses `counts` keeps: the product's total less what its series hold. The total
- * lists every warehouse of the company while the series lists only the member's, so the caller says which are the member's.
+ * The stock that has no series yet, in the warehouses `counts` keeps: the product's total less what its series hold, or, with
+ * goods states, what the split of each line says. The total lists every warehouse of the company while the series and the
+ * splits are the member's own, so the caller says which are the member's.
  */
 export function unnamed(series: ProductSeries, counts: (warehouseId: string) => boolean): string | null {
-  if (!series.total || !series.stock) return null
+  if (!series.total) return null
+  const totals = series.total.filter((line) => counts(line.warehouseId))
+  if (series.states) return addDecimals(['0', ...totals.map(newWithoutSeries)])
+  if (!series.stock) return null
   return addDecimals([
     '0',
-    ...series.total.filter((line) => counts(line.warehouseId)).map((line) => line.quantity),
+    ...totals.map((line) => line.quantity),
     ...series.stock.filter((line) => counts(line.warehouseId)).map((line) => negated(line.quantity)),
   ])
 }

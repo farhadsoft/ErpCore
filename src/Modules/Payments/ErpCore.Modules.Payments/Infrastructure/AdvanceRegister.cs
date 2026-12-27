@@ -1,0 +1,172 @@
+using ErpCore.Infrastructure.Authorization;
+using ErpCore.Modules.Payments.Application;
+using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Payments.Domain;
+using ErpCore.Modules.Sales.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace ErpCore.Modules.Payments.Infrastructure;
+
+/// <summary>
+/// The money of customer orders as the payment list, the day total and the list of held money read it. A row belongs to the shop of its
+/// order; a till's day counts it at the till the money went through.
+/// </summary>
+internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery orders)
+{
+    /// <summary>The rows of a period, each marked when it was undone, also by an undo dated outside the period.</summary>
+    public async Task<IReadOnlyList<PaymentView>> ListAsync(
+        DateOnly? from,
+        DateOnly? to,
+        DataScope scope,
+        CancellationToken cancellationToken)
+    {
+        var rows = Of(scope);
+        if (from is { } start)
+        {
+            rows = rows.Where(row => row.Date >= start);
+        }
+
+        if (to is { } end)
+        {
+            rows = rows.Where(row => row.Date <= end);
+        }
+
+        var undone = await rows
+            .Join(
+                db.OrderAdvances.AsNoTracking(),
+                row => (OrderAdvanceId?)row.Id,
+                reversal => reversal.ReversesId,
+                (row, reversal) => new { row.Id, ReversedBy = reversal.Id })
+            .ToDictionaryAsync(pair => pair.Id.Value, pair => pair.ReversedBy.Value, cancellationToken);
+        return
+        [
+            .. (await ViewsAsync(rows, cancellationToken))
+                .Select(view => view with { ReversedById = undone.TryGetValue(view.Id, out var by) ? by : null }),
+        ];
+    }
+
+    /// <summary>The rows dated <paramref name="day"/>, of one till or of all.</summary>
+    public Task<IReadOnlyList<PaymentView>> OfDayAsync(DateOnly day, Guid? till, CancellationToken cancellationToken) =>
+        ViewsAsync(At(till).Where(row => row.Date == day), cancellationToken);
+
+    /// <summary>The rows entered between two moments, the bounds of <paramref name="day"/>, and dated another day.</summary>
+    public Task<IReadOnlyList<PaymentView>> EnteredForOtherDaysAsync(
+        DateOnly day,
+        DateTimeOffset start,
+        DateTimeOffset end,
+        Guid? till,
+        CancellationToken cancellationToken) =>
+        ViewsAsync(At(till).Where(row => row.CreatedAt >= start && row.CreatedAt < end && row.Date != day), cancellationToken);
+
+    /// <summary>
+    /// What invoices used of each order's money on <paramref name="day"/>, less what was taken back that day; an order whose two are equal
+    /// is left out. No money goes through a till here, so <paramref name="warehouseId"/> keeps the orders of that shop.
+    /// </summary>
+    public async Task<IReadOnlyList<OrderAmount>> UsedOnAsync(DateOnly day, Guid? warehouseId, CancellationToken cancellationToken)
+    {
+        var used = await db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.Date == day)
+            .GroupBy(row => row.OrderId)
+            .Select(group => new { OrderId = group.Key, Amount = group.Sum(row => row.Amount) })
+            .ToDictionaryAsync(order => order.OrderId, order => order.Amount, cancellationToken);
+        if (used.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = used.Keys.ToArray();
+        var customers = await db.OrderAdvances.AsNoTracking()
+            .Where(row => ids.Contains(row.OrderId) && (warehouseId == null || row.OrderWarehouseId == warehouseId))
+            .Select(row => new { row.OrderId, row.CustomerId })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return await NumberedAsync(customers.Select(order => (order.OrderId, order.CustomerId, used[order.OrderId])), cancellationToken);
+    }
+
+    /// <summary>What each order holds at the end of <paramref name="day"/>: taken less given back and used, all by their own dates.</summary>
+    public async Task<IReadOnlyList<OrderAmount>> HeldAsync(DateOnly day, DataScope scope, CancellationToken cancellationToken)
+    {
+        var received = await Of(scope)
+            .Where(row => row.Date <= day)
+            .GroupBy(row => new { row.OrderId, row.CustomerId })
+            .Select(group => new
+            {
+                group.Key.OrderId,
+                group.Key.CustomerId,
+                Amount = group.Sum(row => row.Kind == AdvanceKinds.Refund ? -row.Amount : row.Amount),
+            })
+            .ToListAsync(cancellationToken);
+        var used = await db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.Date <= day)
+            .GroupBy(row => row.OrderId)
+            .Select(group => new { OrderId = group.Key, Amount = group.Sum(row => row.Amount) })
+            .ToDictionaryAsync(order => order.OrderId, order => order.Amount, cancellationToken);
+        return await NumberedAsync(
+            received.Select(order => (order.OrderId, order.CustomerId, order.Amount - used.GetValueOrDefault(order.OrderId))),
+            cancellationToken);
+    }
+
+    private IQueryable<OrderAdvance> Of(DataScope scope)
+    {
+        var rows = db.OrderAdvances.AsNoTracking();
+        if (!scope.IsRestricted)
+        {
+            return rows;
+        }
+
+        var shops = scope.WarehouseIds.ToArray();
+        return rows.Where(row => shops.Contains(row.OrderWarehouseId));
+    }
+
+    private IQueryable<OrderAdvance> At(Guid? till) =>
+        db.OrderAdvances.AsNoTracking().Where(row => till == null || row.WarehouseId == till);
+
+    private async Task<IReadOnlyList<OrderAmount>> NumberedAsync(
+        IEnumerable<(Guid OrderId, Guid CustomerId, decimal Amount)> amounts,
+        CancellationToken cancellationToken)
+    {
+        var rows = amounts.Where(row => row.Amount != 0m).ToList();
+        var numbers = await orders.NumbersAsync([.. rows.Select(row => row.OrderId)], cancellationToken);
+        return
+        [
+            .. rows
+                .Select(row => new OrderAmount(row.OrderId, numbers.GetValueOrDefault(row.OrderId), row.CustomerId, row.Amount))
+                .OrderBy(row => row.Number, StringComparer.Ordinal)
+                .ThenBy(row => row.OrderId),
+        ];
+    }
+
+    private async Task<IReadOnlyList<PaymentView>> ViewsAsync(IQueryable<OrderAdvance> query, CancellationToken cancellationToken)
+    {
+        var rows = await query.ToListAsync(cancellationToken);
+        var numbers = await orders.NumbersAsync([.. rows.Select(row => row.OrderId).Distinct()], cancellationToken);
+        return [.. rows.Select(row => View(row, numbers.GetValueOrDefault(row.OrderId)))];
+    }
+
+    private static PaymentView View(OrderAdvance row, string? number) => new(
+        row.Id.Value,
+        null,
+        row.Date,
+        row.Method,
+        row.Kind == AdvanceKinds.Refund ? -row.Amount : row.Amount,
+        row.Currency,
+        row.CreatedAt,
+        row.CreatedBy,
+        Kind(row),
+        row.WarehouseId,
+        row.ReversesId?.Value,
+        Reason: row.Reason,
+        EmployeeId: row.EmployeeId,
+        EmployeeName: row.EmployeeName,
+        OrderId: row.OrderId,
+        OrderNumber: number,
+        CustomerId: row.CustomerId);
+
+    private static string Kind(OrderAdvance row) => (row.Kind == AdvanceKinds.Refund, row.ReversesId is not null) switch
+    {
+        (false, false) => PaymentKinds.Advance,
+        (false, true) => PaymentKinds.AdvanceUndo,
+        (true, false) => PaymentKinds.AdvanceRefund,
+        (true, true) => PaymentKinds.AdvanceRefundUndo,
+    };
+}

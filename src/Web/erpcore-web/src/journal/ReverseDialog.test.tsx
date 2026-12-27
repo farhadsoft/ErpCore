@@ -158,6 +158,47 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     expect(server.sent[0].key).toBeTruthy()
   })
 
+  it('does not send the cashier to an invoice for money on an old debt, which has none', async () => {
+    const server = api([row('p-1', { invoiceId: null, openingDebtId: 'd-1', oldNumber: '1C-77', customerName: 'Alıcı' })])
+    show()
+    const dialog = await open()
+
+    expect(dialog.textContent).toContain(az['journal.reverse.titlePayment'])
+    expect(dialog.textContent).toContain(az['journal.reverse.hintRefund'])
+    expect(dialog.textContent).not.toContain(az['journal.reverse.hintPayment'])
+    await fill(dialog)
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    expect(server.sent[0].path).toBe('/api/payments/payments/p-1/reverse')
+  })
+
+  it.each([
+    ['advance', '80.00', 'journal.reverse.titlePayment', 'order.money.reverseHint'],
+    ['advance_refund', '-80.00', 'journal.reverse.titleRefund', 'journal.reverse.hintRefund'],
+  ] as const)("sends an order's %s to its own route, with the reason and no date", async (kind, amount, title, hint) => {
+    const ofOrder = { kind, amount, invoiceId: null, orderId: 'o-1', orderNumber: 'ZAM/2026/0006', customerId: 'c-1' }
+    // An undo of an order's money is dated today, so an earlier year needs no warning.
+    const server = api([row('a-1', { ...ofOrder, paymentDate: '2025-12-28' })])
+    show()
+    const dialog = await open()
+
+    expect(dialog.textContent).toContain(az[title])
+    expect(dialog.textContent).toContain('Sifariş ZAM/2026/0006')
+    expect(dialog.textContent).toContain(az[hint])
+    expect(dialog.textContent).not.toContain(az['journal.reverse.earlierYear'])
+    await waitFor(() => expect(dateOf(dialog).value).toBe(TODAY))
+    expect(dateOf(dialog).readOnly).toBe(true)
+    fireEvent.change(reasonOf(dialog), { target: { value: 'Səhv məbləğ' } })
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    expect(server.sent).toEqual([
+      { path: '/api/payments/advances/a-1/reverse', body: { reason: 'Səhv məbləğ' }, key: expect.any(String) },
+    ])
+    expect((await rows(2))[0].getAttribute('aria-current')).toBe('true')
+  })
+
   it("offers the record's own date when it is after today", async () => {
     api([row('p-1', { paymentDate: '2026-12-30' })])
     show()
@@ -225,6 +266,26 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
 
     await screen.findByText(az['journal.reverse.done'])
     expect(server.sent[1].key).toBe(server.sent[0].key)
+  })
+
+  it('says it is not known when no answer came, not the browser text, and reads the list again on close', async () => {
+    const server = api([row('p-1')], () => {
+      throw new TypeError('Failed to fetch')
+    })
+    show()
+    const dialog = await open()
+    await fill(dialog)
+    submit(dialog)
+
+    const said = (await within(dialog).findByRole('alert')).textContent
+    expect(said).toContain(az['lost.unknown'])
+    expect(said).toContain(az['lost.checkList'])
+    expect(said).not.toContain('Failed to fetch')
+    // Pressing again is safe (the same key), so the button stays on.
+    expect(within(dialog).getByRole('button', { name: az['journal.action.reverse'] })).toHaveProperty('disabled', false)
+    const before = server.reads()
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) }))
+    await waitFor(() => expect(server.reads()).toBe(before + 1))
   })
 
   it('stops after "already undone" and reads the list again on close', async () => {

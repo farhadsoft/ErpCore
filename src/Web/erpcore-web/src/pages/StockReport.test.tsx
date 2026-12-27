@@ -219,7 +219,7 @@ describe('the stock report', () => {
     })
 
     await waitFor(() => expect(screen.getByRole('columnheader', { name: en['reports.stock.column.productWarehouse'] })).toBeTruthy())
-    const expected = { asOf: '2026-01-31', groupBy: 'product', warehouseId: 'id-Branch', product: 'te' }
+    const expected = { asOf: '2026-01-31', groupBy: 'product', warehouseId: 'id-Branch', product: 'te', split: 'true' }
     expect(Object.fromEntries(queries.at(-1)!)).toEqual(expected)
     const csv = new URL((await screen.findByRole('link', { name: 'CSV' })).getAttribute('href')!, 'http://localhost')
     expect(csv.pathname).toBe('/api/reporting/stock/export')
@@ -585,5 +585,150 @@ describe('goods on the way in the stock report', () => {
     const total = within(apart).getByText(en['reports.stock.way.total']).closest('tr')!
     expect([...total.children].map((cell) => cell.textContent)).toEqual([en['reports.stock.way.total'], '50', '52.00'])
     expect(screen.queryByText(/Of which on the way/)).toBeNull()
+  })
+})
+
+describe('series and states in the stock report (ERPCO-679)', () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  const fresh = { state: 'New', canBeSold: true }
+  const damaged = { state: 'Damaged', stateId: 'st-1', canBeSold: false }
+  const l2409 = { characteristicId: 'c-1', characteristic: 'L-2409' }
+  const l2411 = { characteristicId: 'c-2', characteristic: 'L-2411' }
+
+  const plain = (product: string, quantity: string, value: string) => ({
+    ...row('Main', product, quantity, value),
+    reserved: '0',
+    free: quantity,
+  })
+
+  const rows = [
+    {
+      ...row('Main', 'Wallpaper', '30', '450.00'),
+      unit: 'C62',
+      reserved: '4',
+      free: '26',
+      sellableQuantity: '28',
+      parts: [
+        { ...fresh, quantity: '10' },
+        { ...fresh, ...l2409, quantity: '6' },
+        { ...fresh, ...l2411, quantity: '12' },
+        { ...damaged, ...l2411, quantity: '2' },
+      ],
+    },
+    { ...plain('Paint', '2', '52.00'), sellableQuantity: '0', parts: [{ ...damaged, quantity: '2' }] },
+    plain('Glue', '40', '112.00'),
+  ]
+
+  function stubSplit(shown: object[] = rows) {
+    const queries: URLSearchParams[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url.pathname === '/api/inventory/warehouses') return json([{ id: 'id-Main', code: 'M', name: 'Main' }])
+        if (url.pathname !== '/api/reporting/stock') return new Response('{}', { status: 500 })
+        queries.push(url.searchParams)
+        return json({
+          asOf: url.searchParams.get('asOf'),
+          currency: 'AZN',
+          groupBy: 'warehouse',
+          rows: shown,
+          groups: [{ id: 'id-Main', name: 'Main', quantity: '72', reserved: '4', free: '68', value: '614.00' }],
+          totalQuantity: '72',
+          totalValue: '614.00',
+          totalReserved: '4',
+          totalFree: '68',
+          nextCursor: null,
+          reconciliation,
+        })
+      }),
+    )
+    return queries
+  }
+
+  /** A state line as one string a state. */
+  const states = () =>
+    [...screen.getByRole('table').querySelectorAll('.stock-states')].map((line) =>
+      [...line.children].map((state) => state.textContent!.trim()),
+    )
+  const names = async () => (await lines()).map((line) => line[0])
+  const note = () => screen.queryByText(en['reports.stock.seriesNoValue'])
+
+  it('asks for the split and shows each series under its product, quantity only, with the states', async () => {
+    const queries = stubSplit()
+    open()
+
+    expect(await names()).toEqual([
+      'Main',
+      'Wallpaper',
+      en['series.none'],
+      'L-2409',
+      'L-2411',
+      `Paint ${en['stock.nothingToSell']}`,
+      'Glue',
+      en['reports.total'],
+    ])
+    expect(queries[0].get('split')).toBe('true')
+    // The wallpaper, its series held in two states, and the paint; a line that is all New says nothing.
+    expect(states()).toEqual([
+      ['New 28', 'Damaged 2'],
+      ['New 12', 'Damaged 2'],
+      ['Damaged 2'],
+    ])
+    const series = screen.getByRole('table').querySelectorAll('tr.series-row')
+    expect(series).toHaveLength(3)
+    const [quantity, ...others] = [...series[2].children].slice(1)
+    expect(quantity.firstChild!.textContent).toBe('14')
+    expect(others.map((cell) => cell.textContent)).toEqual(['', '', ''])
+    expect(note()).not.toBeNull()
+  })
+
+  it('folds the series of one product away', async () => {
+    stubSplit()
+    open()
+    await table()
+
+    const fold = screen.getByRole('button', { name: /Wallpaper/ })
+    fireEvent.click(fold)
+
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('table').querySelectorAll('tr.series-row')).toHaveLength(0)
+    // A product with no series has nothing to fold.
+    expect(screen.queryByRole('button', { name: /Glue|Paint/ })).toBeNull()
+  })
+
+  it('has a tick that leaves the split out, and remembers it', async () => {
+    const queries = stubSplit()
+    open()
+    await table()
+
+    await settings((dialog) => fireEvent.click(box(dialog, en['reports.stock.seriesRows'])))
+
+    await waitFor(() => expect(queries.at(-1)!.has('split')).toBe(false))
+    cleanup()
+    const again = stubSplit([plain('Glue', '40', '112.00')])
+    open()
+    await table()
+    expect(again[0].has('split')).toBe(false)
+    // Switched off, the tick stays offered so that it can be switched on again.
+    await settings((dialog) => expect(box(dialog, en['reports.stock.seriesRows'])).toBeTruthy())
+  })
+
+  it('says nothing of series where there is nothing to split', async () => {
+    stubSplit([plain('Glue', '40', '112.00')])
+    open()
+    await table()
+
+    expect(note()).toBeNull()
+    expect(states()).toEqual([])
+    await settings((dialog) =>
+      expect(within(dialog).queryByRole('checkbox', { name: en['reports.stock.seriesRows'] })).toBeNull(),
+    )
   })
 })

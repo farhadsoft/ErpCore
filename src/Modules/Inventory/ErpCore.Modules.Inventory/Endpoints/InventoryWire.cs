@@ -175,7 +175,8 @@ internal static class InventoryWire
             document.Header.SupplierDocumentNumber,
             document.Header.TransitState,
             document.Header.TransitState is null ? null : [.. document.Receipts.Select(receipt => Receipt(receipt, seesCost))],
-            document.SalesOrder is { } order ? new DocumentOrderResponse(order.Id, order.Number) : null);
+            document.SalesOrder is { } order ? new DocumentOrderResponse(order.Id, order.Number) : null,
+            document.Header.CancelReason);
 
     private static DocumentLineResponse DocumentLine(StockDocumentLineView line, bool seesCost)
     {
@@ -534,6 +535,9 @@ internal sealed record OpeningStockBody(Guid WarehouseId, DateOnly? AsOf, IReadO
 
 internal sealed record OpeningCancelBody(Guid? EmployeeId);
 
+/// <summary>The body of a receipt's cancel: why it is cancelled, 1 to 500 characters.</summary>
+internal sealed record ReceiptCancelBody(string? Reason);
+
 /// <summary>
 /// What arrived of a transfer: every line of the document once, by its <c>lineNo</c>, and the products that were not sent. The
 /// employee who received is optional; without one, the signed-in user's own.
@@ -653,7 +657,8 @@ internal sealed record DocumentResponse(
     string? SupplierDocumentNumber = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransitState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TransferReceiptResponse>? Receipts = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentOrderResponse? SalesOrder = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentOrderResponse? SalesOrder = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CancelReason = null);
 
 internal sealed record DocumentOrderResponse(Guid Id, string? Number);
 

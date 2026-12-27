@@ -68,7 +68,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 ## 9 fevral, çərşənbə axşamı: satış
 
-1. **Satış > Satış sənədləri > Yarat**. Pərakəndə alıcı, Mağaza 1. Çay 4 × 10, Qəhvə 2 × 15. **Qiymət** **Satış** siyahısından dolur. Cəmi 70.
+1. **Satış > Satış sənədləri > Yarat**. Pərakəndə alıcı, Mağaza 1. Çay 4 × 10, Qəhvə 2 × 15. **Qiymət** sütunu **Satış** qiymət növündən dolur (başlıqdakı **Qiymət növü** sahəsi). Cəmi 70.
 
    ![1-ci addım](../img/first-week/0209-01-satis.png)
 
@@ -130,12 +130,37 @@ Bu addımlarda 10 manat geri qaytarılmır. Necə qaytarılır: [Alıcıya pul q
 
 Bir günün pulu [Günün yekunu](sales-documents.md#günün-yekunu) tabındadır. Hər kassada nə qədər pul var: [kassa](tills.md).
 
-## Hələ ekranı olmayan günlər
+## Çap üçün siyahı
 
-Bu günlərin addımlarının hələ ekranı yoxdur, ona görə sınaqda onları keçin:
+Hər sətri kağızda işarələyin. "Ekran" addımın klikləməklə edilib-edilmədiyini göstərir. `main` (585ce17ba) menyusundan oxunub; brauzerdə yoxlanmayıb. 11 fevral sətri PR #1354-dən sonrakı `main`-dən (b9638c76) oxunub. Seçilmiş qiymətlə qalıq (14 fevral) üçün ekran yoxdur: həmin sətri keçin. Azərbaycanca mətni ana dilində oxuyan yoxlamayıb.
 
-- **11 fevral, təchizatçıya ödəniş:** **Kimə borcluyuq** və təchizatçıya ödəniş ekranları.
-- **12 fevral, xərc:** **Pul vəsaitləri > Xərclər** bəndində yazılır ([xərclər](expenses.md)). Hər kassada nə qədər pul var: [kassa](tills.md).
+| Edildi | Gün | Addım | Ekran | Harada |
+|---|---|---|---|---|
+| ☐ | 8 fev | ƏDV statusu, şirkət və VÖEN | Var | Tənzimləmələr > Şirkət, Vergi |
+| ☐ | 8 fev | İki anbar | Var | Anbar > Anbarlar |
+| ☐ | 8 fev | Qiymət növlərini yoxlayın | Var | Satış > Qiymət növləri |
+| ☐ | 8 fev | Məhsul və qiyməti | Var | Anbar > Məhsullar |
+| ☐ | 8 fev | Təchizatçı, müştəri | Var | Alış > Təchizatçılar, Satış > Müştərilər |
+| ☐ | 8 fev | Satıcını dəvət edin | Var | Tənzimləmələr > İstifadəçilər və rollar |
+| ☐ | 8 fev | Mədaxil, anbar qalıqları | Var | Anbar > Mədaxil, Anbar qalıqları |
+| ☐ | 9 fev | Satış, təsdiq, ödəniş qəbzi | Var | Satış > Satış sənədləri, Əsasında yarat |
+| ☐ | 9 fev | Rədd edilən satış (anbarda çatmır) | Var | Satış > Satış sənədləri |
+| ☐ | 10 fev | Satış və qaytarma (kredit qaiməsi) | Var | Satış > Satış sənədləri, Əsasında yarat |
+| ☐ | 10 fev | Əlavə, ssenarinin addımı deyil: 10,00 ₼-ı alıcıya qaytarın | Var | Satış > Satış sənədləri ([Alıcıya pul qaytarmaq](sales-documents.md#alıcıya-pul-qaytarmaq)) |
+| ☐ | 11 fev | Kimə borcluyuq, təchizatçıya ödəniş | Var | Alış > Hesabatlar > Kimə borcluyuq ([təchizatçıya ödəniş](supplier-payments.md)); ƏDV ödəyicisi üçün deyil |
+| ☐ | 12 fev | Xərc | Var | Pul vəsaitləri > Xərclər |
+| ☐ | 12 fev | Hər kassada nə qədər pul var | Var | Pul vəsaitləri > Kassa |
+| ☐ | 13 fev | Son satış | Var | Satış > Satış sənədləri |
+| ☐ | 13 fev | Say | Var | Anbar > İnventarizasiya |
+| ☐ | 14 fev | Seçilmiş qiymətlə qalıq | **Yoxdur** | qalıq hesabatı yalnız maya göstərir |
+| ☐ | 14 fev | Digər hesabatlar (məhsul üzrə satış, dövriyyə-qalıq cədvəli, günün yekunu) | Var | Hesabatlar; Satış > Ödəniş qəbzləri, Günün yekunu |
+
+Ssenaridə yoxdur, amma indi ekranı var: müştəri sifarişi üzrə pul, sifarişin siyahısında Ödəniş / Köçürmə / Satış ([satış sənədləri](sales-documents.md)); köhnə qiymətlə satışlar; başlanğıc pul; sifariş malının mağazaya göndərilməsi. Kassalar və bank arasında pul köçürməsi və **Sahibkarın pulu** **Pul vəsaitləri > Kassa** ekranındadır ([kassa](tills.md#pulu-köçürmək)).
+
+## Hələ ekranı olmayan addımlar
+
+Bu addımın hələ ekranı yoxdur, ona görə sınaqda onu keçin:
+
 - **14 fevral, hesabatlar:** **Seçilmiş qiymətlə qalıq**.
 
 Ekranı olmayan funksiyaların siyahısı: [Hələ ekranda olmayanlar](not-yet-on-screen.md).

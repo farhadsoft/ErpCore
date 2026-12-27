@@ -27,7 +27,7 @@ import { JournalView } from './JournalView'
 import { ALL_TIME, type PeriodChoice } from './period'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { LIST_EXPORTS } from '../reporting/api'
-import { useInvoiceRefs } from './useInvoiceRefs'
+import { useMoneyDocuments } from './useMoneyDocuments'
 import { MarkConfirm } from './MarkConfirm'
 import { PAYMENT_METHODS } from './paymentText'
 import { PageTotals } from './PageTotals'
@@ -36,10 +36,13 @@ import { useMemberNames } from './useMemberNames'
 import { markOrder } from '../sales/orders'
 import { orderName } from '../documents/documentName'
 import { useWindowState } from '../components/windowContext'
+import { OrderStateMark } from '../documents/OrderStateMark'
+import { useBaseCurrency } from '../settings/useBaseCurrency'
 import { usePeriodRange } from '../today'
 import { useAuth } from '../auth/AuthProvider'
 import { moveFocus } from '../components/arrowKeys'
 import { DayTotal, type DayChoice } from './DayTotal'
+import { HeldMoney } from './HeldMoney'
 import { can, isLimited } from '../auth/session'
 import { ActionKeys } from '../sales/actionKeys'
 import { PaymentEntry } from './PaymentEntry'
@@ -81,8 +84,13 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
   const [marking, setMarking] = useState(false)
   // The order the deletion question is about.
   const [asking, setAsking] = useState<SalesOrder | null>(null)
-  const mayWrite = can(useAuth().user, 'sales.write')
+  const { user } = useAuth()
+  const mayWrite = can(user, 'sales.write')
+  // Without payments.read the server says nothing of what is paid, so there is no column for it.
+  const mayReadMoney = can(user, 'payments.read')
+  const columns = mayReadMoney ? ORDER_COLUMNS : ORDER_COLUMNS.filter(([id]) => id !== 'paid')
   const [hidden, toggleColumn] = useHiddenColumns('order', userId, ORDER_COLUMNS)
+  const currency = useBaseCurrency(mayReadMoney && !hidden.has('paid'))
   const members = useMemberNames(!hidden.has('responsible'))
   const selected = journal.rows.find((order) => order.id === selectedId) ?? null
 
@@ -136,13 +144,33 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
   function orderCell(id: ColumnId, order: SalesOrder) {
     switch (id) {
       case 'customer':
-        return order.customerName || missing
+        return order.customerName ? <span className="order-list-customer">{order.customerName}</span> : missing
       case 'lines':
         return order.lines.length
       case 'comment':
         return order.comment ? <CommentText text={order.comment} /> : missing
-      case 'responsible':
-        return (order.createdBy && members.get(order.createdBy)) || missing
+      case 'responsible': {
+        const name = order.createdBy ? members.get(order.createdBy) : undefined
+        return name ? <span className="order-list-member">{name}</span> : missing
+      }
+      case 'paid':
+        return order.paid ? (
+          <span className="order-paid-cell">
+            <OrderStateMark of="paid" state={order.paid.state} short />
+            {order.paid.state !== 'none' && (
+              <span className="paid-figure">
+                <MoneyText amount={order.paid.amount} currency={currency} />
+              </span>
+            )}
+          </span>
+        ) : (
+          missing
+        )
+      case 'moved':
+        // A phone card leaves out a cell that holds the dash alone; "Moved" says its dash there too.
+        return order.moved ? <OrderStateMark of="moved" state={order.moved} short /> : <span>{missing}</span>
+      case 'sold':
+        return order.sold ? <OrderStateMark of="sold" state={order.sold} short /> : missing
       default:
         return null
     }
@@ -172,7 +200,7 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
             filters={{ from: range.from, to: range.to, q: needle, customerId: customer.id, status }}
           />
         }
-        chooser={<ColumnChooser columns={ORDER_COLUMNS} hidden={hidden} onToggle={toggleColumn} />}
+        chooser={<ColumnChooser columns={columns} hidden={hidden} onToggle={toggleColumn} />}
         columns={[
           {
             label: 'journal.column.date',
@@ -202,7 +230,7 @@ export function OrdersJournal({ onOpen, onCreate, userId }: OrdersProps = {}) {
               ),
           },
           // The state has its own first column.
-          ...ORDER_COLUMNS.filter(([id]) => id !== 'status' && !hidden.has(id)).map(([id, label]) => ({
+          ...columns.filter(([id]) => id !== 'status' && !hidden.has(id)).map(([id, label]) => ({
             label,
             numeric: id === 'lines',
             cell: (order: SalesOrder) => orderCell(id, order),
@@ -253,18 +281,29 @@ function useRecorderNames(): ReadonlyMap<string, string> {
 const PAYMENT_TABS = [
   ['entries', 'dayTotal.tabEntries'],
   ['day', 'dayTotal.tab'],
+  ['held', 'dayTotal.tabHeld'],
 ] as const
 
-/** Money taken from buyers and given back to them, row by row or summed for one date; `userId` is the signed-in user. */
-export function PaymentsJournal({ userId }: { userId?: string } = {}) {
+type PaymentsProps = {
+  /** The signed-in user. */
+  userId?: string
+  openItem?: (sectionId: string, itemId: string, recordId?: string) => void
+}
+
+/** Money taken from buyers and given back to them: row by row, summed for one date, or still held on their orders. */
+export function PaymentsJournal({ userId, openItem }: PaymentsProps = {}) {
   const intl = useIntl()
   const ids = useId()
   const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>('entries')
   // The day total is refused to a member limited to some shops (GH #620).
-  const limited = isLimited(useAuth().user)
+  const { user } = useAuth()
+  const limited = isLimited(user)
   const tabs = PAYMENT_TABS.filter(([id]) => id !== 'day' || !limited)
   // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
   const [day, setDay] = useState<DayChoice>({ date: '', warehouseId: '' })
+  const [heldOn, setHeldOn] = useState('')
+  const openOrder =
+    openItem && can(user, 'sales.read') ? (id: string) => openItem('sales', 'sales.orders', id) : undefined
   const recorders = useRecorderNames()
   const title = intl.formatMessage(message('nav.item.paymentReceipts'))
 
@@ -290,11 +329,11 @@ export function PaymentsJournal({ userId }: { userId?: string } = {}) {
         ))}
       </div>
       <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${tab}`} className="journal-panel">
-        {tab === 'entries' ? (
-          <PaymentEntries userId={userId} recorders={recorders} />
-        ) : (
-          <DayTotal userId={userId} recorders={recorders} choice={day} onChoose={setDay} />
+        {tab === 'entries' && <PaymentEntries userId={userId} recorders={recorders} />}
+        {tab === 'day' && (
+          <DayTotal userId={userId} recorders={recorders} choice={day} onChoose={setDay} onOpenOrder={openOrder} />
         )}
+        {tab === 'held' && <HeldMoney date={heldOn} onChoose={setHeldOn} limited={limited} onOpenOrder={openOrder} />}
       </div>
     </section>
   )
@@ -306,7 +345,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
   const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
-  // The endpoint answers every payment at once; the table (and the invoice look-ups behind it) shows 50 of them a page.
+  // The endpoint answers every payment at once; the table (and the look-ups behind it) shows 50 of them a page.
   const [page, setPage] = useState(0)
   const range = usePeriodRange(period)
   const journal = useJournal<Payment>(
@@ -316,7 +355,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
   )
   const offset = page * PAGE_SIZE
   const rows = journal.rows.slice(offset, offset + PAGE_SIZE)
-  const invoices = useInvoiceRefs(rows.map((payment) => payment.invoiceId))
+  const documentOf = useMoneyDocuments(rows)
   const canReverse = can(user, 'payments.reverse')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [reversing, setReversing] = useState<Payment | null>(null)
@@ -368,7 +407,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
               }
             : {}
         }
-        selected={selected ? invoices[selected.invoiceId]?.number : null}
+        selected={selected ? documentOf(selected).number : null}
         selection={
           canReverse
             ? {
@@ -397,8 +436,8 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
         columns={[
           // `own`: no button that would promise to open the row.
           { label: 'journal.column.date', own: true, cell: (payment) => formatDate(payment.paymentDate, format) },
-          { label: 'journal.column.invoice', cell: (payment) => invoices[payment.invoiceId]?.number ?? missing },
-          { label: 'journal.column.customer', cell: (payment) => invoices[payment.invoiceId]?.customer ?? missing },
+          { label: 'journal.column.document', cell: (payment) => documentOf(payment).number ?? missing },
+          { label: 'journal.column.customer', cell: (payment) => documentOf(payment).customer ?? missing },
           { label: 'journal.column.entry', cell: (payment) => <PaymentEntry payment={payment} /> },
           { label: 'journal.column.method', cell: (payment) => intl.formatMessage(message(PAYMENT_METHODS[payment.method])) },
           {
@@ -440,7 +479,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
       {reversing && (
         <ReverseDialog
           payment={reversing}
-          invoiceNumber={invoices[reversing.invoiceId]?.number ?? missing}
+          document={documentOf(reversing).number ?? missing}
           keys={keys}
           onReversed={(undo) => {
             setReversing(null)
@@ -466,6 +505,7 @@ const KINDS: Record<Movement['kind'], MessageKey> = {
   count_adjustment: 'journal.movement.countAdjustment',
   opening: 'journal.movement.opening',
   opening_cancel: 'journal.movement.openingCancel',
+  receipt_cancel: 'journal.movement.receiptCancel',
 }
 
 export function MovementsJournal() {

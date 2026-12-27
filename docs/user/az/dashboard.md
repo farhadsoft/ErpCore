@@ -15,7 +15,7 @@
 ## Addımlar
 
 1. **Hesabatlar > Əsas göstəricilər** açın (**Ümumi baxış** qrupu). **Əsas** bölmə və funksiyaların siyahısıdır, rəqəm göstərmir ([naviqasiya](navigation.md)). Başlıq "Əsas göstəricilər"-dir. Yanında **Dövr** (bu ay və ondan əvvəlki 11 ay; keçmiş ay onun son gününə görə göstərilir), **Yenilə** və "<tarix> tarixinə · AZN" sətri ilə son yenilənmə vaxtı var. Administrator sessiyasında bütün hissələr görünür:
-   - dörd kart: seçilmiş ayın və ondan əvvəlki ayın satışları (ƏDV-siz), gecikmiş hissəsi ilə "Açıq debitor borcları" və bitmiş məhsulların sayı ilə "Anbarın dəyəri" (hərəkət görmüş, indi qalığı olmayan məhsullar);
+   - dörd kart: seçilmiş ayın və ondan əvvəlki ayın satışları (ƏDV-siz), gecikmiş hissəsi ilə "Açıq debitor borcları" və bitmiş məhsulların sayı ilə "Anbarın dəyəri" (hərəkət görmüş, indi qalığı olmayan məhsullar; şirkətdə mal vəziyyətləri işlədilirsə, satıla bilən qalığı olmayan məhsullar);
    - "Satış, son 12 ay": təsdiqlənmiş sənədlərin ƏDV-siz sütunlu qrafiki, mənfi aylar fərqli rəngdə. "Cədvəl kimi göstər" eyni rəqəmləri cədvəldə verir. Telefonda qrafikin əvəzinə on iki sətir göstərilir: hər ay üçün zolaq və rəqəm;
    - "Diqqət tələb edir": təsdiqlənməmiş qaralama qaimələr və jurnala yazılmamış əməliyyatlar, hər biri öz ekranına aparır;
    - "Ən böyük müştərilər": seçilmiş ayda satışı ən çox olan beş müştəri, payı ilə, və qalanları üçün bir sətir.

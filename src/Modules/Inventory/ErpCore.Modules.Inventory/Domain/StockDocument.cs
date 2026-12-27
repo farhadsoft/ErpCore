@@ -125,8 +125,9 @@ internal sealed class StockDocument : ITenantOwned
     public Guid? SourceId { get; private set; }
 
     /// <summary>
-    /// Set together and only once, and only on an opening document (check <c>ck_stock_documents_cancel</c> and the guard trigger): the
-    /// document stays posted and its stock is taken back by the movements of <see cref="ReversalDocumentId"/>, which has no header.
+    /// Set together and only once, and only on an opening document or a goods receipt (check <c>ck_stock_documents_cancel</c> and the
+    /// guard trigger): the document stays posted and its stock is taken back by the movements of <see cref="ReversalDocumentId"/>, which
+    /// has no header.
     /// </summary>
     public DateTimeOffset? CancelledAt { get; private set; }
 
@@ -152,6 +153,20 @@ internal sealed class StockDocument : ITenantOwned
         ReversalDocumentId = reversalDocumentId;
         CancelledEmployeeId = employeeId;
         CancelledEmployeeName = employeeName;
+    }
+
+    /// <summary>
+    /// Why a receipt was cancelled (1 to 500 characters); set only with <see cref="CancelledAt"/> on a receipt. The guard trigger lets it
+    /// be erased afterwards, never changed.
+    /// </summary>
+    [PersonalData]
+    public string? CancelReason { get; private set; }
+
+    /// <summary>Marks a receipt cancelled, like <see cref="Cancel"/>, and keeps the reason the user gave.</summary>
+    public void CancelReceipt(Guid userId, DateTimeOffset at, Guid reversalDocumentId, Guid employeeId, string employeeName, string reason)
+    {
+        Cancel(userId, at, reversalDocumentId, employeeId, employeeName);
+        CancelReason = reason;
     }
 
     /// <summary>The employee who did the document, chosen or the signed-in user's own; fixed at posting.</summary>

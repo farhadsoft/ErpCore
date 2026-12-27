@@ -49,7 +49,7 @@ services:
       Identity__Bff__BackchannelBaseUrl: http://localhost:8080
       Demo__Seed: ${ERPCORE_DEMO_SEED:-false}
       # Which country's demo company the seed builds (az, uk, pl, de); scripts/local-up.sh --seed --locale sets it.
-      Demo__Locale: ${ERPCORE_DEMO_LOCALE:-pl}
+      Demo__Locale: ${ERPCORE_DEMO_LOCALE:-de}
       # The handler code was generated with the Production graph and is baked into the image; static loading is what production does.
       Wolverine__CodeGeneration__TypeLoadMode: Static
     healthcheck:

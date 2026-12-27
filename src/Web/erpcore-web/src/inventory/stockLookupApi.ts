@@ -5,6 +5,7 @@
 import { getJson, type Warehouse } from '../journal/api'
 import { getRecord, listRecords } from '../metadata/api'
 import type { RecordView } from '../metadata/types'
+import type { Split } from '../series/parts'
 
 /** Products a page of the search holds; the barcode and exact-code hits come on top, well inside the stock read's 100 ids. */
 export const PAGE_SIZE = 50
@@ -19,7 +20,7 @@ export type Product = {
   retired: boolean
 }
 
-export type Quantity = { warehouseId: string; quantity: string }
+export type Quantity = Split & { warehouseId: string; quantity: string }
 
 export type Page = { products: Product[]; stock: ReadonlyMap<string, readonly Quantity[]> }
 
@@ -31,7 +32,7 @@ export type Found = {
   warehouses: Warehouse[]
 }
 
-type StockLine = { productId: string; warehouseId: string; quantity: string }
+type StockLine = Split & { productId: string; warehouseId: string; quantity: string }
 
 export const hasStock = (page: Page, product: Product) => (page.stock.get(product.id)?.length ?? 0) > 0
 
@@ -54,7 +55,12 @@ async function readStock(products: readonly Product[], signal: AbortSignal): Pro
   const query = new URLSearchParams(products.map((product) => ['productId', product.id]))
   for (const line of await getJson<StockLine[]>(`/api/inventory/stock?${query.toString()}`, signal)) {
     const held = stock.get(line.productId)
-    const quantity = { warehouseId: line.warehouseId, quantity: line.quantity }
+    const quantity = {
+      warehouseId: line.warehouseId,
+      quantity: line.quantity,
+      parts: line.parts,
+      sellableQuantity: line.sellableQuantity,
+    }
     if (held) held.push(quantity)
     else stock.set(line.productId, [quantity])
   }

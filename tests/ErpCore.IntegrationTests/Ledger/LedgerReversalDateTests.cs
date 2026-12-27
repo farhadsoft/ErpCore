@@ -28,6 +28,8 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
 
     private Guid _product;
 
+    private Guid _customer;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
@@ -38,6 +40,8 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
         await _company.InitializeAsync();
         _warehouse = await _company.CreateWarehouseAsync();
         _product = await _company.CreateProductAsync(vatRate: "18");
+        _customer = await _company.CreateCustomerAsync();
+        await _company.TrackedAsync(() => _company.ReceiveAsync(_warehouse, _product, 5m, 10.00m));
     }
 
     public async ValueTask DisposeAsync()
@@ -49,8 +53,8 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
     [Fact]
     public async Task A_reversal_is_dated_from_the_entrys_date_up_to_the_companys_today()
     {
-        var first = await ReceiptEntryAsync(UtcToday);
-        var second = await ReceiptEntryAsync(UtcToday);
+        var first = await InvoiceEntryAsync(UtcToday);
+        var second = await InvoiceEntryAsync(UtcToday);
 
         await AssertRefusedAsync(first, $"{Year}-12-30", HttpStatusCode.Conflict, "ledger.reverse_date_early");
         await AssertRefusedAsync(first, $"{Year + 1}-01-02", HttpStatusCode.BadRequest, "ledger.reverse_date_future");
@@ -65,7 +69,7 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
     [Fact]
     public async Task An_entry_dated_after_today_is_reversed_on_its_own_date()
     {
-        var entry = await ReceiptEntryAsync(CompanyToday);
+        var entry = await InvoiceEntryAsync(CompanyToday);
 
         // A move west leaves the entry a day ahead of the company's today.
         var moved = await _company.PutJsonAsync("/api/identity/company/time-zone", new { timeZone = "UTC" });
@@ -81,7 +85,7 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
     [InlineData("")]
     public async Task A_badly_written_date_answers_400(string date)
     {
-        var entry = await ReceiptEntryAsync(UtcToday);
+        var entry = await InvoiceEntryAsync(UtcToday);
 
         var problem = await AssertRefusedAsync(entry, date, HttpStatusCode.BadRequest, "ledger.request_invalid");
 
@@ -89,24 +93,13 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
         Assert.Equal(0, await ReversalsAsync());
     }
 
-    /// <summary>A receipt dated <paramref name="date"/> and the id of the journal entry it made.</summary>
-    private async Task<string> ReceiptEntryAsync(string date)
+    /// <summary>The journal entry of an invoice dated <paramref name="date"/>. The entry of its goods is a stock entry, never reversed by hand.</summary>
+    private async Task<string> InvoiceEntryAsync(string date)
     {
-        var before = await EntriesAsync();
-        await _company.TrackedAsync(async () =>
-        {
-            var created = await _company.PostJsonAsync(
-                "/api/inventory/receipts",
-                new
-                {
-                    warehouseId = _warehouse,
-                    documentDate = date,
-                    lines = new[] { new { productId = _product, quantity = "1", unitCost = "10.00" } },
-                });
-            Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync(Ct));
-        });
-
-        return Assert.Single((await EntriesAsync()).Except(before));
+        var before = await InvoiceEntriesAsync();
+        var draft = await _company.DraftAsync(_customer, _warehouse, _product, 1m, 20.00m, date);
+        await _company.TrackedAsync(async () => await _company.PostAndReadAsync(draft));
+        return Assert.Single((await InvoiceEntriesAsync()).Except(before));
     }
 
     private Task<HttpResponseMessage> ReverseAsync(string entry, string date) =>
@@ -122,12 +115,12 @@ public sealed class LedgerReversalDateTests(PostgresFixture postgres) : IAsyncLi
         return problem;
     }
 
-    private async Task<IReadOnlyList<string>> EntriesAsync()
+    private async Task<IReadOnlyList<string>> InvoiceEntriesAsync()
     {
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
         return await TestDatabase.StringsAsync(
             owner,
-            string.Create(CultureInfo.InvariantCulture, $"SELECT id::text FROM ledger.journal_entries WHERE tenant_id = '{_company.Tenant.Value}'"),
+            string.Create(CultureInfo.InvariantCulture, $"SELECT id::text FROM ledger.journal_entries WHERE tenant_id = '{_company.Tenant.Value}' AND source_type = 'sales.invoice'"),
             Ct);
     }
 

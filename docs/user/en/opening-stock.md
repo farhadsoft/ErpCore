@@ -51,12 +51,13 @@ Source: `navigation.ts`, `StockPostingForm.tsx`, `OpeningDocument.tsx`, `StockDo
 For many products, load a file instead of typing the documents. It needs the permission `inventory.opening`. The warehouses and products must exist already.
 
 1. Open **Warehouse > Documents > Opening stock** and press **Load from file**.
-2. Press **Download the template**. It is an Excel file with the columns **Warehouse**, **Code**, **Quantity**, **Unit cost (excl. VAT)** and **Name**, and a sheet that explains them. One row is one product in one warehouse. **Warehouse** and **Code** are the codes of a warehouse and a product you already have. **Name** is only for your own reading.
+2. Press **Download the template**. It is an Excel file with the columns **Warehouse**, **Code**, **Quantity**, **Unit cost (excl. VAT)** and **Name**, and a sheet that explains them. One row is one product in one warehouse. **Warehouse** and **Code** are the codes of a warehouse and a product you already have. **Name** is only for your own reading. While the company keeps [stock by series](series.md), the template also has a **Series** column: one row is then one series of a product kept by series, and the column stays empty for other products.
 3. Fill it in. An `.xlsx` or a UTF-8 `.csv` file is accepted. A file holds at most 2,000 rows and 2 MB. If you have more, load the next file after it.
 4. Type the **Date**: the shop's first day, the same for the whole file. The field starts empty, and nothing is checked or loaded without it. A date after today is refused: "This is the shop's first day: load the file on that day."
 5. Press **Choose file**. The file is checked at once and **nothing is written**.
 6. Read the check:
    - A summary counts the rows: to load, in the book already, with no stock, not booked and with errors. Numbers with more than 4 decimals are rounded, and those rows are counted too.
+   - A series the load would create is marked **new series** on its row. A note above the rows names the new series with their product codes, and the question before loading counts them. Check the spelling: a mistyped one becomes a separate series.
    - **By warehouse: compare with your old records** shows, for each warehouse, the quantities **In the file**, **In the book**, **Will be added** and **Moved since**, the lines to load, the cost to add and the lines already in the book.
    - **Rows of the file** says what happens to each row: its result, the four quantities, the unit cost and the cost in the file. **Show only rows with errors** and **Show only rows to look at** hide the rest.
    - **In the book, not in the file: count it** lists the products the book holds that the file does not name.
@@ -87,6 +88,8 @@ What happens to each row:
 | Not booked: it has opening stock of a later date | Count it. |
 | Not booked: the book holds pieces without a cost | Ask the accountant. |
 | **Not right** (an error) | For example an unknown code, or no cost on a row that would be added. Nothing is loaded while any row has an error: correct the file and choose it again. |
+
+With stock by series a row is also **Not right** when a product kept by series has no series, a series is written for a product that is not, the series is switched off, its name is longer than 100 characters or holds a line break or hidden characters, or the same series of a product stands twice for one warehouse.
 
 A row that is not booked does not stop the others. Without the permission `inventory.cost.read` no cost is shown.
 

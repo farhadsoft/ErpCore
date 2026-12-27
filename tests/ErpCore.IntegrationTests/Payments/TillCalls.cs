@@ -25,6 +25,19 @@ internal static class TillCalls
         Assert.True(mapped.StatusCode == HttpStatusCode.OK, await mapped.Content.ReadAsStringAsync(Ct));
     }
 
+    /// <summary>
+    /// Takes a role's mapping away as the table owner: the account stays, so the ledger does not map it again and refuses what needs
+    /// the role until somebody chooses an account.
+    /// </summary>
+    public static async Task UnmapAsync(this SalesHarness company, string role)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(company.Handler.OwnerConnectionString, Ct);
+        Assert.Equal(
+            1,
+            await TestDatabase.ExecuteAsync(
+                owner, $"DELETE FROM ledger.account_roles WHERE tenant_id = '{company.Tenant.Value}' AND role = '{role}'", Ct));
+    }
+
     public static Task<HttpResponseMessage> StartAsync(this SalesHarness company, DateOnly date) =>
         company.PutJsonAsync(StartDate, new { date = Text(date) });
 

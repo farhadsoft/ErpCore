@@ -14,6 +14,7 @@ export type View =
   | 'sales'
   | 'returns'
   | 'orders'
+  | 'oldPriceSales'
   | 'payments'
   | 'movements'
   | 'stockLookup'
@@ -21,6 +22,7 @@ export type View =
   | 'goodsIssue'
   | 'goodsTransfer'
   | 'goodsOnTheWay'
+  | 'orderShipments'
   | 'transferDifferences'
   | 'openingStock'
   | 'warehouses'
@@ -37,6 +39,8 @@ export type View =
   | 'shopExpenses'
   | 'tills'
   | 'openingMoney'
+  | 'payables'
+  | 'supplierPayments'
   | 'members'
   | 'accounts'
   | 'settings'
@@ -152,6 +156,7 @@ export const SECTIONS: readonly Section[] = [
           item('sales.orders', 'nav.item.customerOrders', { view: 'orders' }, 'sales.read'),
           item('sales.receipts', 'nav.item.paymentReceipts', { view: 'payments' }, 'payments.read'),
           item('sales.returns', 'nav.item.returns', { view: 'returns' }, 'sales.read'),
+          item('sales.oldPriceSales', 'nav.item.oldPriceSales', { view: 'oldPriceSales' }, 'sales.price.override'),
         ],
       },
       {
@@ -202,7 +207,11 @@ export const SECTIONS: readonly Section[] = [
       {
         id: 'purchases.reports',
         label: 'nav.section.reports',
-        items: [item('purchases.analysis', 'nav.item.purchaseAnalysis')],
+        items: [
+          // The debt is made of what goods cost, so it asks for the right to see costs as well.
+          itemAll('purchases.payables', 'nav.item.payables', { view: 'payables' }, 'payments.out', 'inventory.cost.read'),
+          item('purchases.analysis', 'nav.item.purchaseAnalysis'),
+        ],
       },
     ],
   },
@@ -217,6 +226,7 @@ export const SECTIONS: readonly Section[] = [
           itemAll('warehouse.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.write', 'inventory.read'),
           itemAll('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.write', 'inventory.read'),
           itemAll('warehouse.transfer', 'nav.item.transfer', { view: 'goodsTransfer' }, 'inventory.write', 'inventory.read'),
+          item('warehouse.orderShipments', 'nav.item.orderShipments', { view: 'orderShipments' }, 'sales.order_transfer'),
           item('warehouse.onTheWay', 'nav.item.goodsOnTheWay', { view: 'goodsOnTheWay' }, 'inventory.read'),
           item('warehouse.stocktaking', 'nav.item.stocktaking', { view: 'stocktaking' }, 'inventory.read'),
           itemAll('warehouse.opening', 'nav.item.openingStock', { view: 'openingStock' }, 'inventory.opening', 'inventory.read'),
@@ -256,6 +266,7 @@ export const SECTIONS: readonly Section[] = [
             ...item('cash.expenses', 'nav.item.expenses', { view: 'expenses' }, 'payments.out'),
             otherwise: { dest: { view: 'shopExpenses' }, requiresAll: ['payments.shop_expense'] },
           },
+          item('cash.supplierPayments', 'nav.item.supplierPayments', { view: 'supplierPayments' }, 'payments.out'),
           // Who may enter the figures is asked on the screen; an accountant reads them.
           item('cash.openingMoney', 'nav.item.openingMoney', { view: 'openingMoney' }, 'payments.out'),
           item('cash.receipt', 'nav.item.cashReceipt'),
@@ -375,9 +386,11 @@ const COMPANY_WIDE: ReadonlySet<Destination['view']> = new Set([
   'members',
   'openingMoney',
   'openingStock',
+  'payables',
   'postingFailures',
   'reports',
   'salesByProduct',
+  'supplierPayments',
   'trialBalance',
 ])
 

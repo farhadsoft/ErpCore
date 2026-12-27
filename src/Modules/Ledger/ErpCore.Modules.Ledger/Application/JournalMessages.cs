@@ -23,6 +23,12 @@ internal static class JournalMessages
         [typeof(ExpenseReversed)] = [PostingRules.ExpenseReversal],
         [typeof(OpeningMoneyRecorded)] = [PostingRules.Opening],
         [typeof(OpeningMoneyReversed)] = [PostingRules.OpeningReversal],
+        [typeof(MoneyTransferred)] = [PostingRules.Transfer],
+        [typeof(MoneyTransferReversed)] = [PostingRules.TransferReversal],
+        [typeof(OwnerMoneyRecorded)] = [PostingRules.OwnerMoney],
+        [typeof(OwnerMoneyReversed)] = [PostingRules.OwnerMoneyReversal],
+        [typeof(SupplierPaid)] = [PostingRules.SupplierPayment],
+        [typeof(SupplierPaymentReversed)] = [PostingRules.SupplierPaymentReversal],
         [typeof(AdvanceReceived)] = [PostingRules.Advance],
         [typeof(AdvanceRefunded)] = [PostingRules.AdvanceRefund],
         [typeof(AdvanceReversed)] = [PostingRules.AdvanceReversal],
@@ -30,5 +36,7 @@ internal static class JournalMessages
         [typeof(AdvanceApplicationReversed)] = [PostingRules.AdvanceUnapply],
         [typeof(CustomerOpeningDebtRecorded)] = [PostingRules.OpeningReceivable],
         [typeof(CustomerOpeningDebtReversed)] = [PostingRules.OpeningReceivableReversal],
+        [typeof(SupplierOpeningDebtRecorded)] = [PostingRules.OpeningPayable],
+        [typeof(SupplierOpeningDebtReversed)] = [PostingRules.OpeningPayableReversal],
     };
 }

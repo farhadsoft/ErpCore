@@ -24,7 +24,7 @@ const open = (...permissions: string[]) => {
   )
 }
 const plain = (node: Element | null | undefined) => node?.textContent?.replace(/\s/g, ' ')
-const figure = (name: string) => plain(screen.getByText(name).parentElement?.querySelector('dd'))
+const figure = (name: string) => plain(screen.getByText(name, { selector: 'dt' }).parentElement?.querySelector('dd'))
 const big = () => plain(document.querySelector('.till-now strong'))
 const shop = () => screen.findByLabelText<HTMLSelectElement>(az['expense.shop'])
 
@@ -54,7 +54,7 @@ describe('the tills', () => {
     expect(reads).toContain('/api/payments/expenses?from=2026-12-01&to=2026-12-25&warehouseId=w-2&method=cash')
   })
 
-  it('shows what went out with a minus, the advances too', async () => {
+  it('shows what went out with a minus, the advances too, and what was moved with its own sign', async () => {
     serveTills({ day: { expenses: '0.00' } })
     open()
     await screen.findByText(az['till.day.now'])
@@ -64,7 +64,10 @@ describe('the tills', () => {
     expect(figure(az['till.day.returned'])).toMatch(/^[-−]20,00/)
     expect(figure(az['till.day.advancesBack'])).toMatch(/^[-−]10,00/)
     expect(figure(az['till.day.expenses'])).toMatch(/^0,00/)
-    expect(figure(az['till.day.now'])).toMatch(/^1 455,00/)
+    expect(figure(az['till.day.supplierPayments'])).toMatch(/^[-−]25,00/)
+    expect(figure(az['till.day.transfers'])).toMatch(/^[-−]200,00/)
+    expect(figure(az['till.day.ownerMoney'])).toMatch(/^300,00/)
+    expect(figure(az['till.day.now'])).toMatch(/^1 530,00/)
   })
 
   it('warns of a till below zero, one without opening cash, and what the books lack', async () => {

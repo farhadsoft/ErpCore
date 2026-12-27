@@ -1,5 +1,6 @@
 using System.Net;
 using ErpCore.Infrastructure.Idempotency;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -74,6 +75,48 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { date = IdempotentRoutes.Today, reason = "Typed twice" },
                 () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")));
         },
+        // As the expense and its undo above: a date after today, and a row already taken back.
+        ["money-transfers"] = world => Task.FromResult(("money-transfers", new RouteCall(
+            "/api/payments/transfers",
+            new { date = "2099-01-01", fromMethod = "cash", toMethod = "bank", amount = "10.00" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")))),
+        ["money-transfer-undos"] = async world =>
+        {
+            var transfer = await world.TransferAsync(undone: true);
+            return ("money-transfer-undos", new RouteCall(
+                $"/api/payments/transfers/{transfer}/reverse",
+                new { date = IdempotentRoutes.Today, reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["owner-money"] = world => Task.FromResult(("owner-money", new RouteCall(
+            "/api/payments/owner-money",
+            new { date = "2099-01-01", direction = "in", method = "bank", amount = "10.00" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")))),
+        ["owner-money-undos"] = async world =>
+        {
+            var money = await world.OwnerMoneyAsync(undone: true);
+            return ("owner-money-undos", new RouteCall(
+                $"/api/payments/owner-money/{money}/reverse",
+                new { date = IdempotentRoutes.Today, reason = "Typed twice" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")));
+        },
+        // All four inside the transaction, after the supplier's lock.
+        ["supplier-payments"] = async world => ("supplier-payments", new RouteCall(
+            SupplierPaymentCalls.SupplierPayments,
+            SupplierPaymentCalls.PaymentBody(await world.OwedSupplierAsync(), "10.01", "10.00", IdempotentRoutes.Today),
+            () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'"))),
+        ["supplier-payment-undos"] = async world => ("supplier-payment-undos", new RouteCall(
+            $"{SupplierPaymentCalls.SupplierPayments}/{await world.SupplierPaymentAsync(undone: true)}/reverse",
+            new { date = IdempotentRoutes.Today, reason = "Typed twice" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'"))),
+        ["supplier-opening-debts"] = async world => ("supplier-opening-debts", new RouteCall(
+            SupplierPaymentCalls.OpeningDebts,
+            SupplierPaymentCalls.OpeningDebtsBody((await world.OwedSupplierAsync(), "10.00")),
+            () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'"))),
+        ["supplier-opening-debt-undos"] = async world => ("supplier-opening-debt-undos", new RouteCall(
+            $"{SupplierPaymentCalls.OpeningDebts}/{await world.SupplierOpeningDebtAsync(undone: true)}/reverse",
+            new { reason = "Typed wrong" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'"))),
         // All four inside the transaction, after the order's lock: the order is worth 10.00, and 5.00 is held on it.
         ["advances"] = async world =>
         {
@@ -115,6 +158,24 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 $"/api/payments/openings/{opening}/reverse",
                 new { reason = "Typed wrong" },
                 () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}'")));
+        },
+        // Inside the debt's transaction, after the customer is locked: the number is already written.
+        ["opening-debts"] = async world =>
+        {
+            await world.OpeningDebtAsync();
+            var customer = await world.CustomerAsync();
+            return ("opening-debts", new RouteCall(
+                "/api/payments/opening-debts",
+                RouteWorld.OldDebt(customer),
+                () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["opening-debt-undos"] = async world =>
+        {
+            var debt = await world.OpeningDebtAsync(undone: true);
+            return ("opening-debt-undos", new RouteCall(
+                $"/api/payments/opening-debts/{debt}/reverse",
+                new { reason = "Typed wrong" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'")));
         },
         ["advance-take-backs"] = async world =>
         {
@@ -234,6 +295,16 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
             return ("opening-stock-cancel", new RouteCall(
                 $"/api/inventory/opening-stock/{opening}/cancel",
                 new { },
+                world.MovementsAsync));
+        },
+
+        // Refused inside the cancel's transaction, after the header and the balances were locked: less is left than the receipt brought.
+        ["receipt-cancel"] = async world =>
+        {
+            var receipt = await world.ReceiptSoldAfterwardsAsync();
+            return ("receipt-cancel", new RouteCall(
+                $"/api/inventory/receipts/{receipt}/cancel",
+                new { reason = "Wrong supplier" },
                 world.MovementsAsync));
         },
 
@@ -364,6 +435,11 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
         if (refusal == "opening-stock-cancel")
         {
             Assert.Contains("inventory.opening_cancel_moved", body, StringComparison.Ordinal);
+        }
+
+        if (refusal == "receipt-cancel")
+        {
+            Assert.Contains("inventory.cancel_not_enough_stock", body, StringComparison.Ordinal);
         }
 
         Assert.Equal(before, await call.Effect());

@@ -15,6 +15,14 @@
       "type": "equity"
     },
     {
+      "code": "002",
+      "name": {
+        "en": "Owner's money (provisional)",
+        "az": "Sahibkarın pulu (müvəqqəti)"
+      },
+      "type": "equity"
+    },
+    {
       "code": "205",
       "name": {
         "en": "Goods",
@@ -131,6 +139,7 @@
     "cash": "221",
     "bank": "223",
     "opening_balance": "000",
+    "owner_money": "002",
     "stock_count_gain": "611",
     "stock_count_loss": "731",
     "expense_transport": "711",

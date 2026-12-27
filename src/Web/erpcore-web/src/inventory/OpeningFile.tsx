@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { ProblemText } from '../components/ProblemText'
@@ -16,6 +18,8 @@ import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
 import { ProblemError } from '../metadata/api'
 import { ActionKeys } from '../sales/actionKeys'
+import { seriesKey } from '../series/series'
+import { getInventorySettings } from '../settings/api'
 import { useCompanyDate } from '../today'
 import { useUnsavedChanges } from '../unsaved'
 import {
@@ -25,6 +29,7 @@ import {
   previewOpeningFile,
   type OpeningLoad,
   type OpeningPreview,
+  type OpeningRow,
   type OpeningUpload,
 } from './openingFileApi'
 import { FileRows, LoadedDocuments, NotInFile, WarehouseTotals } from './OpeningFileTables'
@@ -47,6 +52,74 @@ function monthBefore(day: string): string {
   const [year, month, date] = day.split('-').map(Number)
   const last = new Date(Date.UTC(year, month - 1, 0)).getUTCDate()
   return new Date(Date.UTC(year, month - 2, Math.min(date, last))).toISOString().slice(0, 10)
+}
+
+/** How many new series are named before the rest are only counted: a shop's first file may bring hundreds. */
+const NAMED_SERIES = 20
+const ASKED_SERIES = 5
+/** And how long their joined text may be, in the banner and in the question before loading. */
+const NAMED_LENGTH = 400
+const ASKED_LENGTH = 60
+
+/** The series the load would create, each once a product, by the server's key: it takes "L-1" and "l-1" for one. */
+function newSeriesOf(rows: OpeningRow[]) {
+  const found = new Map<string, { series: string; product: string }>()
+  for (const row of rows) {
+    if (!row.newCharacteristic || !row.characteristic) continue
+    const key = `${row.productCode}\n${seriesKey(row.characteristic)}`
+    if (!found.has(key)) found.set(key, { series: row.characteristic, product: row.productCode ?? '' })
+  }
+  return [...found.values()]
+}
+
+/** Each name once, as first written: several products may get the same series. */
+function namesOf(created: { series: string }[]) {
+  const names = new Map<string, string>()
+  for (const { series } of created) {
+    const key = seriesKey(series)
+    if (!names.has(key)) names.set(key, series)
+  }
+  return [...names.values()]
+}
+
+/** A listed name is read for its spelling, so no line ends at its hyphen: "L-" over "2509" reads as two names. */
+const whole = (name: string) => name.replaceAll('-', '\u2011')
+
+/**
+ * The first names of a list, then how many more there are: at most `most`, while their joined text is at most `length`
+ * characters, and at least `least` however long it is. Empty when no name is short enough.
+ */
+function firstOf(names: string[], most: number, length: number, least = 0) {
+  let shown = 0
+  while (shown < Math.min(names.length, most) && (shown < least || names.slice(0, shown + 1).join(', ').length <= length)) shown++
+  if (shown === 0) return ''
+  const list = names.slice(0, shown).map(whole).join(', ')
+  return names.length > shown ? `${list}, …\u00a0+${names.length - shown}` : list
+}
+
+/**
+ * Whether the company keeps series, for the words of the page. The switch is read by a member who may see the settings; for
+ * the others the checked file says it, once it names a series or is asked for one.
+ */
+function useKeptBySeries(rows: OpeningRow[] | undefined) {
+  const { user } = useAuth()
+  const may = can(user, 'inventory.settings.manage')
+  const [switched, setSwitched] = useState<boolean>()
+  useEffect(() => {
+    if (!may) return
+    const abort = new AbortController()
+    getInventorySettings(abort.signal).then(
+      (settings) => !abort.signal.aborted && setSwitched(settings.useCharacteristics === true),
+      // Unread, the file says it, as for a member who may not read the settings.
+      () => {},
+    )
+    return () => abort.abort()
+  }, [may])
+  if (switched !== undefined) return switched
+  const says = (row: OpeningRow, code: string) => row.errors.some((error) => error.code === code)
+  // One row refused as switched off answers for the whole file, whatever the other rows write.
+  if (rows?.some((row) => says(row, 'inventory.opening_row_characteristic_off'))) return false
+  return !!rows?.some((row) => !!row.characteristic || says(row, 'inventory.opening_row_characteristic_required'))
 }
 
 /** `id` is new for every choice, so the same file chosen again is checked again and loaded under its own key. */
@@ -90,6 +163,10 @@ function FileLoad({
   const [checked, setChecked] = useState<{ key: string; preview?: OpeningPreview; failed?: unknown } | null>(null)
   const current = checked !== null && checked.key === key ? checked : null
   const preview = current?.preview
+  const bySeries = useKeptBySeries(preview?.rows)
+  const created = preview ? newSeriesOf(preview.rows) : []
+  // Long names would push the question's buttons off a phone, so it may name none and give the count alone.
+  const askedNames = firstOf(namesOf(created), ASKED_SERIES, ASKED_LENGTH)
 
   const [keys] = useState(() => new ActionKeys())
   const sending = useRef(false)
@@ -274,6 +351,7 @@ function FileLoad({
       {leaving && <LeaveDialog onLeave={onClose} onStay={() => setLeaving(false)} />}
       {confirming && file && preview && (
         <ConfirmDialog
+          className="opening-confirm"
           title={text('openingFile.confirm.title')}
           details={[
             [text('journal.column.date'), formatDate(asOf, format)],
@@ -282,6 +360,14 @@ function FileLoad({
           ]}
           totals={[
             [text('openingFile.confirm.rows'), count(preview.counts.new)],
+            ...(created.length > 0
+              ? [
+                  [
+                    text('openingFile.confirm.newSeries'),
+                    askedNames ? `${count(created.length)} (${askedNames})` : count(created.length),
+                  ] as [string, string],
+                ]
+              : []),
             [text('journal.column.totalCost'), total === null ? null : formatMoney(total, preview.currency, format)],
           ]}
           message={[
@@ -330,7 +416,7 @@ function FileLoad({
         </>
       ) : (
         <>
-          <p className="muted">{text('openingFile.intro')}</p>
+          <p className="muted">{text(bySeries ? 'openingFile.intro.series' : 'openingFile.intro')}</p>
           <p className="muted">{text('openingFile.limit')}</p>
           <p>
             <button type="button" className="journal-button" onClick={() => void template()}>
@@ -435,6 +521,20 @@ function FileLoad({
                 <Banner role="alert">{text(preview.counts.invalid > 0 ? 'openingFile.blocked' : 'openingFile.nothing')}</Banner>
               )}
               {preview.warehouses.length > 0 && <WarehouseTotals warehouses={preview.warehouses} currency={preview.currency} />}
+              {created.length > 0 && (
+                <Banner>
+                  <span className="series-names">
+                    {text('openingFile.newSeries', {
+                      list: firstOf(
+                        created.map(({ series, product }) => `${series} (${product})`),
+                        NAMED_SERIES,
+                        NAMED_LENGTH,
+                        1,
+                      ),
+                    })}
+                  </span>
+                </Banner>
+              )}
               {reopened > 0 && preview.counts.invalid === 0 && (
                 <>
                   <Banner>{text('openingFile.countAgain.note', { count: count(reopened) })}</Banner>
@@ -450,7 +550,9 @@ function FileLoad({
                 </>
               )}
               <FileRows key={current.key} rows={preview.rows} currency={preview.currency} />
-              {preview.notInFileCount > 0 && <NotInFile products={preview.notInFile} count={preview.notInFileCount} />}
+              {preview.notInFileCount > 0 && (
+                <NotInFile products={preview.notInFile} count={preview.notInFileCount} rows={preview.rows} />
+              )}
             </>
           )}
         </>

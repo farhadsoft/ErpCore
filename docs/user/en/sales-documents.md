@@ -87,7 +87,18 @@ Open **Sales > Customer orders**.
 
 1. Press **Create**. Choose the customer and the date, add the lines, and press **Save**. **Warehouse** is optional: it is where the goods are reserved (below). **Comment** is optional too; the invoice made from the order gets it.
 2. Press **Create based on** and choose **Sales invoice**. A window lists the lines with their **Price**, **Ordered**, **Already sold**, **Still open** and **Sell now**. Every line with something open is ticked and its whole open quantity is filled in; a fully sold line is shown greyed out. The order's warehouse is already chosen; pick one if the order names none. Choose the date.
-3. To sell everything open, press **Create**. To sell part of it, type smaller quantities, or clear a line's tick to leave it out (**All lines** ticks or clears them all). A ticked line needs a quantity above 0 and not above what is open. A draft invoice opens with the chosen lines, at the order's prices and discounts. The order can no longer be changed and shows **Partly sold**. Once its invoices cover everything on it, it shows **Invoiced**; until then **Create based on** makes the next invoice.
+3. To sell everything open, press **Create**. To sell part of it, type smaller quantities, or clear a line's tick to leave it out (**All lines** ticks or clears them all). A ticked line needs a quantity above 0 and not above what is open. A draft invoice opens with the chosen lines, at the order's prices and discounts. The order can no longer be changed. Once you post the invoice, the line under the title says the order is partly sold, or sold in full (see below). Once its invoices cover everything on it, its status is **Invoiced**; until then **Create based on** makes the next invoice.
+
+**An order with money taken on it** keeps the order's prices. Where a price has gone down since, the line offers two: **order** (chosen) and **today**; today's price has no discount. With the right to read payments the window also shows **This invoice**, **From money held on the order**, **Stays held on the order** and **To pay**. They are worked out from the lines chosen; the invoice's own figures count. If today's price stops being lower before you press **Create**, nothing is made: the line says so and takes the order's price.
+
+**Sales at an old price.** **Sales > Sales at an old price** (right to override a price) lists what was posted at an order's older price below the lowest price: date, invoice, order, warehouse, product, quantity, price, discount, lowest price, the money taken then (with the right to read payments), who created and who posted. Filter by period and warehouse.
+
+**What an order says: Paid, Moved, Sold.** The **Customer orders** list has three columns, and the line under the title of an open order says the same. Each state is **No**, **Part** or **Full** (in the list; the order says **Not sold**, **Partly sold**, **Sold in full**, and the same for moved and paid).
+- **Sold:** how much of the order's lines is on posted invoices. A draft invoice counts for nothing.
+- **Moved:** how much of the goods the order's warehouse has taken in from transfers sent for this order. **Full** means something was taken in and nothing is left to send or on the way; goods already sold from the warehouse's own stock need no transfer. A dash means the question does not arise: the order has no goods, or it is sold in full and nothing was ever sent for it.
+- **Paid** (only with the right to read payments): **Not paid**, **Partly paid** or **Paid in full**. The list shows the amount paid; the line under the title shows the amount paid and the order's value (for example `180.00 / 405.00`). Neither shows figures while the order is **Not paid**. It counts the money held on the order and what was paid on its posted invoices, less credit notes; extra goods on an invoice do not count. An order that is sold in full with nothing owed reads **Paid in full**, even when the amount is below the order's value (for example sold at today's lower price).
+- The states are read from the server. After you save the order or move money on it, the line under the title reads them again. They do not change the order's status badge: it stays **Draft** until its invoices cover everything.
+- The columns can be hidden in the list's column choice. Without the right to read payments there is no **Paid** column.
 
 **Line limits.** Each line needs a quantity above 0, a price of 0 or more and a discount from 0 to 100. Otherwise the order is not saved, whether it is new or a change to a saved one, and what you typed stays on screen.
 
@@ -104,20 +115,38 @@ No invoice is made from an order that is not saved or is marked for deletion.
 
 **Low stock warning.** A saved draft invoice that asks for more goods than are free in its warehouse (stock minus what other documents reserve) lists them above the header. It is only a warning and you can still save. Posting is refused if the stock on hand is not enough and the company does not allow negative stock. The warning is hidden while you have unsaved changes, and needs the permission to read stock.
 
+## Sending an order's goods to its shop
+
+The warehouse sends the goods of a customer order to the shop named in the order's **Warehouse** field, as a warehouse transfer. You need the permission to send for orders (`sales.order_transfer`; roles Admin and Warehouse; in a company that existed before this permission, only Admin has it until you add it to a role).
+
+1. Open **Warehouse > Send for orders**. It lists the orders with goods left to send, with the shop, the goods, whether any have **Moved** and whether any are **On the way**. Narrow it with **Shop** or **Search** (order number or product). No price, customer or money is shown. From the order itself the same window opens with **Create based on > Warehouse transfer**.
+2. Open an order and press **Send**. Choose **From warehouse**. **To warehouse** is the order's shop and the date is today. Every line with something left is ticked with the whole quantity **To send**; lower it or clear the tick. A product kept by series asks for the series. **In stock** shows what the chosen warehouse holds, if you may read stock.
+3. Press **Send**. If you manage warehouse settings and transfers move at once, the button reads **Move**.
+
+Then:
+
+- The order can no longer be changed. Its lines show **Moved** and **On the way**, and **Transfers of this order** lists each transfer. An order with goods on the way cannot be marked for deletion.
+- While **Receiving must be confirmed** is on, the shop receives the goods as [goods on the way](goods-on-the-way.md).
+- Goods the shop has already sold from its own stock are not counted in **To send**.
+- A posted transfer cannot be changed or cancelled.
+
 ## Money on a customer order
 
-You can take money on an order before the goods are invoiced, give it back, and undo an entry made by mistake. It needs a company that is not a VAT payer, an order that is saved and has a **Warehouse**, and a server that has taking money switched on: it is off by default (`Payments:Advances:Enabled`), and **Payment receipt** is then not offered. When you post the invoice of the order, the money held is used on it by itself, for the ordered goods the invoice sells and at no more than the order's prices; nobody chooses an amount. The rest of the invoice is paid the ordinary way. While money is held, an invoice of the order for another customer or from another warehouse is refused when you post it (`sales.order_advance_customer_mismatch`, `sales.order_advance_other_shop`, 409). The order window does not yet show which invoice used the money, and no screen takes it back from an invoice (`AdvanceApplier.cs`).
+You can take money on an order before the goods are invoiced, give it back, and undo an entry made by mistake. It needs a company that is not a VAT payer and an order that is saved and has a **Warehouse**. When you post the invoice of the order, the money held is used on it by itself, for the ordered goods the invoice sells and at no more than the order's prices; nobody chooses an amount. A draft invoice of the order shows under its totals **From money held on the order** and **To pay** (with `payments.read`; the two lines are hidden while there are unsaved changes), and a posted one shows **From money held on the order**. The rest of the invoice is paid the ordinary way. While money is held, an invoice of the order for another customer or from another warehouse is refused when you post it (`sales.order_advance_customer_mismatch`, `sales.order_advance_other_shop`, 409). **Money on this order** shows each use as a row, **Used on invoice** and its number, with the amount taken from what is held. The rows are in date order, oldest first. **Take back** is on a use row only for a member with `payments.reverse`, and not on a row that was already taken back.
+
+**Who can take money, and when.** Advances are for a company that is **not a VAT payer**. The account that holds the money, 543, is marked "accountant to confirm" in [posting reference](posting-reference.md): until the accountant says it is right, do not take a real advance.
 
 | To | You need |
 |---|---|
 | see the money on an order | `payments.read` (without it the order shows nothing about money) |
 | take money | `payments.write` |
 | give money back | `payments.refund` |
-| undo an entry | `payments.reverse` |
+| undo an entry, take money back from an invoice | `payments.reverse` |
 
 1. **Take money.** Open the order in **Sales > Customer orders**, press **Create based on** and choose **Payment receipt** (once the order has money, **Payment receipt** is also in **Money on this order**). Choose **Method** and the till, type **Amount** and press **Save**. **Can take up to** is the value of the goods not yet on a posted invoice, less the money already held. A draft invoice does not stop it, also when it covers the whole order.
-2. **Give money back.** In **Money on this order** press **Give money back**, choose the method and the till, type the amount and the reason. You cannot give back more than is held.
+2. **Give money back.** In **Money on this order** press **Give money back**, choose the method and the till, type the amount and the reason. You cannot give back more than is held. Cash goes back up to the cash the customer paid on this order, less the cash already given back on it and on its invoices; the rest goes back the way it was paid. Only someone who may undo entries (`payments.reverse`) can give back more in cash.
 3. **Undo a wrong entry.** Press **Reverse** on its row and type the reason. It is for money that was entered by mistake; money that really goes back to the customer is given back.
+4. **Take money back from an invoice.** When money was used on an invoice by mistake, press **Take back** on that row and type the reason. The money is held on the order again, dated today, and the invoice owes it. It cannot be used on that invoice a second time: the invoice is paid the ordinary way. It is refused while money given back on the invoice rests on the amount (undo that refund first) and while the order is marked for deletion.
 
 Every entry is dated today: an earlier date, also the date of a bank statement, cannot be chosen.
 
@@ -135,7 +164,7 @@ You need `payments.write` (roles Admin, Accountant, Sales and Shop manager).
 2. Press **Create based on** and choose **Payment receipt**.
 3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Cash**, **Card** or **Bank**; it starts at **Cash**) and the amount. With more than one active warehouse, cash and card also ask for the **Till**: it starts at the invoice's warehouse. Then press **Save** (Enter). You see "Payment recorded." A date after today (in the company's time zone) is refused with "The date cannot be after today." (`payments.date_future`, 400); nothing is recorded. While the payment is on its way a second Enter sends nothing.
 
-**Sales > Payment receipts** lists the payments and the money returned to buyers.
+**Sales > Payment receipts** lists the payments, the money returned to buyers, and the money taken and given back on customer orders with the order's number. Whoever may read customers also sees the customer's name; others see a dash.
 
 ## Give money back
 
@@ -156,9 +185,14 @@ You need `payments.read` (roles Admin, Accountant, Sales and Shop manager).
 
 1. Open **Sales > Payment receipts** and choose the **Day total** tab. It starts at today; change the date with the arrows, the date box or **Today**.
 2. With more than one warehouse, you can choose one **Till**.
-3. The screen shows **Money in**, **Returned to buyers**, **Undone** and **Result** for cash, card and bank, the same figures by person and till, and then the entries of the date. Entries recorded that day for another date are listed apart and are not in the total.
+3. The screen shows **Money in**, **Returned to buyers**, **Undone** and **Result** for cash, card and bank, the same figures by person and till, and then the entries of the date. Entries recorded that day for another date are listed apart and are not in the total. Money taken on a customer order counts on the day it was taken.
+4. **Paid from advances** lists the orders whose money an invoice used on that date. It is not added to the totals, because the money was counted when it was taken.
 
 This is not the cash in the drawer: there is no opening balance and there are no expenses. Admin and Accountant see the names of other people; others see **You** on their own lines and a dash on the rest.
+
+## Money on orders
+
+You need `payments.read`. In **Sales > Payment receipts** choose the **Money on orders** tab: it lists the customer orders that hold money at the end of the chosen day, and the total. Click an order to open it. If you work in some warehouses only, you see the orders of those.
 
 ## Reverse a record entered by mistake
 

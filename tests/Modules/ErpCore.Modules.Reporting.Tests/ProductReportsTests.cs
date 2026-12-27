@@ -428,6 +428,10 @@ public sealed class ProductReportsTests
 
         public Task<int> UnresolvedFailureCountAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 
+        public Task<IReadOnlySet<Guid>> ReversedSourceIdsAsync(
+            string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
         public Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>

@@ -7,6 +7,9 @@ namespace ErpCore.Modules.Parties.Infrastructure;
 /// <summary>Owns the PostgreSQL schema <c>parties</c>.</summary>
 internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> options) : ModuleDbContext(options, "parties")
 {
+    /// <summary>The unique index that keeps one retail buyer per warehouse; the service looks for its name on a violation.</summary>
+    public const string RetailWarehouseIndex = "ux_parties_tenant_retail_warehouse";
+
     public DbSet<Party> Parties => Set<Party>();
 
     public DbSet<PartyGroup> PartyGroups => Set<PartyGroup>();
@@ -19,7 +22,9 @@ internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> option
     {
         modelBuilder.Entity<Party>(party =>
         {
-            party.ToTable("parties");
+            party.ToTable("parties", table => table.HasCheckConstraint(
+                "ck_parties_retail_buyer_is_customer",
+                "retail_warehouse_id IS NULL OR is_customer"));
             party.HasKey(entity => entity.Id);
             // Set by the provider for the audit trail, not stored: the personal flags live in the definition.
             party.Ignore(entity => entity.PersonalFieldNames);
@@ -41,6 +46,12 @@ internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> option
                 .IsUnique()
                 .HasFilter("tax_id IS NOT NULL")
                 .HasDatabaseName("ux_parties_tenant_country_tax_id");
+
+            // One retail buyer per company and warehouse. No key into the inventory schema: the warehouse is checked through its contract.
+            party.HasIndex(entity => new { entity.TenantId, entity.RetailWarehouseId })
+                .IsUnique()
+                .HasFilter("retail_warehouse_id IS NOT NULL")
+                .HasDatabaseName(RetailWarehouseIndex);
 
             // A party may only point at a group of its own company; deleting a group that still holds one is refused. The key carries
             // tenant_id because a foreign key check ignores row-level security.

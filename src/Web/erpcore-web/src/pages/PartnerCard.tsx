@@ -6,6 +6,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { activeFields, pick } from '../metadata/fields'
 import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
 import { PartyDetails } from '../parties/PartyDetails'
+import { CustomerDebts } from '../tills/CustomerDebts'
 
 /** The partner card's two columns (PartnerCard.dc.html) for a definition without a form layout. */
 const CARD_COLUMNS = [
@@ -84,6 +85,7 @@ export function PartnerCard({
         onChanged={onTyped}
         actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
       />
+      {role === 'customer' && record && <CustomerDebts key={record.id} customerId={record.id} />}
       {record ? (
         <PartyDetails
           key={record.id}

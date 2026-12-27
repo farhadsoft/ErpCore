@@ -34,14 +34,14 @@ internal static class PaymentsEndpoints
                     return PaymentsProblems.Failure(PaymentInput.FormatInvalid);
                 }
 
-                var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId, body.EmployeeId), cancellationToken);
+                var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId, body.EmployeeId, body.OpeningDebtId), cancellationToken);
                 return result.IsSuccess ? Created(result.Value) : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Write)
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
-            .WithSummary("Records a payment against a posted invoice")
-            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken. `employeeId` names the employee; without it the signed-in user's own is taken. A member limited to some warehouses records today only: `paymentDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
+            .WithSummary("Records a payment against a posted invoice or an old debt")
+            .WithDescription("An `Idempotency-Key` header makes the record repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. `warehouseId` names the till for cash and card; without it the invoice's warehouse is taken. Send exactly one of `invoiceId` and `openingDebtId`, else `400` `payments.target_invalid`; a payment of an old debt takes the company's only active warehouse as its till when none is named, and a member limited to some warehouses cannot record one (`404`). `employeeId` names the employee; without it the signed-in user's own is taken. A member limited to some warehouses records today only: `paymentDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
 
         group.MapPost("/payments/{id:guid}/reverse", async (
                 Guid id,
@@ -108,20 +108,21 @@ internal static class PaymentsEndpoints
 
         group.MapGet("/payments", async (
                 Guid? invoiceId,
+                Guid? openingDebtId,
                 DateOnly? from,
                 DateOnly? to,
                 IPaymentsService payments,
                 CancellationToken cancellationToken) =>
             {
-                var result = await payments.ListAsync(invoiceId, cancellationToken, from, to);
+                var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId);
                 return result.IsSuccess
                     ? Results.Ok(result.Value.Select(Response))
                     : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
-            .WithSummary("Lists the payments and refunds of the company, newest first, optionally of one invoice")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment`, `refund`, or `payment_undo` and `refund_undo` for the undo of one; the amount of a refund is negative. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`.");
+            .WithSummary("Lists the payments, refunds and order money of the company, newest first, optionally of one invoice or old debt")
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `oldNumber` and `customerName` are null on every other row.");
 
         group.MapGet("/day-totals", async (
                 string? date,
@@ -135,7 +136,7 @@ internal static class PaymentsEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeRefused()
             .WithSummary("Reads the money recorded for one date, by method and by person")
-            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. The `kind` of a row is the payment list's. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
+            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. The `kind` of a row is the payment list's. Money of a customer order counts on the day it was taken or given back. `paidFromAdvances` lists what invoices used of each order's money that day, less what was taken back (then negative); no total counts it, and `warehouseId` keeps the orders of that warehouse. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
 
         group.MapGet("/receivables/{invoiceId:guid}", async (
                 Guid invoiceId,
@@ -196,6 +197,20 @@ internal static class PaymentsEndpoints
         }),
         rows = day.Rows.Select(DayRow),
         otherDate = day.OtherDate.Select(DayRow),
+        paidFromAdvances = new
+        {
+            total = DecimalText.Amount(day.PaidFromAdvances.Sum(order => order.Amount)),
+            orders = day.PaidFromAdvances.Select(Response),
+        },
+    };
+
+    /// <summary>The money of one order. The name of the customer is left to whoever may read customers.</summary>
+    internal static object Response(OrderAmount order) => new
+    {
+        orderId = order.OrderId,
+        number = order.Number,
+        customerId = order.CustomerId,
+        amount = DecimalText.Amount(order.Amount),
     };
 
     private static object Response(MethodFigures figures) => new
@@ -212,6 +227,9 @@ internal static class PaymentsEndpoints
         kind = row.Kind,
         id = row.Id,
         invoiceId = row.InvoiceId,
+        orderId = row.OrderId,
+        orderNumber = row.OrderNumber,
+        customerId = row.CustomerId,
         warehouseId = row.WarehouseId,
         date = row.PaymentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         method = row.Method,
@@ -219,12 +237,18 @@ internal static class PaymentsEndpoints
         createdAt = row.CreatedAt,
         createdBy = row.CreatedBy,
         reversesId = row.ReversesId,
+        openingDebtId = row.OpeningDebtId,
+        oldNumber = row.OldNumber,
+        customerName = row.CustomerName,
     };
 
     private static object Response(PaymentView payment) => new
     {
         id = payment.Id,
         invoiceId = payment.InvoiceId,
+        orderId = payment.OrderId,
+        orderNumber = payment.OrderNumber,
+        customerId = payment.CustomerId,
         paymentDate = payment.PaymentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         method = payment.Method,
         amount = DecimalText.Amount(payment.Amount),
@@ -238,11 +262,15 @@ internal static class PaymentsEndpoints
         reason = payment.Reason,
         employeeId = payment.EmployeeId,
         employeeName = payment.EmployeeName,
+        openingDebtId = payment.OpeningDebtId,
+        oldNumber = payment.OldNumber,
+        customerName = payment.CustomerName,
     };
 }
 
-/// <summary>The body of a payment: the amount is a decimal string, as everywhere else on the wire.</summary>
-internal sealed record PaymentBody(Guid InvoiceId, string? PaymentDate, string Method, string Amount, Guid? WarehouseId = null, Guid? EmployeeId = null);
+/// <summary>The body of a payment: the invoice or the old debt, and the amount as a decimal string, as everywhere else on the wire.</summary>
+internal sealed record PaymentBody(
+    Guid? InvoiceId, string? PaymentDate, string Method, string Amount, Guid? WarehouseId = null, Guid? EmployeeId = null, Guid? OpeningDebtId = null);
 
 /// <summary>The body of an undo; both fields are required, and the service says so with a code of its own for each.</summary>
 internal sealed record PaymentReversalBody(string? Date = null, string? Reason = null);
@@ -250,7 +278,7 @@ internal sealed record PaymentReversalBody(string? Date = null, string? Reason =
 /// <summary>The body of a refund: a positive amount as a decimal string, and a date for card and bank only.</summary>
 internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
-/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense or expense article is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
+/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense, expense article, opening figure or old debt is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
     public static IResult Failure(Error error)
@@ -260,7 +288,9 @@ internal static class PaymentsProblems
             DataScopeMiddleware.OutOfScopeCode => StatusCodes.Status403Forbidden,
             "payments.invoice_not_found" or "payments.payment_not_found" or "payments.refund_not_found" or "payments.expense_not_found"
                 or "payments.article_not_found" or "payments.order_not_found" or "payments.advance_not_found"
-                or "payments.opening_not_found" or "payments.till_not_found" => StatusCodes.Status404NotFound,
+                or "payments.opening_not_found" or "payments.till_not_found" or "payments.move_not_found"
+                or "payments.supplier_not_found" or "payments.supplier_payment_not_found" or "payments.supplier_debt_not_found"
+                or "payments.opening_debt_not_found" => StatusCodes.Status404NotFound,
             "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
             "payments.exceeds_outstanding"
                 or "payments.exceeds_overpaid"
@@ -276,10 +306,20 @@ internal static class PaymentsProblems
                 or "payments.article_retired"
                 or "payments.own_shop_unknown"
                 or "payments.exceeds_held"
-                or "payments.advances_off"
                 or "payments.advance_above_open"
                 or "payments.advance_in_use"
                 or "payments.opening_exists"
+                or "payments.debt_changed"
+                or "payments.supplier_debts_vat_payer"
+                or "payments.supplier_debt_exists"
+                or "payments.supplier_debt_paid"
+                or "payments.supplier_not_allowed"
+                or "payments.old_debts_country_unsupported"
+                or "payments.old_debts_vat_payer"
+                or "payments.opening_debt_duplicate"
+                or "payments.opening_debt_reversed"
+                or "payments.opening_debt_not_booked"
+                or "payments.opening_debt_has_payments"
                 or "payments.start_date_missing"
                 or "payments.start_date_in_use"
                 or "payments.start_has_earlier_rows"
@@ -287,6 +327,7 @@ internal static class PaymentsProblems
                 or "payments.advance_vat_not_supported"
                 or "payments.order_warehouse_required"
                 or "sales.order_marked"
+                or "sales.order_advance_other_shop"
                 or "sales.price_below_minimum"
                 or "sales.price_not_in_list"
                 or "ledger.role_unmapped"

@@ -15,6 +15,12 @@
   width: min(47.5rem, 100%);
 }
 
+/* Selling and sending from an order have more columns than that holds. */
+.modal.modal-frame.order-lines-window {
+  width: min(62rem, 100%);
+  max-width: 100%;
+}
+
 .modal-dialog.dialog-frame {
   display: flex;
   flex-direction: column;
@@ -222,6 +228,10 @@
 
 .expense-articles label {
   position: relative;
+  /* The phone gives a radio's label 40px: the padding is counted inside it, and the word stays in the middle. */
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
   max-width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--field);
@@ -392,6 +402,13 @@
   text-align: end;
 }
 
+/* The send window has more columns: a shorter box leaves the room to the product names. */
+@media screen and (min-width: 601px) {
+  .send-lines .sell-entry input {
+    width: 5rem;
+  }
+}
+
 .sell-lines [aria-invalid='true'] {
   border-color: var(--error);
 }
@@ -411,9 +428,79 @@
   border-inline-start-color: var(--amber);
 }
 
+/* The transfers already made, where an order has nothing left to send. */
+.order-sent {
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-sent li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .sell-changed .link-button {
   display: block;
   margin-block-start: var(--space-1);
+}
+
+/* An order with money taken on it: the order's price or today's lower one, and what the held money leaves to pay. */
+.dialog-body .sell-deposit {
+  margin-block-start: var(--space-3);
+}
+
+/* The prices and their radios stand in one column from the left, whatever stands beside each. A phone's cards are not columns. */
+@media screen and (min-width: 601px) {
+  .sell-lines :is(th, td).amount.sell-price {
+    text-align: start;
+  }
+}
+
+.sell-choice {
+  display: inline-grid;
+  gap: var(--space-1);
+  text-align: start;
+}
+
+.sell-choice label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.sell-choice input:checked ~ .sell-choice-price {
+  font-weight: 600;
+}
+
+.sell-sums {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--sunken);
+}
+
+.sell-sums div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.sell-sums dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sell-sums div:last-child {
+  padding-block-start: var(--space-1);
+  border-block-start: 1px solid var(--rule);
+  font-weight: 600;
 }
 
 .sell-invoices {

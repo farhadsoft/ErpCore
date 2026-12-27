@@ -39,13 +39,15 @@ type Props = {
   priceHint?: (line: LineDraft) => string | null
   /** How much of the line at this index is sold and still open: two more columns, for an order something is sold from. */
   progress?: (index: number) => { sold: string; open: string } | null
+  /** How much of the line at this index has gone to the order's shop: two more columns, for an order with a transfer. */
+  moved?: (index: number) => { moved: string; inTransit: string } | null
   /** The series of the products on the lines, and the warehouse whose stock they are chosen from. */
   series?: { book: SeriesBook; warehouseId: string }
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, vatFree, trimmed, onChange, onProduct, priceHint, progress, series } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, trimmed, onChange, onProduct, priceHint, progress, moved, series } = props
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
@@ -97,6 +99,8 @@ export function DocumentLines(props: Props) {
             <th>{intl.formatMessage(message('form.line.no'))}</th>
             <th>{intl.formatMessage(message('form.line.product'))}</th>
             <th className="amount">{intl.formatMessage(message('form.line.quantity'))}</th>
+            {moved && <th className="amount">{intl.formatMessage(message('order.send.col.moved'))}</th>}
+            {moved && <th className="amount">{intl.formatMessage(message('order.send.col.transit'))}</th>}
             {progress && <th className="amount">{intl.formatMessage(message('order.line.sold'))}</th>}
             {progress && <th className="amount">{intl.formatMessage(message('order.line.open'))}</th>}
             <th>{intl.formatMessage(message('form.line.unit'))}</th>
@@ -115,6 +119,7 @@ export function DocumentLines(props: Props) {
             const invalid = (field: RefusedField) => marked === field || undefined
             const note = priceHint?.(line)
             const done = progress?.(index)
+            const sent = moved?.(index)
             const kept = series?.book.get(line.productId)
             return (
               <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked ?? undefined}>
@@ -169,6 +174,16 @@ export function DocumentLines(props: Props) {
                     onChange={(quantity) => editLine(line.key, { quantity })}
                   />
                 </td>
+                {moved && (
+                  <td className="amount" data-label={intl.formatMessage(message('order.send.col.moved'))}>
+                    {sent ? figure(sent.moved, format) : missing}
+                  </td>
+                )}
+                {moved && (
+                  <td className="amount" data-label={intl.formatMessage(message('order.send.col.transit'))}>
+                    {sent ? figure(sent.inTransit, format) : missing}
+                  </td>
+                )}
                 {progress && (
                   <td className="amount" data-label={intl.formatMessage(message('order.line.sold'))}>
                     {done ? figure(done.sold, format) : missing}
@@ -213,7 +228,7 @@ export function DocumentLines(props: Props) {
           <tr>
             <td />
             <th scope="row">{intl.formatMessage(message('form.line.total'))}</th>
-            <td colSpan={progress ? 6 : 4} />
+            <td colSpan={4 + (progress ? 2 : 0) + (moved ? 2 : 0)} />
             {!vatFree && <td className="amount">{money(totals?.net)}</td>}
             {!vatFree && <td className="amount">{money(totals?.vat)}</td>}
             <td className="amount">{money(totals?.gross)}</td>

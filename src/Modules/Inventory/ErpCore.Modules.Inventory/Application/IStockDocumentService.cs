@@ -32,6 +32,14 @@ internal interface IStockDocumentService
     Task<Result<StockDocumentDetail>> CancelOpeningAsync(Guid id, Guid? employeeId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Cancels a posted goods receipt (ERPCO-713): reversal movements take its stock back and its journal entries are mirrored by the
+    /// ledger, and the document stays, marked cancelled with the reason. Refused (R1 to R7) when it is already cancelled, there is not
+    /// enough of its goods in stock, they were counted after it, its entry was reversed, its debt is paid in part or in full, the stock has
+    /// no value to take out, or today is inside the closed period; nothing is written then.
+    /// </summary>
+    Task<Result<StockDocumentDetail>> CancelReceiptAsync(Guid id, string? reason, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Records what arrived of a transfer that is on the way: it may be repeated for what is still expected, and more than that is
     /// refused. Refused if the document is not such a transfer, or nothing of it is left on the way.
     /// </summary>
@@ -95,7 +103,8 @@ internal sealed record StockDocumentHeader(
     string? CancelledEmployeeName = null,
     string? SupplierName = null,
     string? SupplierDocumentNumber = null,
-    string? TransitState = null);
+    string? TransitState = null,
+    string? CancelReason = null);
 
 /// <summary>
 /// A journal row. <c>HasZeroCost</c> is true where posting the document warned about a zero cost. <c>Transit</c> is set on a

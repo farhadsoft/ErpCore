@@ -5,8 +5,9 @@ namespace ErpCore.Api.Demo;
 /// <summary>
 /// What the demo company looks like in one country: its name, currency and VAT rate, and the invented customers, products and
 /// warehouse. Every name and tax id here is made up; a tax id passes the country's checksum (the Parties module verifies it) and
-/// belongs to nobody. <c>Demo:Locale</c> picks the profile (<c>scripts/local-up.sh --seed --locale az</c>); Polish stays the default,
-/// so a seed with no locale is the one it always was.
+/// belongs to nobody. <c>Demo:Locale</c> picks the profile (<c>scripts/local-up.sh --seed --locale az</c>); the German company (EUR)
+/// is the default (decision 170). A database that already holds another country's demo company keeps it: the seed finds its
+/// administrator and builds nothing.
 /// </summary>
 internal sealed record DemoProfile(
     string Locale,
@@ -25,7 +26,7 @@ internal sealed record DemoProfile(
 {
     public const string ConfigurationKey = "Demo:Locale";
 
-    public const string DefaultLocale = "pl";
+    public const string DefaultLocale = "de";
 
     /// <summary>The locales that have a demo company. English is not here: no country pack bills in USD, so it has no company to seed.</summary>
     public static IReadOnlyList<string> Locales => [.. All.Keys];

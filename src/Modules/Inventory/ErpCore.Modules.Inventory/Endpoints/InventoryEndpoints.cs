@@ -126,6 +126,22 @@ internal static class InventoryEndpoints
             .WithDescription("The body is optional: { employeeId? } names the employee who cancels, by default the signed-in user's own (identity.employee_unknown, identity.employee_inactive). The stock is taken back by opening_cancel movements dated like the document, and each journal entry is the mirror of the one the opening booked (waiting among the ledger's posting failures while that one is not posted); the document and its number stay, with cancelledAt, cancelledBy and reversalDocumentId set, and the answer is the document with lines and reversalLines. "
                 + "It is refused when the document is already cancelled (inventory.cancel_already_cancelled), is not opening stock (inventory.cancel_not_opening), is dated in the company's closed period (identity.period_closed, with closedUntil), or a product of it was moved or counted in the warehouse after the document was posted (inventory.opening_cancel_moved, every such line named); what was recorded before does not stand in the way, and movements of cancelled opening documents do not count. The product keeps the last unit cost it had before the document.");
 
+        group.MapPost("/receipts/{id:guid}/cancel", async (
+                Guid id,
+                [FromBody] ReceiptCancelBody body,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.CancelReceiptAsync(id, body.Reason, cancellationToken);
+                return result.IsSuccess ? Cancelled(result.Value) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.ReceiptCancel)
+            .ScopeRefused()
+            .Idempotent<StockDocumentDetail>("inventory", Cancelled)
+            .WithSummary("Cancels a posted goods receipt by reversal movements")
+            .WithDescription("The body is { reason } (1 to 500 characters, inventory.request_invalid otherwise); the Idempotency-Key header is optional. The stock is taken back by receipt_cancel movements dated today in the company's time zone, at the value the stock still holds of the receipt (what has been sold since keeps its cost), and the ledger books Dr GRNI (531) the receipt's cost, Cr inventory (205) the value taken out, and the difference to cost of goods sold (701). The document and its number stay, with cancelledAt, cancelledBy, cancelReason and reversalDocumentId set, and the answer is the document with lines and reversalLines. "
+                + "It is refused (409) when the document is already cancelled (inventory.cancel_already_cancelled), is not a posted receipt (inventory.cancel_not_receipt), has fewer of its goods in stock than it received (inventory.cancel_not_enough_stock, with received and available), was counted in the warehouse after it (inventory.cancel_counted_after), has a journal entry that was reversed (inventory.cancel_entry_reversed), has a debt that is paid at least in part (inventory.cancel_paid), has stock on hand with no value to take out (inventory.cancel_no_value) or its supplier's debt cannot be found (inventory.cancel_debt_unknown), or when the books are closed up to today (inventory.cancel_period_closed, with closedUntil). Every product at fault is named under products. Nothing is written when it is refused.");
+
         group.MapGet("/documents", async (
                 string? kind,
                 DateOnly? from,

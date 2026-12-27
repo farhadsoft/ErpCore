@@ -617,7 +617,7 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
     }
 
     [Fact]
-    public async Task The_cancel_columns_are_only_for_an_opening_and_never_change_once_set()
+    public async Task The_cancel_columns_are_only_for_an_opening_or_a_receipt_and_never_change_once_set()
     {
         var warehouse = await _company.CreateWarehouseAsync();
         var product = await ProductAsync(_company, "P-1");
@@ -625,13 +625,17 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
             _company.Client,
             "/api/inventory/receipts",
             new { warehouseId = warehouse, lines = new[] { Line(product, "1", "10.00") } }))).GetProperty("documentId").GetGuid();
+        var issue = (await PostedAsync(await BffHarness.PostJsonAsync(
+            _company.Client,
+            "/api/inventory/issues",
+            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "1" } } }))).GetProperty("documentId").GetGuid();
         var other = await _company.CreateWarehouseAsync("SECOND");
         var opening = (await PostedAsync(await OpenAsync(_company, other, _today, Line(product, "1", "10.00"))))
             .GetProperty("documentId").GetGuid();
         var cancel = $"cancelled_at = now(), cancelled_by = '{Guid.CreateVersion7()}', reversal_document_id = '{Guid.CreateVersion7()}'";
 
         await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _company.Tenant, Ct);
-        await RefusedAsync(app, $"UPDATE inventory.stock_documents SET {cancel} WHERE id = '{receipt}'", PostgresErrorCodes.CheckViolation);
+        await RefusedAsync(app, $"UPDATE inventory.stock_documents SET {cancel} WHERE id = '{issue}'", PostgresErrorCodes.CheckViolation);
         await RefusedAsync(app, $"UPDATE inventory.stock_documents SET cancelled_at = now() WHERE id = '{opening}'", PostgresErrorCodes.CheckViolation);
 
         Assert.Equal(1, await TestDatabase.ExecuteAsync(app, $"UPDATE inventory.stock_documents SET {cancel} WHERE id = '{opening}'", Ct));

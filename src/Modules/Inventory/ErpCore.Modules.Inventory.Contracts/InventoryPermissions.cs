@@ -30,5 +30,8 @@ public static class InventoryPermissions
     /// </summary>
     public const string TransferWriteOff = "inventory.transfer.writeoff";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, SettingsManage, CostRead, Opening, TransferReceive, TransferWriteOff];
+    /// <summary>Cancelling a posted goods receipt. Admin only: no starter role but Admin, which holds <c>*</c>, has it.</summary>
+    public const string ReceiptCancel = "inventory.receipt.cancel";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, SettingsManage, CostRead, Opening, TransferReceive, TransferWriteOff, ReceiptCancel];
 }

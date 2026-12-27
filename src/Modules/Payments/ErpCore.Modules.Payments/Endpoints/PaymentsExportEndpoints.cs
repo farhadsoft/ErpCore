@@ -20,6 +20,7 @@ internal static class PaymentsExportEndpoints
     {
         group.MapGet("/payments/export", async (
                 Guid? invoiceId,
+                Guid? openingDebtId,
                 DateOnly? from,
                 DateOnly? to,
                 string? format,
@@ -28,7 +29,7 @@ internal static class PaymentsExportEndpoints
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var result = await payments.ListAsync(invoiceId, cancellationToken, from, to);
+                var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId);
                 if (result.IsFailure)
                 {
                     return PaymentsProblems.Failure(result.Error!);
@@ -48,6 +49,11 @@ internal static class PaymentsExportEndpoints
                         new ExportColumn("Recorded at", ExportCellKind.Date),
                         new ExportColumn("Reverses id", ExportCellKind.Text),
                         new ExportColumn("Reason", ExportCellKind.Text),
+                        new ExportColumn("Order id", ExportCellKind.Text),
+                        new ExportColumn("Order number", ExportCellKind.Text),
+                        new ExportColumn("Opening debt id", ExportCellKind.Text),
+                        new ExportColumn("Old document number", ExportCellKind.Text),
+                        new ExportColumn("Customer", ExportCellKind.Text),
                     ],
                     [
                         .. result.Value.Select(payment => (IReadOnlyList<ExportCell>)
@@ -62,6 +68,11 @@ internal static class PaymentsExportEndpoints
                             ExportCell.Instant(payment.CreatedAt),
                             ExportCell.Of(payment.ReversesId),
                             ExportCell.Of(payment.Reason ?? string.Empty),
+                            ExportCell.Of(payment.OrderId),
+                            ExportCell.Of(payment.OrderNumber ?? string.Empty),
+                            ExportCell.Of(payment.OpeningDebtId),
+                            ExportCell.Of(payment.OldNumber ?? string.Empty),
+                            ExportCell.Of(payment.CustomerName ?? string.Empty),
                         ]),
                     ],
                     null);
@@ -71,15 +82,15 @@ internal static class PaymentsExportEndpoints
                     result.Value.Count,
                     format,
                     csv,
-                    new { invoiceId, from, to },
+                    new { invoiceId, openingDebtId, from, to },
                     audit.RecordAsync,
                     cancellationToken);
             })
             .RequirePermission(PaymentsPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
-            .WithSummary("Downloads the payments and refunds, newest first, as CSV or XLSX")
-            .WithDescription("The payment list's filters: invoiceId, and from/to (yyyy-MM-dd, inclusive) on the date. The amount of a refund is negative. An undo is of kind `payment_undo` or `refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
+            .WithSummary("Downloads the payments, refunds and order money, newest first, as CSV or XLSX")
+            .WithDescription("The payment list's filters: invoiceId, openingDebtId, and from/to (yyyy-MM-dd, inclusive) on the date. The amount of money given back is negative. Money of a customer order has no invoice id and names its order. A payment of an old debt has no invoice id either and names the debt, the old document number and the customer. An undo is of kind `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
 
         return group;
     }

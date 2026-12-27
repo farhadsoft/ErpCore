@@ -36,6 +36,7 @@ public sealed class LedgerModule : IModule
         services.AddHealthChecks().AddCheck<UnpostedStatus>("unposted_documents", tags: ["ready"]);
         services.AddScoped<IOpeningStockReadiness, OpeningBalanceReadiness>();
         services.AddScoped<IOpeningDebtReadiness, OpeningBalanceReadiness>();
+        services.AddScoped<ISupplierOpeningReadiness, OpeningBalanceReadiness>();
         services.AddScoped<ICustomerAdvanceReadiness, CustomerAdvanceReadiness>();
     }
 

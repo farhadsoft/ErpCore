@@ -10,9 +10,6 @@ internal static class OpeningStockRules
     /// <summary>The earliest date opening stock can carry; a year typed wrong is refused instead of posted.</summary>
     private static readonly DateOnly Earliest = new(2000, 1, 1);
 
-    /// <summary>The countries whose chart template has the opening-balance account.</summary>
-    private static readonly string[] Countries = ["AZ", "UA"];
-
     /// <summary>The date the stock is dated, or the first refusal.</summary>
     public static async Task<Result<DateOnly>> CheckAsync(
         DateOnly? asOf,
@@ -46,7 +43,7 @@ internal static class OpeningStockRules
                 new Dictionary<string, IReadOnlyList<string>> { ["/asOf"] = [message] }));
         }
 
-        if (!Countries.Contains(profile.CountryCode, StringComparer.Ordinal))
+        if (!OpeningBalanceCountries.All.Contains(profile.CountryCode, StringComparer.Ordinal))
         {
             return Result.Failure<DateOnly>(new Error(
                 "inventory.opening_country_unsupported",

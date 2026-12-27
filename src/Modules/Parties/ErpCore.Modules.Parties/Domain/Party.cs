@@ -15,6 +15,11 @@ namespace ErpCore.Modules.Parties.Domain;
 /// </summary>
 internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
 {
+    /// <summary>What every write of a shop's retail buyer is refused with; only <see cref="Offer"/> and <see cref="Rename"/> change one.</summary>
+    public static readonly Error RetailBuyerProtected = new(
+        "parties.retail_buyer_protected",
+        "This is a shop's retail buyer; it follows its warehouse and cannot be changed here.");
+
     // EF Core materializes the entity through this constructor and the private setters.
     private Party()
     {
@@ -80,6 +85,12 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
 
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// The warehouse whose retail buyer this record is; null on every ordinary record. Set when the record is created, never changed or
+    /// cleared. <see cref="IsActive"/> of such a record says whether the shop offers it.
+    /// </summary>
+    public Guid? RetailWarehouseId { get; private set; }
+
     /// <summary>The definition's personal custom fields, set by the provider (never stored).</summary>
     public IReadOnlyCollection<string> PersonalFieldNames { get; set; } = [];
 
@@ -127,6 +138,26 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
         return Result.Success(party);
     }
 
+    /// <summary>The retail buyer of one warehouse: an individual customer of the company's country with no tax ID.</summary>
+    public static Result<Party> CreateRetailBuyer(
+        TenantId tenantId,
+        Guid warehouseId,
+        string name,
+        string country,
+        DateTimeOffset now,
+        Guid? userId)
+    {
+        var created = Create(
+            tenantId, PartyKind.Individual, name, taxId: null, country, email: null, phone: null, creditLimit: null,
+            isCustomer: true, isSupplier: false, now, userId);
+        if (created.IsSuccess)
+        {
+            created.Value.RetailWarehouseId = warehouseId;
+        }
+
+        return created;
+    }
+
     public Result Update(
         PartyKind kind,
         string name,
@@ -139,6 +170,11 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
         Guid? userId,
         bool? isActive = null)
     {
+        if (RetailWarehouseId is not null)
+        {
+            return Result.Failure(RetailBuyerProtected);
+        }
+
         var normalized = TaxIds.Normalize(country, kind, taxId);
         if (normalized.IsFailure)
         {
@@ -164,11 +200,16 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
     }
 
     /// <summary>Adds the customer or supplier role; false when the party already had it.</summary>
-    public bool Grant(bool customer, DateTimeOffset now, Guid? userId)
+    public Result<bool> Grant(bool customer, DateTimeOffset now, Guid? userId)
     {
+        if (RetailWarehouseId is not null)
+        {
+            return Result.Failure<bool>(RetailBuyerProtected);
+        }
+
         if (customer ? IsCustomer : IsSupplier)
         {
-            return false;
+            return Result.Success(false);
         }
 
         if (customer)
@@ -183,7 +224,7 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
         Version++;
         UpdatedAt = now;
         UpdatedBy = userId;
-        return true;
+        return Result.Success(true);
     }
 
     /// <summary>
@@ -193,14 +234,51 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
     public void SetGroup(PartyGroupId? groupId) => GroupId = groupId;
 
     /// <summary>Puts the party into a group, or at the top with null; false when it already is there, so a repeat changes nothing.</summary>
-    public bool MoveToGroup(PartyGroupId? groupId, DateTimeOffset now, Guid? userId)
+    public Result<bool> MoveToGroup(PartyGroupId? groupId, DateTimeOffset now, Guid? userId)
     {
+        if (RetailWarehouseId is not null)
+        {
+            return Result.Failure<bool>(RetailBuyerProtected);
+        }
+
         if (GroupId == groupId)
+        {
+            return Result.Success(false);
+        }
+
+        GroupId = groupId;
+        Version++;
+        UpdatedAt = now;
+        UpdatedBy = userId;
+        return Result.Success(true);
+    }
+
+    /// <summary>Starts or stops offering a retail buyer; false when it already is so.</summary>
+    public bool Offer(bool offered, DateTimeOffset now, Guid? userId)
+    {
+        RequireRetailBuyer();
+        if (IsActive == offered)
         {
             return false;
         }
 
-        GroupId = groupId;
+        IsActive = offered;
+        Version++;
+        UpdatedAt = now;
+        UpdatedBy = userId;
+        return true;
+    }
+
+    /// <summary>Gives a retail buyer its warehouse's name of today; false when it already has it.</summary>
+    public bool Rename(string name, DateTimeOffset now, Guid? userId)
+    {
+        RequireRetailBuyer();
+        if (Name == name)
+        {
+            return false;
+        }
+
+        Name = name;
         Version++;
         UpdatedAt = now;
         UpdatedBy = userId;
@@ -211,6 +289,14 @@ internal sealed class Party : ITenantOwned, ICustomFields, IJsonPersonalData
 
     public IReadOnlyCollection<string> PersonalKeys(string propertyName) =>
         propertyName == nameof(Custom) ? PersonalFieldNames : [];
+
+    private void RequireRetailBuyer()
+    {
+        if (RetailWarehouseId is null)
+        {
+            throw new InvalidOperationException("Only a retail buyer is offered and renamed this way.");
+        }
+    }
 
     private void SetCreditLimit(Money? creditLimit)
     {

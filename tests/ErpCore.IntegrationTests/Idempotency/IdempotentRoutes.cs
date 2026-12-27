@@ -90,6 +90,62 @@ internal static class IdempotentRoutes
                     new { date = Today, reason = "Typed twice" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{expense}'"));
             }),
+        new("money-transfers", "payments", typeof(PaymentsDbContext), "POST /api/payments/transfers", HttpStatusCode.Created, "id", "payments.money_out",
+            world => Task.FromResult(new RouteCall(
+                "/api/payments/transfers",
+                new { date = Today, fromMethod = "cash", toMethod = "bank", amount = "10.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")))),
+        new("money-transfer-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/transfers/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.money_out",
+            async world =>
+            {
+                var transfer = await world.TransferAsync();
+                return new RouteCall(
+                    $"/api/payments/transfers/{transfer}/reverse",
+                    new { date = Today, reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{transfer}'"));
+            }),
+        new("owner-money", "payments", typeof(PaymentsDbContext), "POST /api/payments/owner-money", HttpStatusCode.Created, "id", "payments.money_out",
+            world => Task.FromResult(new RouteCall(
+                "/api/payments/owner-money",
+                new { date = Today, direction = "in", method = "bank", amount = "10.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'")))),
+        new("owner-money-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/owner-money/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.money_out",
+            async world =>
+            {
+                var money = await world.OwnerMoneyAsync();
+                return new RouteCall(
+                    $"/api/payments/owner-money/{money}/reverse",
+                    new { date = Today, reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{money}'"));
+            }),
+        new("supplier-payments", "payments", typeof(PaymentsDbContext), "POST /api/payments/supplier-payments", HttpStatusCode.Created, "id", "payments.money_out",
+            async world => new RouteCall(
+                SupplierPaymentCalls.SupplierPayments,
+                SupplierPaymentCalls.PaymentBody(await world.OwedSupplierAsync(), "10.00", "10.00", Today),
+                () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}'"))),
+        new("supplier-payment-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/supplier-payments/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.money_out",
+            async world =>
+            {
+                var payment = await world.SupplierPaymentAsync();
+                return new RouteCall(
+                    $"{SupplierPaymentCalls.SupplierPayments}/{payment}/reverse",
+                    new { date = Today, reason = "Typed twice" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.money_out WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{payment}'"));
+            }),
+        new("supplier-opening-debts", "payments", typeof(PaymentsDbContext), "POST /api/payments/supplier-opening-debts", HttpStatusCode.Created, "rows", "payments.supplier_opening_debts",
+            async world => new RouteCall(
+                SupplierPaymentCalls.OpeningDebts,
+                SupplierPaymentCalls.OpeningDebtsBody((await world.SupplierWithoutDebtAsync(), "10.00")),
+                () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'"))),
+        new("supplier-opening-debt-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/supplier-opening-debts/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.supplier_opening_debts",
+            async world =>
+            {
+                var debt = await world.SupplierOpeningDebtAsync();
+                return new RouteCall(
+                    $"{SupplierPaymentCalls.OpeningDebts}/{debt}/reverse",
+                    new { reason = "Typed wrong" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}' AND reverses_debt_id = '{debt}'"));
+            }),
         new("shop-expenses", "payments", typeof(PaymentsDbContext), "POST /api/payments/shop-expenses", HttpStatusCode.Created, "id", "payments.money_out",
             async world =>
             {
@@ -144,6 +200,24 @@ internal static class IdempotentRoutes
                     $"/api/payments/openings/{opening}/reverse",
                     new { reason = "Typed wrong" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{opening}'"));
+            }),
+        new("opening-debts", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-debts", HttpStatusCode.Created, "rows", "payments.customer_opening_debts",
+            async world =>
+            {
+                var customer = await world.OwingFromBeforeAsync();
+                return new RouteCall(
+                    "/api/payments/opening-debts",
+                    RouteWorld.OldDebt(customer),
+                    () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("opening-debt-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-debts/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.customer_opening_debts",
+            async world =>
+            {
+                var debt = await world.OpeningDebtAsync();
+                return new RouteCall(
+                    $"/api/payments/opening-debts/{debt}/reverse",
+                    new { reason = "Typed wrong" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}' AND reverses_debt_id = '{debt}'"));
             }),
         new("advance-take-backs", "payments", typeof(PaymentsDbContext), "POST /api/payments/advance-applications/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.advance_applications",
             async world =>
@@ -261,6 +335,12 @@ internal static class IdempotentRoutes
             {
                 var opening = await world.OpeningAsync();
                 return new RouteCall($"/api/inventory/opening-stock/{opening}/cancel", new { }, world.MovementsAsync);
+            }),
+        new("receipt-cancel", "inventory", typeof(InventoryDbContext), "POST /api/inventory/receipts/{id:guid}/cancel", HttpStatusCode.OK, "id", "inventory.stock_documents",
+            async world =>
+            {
+                var receipt = await world.ReceiptAsync();
+                return new RouteCall($"/api/inventory/receipts/{receipt}/cancel", new { reason = "Wrong supplier" }, world.MovementsAsync);
             }),
         new("issues", "inventory", typeof(InventoryDbContext), "POST /api/inventory/issues", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
             async world =>
@@ -445,6 +525,32 @@ internal sealed class RouteWorld(SalesHarness sales)
         return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
     }
 
+    /// <summary>A receipt of 5 units nobody has sold: it can be cancelled.</summary>
+    public async Task<Guid> ReceiptAsync()
+    {
+        var (warehouse, product) = await StockAsync();
+        var received = await sales.PostJsonAsync(
+            "/api/inventory/receipts",
+            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } });
+        Assert.Equal(HttpStatusCode.Created, received.StatusCode);
+        return (await received.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
+    }
+
+    /// <summary>A receipt of 5 units, with 12 of the 15 in stock issued afterwards: it cannot be cancelled any more.</summary>
+    public async Task<Guid> ReceiptSoldAfterwardsAsync()
+    {
+        var (warehouse, product) = await StockAsync();
+        var received = await sales.PostJsonAsync(
+            "/api/inventory/receipts",
+            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "5", unitCost = "10.00" } } });
+        Assert.Equal(HttpStatusCode.Created, received.StatusCode);
+        var issued = await sales.PostJsonAsync(
+            "/api/inventory/issues",
+            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "12" } } });
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        return (await received.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
+    }
+
     public async Task<(Guid Warehouse, Guid Product)> StockAsync()
     {
         var warehouse = await WarehouseAsync();
@@ -603,6 +709,41 @@ internal sealed class RouteWorld(SalesHarness sales)
         return opening;
     }
 
+    /// <summary>A company that may type old debts, and its customer.</summary>
+    public async Task<Guid> OwingFromBeforeAsync()
+    {
+        await sales.MapOpeningsAsync();
+        var customer = await CustomerAsync();
+        await MoveToAzerbaijanAsync();
+        await sales.StopVatAsync("2025-01-01");
+        await StartedAsync();
+        return customer;
+    }
+
+    /// <summary>One line of 10.00 the customer owed from before the start date.</summary>
+    public static object OldDebt(Guid customer) =>
+        new { lines = new[] { new { customerId = customer, number = "N-1", documentDate = "2026-01-15", amount = "10.00" } } };
+
+    /// <summary>Such a debt, posted to the ledger; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> OpeningDebtAsync(bool undone = false)
+    {
+        var customer = await OwingFromBeforeAsync();
+        var debt = Guid.Empty;
+        await sales.TrackedAsync(async () =>
+        {
+            var response = await BffHarness.PostJsonAsync(
+                sales.Client, "/api/payments/opening-debts", OldDebt(customer), new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") });
+            Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+            debt = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("rows")[0].GetProperty("id").GetGuid();
+        });
+        if (undone)
+        {
+            await sales.TrackedAsync(() => PostKeyedAsync($"/api/payments/opening-debts/{debt}/reverse", new { reason = "Typed wrong" }));
+        }
+
+        return debt;
+    }
+
     /// <summary>5.00 of such an order's money that its posted invoice used; <paramref name="undone"/> takes it back at once.</summary>
     public async Task<Guid> UsedAdvanceAsync(bool undone = false)
     {
@@ -632,6 +773,72 @@ internal sealed class RouteWorld(SalesHarness sales)
         }
 
         return expense;
+    }
+
+    /// <summary>A transfer of 10.00 from the till to the bank the ledger has posted; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> TransferAsync(bool undone = false)
+    {
+        var transfer = await sales.MovedAsync(Place.Till(), Place.Bank, date: IdempotentRoutes.Today);
+        if (undone)
+        {
+            await sales.MoveUndoneAsync(MoneyMoveCalls.Transfers, transfer, IdempotentRoutes.Today);
+        }
+
+        return transfer;
+    }
+
+    /// <summary>10.00 of the owner's the ledger has posted; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> OwnerMoneyAsync(bool undone = false)
+    {
+        await sales.MapOwnerMoneyAsync();
+        var money = await sales.OwnerMovedAsync("in", method: "bank", date: IdempotentRoutes.Today);
+        if (undone)
+        {
+            await sales.MoveUndoneAsync(MoneyMoveCalls.OwnerMoney, money, IdempotentRoutes.Today);
+        }
+
+        return money;
+    }
+
+    /// <summary>A supplier of a company that is not a VAT payer and has a start date.</summary>
+    public async Task<Guid> SupplierWithoutDebtAsync()
+    {
+        await sales.StopVatAsync("2026-01-01");
+        await sales.MapOpeningsAsync();
+        await StartedAsync();
+        return await sales.SupplierAsync();
+    }
+
+    /// <summary>The same supplier with an opening debt of 10.00 the ledger has posted.</summary>
+    public async Task<Guid> OwedSupplierAsync()
+    {
+        var supplier = await SupplierWithoutDebtAsync();
+        await sales.OwedBeforeAsync(supplier, "10.00");
+        return supplier;
+    }
+
+    /// <summary>An opening debt of 10.00 the ledger has posted; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> SupplierOpeningDebtAsync(bool undone = false)
+    {
+        var debt = await sales.OwedBeforeAsync(await SupplierWithoutDebtAsync(), "10.00");
+        if (undone)
+        {
+            await sales.OwedUndoneAsync(debt);
+        }
+
+        return debt;
+    }
+
+    /// <summary>10.00 paid to a supplier; <paramref name="undone"/> takes it back at once.</summary>
+    public async Task<Guid> SupplierPaymentAsync(bool undone = false)
+    {
+        var payment = await sales.PaidSupplierAsync(await OwedSupplierAsync(), "10.00", "10.00", date: IdempotentRoutes.Today);
+        if (undone)
+        {
+            await sales.MoveUndoneAsync(SupplierPaymentCalls.SupplierPayments, payment, IdempotentRoutes.Today);
+        }
+
+        return payment;
     }
 
     private async Task<Guid> PostKeyedAsync(string path, object body)

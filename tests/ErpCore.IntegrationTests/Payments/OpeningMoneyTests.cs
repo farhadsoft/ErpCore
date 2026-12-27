@@ -317,6 +317,7 @@ public sealed class OpeningMoneyTests(PostgresFixture postgres, RefundHost host)
         await using var company = await OpenAsync(host, "opening-retry");
         var sales = company.Sales;
         await sales.StartedAsync(Today);
+        await sales.UnmapAsync("opening_balance");
         var opening = await sales.OpenedAsync("5.00", "bank");
         Assert.Empty(await BookedAsync(sales, "payments.opening", opening));
         Assert.Equal("failed", Books(await company.ReadAsync(TillCalls.Openings)));

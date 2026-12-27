@@ -42,6 +42,7 @@ describe('SideNav (sub-menu of the active section)', () => {
       'Müştəri sifarişləri',
       'Ödəniş qəbzləri',
       'Qaytarmalar',
+      'Köhnə qiymətlə satışlar',
     ])
     expect(within(groups[1]).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Müştərilər',
@@ -61,8 +62,9 @@ describe('SideNav (sub-menu of the active section)', () => {
   it('lists no item without a screen, and no group left empty (GH #883)', () => {
     renderNav(purchases)
 
-    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Kataloqlar'])
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Təchizatçılar', 'Məhsullar'])
+    // The purchase analysis, beside whom we owe, still has no screen.
+    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Kataloqlar', 'Hesabatlar'])
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Təchizatçılar', 'Məhsullar', 'Kimə borcluyuq'])
   })
 
   it('opens a live item and marks the open one for assistive technology', () => {

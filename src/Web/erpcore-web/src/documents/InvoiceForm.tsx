@@ -72,6 +72,7 @@ import { useFailureText } from './useFailureText'
 import { useUnmarkRefusal } from './useUnmarkRefusal'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { useHeldForDraft, useUsedFromOrder } from './useInvoiceMoney'
 import { usePreview } from './usePreview'
 import { WarehouseSelect } from './WarehouseSelect'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
@@ -245,6 +246,13 @@ function InvoiceEditor({
   // A credit note owes nothing of its own, and payments are a permission of their own.
   const paymentState = usePaymentState(
     posted && detail.kind === 'invoice' && can(user, 'payments.read') ? detail.id : null,
+    payments,
+  )
+  // Money taken in advance on the order this invoice was made from. The server leaves it out without payments.read.
+  const heldForDraft = useHeldForDraft(detail)
+  const usedFromOrder = useUsedFromOrder(
+    posted && detail.kind === 'invoice' && can(user, 'payments.read') ? (detail.orderId ?? null) : null,
+    detail?.id,
     payments,
   )
   // The balance that owes the buyer, and only for a member who may give the money back (GH #95).
@@ -942,6 +950,27 @@ function InvoiceEditor({
               <dt className="paid-term">{intl.formatMessage(message('payment.state.label'))}</dt>
               <dd className="paid-line">
                 <PaymentStateLine state={paymentState} />
+              </dd>
+            </>
+          )}
+          {usedFromOrder && currency && (
+            <>
+              <dt>{intl.formatMessage(message('order.money.fromHeld'))}</dt>
+              <dd>
+                <MoneyText amount={usedFromOrder} currency={currency} />
+              </dd>
+            </>
+          )}
+          {/* The stored draft's figures: they wait while what is on screen differs from it. */}
+          {heldForDraft && currency && !changed && !marked && (
+            <>
+              <dt>{intl.formatMessage(message('order.money.fromHeld'))}</dt>
+              <dd className="held-part">
+                <MoneyText amount={`-${heldForDraft.from}`} currency={currency} />
+              </dd>
+              <dt>{intl.formatMessage(message('order.money.toPay'))}</dt>
+              <dd>
+                <MoneyText amount={heldForDraft.toPay} currency={currency} />
               </dd>
             </>
           )}

@@ -19,7 +19,7 @@ internal readonly record struct TillChoice(Guid? WarehouseId, bool NoShop);
 
 /// <summary>
 /// One day of a till. The start holds an opening dated today, because an opening is what was there when the day began; <see cref="Now"/> is
-/// the start and the lines after it. <see cref="WaitingCount"/> rows are not in the books yet and move the till by <see cref="WaitingAmount"/>.
+/// the start and the lines after it. <see cref="Transfers"/> and <see cref="OwnerMoney"/> are what came in less what went out. <see cref="WaitingCount"/> rows are not in the books yet and move the till by <see cref="WaitingAmount"/>.
 /// </summary>
 internal sealed record TillDay(
     DateOnly Date,
@@ -29,6 +29,9 @@ internal sealed record TillDay(
     decimal AdvancesIn,
     decimal AdvancesBack,
     decimal Expenses,
+    decimal Transfers,
+    decimal OwnerMoney,
+    decimal SupplierPayments,
     decimal Now,
     int WaitingCount,
     decimal WaitingAmount,

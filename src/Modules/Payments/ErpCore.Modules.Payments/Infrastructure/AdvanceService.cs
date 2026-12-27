@@ -5,6 +5,7 @@ using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Parties.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Payments.Domain;
@@ -12,7 +13,6 @@ using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Options;
 using Wolverine.EntityFrameworkCore;
 
 namespace ErpCore.Modules.Payments.Infrastructure;
@@ -27,6 +27,7 @@ internal sealed class AdvanceService(
     ITenantContext tenant,
     IClock clock,
     ICustomerOrderQuery orders,
+    IPartyQuery parties,
     OrderMoneyQuery orderMoney,
     IReceivableQuery receivables,
     ITenantProfileQuery profiles,
@@ -39,11 +40,10 @@ internal sealed class AdvanceService(
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IDataScope dataScope,
-    IAuditSink audit,
-    IOptions<AdvanceOptions> options) : IAdvanceService
+    ITenantAccessResolver access,
+    TenantContext caller,
+    IAuditSink audit) : IAdvanceService
 {
-    private static readonly Error AdvancesOff = new("payments.advances_off", "Taking money in advance is not switched on yet.");
-
     private static readonly Error OrderNotFound = new("payments.order_not_found", "This order was not found.");
 
     private static readonly Error AdvanceNotFound = new("payments.advance_not_found", "This record was not found.");
@@ -55,6 +55,10 @@ internal sealed class AdvanceService(
     private static readonly Error OrderMarkedTakeBack = new(
         "sales.order_marked",
         "The order is marked for deletion, so it cannot hold this money again. Remove the mark first.");
+
+    private static readonly Error RetailBuyerElsewhere = new(
+        "sales.order_advance_other_shop",
+        "This order is for another shop's retail buyer. Choose this shop's buyer or another customer in the order first.");
 
     private static readonly Error WarehouseRequired = new(
         "payments.order_warehouse_required",
@@ -73,17 +77,16 @@ internal sealed class AdvanceService(
         "payments.advance_above_open",
         "The order's goods not yet invoiced are worth less than the money held on it would then be.");
 
+    private static readonly Error CashAboveTaken = AmountError(
+        "payments.cash_above_taken",
+        "More cash was to be given back than is left of the cash taken on this order. Give the rest back the way it was paid, or ask someone who may undo payments.");
+
     private static readonly Error InUse = new(
         "payments.advance_in_use",
         "This money was given back or used on an invoice since. Undo that first.");
 
     public async Task<Result<AdvanceView>> TakeAsync(AdvanceInput input, CancellationToken cancellationToken)
     {
-        if (!options.Value.Enabled)
-        {
-            return Result.Failure<AdvanceView>(AdvancesOff);
-        }
-
         DateOnly? asked = null;
         if (input.Date is not null)
         {
@@ -110,15 +113,30 @@ internal sealed class AdvanceService(
         }
 
         var (today, order, money) = entered.Value;
-        if (await RaiseRefusalAsync(order, money, input.Amount, today, cancellationToken) is { } refused)
+
+        // A shop's retail buyer pays into its own shop's orders only (ERPCO-512). Money given back is never held up by this.
+        if ((await parties.GetAsync(order.CustomerId, cancellationToken))?.RetailWarehouseId is { } buyerShop && buyerShop != order.WarehouseId)
         {
-            return Result.Failure<AdvanceView>(refused);
+            return Result.Failure<AdvanceView>(RetailBuyerElsewhere);
         }
 
+        var raised = await RaiseAsync(order, money, input.Amount, today, cancellationToken);
+        if (raised.IsFailure)
+        {
+            return Result.Failure<AdvanceView>(raised.Error!);
+        }
+
+        var placed = await PlaceAsync(write, input.Method!, input.WarehouseId, order, today, cancellationToken);
+        if (placed.IsFailure)
+        {
+            return Result.Failure<AdvanceView>(placed.Error!);
+        }
+
+        write = placed.Value;
         var amount = new Money(input.Amount, write.Profile.BaseCurrency);
         var row = Row(write, order, AdvanceKinds.Received, today, input.Method!, amount, null);
         await outbox.PublishAsync(new AdvanceReceived(row.Id.Value, write.TenantId, order.Id, today, row.Method, amount, write.Actor));
-        return await CommitAsync(row, "advance.take", cancellationToken);
+        return await CommitAsync(row, "advance.take", raised.Value, cancellationToken);
     }
 
     public async Task<Result<AdvanceView>> GiveBackAsync(AdvanceRefundInput input, CancellationToken cancellationToken)
@@ -149,10 +167,25 @@ internal sealed class AdvanceService(
             return Result.Failure<AdvanceView>(ExceedsHeld);
         }
 
+        // Money that came by card or bank and leaves a till as cash needs whoever may undo payments (decision 159).
+        if (input.Method == PaymentMethods.Cash
+            && input.Amount > await orderMoney.CashAsync(order.Id, cancellationToken)
+            && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
+        {
+            return Result.Failure<AdvanceView>(CashAboveTaken);
+        }
+
+        var placed = await PlaceAsync(write, input.Method!, input.WarehouseId, order, today, cancellationToken);
+        if (placed.IsFailure)
+        {
+            return Result.Failure<AdvanceView>(placed.Error!);
+        }
+
+        write = placed.Value;
         var amount = new Money(input.Amount, write.Profile.BaseCurrency);
         var row = Row(write, order, AdvanceKinds.Refund, today, input.Method!, amount, reason);
         await outbox.PublishAsync(new AdvanceRefunded(row.Id.Value, write.TenantId, order.Id, today, row.Method, amount, write.Actor));
-        return await CommitAsync(row, "advance.giveback", cancellationToken);
+        return await CommitAsync(row, "advance.giveback", null, cancellationToken);
     }
 
     public async Task<Result<AdvanceView>> UndoAsync(Guid id, string? reason, CancellationToken cancellationToken)
@@ -204,6 +237,7 @@ internal sealed class AdvanceService(
             return Result.Failure<AdvanceView>(PaymentsService.AlreadyReversed);
         }
 
+        PriceLimitEntry? letThrough = null;
         if (original.Kind == AdvanceKinds.Received)
         {
             if (money.Held < original.Amount)
@@ -211,9 +245,15 @@ internal sealed class AdvanceService(
                 return Result.Failure<AdvanceView>(InUse);
             }
         }
-        else if (await RaiseRefusalAsync(order, money, original.Amount, today, cancellationToken) is { } refused)
+        else
         {
-            return Result.Failure<AdvanceView>(refused);
+            var raised = await RaiseAsync(order, money, original.Amount, today, cancellationToken);
+            if (raised.IsFailure)
+            {
+                return Result.Failure<AdvanceView>(raised.Error!);
+            }
+
+            letThrough = raised.Value;
         }
 
         var reversal = original.Reverse(today, why, clock.UtcNow, actor);
@@ -227,7 +267,7 @@ internal sealed class AdvanceService(
             original.Method,
             new Money(original.Amount, new Currency(original.Currency)),
             actor));
-        return await CommitAsync(reversal, "advance.undo", cancellationToken);
+        return await CommitAsync(reversal, "advance.undo", letThrough, cancellationToken);
     }
 
     public async Task<Result<AdvanceApplicationView>> TakeBackAsync(Guid applicationId, string? reason, CancellationToken cancellationToken)
@@ -327,7 +367,8 @@ internal sealed class AdvanceService(
             return Result.Failure<OrderAdvancesView>(OrderNotFound);
         }
 
-        var open = await orders.OpenValueAsync(orderId, CompanyTime.Today(clock.UtcNow, profile.TimeZone), cancellationToken);
+        var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        var open = await orders.OpenValueAsync(orderId, today, cancellationToken);
         if (open.IsFailure)
         {
             return Result.Failure<OrderAdvancesView>(open.Error!);
@@ -338,7 +379,10 @@ internal sealed class AdvanceService(
         var undone = rows.Where(row => row.ReversesId is not null).ToDictionary(row => row.ReversesId!.Value, row => row.Id.Value);
         var applications = await db.AdvanceApplications.AsNoTracking().Where(row => row.OrderId == orderId).ToListAsync(cancellationToken);
         var takenBack = applications.Where(row => row.ReversesId is not null).ToDictionary(row => row.ReversesId!.Value, row => row.Id.Value);
-        var takes = options.Value.Enabled && !order.DeletionMarked && order.WarehouseId is not null;
+        // A missing account for advances is not looked at: taking the money then refuses and names the account (decision 152).
+        var takes = !order.DeletionMarked
+            && order.WarehouseId is not null
+            && !await vatStatuses.IsPayerOnAsync(today, cancellationToken);
         return Result.Success(new OrderAdvancesView(
             orderId,
             profile.BaseCurrency.Code,
@@ -428,7 +472,7 @@ internal sealed class AdvanceService(
         var employee = await EmployeeStamp.ResolveAsync(employees, namedEmployee, cancellationToken);
         return employee.IsFailure
             ? Result.Failure<AdvanceWrite>(employee.Error!)
-            : Result.Success(new AdvanceWrite(tenantId, actor, profile, till.Value, employee.Value));
+            : Result.Success(new AdvanceWrite(tenantId, actor, profile, order.WarehouseId, till.Value, employee.Value));
     }
 
     /// <summary>
@@ -488,10 +532,43 @@ internal sealed class AdvanceService(
     }
 
     /// <summary>
-    /// Why the money held on the order may not go up by <paramref name="amount"/>, or null. Taking money and undoing a give-back both ask:
-    /// either way the company owes the buyer more goods afterwards.
+    /// The request with the till that belongs to the order as it is under its lock: an order without money may have moved to another shop
+    /// since the till was chosen. A till the request named stays.
     /// </summary>
-    private async Task<Error?> RaiseRefusalAsync(
+    private async Task<Result<AdvanceWrite>> PlaceAsync(
+        AdvanceWrite write,
+        string method,
+        Guid? namedTill,
+        CustomerOrderInfo order,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        if (namedTill is not null || order.WarehouseId == write.Shop)
+        {
+            return Result.Success(write);
+        }
+
+        var till = await tills.ResolveAsync(method, null, order.WarehouseId, cancellationToken);
+        if (till.IsFailure)
+        {
+            return Result.Failure<AdvanceWrite>(till.Error!);
+        }
+
+        if (till.Value is { } shop && !await SeesAsync(shop, cancellationToken))
+        {
+            return Result.Failure<AdvanceWrite>(PaymentsService.OutOfScope);
+        }
+
+        return await startDates.RefusalAsync(method, till.Value, today, null, cancellationToken) is { } early
+            ? Result.Failure<AdvanceWrite>(early)
+            : Result.Success(write with { Till = till.Value });
+    }
+
+    /// <summary>
+    /// Whether the money held on the order may go up by <paramref name="amount"/>. Taking money and undoing a give-back both ask: either
+    /// way the company owes the buyer more goods afterwards. The answer is the entry of the prices an override let through, if any.
+    /// </summary>
+    private async Task<Result<PriceLimitEntry?>> RaiseAsync(
         CustomerOrderInfo order,
         OrderMoney money,
         decimal amount,
@@ -500,39 +577,39 @@ internal sealed class AdvanceService(
     {
         if (order.DeletionMarked)
         {
-            return OrderMarked;
+            return Result.Failure<PriceLimitEntry?>(OrderMarked);
         }
 
         if (await vatStatuses.IsPayerOnAsync(today, cancellationToken))
         {
-            return VatNotSupported;
+            return Result.Failure<PriceLimitEntry?>(VatNotSupported);
         }
 
         var ready = await readiness.CheckAsync(cancellationToken);
         if (ready.IsFailure)
         {
-            return ready.Error;
+            return Result.Failure<PriceLimitEntry?>(ready.Error!);
         }
 
         var open = await orders.OpenValueAsync(order.Id, today, cancellationToken);
         if (open.IsFailure)
         {
-            return open.Error;
+            return Result.Failure<PriceLimitEntry?>(open.Error!);
         }
 
         if (money.Held + amount > open.Value.Amount)
         {
-            return AboveOpen;
+            return Result.Failure<PriceLimitEntry?>(AboveOpen);
         }
 
         // From the first money on the order keeps its prices (decision 85), so they are checked once, here, against the one who takes it.
         if (money.NetReceived > 0m)
         {
-            return null;
+            return Result.Success<PriceLimitEntry?>(null);
         }
 
         var prices = await orders.CheckPricesTodayAsync(order.Id, cancellationToken);
-        return prices.Error is { } low ? OnAmount(low) : null;
+        return prices.Error is { } low ? Result.Failure<PriceLimitEntry?>(OnAmount(low)) : prices;
     }
 
     /// <summary>
@@ -560,24 +637,31 @@ internal sealed class AdvanceService(
             clock.UtcNow,
             write.Actor);
 
-    /// <summary>Stores the row with its audit entry, which names the order and neither an amount nor the reason.</summary>
-    private async Task<Result<AdvanceView>> CommitAsync(OrderAdvance row, string action, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores the row with its audit entry, which names the order and neither an amount nor the reason, and with the entry of the prices an
+    /// override let through.
+    /// </summary>
+    private async Task<Result<AdvanceView>> CommitAsync(
+        OrderAdvance row,
+        string action,
+        PriceLimitEntry? letThrough,
+        CancellationToken cancellationToken)
     {
         db.OrderAdvances.Add(row);
-        await audit.WriteAsync(
-            [
-                new AuditRecord(
-                    nameof(OrderAdvance),
-                    row.Id.Value.ToString(),
-                    action,
-                    [new AuditFieldChange("order", null, row.OrderId.ToString())],
-                    tenant.UserId,
-                    tenant.Current?.Value,
-                    clock.UtcNow,
-                    Activity.Current?.TraceId.ToString()),
-            ],
-            db,
-            cancellationToken);
+        List<AuditRecord> entries =
+        [
+            Record(nameof(OrderAdvance), row.Id.Value, action, [new AuditFieldChange("order", null, row.OrderId.ToString())]),
+        ];
+        if (letThrough is { } prices)
+        {
+            entries.Add(Record(
+                prices.EntityType,
+                prices.DocumentId,
+                prices.Action,
+                [.. prices.Fields.Select(field => new AuditFieldChange(field.Key, null, field.Value))]));
+        }
+
+        await audit.WriteAsync(entries, db, cancellationToken);
 
         // A keyed request's answer joins this transaction, so the row and the key that remembers it commit together.
         var view = View(row);
@@ -586,6 +670,9 @@ internal sealed class AdvanceService(
         // The flush saves the row, the key and the envelope, then commits this transaction.
         await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
         return Result.Success(view);
+
+        AuditRecord Record(string type, Guid id, string name, IReadOnlyList<AuditFieldChange> changes) =>
+            new(type, id.ToString(), name, changes, tenant.UserId, tenant.Current?.Value, clock.UtcNow, Activity.Current?.TraceId.ToString());
     }
 
     private async ValueTask<bool> SeesAsync(Guid? warehouseId, CancellationToken cancellationToken)
@@ -628,8 +715,8 @@ internal sealed class AdvanceService(
         row.CreatedAt,
         row.CreatedBy);
 
-    /// <summary>What a request knows once it is accepted and before it takes the locks.</summary>
-    private sealed record AdvanceWrite(TenantId TenantId, Guid Actor, TenantProfile Profile, Guid? Till, EmployeeSummary Employee);
+    /// <summary>What a request knows once it is accepted and before it takes the locks. The till was chosen for an order of <paramref name="Shop"/>.</summary>
+    private sealed record AdvanceWrite(TenantId TenantId, Guid Actor, TenantProfile Profile, Guid? Shop, Guid? Till, EmployeeSummary Employee);
 
     /// <summary>What is true under the locks: the company's day, the order and its money.</summary>
     private sealed record OrderState(DateOnly Today, CustomerOrderInfo Order, OrderMoney Money);

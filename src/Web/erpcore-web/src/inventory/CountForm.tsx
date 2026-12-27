@@ -52,7 +52,7 @@ import { useSeriesNames } from '../series/useSeriesNames'
 import { useWarehouses } from './useWarehouses'
 import { LoadError, LockedNotice, Skeleton, saveFailure } from '../components/states'
 import { useAuth } from '../auth/AuthProvider'
-import { can, onlyWarehouse } from '../auth/session'
+import { can, onlyWarehouse, isLimited } from '../auth/session'
 
 type Props = {
   /** The stored count to open; null starts a new one. */
@@ -216,7 +216,10 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       : line.series.name.trim() || null
   /** The stock without a series in the counted warehouse; null where it cannot be told. */
   const unnamedOf = (series: ProductSeries) =>
-    draft.warehouseId ? unnamed(series, (warehouseId) => warehouseId === draft.warehouseId) : null
+    // Another's warehouse is not split for a member limited to their own, so nothing can be told of it.
+    draft.warehouseId && (!isLimited(user) || user?.warehouseIds?.includes(draft.warehouseId))
+      ? unnamed(series, (warehouseId) => warehouseId === draft.warehouseId)
+      : null
   // A line of a reopened count has no name or unit until its product is read: the question before posting waits (GH #990).
   const unread = draft.lines.some(
     (line) =>

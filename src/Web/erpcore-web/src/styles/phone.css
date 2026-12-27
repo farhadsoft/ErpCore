@@ -249,6 +249,12 @@
     min-height: 44px;
   }
 
+  /* Every window's answers, and the receipts list's own buttons, are a finger high (UI Designer's look at #1350). */
+  .modal-actions button,
+  .payments-journal .list-toolbar .journal-button {
+    min-height: 44px;
+  }
+
   .phone-menu-foot {
     display: flex;
     flex-wrap: wrap;
@@ -297,6 +303,44 @@
   .records.journal .list-toolbar .journal-button.primary {
     min-height: 48px;
     box-shadow: var(--elevation-2);
+  }
+
+  /* The buttons of an old debt stand at the end of its card, under the amount. */
+  .journal :is(.opening-debts, .customer-debts) .journal-table[data-cards] tbody td:has(> .journal-button) {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+
+  /* Every button of an old debt is a finger high, as the fields beside it are. */
+  .journal :is(.opening-debts, .customer-debts) .journal-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* The button that opens the lines, and Save once the lines have a sum, stay at the foot of the screen. */
+  .journal .opening-debts :is(.opening-debt-add, .opening-debt-save[data-bar]) {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-end: var(--space-3);
+    z-index: 5;
+    min-height: 48px;
+    box-shadow: var(--elevation-2);
+  }
+
+  .records.opening-money:has(.opening-debt-add, .opening-debt-save[data-bar]) {
+    padding-block-end: 76px;
+  }
+
+  .records.opening-money:has(.opening-debt-add, .opening-debt-save[data-bar]) .toast {
+    inset-block-end: 84px;
+  }
+
+  /* Taking the money is what a phone is held for: the pay button of an old debt is the main one of its card there. */
+  .journal .journal-button.opening-debt-pay {
+    border-color: var(--primary-border);
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 600;
   }
 
   .document .list-toolbar .document-primary:has(> button:not([aria-disabled='true'])) {
@@ -467,6 +511,12 @@
     content: attr(data-label) ': ';
     color: var(--ink-3);
     font-weight: 400;
+  }
+
+  /* A bare number on a card says nothing: how many receipts are unpaid names itself. */
+  .journal .journal-table[data-cards] tbody td.payables-count::before {
+    content: attr(data-label) ': ';
+    color: var(--ink-3);
   }
 
   .journal .journal-table[data-cards] tbody td:is([data-card='skip'], [data-empty]):not([data-card='title']) {
@@ -986,7 +1036,7 @@
   /* Phone sweep 3. Targets of their own are 40 px each way (44 where a card already says so). */
   .home-link,
   .report-tabs button,
-  .report-page .report-paper tr.group button,
+  .report-page .report-paper tr:is(.group, .detail) button,
   .settings .document-tabs [role='tab'],
   .document .document-tabs [role='tab'],
   .dashboard .dashboard-link,
@@ -1769,6 +1819,27 @@
     white-space: normal;
   }
 
+  .report-page .report-paper table.stock-report[data-cards] tr.detail button {
+    margin-block: -10px;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .report-page .report-paper table.stock-report[data-cards] tr.series-row {
+    padding-inline-start: calc(var(--space-4) + 24px);
+    border-inline-start: 3px solid var(--rule);
+  }
+
+  /* One state a line. */
+  .stock-states > span {
+    display: block;
+  }
+
+  .stock-states > span + span::before {
+    content: none;
+  }
+
   /* The account box fills its card instead of growing with the longest account name. */
   .report-page .report-parameters > label.account-pick {
     flex: 1 1 100%;
@@ -2300,6 +2371,11 @@
     grid-column: 2;
   }
 
+  /* Sending to a shop has five figures: the first and the fourth start a row of three. */
+  .sell-lines tbody td.sell-figure.send-first {
+    grid-column: 2;
+  }
+
   .sell-lines tbody td[data-label]::before {
     content: attr(data-label);
     display: block;
@@ -2312,6 +2388,11 @@
     display: inline;
   }
 
+  /* Two prices to choose from say what they are themselves. */
+  .sell-lines tbody td.sell-price:not([data-label])::before {
+    content: none;
+  }
+
   .sell-lines tbody td.sell-now {
     display: flex;
     align-items: center;
@@ -2320,6 +2401,10 @@
   }
 
   .sell-entry input {
+    min-height: 44px;
+  }
+
+  .sell-choice label {
     min-height: 44px;
   }
 
@@ -2399,5 +2484,88 @@
   .structure-payments.several .payment-entry {
     order: 1;
     grid-column: 1 / -1;
+  }
+}
+
+/* Paying a supplier: the debts are cards, so what the total row says stands above them. */
+@media screen and (max-width: 600px) {
+  .supplier-pay-summary {
+    display: grid;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-2);
+    background: var(--surface-alt);
+  }
+
+  .supplier-split .journal-table[data-cards] tfoot {
+    display: none;
+  }
+}
+
+/* The orders under "Money on orders" and a day's totals are opened by their link. */
+@media screen and (max-width: 600px) {
+  .order-amounts [data-card='title'] .link-button {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 40px;
+  }
+}
+
+/* Paying a supplier and typing in what is owed (UI Designer's look at #1354): buttons and fields are a thumb tall, and the ones that
+   pay or save run the whole width. */
+@media screen and (max-width: 600px) {
+  .payables-total .journal-button,
+  .supplier-pay :is(input, select, .journal-button),
+  .opening-suppliers :is(input, select, .journal-button) {
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .payables-total,
+  .opening-suppliers-form {
+    justify-items: stretch;
+  }
+
+  /* The search runs the whole width, under the total. */
+  .journal-filters .payables-search {
+    grid-column: 1 / -1;
+  }
+
+  .supplier-pay .modal-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* A supplier and its sum stand on one line, so a sum is not read as the next supplier's. */
+  .opening-supplier-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8rem;
+    gap: var(--space-2);
+  }
+
+  .opening-supplier-line > * {
+    min-inline-size: 0;
+  }
+
+  .opening-supplier-line input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* The picker's own rule is more exact than the one above. */
+  .opening-suppliers .picker > .picker-row .journal-button {
+    min-height: 44px;
+  }
+
+  /* A bar that holds only the pinned button has nothing left to frame. */
+  .records.journal
+    .list-toolbar:has(> .journal-button.primary:first-child):has(> .journal-toolbar-end:empty):not(
+      :has(> :not(.journal-button.primary, [hidden], .off-bubble, .journal-toolbar-end))
+    ) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
   }
 }

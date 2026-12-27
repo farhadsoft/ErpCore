@@ -3,6 +3,7 @@ import { formatAmount, formatMoney, type DisplayFormat } from '../i18n/format'
 import { apiFetch } from '../auth/apiFetch'
 import { readProblem } from '../metadata/api'
 import type { MessageKey } from '../i18n/locale'
+import type { Split } from '../series/parts'
 
 /** The reconciliation the API sends with every report; amounts are decimal strings, as everywhere else on the wire. */
 export interface Reconciliation {
@@ -60,7 +61,7 @@ export interface StockReservation {
   free: string | null
 }
 
-export interface StockRow extends StockReservation {
+export interface StockRow extends StockReservation, Split {
   /** Null for goods reserved by orders that name no warehouse. */
   warehouseId: string | null
   warehouseName: string

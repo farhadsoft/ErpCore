@@ -15,6 +15,14 @@
       "type": "equity"
     },
     {
+      "code": "002",
+      "name": {
+        "en": "Owner's money (provisional)",
+        "uk": "Гроші власника (тимчасовий)"
+      },
+      "type": "equity"
+    },
+    {
       "code": "30",
       "name": {
         "en": "Cash",
@@ -204,6 +212,7 @@
     "cash": "301",
     "bank": "311",
     "opening_balance": "000",
+    "owner_money": "002",
     "stock_count_gain": "719",
     "stock_count_loss": "947",
     "expense_transport": "93",

@@ -113,6 +113,9 @@ internal sealed class TillService(
             Of(TillMoves.AdvanceIn),
             Of(TillMoves.AdvanceBack),
             Of(TillMoves.Expense),
+            Of(TillMoves.TransferIn) - Of(TillMoves.TransferOut),
+            Of(TillMoves.OwnerIn) - Of(TillMoves.OwnerOut),
+            Of(TillMoves.Supplier),
             sums.Sum(sum => TillMoves.Sign(sum.Kind) * sum.Amount),
             waiting.Count,
             waiting.Sum(),
@@ -157,14 +160,25 @@ internal sealed class TillService(
                     row.WarehouseId,
                     -row.Amount)),
             .. (await db.MoneyOut.AsNoTracking()
-                    .Where(row => row.Method == PaymentMethods.Cash && (row.CreatedAt >= since || spent.Contains(row.Id)))
+                    .Where(row => row.Method == PaymentMethods.Cash && row.TargetMethod != PaymentMethods.Cash
+                        && (row.CreatedAt >= since || spent.Contains(row.Id)))
                     .ToListAsync(cancellationToken))
                 .Select(row => new Candidate(
                     row.Id.Value,
-                    row.ReversesId is null ? LedgerSourceTypes.Expense : LedgerSourceTypes.ExpenseReversal,
+                    MoneyOutBooks.SourceType(row.Kind, row.ReversesId is not null),
                     row.Date,
                     row.WarehouseId,
-                    -row.Amount)),
+                    row.Kind == MoneyOutKinds.OwnerIn ? row.Amount : -row.Amount)),
+            .. (await db.MoneyOut.AsNoTracking()
+                    .Where(row => row.Method != PaymentMethods.Cash && row.TargetMethod == PaymentMethods.Cash
+                        && (row.CreatedAt >= since || spent.Contains(row.Id)))
+                    .ToListAsync(cancellationToken))
+                .Select(row => new Candidate(
+                    row.Id.Value,
+                    MoneyOutBooks.SourceType(row.Kind, row.ReversesId is not null),
+                    row.Date,
+                    row.TargetWarehouseId,
+                    row.Amount)),
             .. (await db.OrderAdvances.AsNoTracking()
                     .Where(row => row.Method == PaymentMethods.Cash && (row.CreatedAt >= since || advances.Contains(row.Id)))
                     .ToListAsync(cancellationToken))
@@ -208,6 +222,12 @@ internal sealed class TillService(
         LedgerSourceTypes.RefundReversal,
         LedgerSourceTypes.Expense,
         LedgerSourceTypes.ExpenseReversal,
+        LedgerSourceTypes.Transfer,
+        LedgerSourceTypes.TransferReversal,
+        LedgerSourceTypes.OwnerMoney,
+        LedgerSourceTypes.OwnerMoneyReversal,
+        LedgerSourceTypes.SupplierPayment,
+        LedgerSourceTypes.SupplierPaymentReversal,
         LedgerSourceTypes.Advance,
         LedgerSourceTypes.AdvanceRefund,
         LedgerSourceTypes.AdvanceReversal,

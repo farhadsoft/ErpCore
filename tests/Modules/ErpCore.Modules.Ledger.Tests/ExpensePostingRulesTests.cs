@@ -48,6 +48,8 @@ public sealed class ExpensePostingRulesTests
     [Theory]
     [InlineData("az", "711", "721")]
     [InlineData("ua", "93", "92")]
+    [InlineData("pl", "402", "409")]
+    [InlineData("de-skr03", "4730", "4905")]
     public void The_template_maps_both_roles_to_expense_accounts(string template, string transport, string other)
     {
         using var document = Template(template);
@@ -57,17 +59,6 @@ public sealed class ExpensePostingRulesTests
 
         Assert.Equal((transport, other), (roles.GetProperty("expense_transport").GetString(), roles.GetProperty("expense_other").GetString()));
         Assert.Equal(("expense", "expense"), (types[transport], types[other]));
-    }
-
-    // Their accountants have not confirmed an account yet, so an expense there waits until the company chooses one.
-    [Theory]
-    [InlineData("pl")]
-    [InlineData("de-skr03")]
-    public void The_other_templates_leave_both_roles_to_the_company(string template)
-    {
-        using var document = Template(template);
-
-        Assert.DoesNotContain(document.RootElement.GetProperty("roles").EnumerateObject(), role => role.Name.StartsWith("expense_", StringComparison.Ordinal));
     }
 
     private static JsonDocument Template(string name)

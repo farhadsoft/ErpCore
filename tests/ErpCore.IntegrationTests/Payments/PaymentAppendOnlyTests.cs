@@ -19,6 +19,7 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
     [InlineData("order_advances")]
     [InlineData("advance_applications")]
     [InlineData("money_openings")]
+    [InlineData("customer_opening_debts")]
     public async Task The_runtime_role_may_append_and_read_but_not_update_or_delete(string table)
     {
         var tenant = TenantId.New();
@@ -53,6 +54,7 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
     [InlineData("order_advances")]
     [InlineData("advance_applications")]
     [InlineData("money_openings")]
+    [InlineData("customer_opening_debts")]
     public async Task PreventMutation_refuses_update_and_delete_even_for_the_owner(string table)
     {
         var tenant = TenantId.New();
@@ -63,7 +65,8 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
                  {
                      ($"UPDATE payments.{table} SET amount = 5", "UPDATE"),
                      ($"DELETE FROM payments.{table}", "DELETE"),
-                     ($"TRUNCATE payments.{table}", "TRUNCATE"),
+                     // CASCADE: a table that others point at is otherwise refused by the foreign key before the trigger speaks.
+                     ($"TRUNCATE payments.{table} CASCADE", "TRUNCATE"),
                  })
         {
             var failure = await Assert.ThrowsAsync<PostgresException>(() => TestDatabase.ExecuteAsync(owner, statement, Ct));
@@ -100,6 +103,8 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
                 "'bank', 'received', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), '2026-11-28', gen_random_uuid(), 'Aysel'"),
             "advance_applications" => ("order_id, invoice_id, date", "gen_random_uuid(), gen_random_uuid(), '2026-11-28'"),
             "money_openings" => ("method, date", "'bank', '2026-11-28'"),
+            "customer_opening_debts" => (
+                "customer_id, old_number, document_date, entry_date", "gen_random_uuid(), 'INV-1', '2026-10-01', '2026-11-28'"),
             _ => (
                 "method, kind, category, number, date, employee_id, employee_name",
                 "'bank', 'expense', 'other', 'XR/2026/0001', '2026-11-28', gen_random_uuid(), 'Aysel'"),

@@ -107,6 +107,12 @@
 .stock-screen table.stock-list tr.detail td:first-child {
   padding-inline-start: 2.6rem;
 }
+.stock-screen table.stock-list tr.detail.series-row td {
+  font-size: var(--text-13);
+}
+.stock-screen table.stock-list tr.detail.series-row td:first-child {
+  padding-inline-start: 4.5rem;
+}
 .stock-screen table.stock-list tr.detail.rest td {
   color: var(--ink-3);
 }
@@ -205,5 +211,11 @@
   .stock-screen table.stock-list tbody tr.detail td {
     inline-size: auto;
     border: 0;
+  }
+  .stock-screen table.stock-list tbody tr.detail.series-row td:first-child {
+    padding-inline-start: 3.5rem;
+  }
+  .stock-screen table.stock-list tbody tr.series-row button {
+    min-height: 44px;
   }
 }

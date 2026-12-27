@@ -41,10 +41,14 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 32. [0.1.8 versiyasında yeniliklər](az/whats-new-0.1.8.md)
 33. [0.1.9 versiyasında yeniliklər](az/whats-new-0.1.9.md)
 34. [0.1.10 versiyasında yeniliklər](az/whats-new-0.1.10.md)
-35. [Xərclər: şirkət pulu nəyə xərcləyir](az/expenses.md)
-36. [Yolda olan mallar](az/goods-on-the-way.md)
-37. [Seriya üzrə uçot](az/series.md)
-38. [Kassa: hər mağazada nə qədər nağd pul var](az/tills.md)
+35. [0.1.11 versiyasında yeniliklər](az/whats-new-0.1.11.md)
+36. [Xərclər: şirkət pulu nəyə xərcləyir](az/expenses.md)
+37. [Yolda olan mallar](az/goods-on-the-way.md)
+38. [Seriya üzrə uçot](az/series.md)
+39. [Kassa: hər mağazada nə qədər nağd pul var](az/tills.md)
+40. [Kimə borcluyuq və təchizatçıya ödəniş](az/supplier-payments.md)
+41. [Köhnə borclar](az/old-debts.md)
+42. [Səhv mədaxilin ləğvi](az/cancel-goods-receipt.md)
 
 ## English
 
@@ -83,10 +87,14 @@ The user guide is bilingual: Azerbaijani (primary) and English. Both sections sh
 32. [What is new in 0.1.8](en/whats-new-0.1.8.md)
 33. [What is new in 0.1.9](en/whats-new-0.1.9.md)
 34. [What is new in 0.1.10](en/whats-new-0.1.10.md)
-35. [Expenses: what the company spends](en/expenses.md)
-36. [Goods on the way](en/goods-on-the-way.md)
-37. [Stock by series](en/series.md)
-38. [Tills: how much cash is in each shop](en/tills.md)
+35. [What is new in 0.1.11](en/whats-new-0.1.11.md)
+36. [Expenses: what the company spends](en/expenses.md)
+37. [Goods on the way](en/goods-on-the-way.md)
+38. [Stock by series](en/series.md)
+39. [Tills: how much cash is in each shop](en/tills.md)
+40. [Whom we owe, and paying a supplier](en/supplier-payments.md)
+41. [Old debts](en/old-debts.md)
+42. [Cancel a wrong goods receipt](en/cancel-goods-receipt.md)
 
 ## Qeydlər / Notes
 
