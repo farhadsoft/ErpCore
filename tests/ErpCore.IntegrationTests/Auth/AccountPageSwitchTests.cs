@@ -106,6 +106,7 @@ public sealed class AccountPageSwitchTests(PostgresFixture postgres) : IAsyncLif
                 ["CompanyName"] = "Acme",
                 ["CountryCode"] = "AZ",
                 ["BaseCurrency"] = "AZN",
+                ["VatPayer"] = "no",
                 ["Email"] = $"user-{Guid.NewGuid():N}@example.com",
                 ["Password"] = BffHarness.Password,
                 ["__RequestVerificationToken"] = BffHarness.HiddenValue(page, "__RequestVerificationToken"),

@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WindowPane } from '../components/WindowPane'
 import { isEmployeeList, OWN_EMPLOYEES } from '../employees/testing'
 import { shareAndRound } from '../journal/decimal'
 import az from '../locales/az.json'
@@ -33,6 +34,7 @@ const records: Record<string, Record<string, RecordSummary>> = {
   product: {
     'p-pipe': { name: 'Boru 20 mm', code: null, unit: 'C62' },
     'p-valve': { name: 'Ventil', code: null, unit: 'C62' },
+    'p-sand': { name: 'Qum', code: null, unit: 'KGM' },
   },
   customer: {},
 }
@@ -80,6 +82,7 @@ const json = (body: unknown, status = 200) =>
 
 const post = vi.fn<(route: string, body: unknown, key: string) => Response | Promise<Response>>()
 let current: StockDocument
+let company: Record<string, string>
 
 beforeEach(() => {
   resetUnsavedChanges()
@@ -88,6 +91,7 @@ beforeEach(() => {
   member.restrictLocations = undefined
   member.warehouseIds = undefined
   current = differing()
+  company = { name: 'Demo MMC' }
   post.mockImplementation(() => json({ ...differing(), transitState: 'closed' }))
   loadRecords.mockImplementation(async (_tenant: string, entity: string) => records[entity])
   vi.stubGlobal(
@@ -99,7 +103,7 @@ beforeEach(() => {
         return post(url.split('/').at(-1)!, JSON.parse(String(init.body)), new Headers(init.headers).get('Idempotency-Key') ?? '')
       }
       if (url.includes('/warehouses')) return json(warehouses)
-      if (url.endsWith('/api/identity/company')) return json({ name: 'Demo MMC' })
+      if (url.endsWith('/api/identity/company')) return json(company)
       if (url.includes('/documents/d-1')) return json(current)
       return json([])
     }),
@@ -254,8 +258,25 @@ describe('the printed transfer (decision 55)', () => {
     vi.stubGlobal('print', printed)
     view()
     await press(az['reports.print'])
-    expect(printed).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1))
   }
+  /** Until the names are there the key is stopped; after that it is left to the browser. */
+  const ctrlP = (init: KeyboardEventInit = { key: 'p', code: 'KeyP' }) => fireEvent.keyDown(window, { ctrlKey: true, ...init })
+  const namesRead = () => waitFor(() => expect(ctrlP({ key: 'p', code: 'KeyP', repeat: true })).toBe(true))
+  /** Product names that come when the test says so. */
+  const slowProducts = () => {
+    let answer!: () => void
+    let fail!: () => void
+    loadRecords.mockImplementation(
+      (_tenant: string, entity: string) =>
+        new Promise((resolve, reject) => {
+          answer = () => resolve(records[entity])
+          fail = () => reject(new Error('offline'))
+        }),
+    )
+    return { answer: () => act(async () => answer()), fail: () => act(async () => fail()) }
+  }
+  const printButton = () => screen.findByRole('button', { name: exact(az['reports.print']) })
 
   it('travels with the goods: a column to fill in, two signatures and no cost', async () => {
     current = {
@@ -266,12 +287,117 @@ describe('the printed transfer (decision 55)', () => {
     await print()
 
     expect(headings()).toEqual(['№', az['form.line.product'], az['form.line.unit'], az['transit.column.sent'], az['transit.print.arrived']])
-    expect(cells(0)).toEqual(['1', 'Boru 20 mm', 'Ədəd', '12', ''])
+    expect(cells(0)).toEqual(['1', 'Boru 20 mm', 'ədəd', '12', ''])
+    expect(sheet().querySelector('.print-state')!.textContent).toBe(az['transit.mark.way'])
     expect(sheet().textContent).toContain('Demo MMC')
     expect(sheet().textContent).toContain(`${az['transit.print.sentBy']}:`)
     expect(sheet().textContent).toContain(`${az['transit.print.receivedBy']}:`)
     expect(sheet().textContent).not.toContain('AZN')
     expect(sheet().textContent).not.toContain('24,00')
+  })
+
+  /** Moved in one step (the receiver confirms nothing): the server gives no state, and a cost to whoever may see it. */
+  const oneStep = (): StockDocument => ({
+    ...differing(),
+    transitState: undefined,
+    receipts: undefined,
+    lines: differing().lines.map((line) => ({ ...line, open: undefined, goingBack: undefined })),
+  })
+
+  it('is the same sheet for a transfer moved in one step, with no cost and nothing to fill in (ERPCO-770)', async () => {
+    current = oneStep()
+    await print()
+
+    expect(headings()).toEqual(['№', az['form.line.product'], az['form.line.unit'], az['transit.column.sent']])
+    expect(cells(1)).toEqual(['2', 'Ventil', 'ədəd', '3'])
+    expect(sheet().querySelector('.print-state')).toBeNull()
+    expect(sheet().textContent).toContain('Demo MMC')
+    expect(sheet().textContent).toContain('Mərkəzi')
+    expect(sheet().textContent).toContain('Mağaza')
+    expect(sheet().textContent).toContain(`${az['transit.print.sentBy']}:`)
+    expect(sheet().textContent).toContain(`${az['transit.print.receivedBy']}:`)
+    expect(sheet().textContent).not.toMatch(/AZN|₼|24,00|2,00/)
+  })
+
+  it('ends with the last two lines, the count, a quantity per unit and the signatures in one block (ERPCO-773)', async () => {
+    current = oneStep()
+    current.lines = [...current.lines, { lineNo: 3, productId: 'p-sand', quantity: '37.5' }]
+    await print()
+
+    const [first, end] = [...sheet().querySelectorAll('tbody')]
+    expect(first.querySelectorAll('tr')).toHaveLength(1)
+    expect(end.className).toBe('print-end')
+    expect([...end.querySelectorAll('tr')].map((row) => row.firstElementChild!.textContent).slice(0, 3)).toEqual([
+      '2',
+      '3',
+      '3 sətir · 15 ədəd · 37,5 kq',
+    ])
+    expect(end.querySelectorAll('.print-signatures > div')).toHaveLength(2)
+  })
+
+  it('names the shop with its address and phone, and its own number on every page', async () => {
+    company = { name: 'Demo MMC', addressLine1: 'Nizami 12', postalCode: 'AZ1000', city: 'Bakı', phone: '+994 12 000 00 00' }
+    current = { ...oneStep(), number: 'A"7' }
+    await print()
+
+    expect([...sheet().querySelector('.print-company')!.children].map((part) => part.textContent)).toEqual([
+      'Demo MMC',
+      'Nizami 12, AZ1000 Bakı',
+      'Tel.: +994 12 000 00 00',
+    ])
+    expect(sheet().querySelector('.print-number')!.textContent).toBe('№ A"7 · 24.12.2026')
+    expect(sheet().querySelector('style')!.textContent).toContain('content: "A\\22 7 · " counter(page) " / " counter(pages)')
+  })
+
+  it.each([
+    ['moved in one step', oneStep],
+    ['sent and received', differing],
+  ])('is what Ctrl+P gives too, for a transfer %s', async (_, document) => {
+    current = document()
+    view()
+    await printButton()
+    await namesRead()
+    expect(sheet()).toBeNull()
+
+    fireEvent(window, new Event('beforeprint'))
+    expect(cells(0).slice(0, 4)).toEqual(['1', 'Boru 20 mm', 'ədəd', '12'])
+    expect(sheet().textContent).not.toMatch(/AZN|₼|24,00/)
+
+    fireEvent(window, new Event('afterprint'))
+    expect(sheet()).toBeNull()
+  })
+
+  it('is what Ctrl+P gives while the receive form is open', async () => {
+    view()
+    await press(az['transit.confirmReturn'])
+    await namesRead()
+
+    fireEvent(window, new Event('beforeprint'))
+
+    expect(sheet()).not.toBeNull()
+  })
+
+  it('stays out of the way of Ctrl+P in another window', async () => {
+    current = oneStep()
+    const pane = (shown: boolean) => (
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <WindowPane windowKey="document:1" shown={shown}>
+          <StockDocumentView kind="transfer" id="d-1" onClose={() => {}} />
+        </WindowPane>
+      </IntlProvider>
+    )
+    const { rerender } = render(pane(true))
+    await printButton()
+    await namesRead()
+
+    rerender(pane(false))
+    fireEvent(window, new Event('beforeprint'))
+    expect(sheet()).toBeNull()
+
+    rerender(pane(true))
+    await namesRead()
+    fireEvent(window, new Event('beforeprint'))
+    expect(sheet()).not.toBeNull()
   })
 
   it('leaves the page once printed, so a later print of something else does not give it', async () => {
@@ -281,6 +407,83 @@ describe('the printed transfer (decision 55)', () => {
     fireEvent(window, new Event('afterprint'))
 
     expect(sheet()).toBeNull()
+  })
+
+  describe.each([
+    ['moved in one step', oneStep],
+    ['sent and received', differing],
+  ])('while the product names are on their way, for a transfer %s', (_, document) => {
+    const printed = vi.fn()
+    beforeEach(() => {
+      printed.mockReset()
+      vi.stubGlobal('print', printed)
+      current = document()
+    })
+
+    it.each([
+      ['the button', async () => fireEvent.click(await printButton())],
+      ['Ctrl+P', async () => expect(ctrlP()).toBe(false)],
+      ['Ctrl+P on a Ukrainian keyboard', async () => expect(ctrlP({ key: 'з', code: 'KeyP' })).toBe(false)],
+    ])('%s waits, says so, and then prints the names', async (_ask, ask) => {
+      const { answer } = slowProducts()
+      view()
+      await printButton()
+      await ask()
+
+      expect(await screen.findByText(az['print.waiting'])).toBeTruthy()
+      expect(printed).not.toHaveBeenCalled()
+      expect(sheet()).toBeNull()
+
+      await answer()
+      await waitFor(() => expect(printed).toHaveBeenCalledTimes(1))
+      expect(cells(0).slice(0, 4)).toEqual(['1', 'Boru 20 mm', 'ədəd', '12'])
+      expect(sheet().textContent).toContain('Mağaza')
+      expect(screen.queryByText(az['print.waiting'])).toBeNull()
+    })
+
+    it('says that nothing was printed when they cannot be read, and reads them again when asked again', async () => {
+      const { fail, answer } = slowProducts()
+      view()
+      fireEvent.click(await printButton())
+      await screen.findByText(az['print.waiting'])
+      await fail()
+
+      expect((await screen.findByRole('alert')).textContent).toBe(az['print.namesFailed'])
+      expect(printed).not.toHaveBeenCalled()
+      expect(sheet()).toBeNull()
+
+      fireEvent.click(button(az['reports.print']))
+      await screen.findByText(az['print.waiting'])
+      expect(screen.queryByText(az['print.namesFailed'])).toBeNull()
+      await answer()
+      await waitFor(() => expect(printed).toHaveBeenCalledTimes(1))
+      expect(cells(0)[1]).toBe('Boru 20 mm')
+    })
+
+    it('gives the browser menu a page that says why, never a sheet with dashes', async () => {
+      slowProducts()
+      view()
+      await printButton()
+
+      fireEvent(window, new Event('beforeprint'))
+
+      expect(sheet()).toBeNull()
+      expect(window.document.querySelector('.print-sheet')!.textContent).toBe(az['print.notReady'])
+    })
+  })
+
+  it('prints nothing without the warehouse names either', async () => {
+    const answered = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      String(input).includes('/warehouses') ? json({}, 500) : answered(input, init),
+    )
+    const printed = vi.fn()
+    vi.stubGlobal('print', printed)
+    view()
+    await press(az['reports.print'])
+
+    expect((await screen.findByText(az['print.namesFailed'])).textContent).toBeTruthy()
+    expect(printed).not.toHaveBeenCalled()
   })
 
   it('says where each quantity went once something is recorded, with the reasons and the history', async () => {

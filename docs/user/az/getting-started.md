@@ -10,8 +10,8 @@ ErpCore-da şirkətinizi qeydiyyatdan keçirmək, e-poçtunuzu təsdiqləmək v�
 
 - Heç bir rol və ya icazə tələb olunmur — qeydiyyat açıqdır.
 - ErpCore işləməlidir. Windows kompüterində əvvəlcə Docker Desktop-u işə salın və [On Windows](../../self-hosting.md#on-windows) bölməsini izləyin (səhifə ingiliscədir).
-- Bir şirkət adı, ölkə kodu (ISO 3166, məsələn `AZ`), əsas valyuta (ISO 4217, məsələn `AZN`), e-poçt ünvanı və 12–128 simvolluq şifrə lazımdır; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
-- VÖEN istəyə bağlıdır; AZ üçün 10 rəqəmli VÖEN yazıla bilər.
+- Bir şirkət adı, ölkə, əsas valyuta, "Şirkət ƏDV ödəyicisidir?" sualının cavabı (ödəyicidirsə, VÖEN), e-poçt ünvanı və 12–128 simvolluq şifrə lazımdır; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
+- VÖEN (AZ üçün 10 rəqəmli) şirkət ƏDV ödəyicisidirsə məcburidir, ən çox 20 simvoldur; əks halda boş saxlaya bilərsiniz.
 - Demo quraşdırmada yeganə şifrə README-dəki ictimai demo şifrəsidir: `Demo!Passw0rd#1`.
 
 ## Addımlar
@@ -24,11 +24,13 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
 2. **Formanı doldurun.** Sahələrin ingiliscə adları və mənası:
    - "Company name" ("Şirkətin adı") — şirkətin adı: `Az Demo Trading MMC`
-   - "Country (ISO 3166, e.g. PL)" ("Ölkə (ISO 3166, məsələn AZ)") — ölkə kodu: `AZ`
-   - "Base currency (ISO 4217, e.g. PLN)" ("Əsas valyuta (ISO 4217, məsələn AZN)") — əsas valyuta: `AZN`
-   - "Tax ID (optional)" ("VÖEN (istəyə görə)") — vergi nömrəsi (VÖEN, istəyə bağlı): `1234567890`
+   - "Country" ("Ölkə") — siyahıdan ölkə: **Azərbaycan** (əvvəlcədən seçilib). Siyahıda bütün ölkələr var: əvvəlcə Azərbaycan, Polşa, Ukrayna və Almaniya, sonra qalanları əlifba sırası ilə. ƏDV dərəcələri yalnız bu ilk dörd ölkə üçün hazırdır. Başqa ölkənin şirkətini yaratmaq olur, amma ora hələ məhsul əlavə etmək olmur. Səhifə bunu siyahının altında yazır: "ƏDV dərəcələri Azərbaycan, Polşa, Ukrayna və Almaniya üçün hazırdır. Başqa ölkələrdə hələ məhsul əlavə etmək olmur."
+   - "Base currency" ("Əsas valyuta") — siyahıdan əsas valyuta: `AZN` (əvvəlcədən seçilib). Siyahıda bütün valyutalar var: əvvəlcə AZN, PLN, UAH, EUR və USD, sonra qalanları koduna görə. Sonradan dəyişmək olmur. Pul (yekunlar, ödənişlər, qalıqlar) bütün valyutalarda iki onluq rəqəmlə saxlanılır. Üç onluq rəqəmi olan valyutada (məsələn, KWD, BHD, JOD) məbləğlərdə üçüncü rəqəmdən istifadə etmək olmur: ikidən artıq onluq rəqəmi olan ödəniş qəbul edilmir. Qiymətlərdə dörd onluq rəqəmə qədər ola bilər.
+   - "Does the company pay VAT?" ("Şirkət ƏDV ödəyicisidir?") — **Bəli** və ya **Xeyr**; əvvəlcədən heç biri seçilməyib. **Bəli** olduqda Azərbaycan şirkəti 18 % əsas ƏDV dərəcəsi ilə başlayır. **Xeyr** olduqda heç bir sənədə ƏDV əlavə olunmur.
+   - "Tax ID" ("VÖEN") — vergi nömrəsi; şirkət ƏDV ödəyicisidirsə məcburidir, ən çox 20 simvol: `1234567890`
+   - "Your first and last name" ("Adınız və soyadınız") — adınız: `Leyla Aliyeva`. Sənədlərinizə bu ad yazılır. Ondan işçi kartınız yaranır, ona görə proqram ilk sənəddə adı soruşmur.
    - "Your email" ("E-poçt ünvanınız") — sizin e-poçtunuz: `owner@az-demo.example.com`
-   - "Password (at least 12 characters)" ("Şifrə (ən azı 12 simvol)") — şifrə (ən azı 12 simvol): `Demo!Passw0rd#1`
+   - "Password" ("Şifrə") — şifrə: `Demo!Passw0rd#1` (qayda sahənin altında yazılıb)
 
    ![](../img/getting-started/02-signup-filled.png)
 
@@ -58,7 +60,7 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
 - Şirkət yaradıldı, siz onun ilk **Administrator** istifadəçisisiniz (bütün icazələr).
 - E-poçt təsdiqləndi, giriş işləyir, çıxışdan sonra yenidən daxil ola bilərsiniz.
-- Şirkətdə beş hazır rol var: Administrator, Mühasib, Satış, Satıcı-menecer, Anbar — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
+- Şirkətdə altı hazır rol var: Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Anbar — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
 
 ## Tez-tez rast gəlinən xətalar
 
@@ -69,7 +71,8 @@ Mesajlar cədvəldə ingiliscə verilib (Azərbaycan dilli brauzerdə tərcümə
 | `identity.invalid_company_name` | "The company name must have 1 to 200 characters and no control characters." | Şirkət adı 200 simvoldan uzundur. Boş sahədə "Şirkət və hesab məlumatlarını doldurun." yazılır. |
 | `identity.invalid_country` | "The country must be a two-letter ISO 3166 code such as PL." | Ölkə kodu iki hərfli deyil (məsələn `AZ`). |
 | `identity.invalid_currency` | "The currency must be a three-letter ISO 4217 code such as PLN." | Valyuta kodu üç hərfli deyil (məsələn `AZN`). |
-| `identity.invalid_tax_id` | "The tax ID must have at most 50 characters." | VÖEN sahəsi 50 simvoldan uzundur. |
+| `identity.invalid_tax_id` | "The tax ID must have at most 20 characters." | VÖEN sahəsi 20 simvoldan uzundur. |
+| `identity.tax_id_required` | "A company that pays VAT needs its tax ID: write it, or answer that the company does not pay VAT." | "Bəli" seçilib, VÖEN isə boşdur. |
 | `identity.invalid_email` | "The email address must have 1 to 254 characters." | E-poçt çox uzundur. Boş sahədə "Şirkət və hesab məlumatlarını doldurun." yazılır. |
 | `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin öz mesajı (məsələn "Passwords must be at least 12 characters.") | Şifrə 12 simvoldan qısa və ya 128-dən uzundur, yaxud onda böyük hərf, kiçik hərf, rəqəm və ya xüsusi simvol çatışmır. |
 | `identity.email_taken` | (səhifədə görünmür) | Ünvan artıq mövcuddur: səhifə yeni hesabla eyni "Check your email…" cavabını verir, mövcud hesabın sahibinə isə ayrıca məktub gedir. |

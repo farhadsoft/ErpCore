@@ -16,6 +16,9 @@ internal static partial class Log
     public static void MigrationsFailed(this ILogger logger, Exception exception) =>
         logger.MigrationsFailed(exception, MigrationsFailureReason(exception));
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Argument} failed and changed nothing.")]
+    public static partial void OwnerCommandFailed(this ILogger logger, Exception exception, string argument);
+
     internal static string MigrationsFailureReason(Exception exception) =>
         exception is PostgresException database
             ? $"SQLSTATE {database.SqlState}, table {database.TableName ?? "-"}, constraint {database.ConstraintName ?? "-"}"

@@ -2,6 +2,83 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.13] - 2026-12-28
+
+**Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+### Read before you upgrade
+
+- **Two new database migrations, applied by the upgrade itself.** One adds the day totals of the journal and fills them from the entries that are there; posting waits until that is done (about 10 seconds for 5 years of data). One adds an index, so that cancelling a receipt stays fast. Make a backup first. No new `.env` keys.
+- **If you run ErpCore on your own computer** with `scripts/local-up.sh`: invoice PDFs and the company logo made before 0.1.13 are lost at this update, and downloading such an invoice then gives an error. A server installation is not affected.
+- **Upgrading from 0.1.11 or older:** read 0.1.12 below first.
+- **Going back means restoring the backup made before the upgrade.** See [what is new in 0.1.13](docs/user/en/whats-new-0.1.13.md#going-back-to-0112).
+- **A program that reads refusals or downloads:** see [what is new in 0.1.13](docs/user/en/whats-new-0.1.13.md#read-before-you-upgrade).
+
+### Added
+
+- **A first-day list on Home** shows what a new company still has to do before it can sell.
+- **Change to give back** in the payment windows when a payment is taken in cash.
+- **A template for the price upload,** with today's prices in it.
+- **Short forms in the local start script:** `-s`, `-l`, `-r`. At a terminal `--reset` asks first.
+- **A local test copy says where the email link went** and shows the command that prints it from the log.
+- **A ready role for the cashier** in new companies, and one line under each ready role that says what it may do.
+  The cashier sees no sales or money report and no cost.
+- **Your first and last name is asked at sign-up and with an invitation.** The invitation page names the company, the
+  e-mail address and the roles.
+- **Print on a posted goods receipt:** an A4 sheet with two signature lines; prices only for a member who may see costs.
+- **A receipt for a payment:** print it after taking money, or later from the list of payments. One A4 with two copies;
+  it says that it is not a fiscal receipt.
+- **A count sheet on Stocktaking:** an A4 list of the products with stock in a warehouse, with an empty box for the
+  counted quantity. It shows neither the quantity in the books nor any cost.
+
+### Changed
+
+- **The printed invoice and credit note are a new sheet:** one row for each product in 9 pt, two signature lines, numbers
+  and dates in the company's format, and the company's phone. A PDF that was already made stays as it is.
+- **Sign-up asks whether the company pays VAT,** and offers every country and currency, named in Latin-script Azerbaijani on the Azerbaijani page. Products can be added only in a company of Azerbaijan, Poland, Ukraine or Germany.
+- **Refusals name everything at once:** every short product of a stock document, every covered row of a goods receipt, every wrong line of a credit note or of a sale from an order, and the rows that stop the unposting of a price document.
+- **The two uploads say what they need** before you choose a file.
+- **A new customer or supplier starts with the company's country.**
+- **The journal keeps totals per day** and checks them every night. No report reads them yet.
+- **On a phone** the worker on a new sale takes one line.
+- **The invoice and payment downloads are written row by row** and need far less memory.
+- **A shop sells from its first day:** choosing the kind Shop for a warehouse makes its retail buyer.
+- **A shop's sale on debt is asked as one:** "Post a sale on credit?", with a button that posts and takes the payment.
+
+### Fixed
+
+- **A printed transfer no longer shows cost prices.** Every posted transfer has a Print button. Before, Ctrl+P on an open transfer printed the screen, with unit and total cost.
+- **The invoice download holds every invoice again,** up to 99,999 documents; the limit of 20,000 is gone.
+- **A local installation keeps its invoice PDFs and logo at later updates.**
+- **A new warehouse may leave the code empty;** the program gives it.
+- **A new invoice offers to create a retail buyer for shops only.** Before, one press made any warehouse a shop.
+- **On a first visit** the first press on the menu opens the page.
+- **Cancelling a receipt no longer slows down as the journal grows.**
+- **Phone screens and wording:** the warehouse on a new invoice has a row of its own, and several messages on receipts, price documents, warehouses and the stock report are clearer.
+- **A printed report shows its grand total once, at the end,** and totals have no black band on paper.
+- **The shop's expense window says why no article can be chosen** when none is open to shops.
+- **The screen no longer sends an invitation limited to chosen warehouses with none ticked.**
+- **Saving a new stock count with an unknown or switched-off warehouse** points at the warehouse, without the internal
+  number (API).
+
+### Documentation
+
+- New pages: what is new in 0.1.13 (az, en) and the shop owner's week, one page to print in Azerbaijani.
+- The first-day guide says where a new shop stops; the month end guide says how to close the month.
+- How to get a new version of a local installation, and that a local copy sends no email.
+- The printed transfer and the printed invoice are described in the guides.
+
+### Known limits
+
+- Account 543 waits for the accountant. The owner's money goes to account 002 in the Azerbaijani and Ukrainian charts until the accountant names the right one.
+- The German and Polish charts are drafts: an accountant of the country still has to confirm their accounts.
+- VAT rates exist for Azerbaijan, Poland, Ukraine and Germany only. Money is kept with two decimals in every currency.
+- In a rare case one very large report can still stop the app. Docker then starts it again.
+- Old debts cannot be loaded from a file. Debts to suppliers and paying a supplier are not there yet for a VAT payer.
+- ErpCore does not print a fiscal receipt.
+- The screens for old debts, paying a supplier, moving money and cancelling a receipt were not fully tried by hand against a real server. Try them in a test company first.
+- The Azerbaijani, Ukrainian and Polish texts have no native read.
+
 ## [0.1.12] - 2026-12-27
 
 **Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**

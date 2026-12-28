@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
 import { DecimalInput } from '../documents/DecimalInput'
+import { PaidNotice } from '../documents/PaidNotice'
 import { PaymentDialog } from '../documents/PaymentDialog'
 import { RowFaults } from '../documents/RowFaults'
 import { showTyped } from '../documents/draft'
@@ -14,6 +15,7 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
+import type { Payment } from '../journal/api'
 import { addDecimals } from '../journal/decimal'
 import { ReverseForm } from '../journal/ReverseForm'
 import { ProblemError } from '../metadata/api'
@@ -79,6 +81,8 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const [reversing, setReversing] = useState<OpeningDebt | null>(null)
   const [paying, setPaying] = useState<OpeningDebt | null>(null)
+  /** The payment just taken here, whose receipt is offered. */
+  const [taken, setTaken] = useState<Payment | null>(null)
   const left = addDecimals(rows.map((row) => row.remaining))
   const listed = unpaidFirst(rows)
   // With nothing saved the lines are open; otherwise the button opens them, and they stay after a save.
@@ -105,6 +109,7 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
           </span>
         )}
       </div>
+      {taken && <PaidNotice key={taken.id} of={{ payment: taken }} onClose={() => setTaken(null)} />}
       {!nothingToDo && <p className="muted">{label('opening.debt.note')}</p>}
       {rows.length > 0 && (
         <>
@@ -228,9 +233,10 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
             setPaying(null)
             onChanged(null)
           }}
-          onPaid={() => {
+          onPaid={(payment) => {
             setPaying(null)
-            onChanged('payment.saved')
+            setTaken(payment)
+            onChanged(null)
           }}
         />
       )}

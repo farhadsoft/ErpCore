@@ -12,10 +12,21 @@
 }
 @if (!Model.Finished)
 {
+    @if (Model.Invitation is { } invitation)
+    {
+        <p class="note">@string.Format(HttpContext.T("Company: {0}"), invitation.CompanyName)</p>
+        <p class="note">@string.Format(HttpContext.T("Email: {0}"), invitation.Email)</p>
+        <p class="note">@string.Format(HttpContext.T("Roles: {0}"), HttpContext.RoleNames(invitation.Roles))</p>
+    }
     <form method="post">
         <input type="hidden" asp-for="UserId" />
         <input type="hidden" asp-for="MembershipId" />
         <input type="hidden" asp-for="Code" />
+        <div class="field">
+            <label asp-for="YourName">@HttpContext.T("Your first and last name")</label>
+            <input asp-for="YourName" autocomplete="name" maxlength="100" required aria-describedby="name-hint" />
+            <p class="note" id="name-hint">@HttpContext.T("It is written on your documents.")</p>
+        </div>
         <div class="field">
             <label asp-for="NewPassword">@HttpContext.T("Choose a password (at least 12 characters)")</label>
             <input asp-for="NewPassword" type="password" autocomplete="new-password" required />

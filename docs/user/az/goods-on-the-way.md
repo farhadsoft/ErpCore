@@ -22,7 +22,7 @@ Yolda yerdəyişməsi olan anbar deaktiv edilmir.
 
 | Əməliyyat | Düymə | Başlanğıc rollar | Məhdudlaşdırılmış üzv üçün |
 |---|---|---|---|
-| Siyahıya baxmaq və yerdəyişməni açmaq | | Administrator, Mühasib, Satış, Satıcı-menecer, Anbar | tərəflərdən biri |
+| Siyahıya baxmaq və yerdəyişməni açmaq | | Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Anbar | tərəflərdən biri |
 | Qəbul etmək | **Qəbul et** | Administrator, Satış, Satıcı-menecer, Anbar | qəbul edən anbar |
 | Geri qayıdan malı qəbul etmək | **Qayıdanı qəbul et** | Administrator, Satış, Satıcı-menecer, Anbar | göndərən anbar |
 | Çatmayan malı geri götürmək | **Geri qaytar** | Administrator, Anbar | göndərən anbar |

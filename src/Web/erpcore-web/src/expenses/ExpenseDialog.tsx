@@ -64,7 +64,8 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
   const reason = useFailureText()
   const lostAnswer = useLostAnswer()
   const ids = useId()
-  const [articles, setArticles] = useState<readonly ArticleChoice[]>([])
+  // Null until they are read: an empty list and an unread one say different things.
+  const [articles, setArticles] = useState<readonly ArticleChoice[] | null>(null)
   const [category, setCategory] = useState('')
   const [method, setMethod] = useState<ExpenseMethod>('cash')
   const till = useTill(warehouseId, method)
@@ -79,6 +80,8 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
   const [recorded, setRecorded] = useState<Expense | null>(null)
 
   const label = (key: MessageKey) => intl.formatMessage(message(key))
+  /** No article is open to the shops: the member cannot choose one, an administrator has to open it. */
+  const noShopArticle = atShop && articles?.length === 0
 
   function offer(next: readonly ArticleChoice[]) {
     setArticles(next)
@@ -126,7 +129,7 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
   async function save(event: FormEvent) {
     event.preventDefault()
     // The money is on its way: a second Enter must not record it again.
-    if (busy) return
+    if (busy || noShopArticle) return
     till.clearRefusal()
     const missing: MessageKey | null = !category
       ? 'expense.incomplete.article'
@@ -163,7 +166,7 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
       } else if (!(await till.refused(cause))) {
         let said = reason(cause)
         const retired = cause instanceof ProblemError && cause.code === 'payments.article_retired'
-        const chosen = retired ? articles.find((article) => article.code === category) : undefined
+        const chosen = retired ? articles?.find((article) => article.code === category) : undefined
         if (chosen) {
           const article = articleName(intl, chosen.code, chosen.name)
           said = { ...said, text: intl.formatMessage(message('moneyRefusal.article'), { article }) }
@@ -225,7 +228,12 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
       <form noValidate onSubmit={(event) => void save(event)}>
         <fieldset className="expense-articles">
           <legend>{label('expense.question')}</legend>
-          {articles.map((article) => (
+          {noShopArticle && (
+            <p role="alert" className="error">
+              {label('expense.atShop.noArticles')}
+            </p>
+          )}
+          {articles?.map((article) => (
             <label key={article.code}>
               <input
                 type="radio"
@@ -306,7 +314,7 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
           <span className="dialog-hint">
             <kbd>Tab</kbd> {label('dialog.tabHint')}
           </span>
-          <button type="submit" className="journal-button primary" disabled={busy}>
+          <button type="submit" className="journal-button primary" disabled={busy || noShopArticle}>
             {currency && AMOUNT.test(wire)
               ? intl.formatMessage(message('expense.save'), { amount: formatMoney(wire, currency, format) })
               : label('form.action.save')}

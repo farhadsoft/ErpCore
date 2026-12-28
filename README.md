@@ -146,6 +146,8 @@ scripts/local-up.sh --seed --locale az
 
 If the demo company already exists, add `--reset` too. It deletes the local database.
 
+Short forms: `-s` is `--seed`, `-l` is `--locale`, `-r` is `--reset`. At a terminal, `--reset` asks you to type `yes` before it deletes the database; `--yes` (`-y`) skips the question.
+
 | Account | Role |
 |---|---|
 | `admin@demo.example.com` | company administrator |
@@ -157,8 +159,21 @@ The demo invoices are dated up to 75 days back. Early in a month, move the From 
 
 ```sh
 scripts/local-down.sh        # stop
-scripts/local-down.sh -v     # stop and delete the database
+scripts/local-down.sh -v     # stop and delete the database and the files
 ```
+
+#### Get a new version
+
+Run this in the folder of your clone:
+
+```sh
+git pull
+scripts/local-up.sh
+```
+
+The data in the database stays: the program updates the database itself. Files made before 0.1.13 (invoice PDFs, logo) are lost at this update. The first start after an update takes a few minutes, because the program is built again. For a server installation, see [Upgrading](docs/self-hosting.md#upgrading): make a backup first.
+
+If `git pull` stops with `Your local changes to the following files would be overwritten by merge`, you changed a file of ErpCore by hand. Run `git stash`, then `git pull` again. Your change is put aside, not deleted: `git stash list` shows it.
 
 This setup is for local testing only. It runs in Development mode with known passwords and writes emails to the container log.
 
@@ -176,7 +191,19 @@ This setup is for local testing only. It runs in Development mode with known pas
    scripts/local-up.sh --seed --locale az
    ```
 
-4. Open <http://localhost:8080> in Chrome, Edge or Firefox.
+4. Open <http://localhost:8080> in Chrome, Edge or Firefox. A local copy sends no email: the link from sign-up, "resend" and "forgot password" is in the log. This command prints the newest one:
+
+   ```sh
+   docker compose -f deploy/docker-compose.local.yml logs erpcore-app | awk '/: http.*\/Account\//{link=$NF} END{print link}'
+   ```
+5. To get a new version later, run in Git Bash, in the ErpCore folder:
+
+   ```sh
+   git pull
+   scripts/local-up.sh
+   ```
+
+   If `git pull` refuses because you changed files by hand, run `git stash`, then `git pull` again. Files made before 0.1.13 (invoice PDFs, logo) are lost at this update.
 
 ### Run it on a server
 

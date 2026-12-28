@@ -1,8 +1,13 @@
-import { ProblemError } from '../metadata/api'
+import { oneShort, ProblemError, type PriceFacts, type StockShortage } from '../metadata/api'
 import { seriesKey } from '../series/series'
 
 /** One field of one line, found again by the line's key: rows are added and removed, so a number would not do. */
-export type StockCell = { key: string; field: 'productId' | 'quantity' | 'unitCost' }
+export type StockCell = {
+  key: string
+  field: 'productId' | 'quantity' | 'unitCost'
+  /** This line's own refusal, when the server lists several lines each with its own facts. */
+  own?: ProblemError
+}
 
 type Row = { key: string; productId: string; code?: string | null; series: { name: string } }
 
@@ -14,13 +19,31 @@ type Row = { key: string; productId: string; code?: string | null; series: { nam
 export function refusedRows(cause: unknown, sent: readonly Row[], counted: readonly Row[] = sent): StockCell[] {
   if (!(cause instanceof ProblemError)) return []
   const { errors, shortage, price } = cause
-  if (shortage) {
-    const held = sent.filter((line) => line.productId === shortage.productId)
-    const series = shortage.characteristic
+  const covering = (facts: PriceFacts) =>
+    new ProblemError(cause.status, cause.message, facts.code, {}, undefined, {}, undefined, undefined, facts)
+  const holding = (short: StockShortage) => {
+    const at = short.line === undefined ? undefined : counted[short.line]
+    if (at) return [at]
+    const held = sent.filter((line) => line.productId === short.productId)
+    const series = short.characteristic
     const narrowed = series ? held.filter((line) => seriesKey(line.series.name) === seriesKey(series)) : []
-    return (narrowed.length > 0 ? narrowed : held).map((line) => ({ key: line.key, field: 'quantity' }))
+    return narrowed.length > 0 ? narrowed : held
+  }
+  if (shortage?.all) {
+    return shortage.all.flatMap((short) =>
+      holding(short).map((line): StockCell => ({ key: line.key, field: 'quantity', own: oneShort(cause, short) })),
+    )
+  }
+  if (shortage && Object.keys(errors).length === 0) {
+    return holding(shortage).map((line) => ({ key: line.key, field: 'quantity' }))
   }
   if (price?.code === 'inventory.counted_since' || price?.code === 'inventory.opened_since') {
+    if (price.covered) {
+      return price.covered.flatMap(({ line, price: facts }): StockCell[] => {
+        const at = counted[line]
+        return at ? [{ key: at.key, field: 'productId', own: covering(facts) }] : []
+      })
+    }
     return sent.filter((line) => line.code && line.code === price.productCode).map((line) => ({ key: line.key, field: 'productId' }))
   }
   return Object.keys(errors).flatMap((pointer) => {

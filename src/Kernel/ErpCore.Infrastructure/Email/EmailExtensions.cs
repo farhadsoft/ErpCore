@@ -9,9 +9,12 @@ namespace ErpCore.Infrastructure.Email;
 /// </summary>
 public static class EmailExtensions
 {
+    /// <summary>No mail server is set: a message is written to the log and nobody receives it.</summary>
+    public static bool LogsMail(IConfiguration configuration) => string.IsNullOrWhiteSpace(configuration["Email:Smtp:Host"]);
+
     public static IServiceCollection AddErpEmail(this IServiceCollection services, IConfiguration configuration)
     {
-        if (string.IsNullOrWhiteSpace(configuration["Email:Smtp:Host"]))
+        if (LogsMail(configuration))
         {
             services.AddSingleton<IEmailTransport, LoggingEmailTransport>();
         }

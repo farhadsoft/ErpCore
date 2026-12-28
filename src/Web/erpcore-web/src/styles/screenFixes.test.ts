@@ -93,3 +93,47 @@ describe('the order windows and tables after the look on a computer', () => {
 it('gives each unpaid retail invoice number a 40px target on a phone', () => {
   expect(narrow(read('states.css'))).toMatch(/\.unpaid-retail-links \.link-button \{[^}]*min-block-size: 40px;/)
 })
+
+describe("the screens after UI Designer's look through 0.1.12", () => {
+  const phone = narrow(read('phone.css'))
+
+  it.each([
+    ['gives the warehouse of an invoice a row of its own', /\.invoice-header > :is\(\.field-wide, \.field-warehouse\)\s*\{[^}]*grid-column: 1 \/ -1;/],
+    ['keeps the two dates side by side above it', /\.document-fields\.invoice-header\s*\{[^}]*grid-auto-flow: row dense;/],
+    ['says what the date on a price history card is', /td:is\(\.payables-count, \.price-history-from\)::before\s*\{[^}]*content: attr\(data-label\)/],
+  ])('%s on a phone', (_, rule) => {
+    expect(phone).toMatch(rule)
+  })
+
+  it('keeps the two buttons of the payment window side by side: the Tab hint takes its own line', () => {
+    expect(read('dialog.css')).toMatch(/\.retail-pay \.modal-actions \.dialog-hint\s*\{[^}]*flex-basis: 100%;/)
+  })
+})
+
+/** Everything inside a stylesheet's `@media print` blocks. */
+function onPaper(css: string): string {
+  return css
+    .split('@media print {')
+    .slice(1)
+    .map((rest) => rest.slice(0, rest.search(/^\}/m)))
+    .join('')
+}
+
+describe('paper (ERPCO-772)', () => {
+  const paper = onPaper(read('components.css'))
+
+  it('has the grand total of a report once, at its end: a table foot is repeated on every page', () => {
+    expect(paper).toMatch(/\.report-page \.report-paper tfoot \{[^}]*display: table-row-group;/)
+  })
+
+  it('has no filled band behind a total, and its figures are black', () => {
+    const rule = paper.match(/\.report-page \.report-paper :is\(tr\.total, tfoot tr\) :is\(th, td\) \{([^}]*)\}/)?.[1]
+    expect(rule).toContain('background: none !important;')
+    expect(rule).toContain('color: black !important;')
+    expect(paper).not.toContain('print-color-adjust: exact')
+  })
+
+  it("starts a product's code that wraps where the name starts", () => {
+    expect(paper).toMatch(/\.print-sheet \.product-code \{[^}]*margin-inline-start: 0;/)
+  })
+})

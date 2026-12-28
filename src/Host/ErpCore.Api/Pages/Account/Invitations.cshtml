@@ -26,6 +26,7 @@ else
             <li>
                 <div class="who">
                     <strong>@invitation.CompanyName</strong>
+                    <span>@string.Format(HttpContext.T("Roles: {0}"), HttpContext.RoleNames(invitation.Roles))</span>
                     <span>@string.Format(HttpContext.T("invited by {0}"), invitation.InvitedBy)</span>
                 </div>
                 @if (invitation.IsExpired)
@@ -38,6 +39,10 @@ else
                     <span>@string.Format(HttpContext.T("valid until {0}"), invitation.ValidUntil)</span>
                     <form method="post">
                         <input type="hidden" name="invitationId" value="@invitation.MembershipId" />
+                        <div class="field">
+                            <label for="name-@invitation.MembershipId">@HttpContext.T("Your first and last name")</label>
+                            <input id="name-@invitation.MembershipId" name="yourName" autocomplete="name" maxlength="100" required />
+                        </div>
                         <button type="submit">@HttpContext.T("Accept")</button>
                     </form>
                 }

@@ -10,8 +10,8 @@ Register your company in ErpCore, confirm your email address and sign in for the
 
 - No role or permission is required — sign-up is open.
 - ErpCore must be running. On a Windows PC, start Docker Desktop first and follow [On Windows](../../self-hosting.md#on-windows).
-- You need a company name, a country code (ISO 3166, for example `AZ`), a base currency (ISO 4217, for example `AZN`), an email address and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
-- The tax ID is optional; for AZ you can enter a 10-digit VÖEN.
+- You need a company name, the country, the base currency, the answer to "Does the company pay VAT?" (with the VÖEN or other tax ID if it does), an email address and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
+- The tax ID (for AZ the 10-digit VÖEN) is required if the company pays VAT and is at most 20 characters; otherwise you can leave it empty.
 - In the demo setup the only password used anywhere is the public demo password from the README: `Demo!Passw0rd#1`.
 
 ## Steps
@@ -24,11 +24,13 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 2. **Fill in the form.** The fields and the values used in the screenshot:
    - "Company name": `Az Demo Trading MMC`
-   - "Country (ISO 3166, e.g. PL)": `AZ`
-   - "Base currency (ISO 4217, e.g. PLN)": `AZN`
-   - "Tax ID (optional)" — the VÖEN: `1234567890`
+   - "Country": **Azerbaijan** (already chosen). The list holds every country: Azerbaijan, Poland, Ukraine and Germany first, then the others in alphabetical order. VAT rates are ready only for those first four. A company in any other country can be created, but it cannot add products yet. The page says so under the list: "VAT rates are ready for Azerbaijan, Poland, Ukraine and Germany. In other countries products cannot be added yet."
+   - "Base currency": `AZN` (already chosen). The list holds every currency: AZN, PLN, UAH, EUR and USD first, then the others by code. It cannot be changed later. Money (totals, payments, balances) is kept with two decimal places in every currency. In a currency with three decimals, such as KWD, BHD or JOD, the third decimal cannot be used in amounts: a payment with more than two decimals is refused. Prices may have up to four decimals.
+   - "Does the company pay VAT?": **Yes** or **No**; nothing is chosen beforehand. With **Yes** an Azerbaijani company starts with 18 % as its default VAT rate. With **No** VAT is added to no document.
+   - "Tax ID" — the VÖEN, required if the company pays VAT, at most 20 characters: `1234567890`
+   - "Your first and last name": `Leyla Aliyeva`. It is written on your documents. It becomes your employee record, so the app does not ask for it at your first document.
    - "Your email": `owner@az-demo.example.com`
-   - "Password (at least 12 characters)": `Demo!Passw0rd#1`
+   - "Password": `Demo!Passw0rd#1` (the rule is written under the field)
 
    ![](../img/en/getting-started/02-signup-filled.png)
 
@@ -58,7 +60,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 - The company is created and you are its first **Admin** user (all permissions).
 - The email is confirmed, sign-in works, and after logging out you can sign in again.
-- The company has five ready-made roles: Admin, Accountant, Sales, Shop manager, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
+- The company has six ready-made roles: Admin, Accountant, Cashier, Sales, Shop manager, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
 
 ## Common errors
 
@@ -69,7 +71,8 @@ The table gives the English texts (in Azerbaijani the account pages show transla
 | `identity.invalid_company_name` | "The company name must have 1 to 200 characters and no control characters." | The company name is longer than 200 characters. An empty field shows "Fill in the company and your account." |
 | `identity.invalid_country` | "The country must be a two-letter ISO 3166 code such as PL." | The country code is not two letters (for example `AZ`). |
 | `identity.invalid_currency` | "The currency must be a three-letter ISO 4217 code such as PLN." | The currency code is not three letters (for example `AZN`). |
-| `identity.invalid_tax_id` | "The tax ID must have at most 50 characters." | The VÖEN field is longer than 50 characters. |
+| `identity.invalid_tax_id` | "The tax ID must have at most 20 characters." | The VÖEN field is longer than 20 characters. |
+| `identity.tax_id_required` | "A company that pays VAT needs its tax ID: write it, or answer that the company does not pay VAT." | "Yes" was chosen and the tax ID is empty. |
 | `identity.invalid_email` | "The email address must have 1 to 254 characters." | The email is too long. An empty field shows "Fill in the company and your account." |
 | `identity.invalid_password` | "The password must have at most 128 characters." or Identity's own message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
 | `identity.email_taken` | (not shown on the page) | The address already exists: the page returns the same "Check your email…" response as for a new account, and a separate email goes to the owner of the existing account. |

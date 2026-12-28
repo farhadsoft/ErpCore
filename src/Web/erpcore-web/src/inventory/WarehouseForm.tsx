@@ -12,6 +12,7 @@ import { offerRetailBuyer } from '../sales/retail'
 import { useUnsavedChanges } from '../unsaved'
 import { saveWarehouse, type WarehouseInput } from './api'
 import { useInventoryFailure } from './useInventoryFailure'
+import { useWarehouseCodeOff } from './useWarehouseCodeOff'
 import { inlineRefusal } from '../i18n/useProblemTitle'
 
 const inputOf = (warehouse: Warehouse | null): WarehouseInput => ({
@@ -45,17 +46,32 @@ export function WarehouseForm({
   const { admin, nameFor } = useRetailAdmin()
   const retail = useRetailBuyers()
   const ownBuyer = warehouse ? retail.buyers.find((buyer) => buyer.warehouseId === warehouse.id) : undefined
-  const offered = ownBuyer?.offered === true
+  // What this form last set, kept until the list is read again.
+  const [told, setTold] = useState<boolean | null>(null)
+  const offered = told ?? ownBuyer?.offered === true
   // Null while untouched: the tick then says what the company already has.
   const [ticked, setTicked] = useState<boolean | null>(null)
-  const shop = ticked ?? offered
+  // Choosing the kind "shop" is enough (decision 182): the buyer comes with it, without a tick of its own.
+  const choosing = draft.kind === 'shop' && warehouse?.kind !== 'shop' && !ownBuyer
+  const shop = choosing || (ticked ?? offered)
 
   const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(warehouse)) || shop !== offered
   useUnsavedChanges(changed)
 
-  const missing = useAsked((['code', 'name'] as const).filter((name) => !draft[name].trim()).map((id) => ({ id })))
+  // A new warehouse may leave the code to the program; one that exists keeps its own.
+  const codeRule = useWarehouseCodeOff(warehouse === null)
+  const codeNeeded = warehouse !== null || codeRule.off
+  const codeOffText = intl.formatMessage(message('record.refusal.numbering.code_series_disabled'))
+  const missing = useAsked(
+    (['code', 'name'] as const)
+      .filter((name) => !draft[name].trim() && (name !== 'code' || codeNeeded))
+      .map((id) => ({ id })),
+  )
   const lacking = missing.left.map(({ id }) => intl.formatMessage(message(`journal.column.${id}`))).join(', ')
-  const alert = error ?? (lacking ? intl.formatMessage(message('form.required'), { fields: lacking }) : null)
+  const lackingText = lacking ? intl.formatMessage(message('form.required'), { fields: lacking }) : null
+  const alert =
+    error ??
+    (lackingText && codeRule.off && missing.left.some(({ id }) => id === 'code') ? `${lackingText}. ${codeOffText}` : lackingText)
 
   function edit(patch: Partial<WarehouseInput>) {
     setNotice(null)
@@ -74,20 +90,39 @@ export function WarehouseForm({
       setWarehouse(next)
       setDraft(inputOf(next))
       // The buyer is a second call: a refusal of it leaves a saved warehouse, and the list still offers to make it.
-      if (shop !== offered) {
+      // Without the right to set it, the server still makes the buyer of a warehouse that became a shop.
+      if (admin && shop !== offered) {
         try {
           await offerRetailBuyer(next.id, shop)
-          await retail.reload()
-          setTicked(null)
         } catch (cause) {
           setError(intl.formatMessage(message('retail.admin.buyerFailed'), { reason: inlineRefusal(reason(cause)) }))
           return
         }
+        // The buyer is set by now, so a list that cannot be read again is no failure of it; the tick keeps what was saved.
+        setTold(shop)
+        setTicked(null)
+        await retail.reload().then(
+          () => setTold(null),
+          () => undefined,
+        )
       }
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
       // A field's message is shown under the field, and only there; anything else above the form.
-      const fields = cause instanceof ProblemError ? cause.errors : {}
+      let fields = cause instanceof ProblemError ? cause.errors : {}
+      if (cause instanceof ProblemError && cause.code === 'inventory.warehouse_invalid') {
+        // The server's field messages are English; these are the screen's (decision 174).
+        fields = Object.fromEntries(
+          Object.keys(fields).map((pointer) => [
+            pointer,
+            [intl.formatMessage(message(pointer === '/code' ? 'warehouse.fault.code' : 'warehouse.fault.name'))],
+          ]),
+        )
+      }
+      if (cause instanceof ProblemError && cause.code === 'numbering.code_series_disabled') {
+        codeRule.turnOff()
+        fields = { '/code': [codeOffText] }
+      }
       setFieldErrors(fields)
       const placed = '/code' in fields || '/name' in fields
       setError(
@@ -116,6 +151,7 @@ export function WarehouseForm({
             autoComplete="off"
             maxLength={maxLength}
             value={draft[name]}
+            placeholder={name === 'code' && !codeNeeded ? intl.formatMessage(message('record.code.auto')) : undefined}
             aria-invalid={wrong ? true : undefined}
             aria-describedby={wrong ? describedBy : undefined}
             onChange={(event) => edit({ [name]: event.target.value })}
@@ -186,17 +222,19 @@ export function WarehouseForm({
           </label>
           {admin && (
             <>
-              <label className="journal-toggle">
-                <input
-                  type="checkbox"
-                  checked={shop}
-                  onChange={(event) => {
-                    setNotice(null)
-                    setTicked(event.target.checked)
-                  }}
-                />
-                {intl.formatMessage(message('retail.admin.toggle'))}
-              </label>
+              {!choosing && (
+                <label className="journal-toggle">
+                  <input
+                    type="checkbox"
+                    checked={shop}
+                    onChange={(event) => {
+                      setNotice(null)
+                      setTicked(event.target.checked)
+                    }}
+                  />
+                  {intl.formatMessage(message('retail.admin.toggle'))}
+                </label>
+              )}
               {shop && !ownBuyer && nameFor(draft.name) && (
                 <p className="muted">{intl.formatMessage(message('retail.admin.willCreate'), { name: nameFor(draft.name) })}</p>
               )}

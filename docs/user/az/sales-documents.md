@@ -7,7 +7,7 @@ Qaimələri ekranda tapmaq, yaratmaq, təsdiqləmək və çap etmək, kredit qai
 ## İlkin şərtlər
 
 - Daxil olunmuş sessiya ([getting-started](getting-started.md)).
-- İcazələr: sənədlərə baxmaq üçün `sales.read`, yaratmaq və saxlamaq üçün `sales.write`, təsdiqləmək üçün `sales.post`. Başlanğıc rollardan Administrator, Mühasib, Satış və Satıcı-menecer hər üçünə malikdir; Anbar rolunda heç biri yoxdur.
+- İcazələr: sənədlərə baxmaq üçün `sales.read`, yaratmaq və saxlamaq üçün `sales.write`, təsdiqləmək üçün `sales.post`. Başlanğıc rollardan Administrator, Mühasib, Kassir, Satış və Satıcı-menecer hər üçünə malikdir; Anbar rolunda heç biri yoxdur.
 - Qaimə yaratmaq üçün: müştəri ([tərəfdaşlar](partners.md)), məhsul ([məhsullar](products.md)) və anbar ([anbarlar](stocktaking.md)).
 
 ## Jurnal
@@ -16,7 +16,7 @@ Qaimələri ekranda tapmaq, yaratmaq, təsdiqləmək və çap etmək, kredit qai
 
 - Sütunlar: **Vəziyyət** (ikona və **Qaralama**, **Təsdiqlənib** və ya **Silinəcək**), **Tarix**, **Nömrə** (qaralamada `—`), **Müştəri**, **Anbar**, **Məbləğ**, **Valyuta**, **Sifariş**, **Şərh**, **İşçi** (sənəddə adı olan işçi), **Daxil edən** (sənədi yaradan istifadəçinin e-poçtu; məlum deyilsə və ya şirkətin üzvlərini görmək icazəniz yoxdursa `—`). **Sifariş** müştəri sifarişindən yaradılmış qaimədə keçiddir: sifarişin nömrəsini göstərir, həmin sifarişi açır, **Bağla** geri qaytarır.
 - **Sütunlar** (alətlər paneli) **Nömrə** və **Tarix** istisna olmaqla istənilən sütunu gizlədir və ya göstərir; **Vəziyyət** gizlədiləndə ikonası qalır. Seçim bu brauzerdə hər istifadəçi üçün, satışlar və qaytarmalar üzrə ayrıca yadda qalır. Qaytarmalarda **Sifariş** və **Şərh** sütunları yoxdur. **Müştəri sifarişləri** siyahısının öz **Sütunlar** düyməsi var, orada da **Şərh** və **Daxil edən** sütunları olur; **Nömrə** və **Tarix** orada da gizlədilmir.
-- Təsdiqləyə biləcəyiniz sənəddə **İşçi** xanası var (telefonda təsdiqləmə düyməsinin üstündə adlar sırası): əvvəlcə bu cihazda sonuncu seçilmiş ad, yoxdursa sizin adınız durur, təsdiqləməzdən əvvəl dəyişmək olar. Təsdiqlənmiş sənəd həmin adı göstərir.
+- Təsdiqləyə biləcəyiniz sənəddə **İşçi** xanası var (telefonda: satışda təsdiqləmə düyməsinin yanında seçilmiş ad, basanda siyahı açılır; qaytarma sənədində düymənin üstündə adlar sırası): əvvəlcə bu cihazda sonuncu seçilmiş ad, yoxdursa sizin adınız durur, təsdiqləməzdən əvvəl dəyişmək olar. Təsdiqlənmiş sənəd həmin adı göstərir.
 - Ən yeni sənədlər yuxarıdadır, səhifədə 50 sətir; cədvəlin altındakı oxlar səhifəni dəyişir. Davamı olanda sətir sayında "+" görünür.
 - **Cəmi, səhifə** ekrandakı sətirlərin məbləğlərini toplayır, hər valyuta üçün ayrıca. Bu, bütün siyahının cəmi deyil.
 - Sətri seçmək üçün klikləyin (və ya ox düymələri ilə hərəkət edin). Açmaq üçün nömrəyə klikləyin, sətrə iki dəfə basın və ya Enter.
@@ -48,6 +48,8 @@ Saxlama və ya təsdiqləmə gedərkən qaimə və sifariş sahələri kilidlən
 7. Təsdiqlənmiş qaimədə **Çap: Qaimə** PDF-i yükləyir.
 
 **Piştaxtadan satış.** Mağazanın pərakəndə alıcısı üçün təsdiqləmə pulu da alır: 6-cı addımdakı sual əvəzinə ödəniş pəncərəsi açılır ([piştaxta satışı](counter-sale.md)).
+
+**Mağazadan borcla satış.** Mağazada adlı müştəri üçün 6-cı addımdakı sual **Borca satış təsdiqlənsin?** olur: [mağazadan borcla satış](counter-sale.md#mağazadan-borcla-satış).
 
 Telefonda **Təsdiqlə və bağla** və **Yadda saxla** (təsdiqlənmiş qaimədə **Çap: Qaimə** və ondan nəsə yaratmaq mümkündürsə, **Əsasında yarat**) ekranın aşağısında sabit durur. **Daha çox** və **Bağla** yuxarıya yaxın bir sıradadır. Bu səhifədə adı çəkilən qalan qaimə düymələri **Daha çox** menyusundadır; işləməyən düymənin altında səbəbi yazılır.
 
@@ -168,7 +170,7 @@ Sifarişdə pul olduqda:
 
 ## Ödəniş qeyd etmək
 
-`payments.write` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları).
+`payments.write` icazəsi lazımdır (Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rolları).
 
 1. Təsdiqlənmiş qaiməni açın.
 2. **Əsasında yarat** basıb **Ödəniş qəbzi** seçin.
@@ -178,7 +180,7 @@ Sifarişdə pul olduqda:
 
 ## Alıcıya pul qaytarmaq
 
-`payments.refund` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları). Ödənilmiş qaiməyə kredit qaiməsi təsdiqləndikdə alıcıya pul çatır.
+`payments.refund` icazəsi lazımdır (Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rolları). Ödənilmiş qaiməyə kredit qaiməsi təsdiqləndikdə alıcıya pul çatır.
 
 1. Təsdiqlənmiş qaiməni açın. Başlığın üstündə "Alıcıya qaytarılmalı:" və məbləğ göstərilir.
 2. **Pulu qaytar** basın.
@@ -191,7 +193,7 @@ Alıcıya çatandan artıq məbləğ rədd edilir və ən çoxu nə qədər oldu
 
 ## Günün yekunu
 
-`payments.read` icazəsi lazımdır (Administrator, Mühasib, Satış və Satıcı-menecer rolları).
+`payments.read` icazəsi lazımdır (Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rolları).
 
 1. **Satış > Ödəniş qəbzləri** səhifəsini açıb **Günün yekunu** tabını seçin. Əvvəlcə bu gün göstərilir; tarixi oxlarla, tarix xanası ilə və ya **Bu gün** düyməsi ilə dəyişin.
 2. Birdən çox anbar varsa, **Kassa** siyahısından bir kassanı seçə bilərsiniz.
@@ -237,6 +239,15 @@ Kredit qaiməsinin qaralaması dəyişdirilmir; lazım olsa, yenisini yaradın. 
 ## Sənəd strukturu
 
 Saxlanmış sifarişdə, qaimədə və ya kredit qaiməsində **Sənəd strukturu** düyməsini basın. Pəncərədə zəncir görünür: sifariş, ondan yaradılmış qaimələr, onların kredit qaimələri və ödənişləri, məbləğləri ilə. Sifarişin birdən çox qaiməsi təsdiqlənibsə və pəncərəni sifarişdən açırsınızsa, yekun məbləğlər hər qaimə üçün ayrıca göstərilir, ödənişlər isə ən köhnəsindən başlayaraq qaiməsinin nömrəsi ilə sadalanır. Açdığınız sənəd "(bu sənəd)" ilə işarələnir. Təsdiqlənmiş qaimə üçün **Qaimə üzrə yekun məbləğ**, **Kredit qaimələri**, **Ödənilib** və **Ödənilməli qalıq** da göstərilir. Qaralama kredit qaiməsi "hesablanmır" kimi qeyd olunur. Ödənişlərə girişiniz yoxdursa, sənədlər yenə görünür, amma ödənişlər və dörd yekun məbləğ gizlədilir və səbəbi yazılır. Bu funksiyadan əvvəl sifarişdən yaradılmış qaimədə sifariş yadda saxlanmayıb: pəncərə həmin qaimədən və ya onun kredit qaiməsindən açılanda sifariş görünmür. Sifarişdən açılanda isə həmin qaimə görünür.
+
+## Çap edilmiş sənəddə nə var
+
+- **Hər mal üçün bir sətir**: qiymət, endirim və məbləğlər yanında yazılır. Sətirlərin altında sətirlərin sayı və hər ölçü vahidi üçün ayrıca miqdar göstərilir (ədəd kiloqramla toplanmır).
+- **Yekun və iki imza sətri**, "Təhvil verdi" və "Təhvil aldı", hər sənəddə olur. Son iki sətir həmişə yekun və imzalarla eyni səhifədə qalır.
+- **Rəqəmlər və tarixlər ekrandakı kimi**: kağız şirkətin rəqəm və tarix formatı ilə yazılır ([ayarlar](settings.md)). Format saxlanmayıbsa, sənədin dilinə uyğun yazılır. Kağızda həmişə valyutanın kodu (məsələn, AZN) yazılır; məbləğlər iki onluq rəqəmlə, qiymət isə dördə qədər onluq rəqəmlə göstərilir.
+- **Şirkətin telefonu**, şirkətin məlumatlarında yazılıbsa, satıcının hissəsində çap olunur. Sənəd təsdiqlənəndə yazılmış telefonu saxlayır; telefon yazılmamışdan əvvəl və ya bu versiyadan əvvəl təsdiqlənmiş sənəddə telefon olmur.
+
+PDF-i artıq hazırlanmış sənəd həmin PDF-i saxlayır: o, yenidən çəkilmir. [**Sadə** nüsxə](#vöen-li-və-ya-sadə-çap) saxlanmır: hər dəfə yenidən çəkilir, ona görə köhnə sənəd üçün də bu görünüşdə olur.
 
 ## Qaralamaya PDF kimi baxış
 

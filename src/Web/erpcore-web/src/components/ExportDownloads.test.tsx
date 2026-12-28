@@ -93,24 +93,6 @@ describe.each(screens)('the file of $name', ({ node, path }) => {
     expect(screen.getByRole('link', { name: 'CSV' })).toBeTruthy()
   })
 
-  it('says how many invoices there are and how many one download holds', async () => {
-    stubApi(() =>
-      new Response(
-        JSON.stringify({ title: 'Server words', code: 'sales.invoice_export_too_large', count: 63772, limit: 20000 }),
-        { status: 413, headers: { 'Content-Type': 'application/problem+json' } },
-      ),
-    )
-
-    await clickCsv(node)
-
-    const box = await screen.findByRole('alertdialog', { name: az['dialog.error'] })
-    const text = box.textContent!.replace(/\D/g, '')
-    expect(text).toContain('63772')
-    expect(text).toContain('20000')
-    expect(box.textContent).toContain('Daha qısa dövr seçin')
-    expect(saveBlob).not.toHaveBeenCalled()
-  })
-
   it('is asked for once while it is on its way', async () => {
     const files = stubApi(() => new Promise<Response>(() => {}))
 

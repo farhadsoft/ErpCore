@@ -24,6 +24,7 @@ import { recordWritePermission } from '../metadata/writePermission'
 import { CardSeries } from '../series/CardSeries'
 import { useCompanyToday } from '../today'
 import { useWindowUnsaved } from '../unsaved'
+import { countryDefault, useCompanyCountry } from '../parties/companyCountry'
 import { PartnerCard } from './PartnerCard'
 
 /** The product card's first two columns (UI redesign v1) for a definition without a form layout: names and codes, what it is. */
@@ -99,6 +100,7 @@ export function RecordCard({
   const [calendar, setCalendar] = useState<string | null>(null)
   useCompanyToday(setCalendar, entity === 'product')
   const today = calendar ?? ''
+  const country = useCompanyCountry(entity, view.kind === 'new')
 
   // The app's language (the switch in the top bar), not the browser's: labels from definitions follow the rest of the screen.
   const locale = intl.locale.split('-')[0]
@@ -243,7 +245,7 @@ export function RecordCard({
     )
   }
 
-  if (!definition || view.kind === 'opening') return <p>{intl.formatMessage(message('record.loading'))}</p>
+  if (!definition || view.kind === 'opening' || country === null) return <p>{intl.formatMessage(message('record.loading'))}</p>
 
   const leave = () => (unsavedHere() ? setAsking('close') : onClose())
   const notices = (
@@ -291,7 +293,10 @@ export function RecordCard({
       )
     : withGroup
   // A new product starts on the company's standard rate; a copy keeps the rate it was copied with.
-  const newInitial = view.kind === 'new' ? { ...(ratesOffered ? { vatRate: defaultVatRate(vatRates, today) } : {}), ...view.initial } : undefined
+  const newInitial =
+    view.kind === 'new'
+      ? { ...(ratesOffered ? { vatRate: defaultVatRate(vatRates, today) } : {}), ...countryDefault(definition, country), ...view.initial }
+      : undefined
   const form = {
     initial: view.kind === 'edit' ? view.record.data : newInitial,
     fieldErrors,

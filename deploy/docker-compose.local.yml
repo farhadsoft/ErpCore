@@ -44,7 +44,7 @@ services:
       ConnectionStrings__erpcore: Host=postgres;Database=erpcore;Username=erpcore_app;Password=erpcore-app-local;GSS Encryption Mode=Disable
       ConnectionStrings__erpcore_migrations: Host=postgres;Database=erpcore;Username=erpcore;Password=erpcore-local;GSS Encryption Mode=Disable
       Database__MigrateOnStartup: "true"
-      Storage__Path: /tmp/files
+      Storage__Path: /home/app/files
       Plugins__Path: /tmp/no-plugins
       Identity__PublicOrigin: http://localhost:8080
       Identity__Bff__BackchannelBaseUrl: http://localhost:8080
@@ -53,6 +53,10 @@ services:
       Demo__Locale: ${ERPCORE_DEMO_LOCALE:-de}
       # The handler code was generated with the Production graph and is baked into the image; static loading is what production does.
       Wolverine__CodeGeneration__TypeLoadMode: Static
+    volumes:
+      # Invoice PDFs and logos are saved once and never rendered again, so they must outlive the container. The volume sits
+      # on the app user's home: a new volume takes its owner from the image folder under it, and a folder the image lacks is root's.
+      - appfiles:/home/app
     healthcheck:
       test: ["CMD", "dotnet", "ErpCore.Api.dll", "--healthcheck"]
       interval: 15s
@@ -62,3 +66,4 @@ services:
 
 volumes:
   pgdata:
+  appfiles:

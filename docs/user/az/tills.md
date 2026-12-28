@@ -12,7 +12,7 @@ Təchizatçıya ödəniş [Kimə borcluyuq](supplier-payments.md) səhifəsində
 |---|---|
 | Administrator | Bu səhifədəki hər şeyi |
 | Mühasib | Kassaları və başlanğıc pulu görür, pulu köçürür, sahibkarın pulunu yazır və bu yazılışların əks yazılışını edir, əgər şirkət xərclər ekranından sonra yaradılıbsa. Köhnə şirkətdə bunu yalnız Administrator görür: yenilənmə rola yeni icazə vermir |
-| Satıcı-menecer, Satış, Anbar | Bu səhifəni görmür |
+| Satıcı-menecer, Satış, Kassir, Anbar | Bu səhifəni görmür |
 
 Bəzi mağazalarla məhdudlaşdırılmış istifadəçi yalnız həmin mağazaların kassalarını görür, şirkətin cəmini isə görmür. Belə istifadəçi öz kassasından istənilən kassaya pul köçürür və sahibkarın pulunu öz kassasında yazır: hər ikisi bu günün tarixi ilə olur, banka və ya bankdan isə olmur. Köçürmənin yanında **Əks yazılış et** yalnız onun hər iki tərəfi öz kassası olanda görünür.
 

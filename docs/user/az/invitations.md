@@ -23,11 +23,11 @@ Səhifənin qalanı dəvəti **qəbul etməkdən** bəhs edir.
 
 ### A. Yeni istifadəçi: dəvət linki ilə
 
-1. **Məktubdakı linki açın** — `/Account/AcceptInvitation` səhifəsi (başlıq "Accept the invitation" — "Dəvəti qəbul et"). Forma bir sahədən ibarətdir: "Choose a password (at least 12 characters)" — "Şifrə seçin (ən azı 12 simvol)":
+1. **Məktubdakı linki açın** — `/Account/AcceptInvitation` səhifəsi (başlıq "Accept the invitation" — "Dəvəti qəbul et"). Səhifədə şirkətin adı, sizin e-poçtunuz və dəvət olunduğunuz rollar yazılır, altında iki sahə olur: "Your first and last name" ("Adınız və soyadınız") və "Choose a password (at least 12 characters)" — "Şifrə seçin (ən azı 12 simvol)". Sənədlərinizə bu ad yazılır; şirkət sizə artıq ad veribsə, o qalır. Administrator dəvəti bəzi anbarlarla məhdudlaşdırırsa, ən azı birini işarələməlidir, yoxsa dəvət göndərilmir.
 
    ![](../img/invitations/01-accept-form.png)
 
-2. **Şifrəni yazın** (demo: `Demo!Passw0rd#1`) və **"Save the password and accept" ("Şifrəni yadda saxla və qəbul et")** düyməsini basın. Başlıq "You have joined the company" ("Şirkətə qoşuldunuz") olur, uğur mesajı: "Your password is saved and you have joined the company." — "Şifrəniz saxlanıldı və şirkətə qoşuldunuz." Bu bir addımda üç iş görür: şifrə qurulur, e-poçt təsdiqlənir, üzvlük aktivləşir.
+2. **Adınızı və şifrəni yazın** (demo: `Demo!Passw0rd#1`) və **"Save the password and accept" ("Şifrəni yadda saxla və qəbul et")** düyməsini basın. Başlıq "You have joined the company" ("Şirkətə qoşuldunuz") olur, uğur mesajı: "Your password is saved and you have joined the company." — "Şifrəniz saxlanıldı və şirkətə qoşuldunuz." Bu bir addımda üç iş görür: şifrə qurulur, e-poçt təsdiqlənir, üzvlük aktivləşir.
 
    ![](../img/invitations/02-accepted.png)
 
@@ -39,7 +39,7 @@ Səhifənin qalanı dəvəti **qəbul etməkdən** bəhs edir.
 
    ![](../img/invitations/03-invitations-list.png)
 
-5. **"Accept" ("Qəbul et") düyməsini basın.** Uğur mesajı: "The invitation is accepted. The company is available at your next sign-in." — "Dəvət qəbul edildi. Şirkət növbəti girişinizdə əlçatan olacaq."
+5. **"Your first and last name" ("Adınız və soyadınız") sahəsini doldurub "Accept" ("Qəbul et") düyməsini basın.** Uğur mesajı: "The invitation is accepted. The company is available at your next sign-in." — "Dəvət qəbul edildi. Şirkət növbəti girişinizdə əlçatan olacaq."
 
 6. **Çıxıb yenidən daxil olun** — şirkət sessiyaya düşür və [şirkət seçimi](navigation.md) panelində görünür.
 

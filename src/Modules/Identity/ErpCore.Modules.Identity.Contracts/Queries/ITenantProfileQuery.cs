@@ -15,7 +15,8 @@ public interface ITenantProfileQuery
 /// The legal details: the IBAN, a second tax number and the legal form, null when the company set none, and whether it
 /// issues an e-qaimə (true unless it switched it off). The time zone is the one in effect, never empty: what the company set, or its
 /// country's default; <see cref="CompanyTime"/> gives a date in it. Closed until is the last day of the closed period, or null
-/// (<see cref="ClosedPeriod"/>).
+/// (<see cref="ClosedPeriod"/>). The display format is the saved JSON of how the company writes numbers, money and dates (ADR-0012), or
+/// null when it saved none and the reader's or the document's language decides.
 /// </summary>
 public sealed record TenantProfile(
     TenantId TenantId,
@@ -33,7 +34,8 @@ public sealed record TenantProfile(
     string? LegalForm,
     bool IssueEQaime,
     string TimeZone,
-    DateOnly? ClosedUntil = null);
+    DateOnly? ClosedUntil = null,
+    string? DisplayFormat = null);
 
 /// <summary>A company's registered address, as a document prints it. Line 1 and the city are the minimum a postal address needs.</summary>
 public sealed record CompanyAddress(string Line1, string? Line2, string City, string? PostalCode);

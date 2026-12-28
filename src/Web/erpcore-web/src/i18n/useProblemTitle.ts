@@ -1,6 +1,7 @@
 import { useIntl } from 'react-intl'
 import { traceIdOfCause } from '../auth/problem'
-import type { ProblemError, ShortState } from '../metadata/api'
+import type { FixScreen } from '../components/screenLinks'
+import type { ProblemError, ShortState, StockShortage } from '../metadata/api'
 import en from '../locales/en.json'
 import { priceMoney } from '../catalog/priceText'
 import { showTyped } from '../documents/draft'
@@ -24,7 +25,25 @@ type Listed = { text: string; items: string[] }
 function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, currency?: string) => string | Listed | null {
   const intl = useIntl()
   const format = useDisplayFormat()
-  return ({ code, shortage, price, refused, openTransfers }, unit, currency) => {
+  return ({ code, shortage, price, refused, openTransfers, staleLines }, unit, currency) => {
+    if (staleLines) {
+      return {
+        text: intl.formatMessage(message('refusalFacts.sales.credit_stale.lead')),
+        items: staleLines.map((line) =>
+          intl.formatMessage(
+            message(
+              line.notGoods
+                ? 'refusalFacts.sales.credit_stale.notGoods'
+                : line.number
+                  ? 'refusalFacts.sales.credit_stale.line'
+                  : 'refusalFacts.sales.credit_stale.unnamed',
+            ),
+            { row: line.row, product: line.productName, number: line.number },
+          ),
+        ),
+      }
+    }
+
     if (code === 'inventory.warehouse_has_open_transfers' && openTransfers) {
       return intl.formatMessage(message('refusalFacts.inventory.warehouse_has_open_transfers'), { documents: openTransfers.join(', ') })
     }
@@ -54,28 +73,50 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
         unit ? quantityText(intl, format, quantity, unit) : formatQuantity(quantity, format)
       const stateName = (state: ShortState) =>
         state.id === null ? intl.formatMessage(message('settings.inventory.states.new')) : state.name
-      const goods = shortage.characteristic
-        ? intl.formatMessage(message('series.ofProduct'), { product: shortage.productName, series: shortage.characteristic })
-        : shortage.productName
       const sale = shortage.sale
-      const said = intl.formatMessage(message(sale ? 'stock.shortage.sale' : 'stock.shortage'), {
-        ...(sale && {
-          date: formatDate(sale.date, format),
-          warehouse: sale.warehouse,
-          hasCustomer: sale.customer ? 'yes' : 'no',
-          customer: sale.customer,
-        }),
-        code: shortage.productCode,
-        hasCode: shortage.productCode ? 'yes' : 'no',
-        name: goods,
-        hasState: shortage.state ? 'yes' : 'no',
-        state: shortage.state && stateName(shortage.state),
-        available: figure(shortage.available),
-        requested: figure(shortage.requested),
-      })
-      if (!shortage.otherStates?.length) return said
-      const list = shortage.otherStates.map((other) => `${stateName(other)} ${figure(other.quantity)}`).join('; ')
-      return `${said} ${intl.formatMessage(message('stock.elsewhere'), { list })}`
+      const saleFacts = sale && {
+        date: formatDate(sale.date, format),
+        warehouse: sale.warehouse,
+        hasCustomer: sale.customer ? 'yes' : 'no',
+        customer: sale.customer,
+      }
+      const words = (short: StockShortage) => {
+        const goods = short.characteristic
+          ? intl.formatMessage(message('series.ofProduct'), { product: short.productName, series: short.characteristic })
+          : short.productName
+        const said = intl.formatMessage(message(short.sale ? 'stock.shortage.sale' : 'stock.shortage'), {
+          ...(short.sale && saleFacts),
+          code: short.productCode,
+          hasCode: short.productCode ? 'yes' : 'no',
+          name: goods,
+          hasState: short.state ? 'yes' : 'no',
+          state: short.state && stateName(short.state),
+          available: figure(short.available),
+          requested: figure(short.requested),
+        })
+        if (!short.otherStates?.length) return said
+        const list = short.otherStates.map((other) => `${stateName(other)} ${figure(other.quantity)}`).join('; ')
+        return `${said} ${intl.formatMessage(message('stock.elsewhere'), { list })}`
+      }
+      if (!shortage.all) return words(shortage)
+      // Several short lines: listed, the sale named once above them (decision 174).
+      return {
+        text: intl.formatMessage(message(sale ? 'stock.shortage.several.sale' : 'stock.shortage.several'), saleFacts),
+        items: shortage.all.map(words),
+      }
+    }
+
+    if ((price?.code === 'inventory.counted_since' || price?.code === 'inventory.opened_since') && price.covered) {
+      return {
+        text: intl.formatMessage(message('refusalFacts.inventory.covered.several')),
+        items: price.covered.map((line) =>
+          intl.formatMessage(message(`refusalFacts.${line.price.code as 'inventory.counted_since' | 'inventory.opened_since'}`), {
+            code: 'productCode' in line.price ? line.price.productCode : undefined,
+            name: 'productName' in line.price ? line.price.productName : undefined,
+            date: formatDate('countedOn' in line.price ? line.price.countedOn : 'openedOn' in line.price ? line.price.openedOn : '', format),
+          }),
+        ),
+      }
     }
 
     if (price) {
@@ -121,8 +162,12 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
         case 'payments.start_has_earlier_rows':
         case 'payments.till_earlier_than_company':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.earliest, format) })
-        case 'sales.issue_date_before_last':
         case 'sales.credit_note_date_before_last':
+          return intl.formatMessage(
+            message(price.lastNumber ? 'refusalFacts.sales.credit_note_date_before_last.numbered' : 'refusalFacts.sales.credit_note_date_before_last'),
+            { date: formatDate(price.lastDate, format), number: price.lastNumber },
+          )
+        case 'sales.issue_date_before_last':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.lastDate, format) })
         case 'sales.retail_buyer_other_shop':
         case 'sales.retail_buyer_not_offered':
@@ -160,7 +205,10 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
  * A failure as a document screen shows it (GH #814): the sentence, and apart from it the next step and what support needs.
  * `alone` marks a sentence that is never put inside a longer one.
  */
-export type Said = { text: string; items?: string[]; next?: string; reference?: string; alone?: true }
+export type Said = { text: string; items?: string[]; next?: string; reference?: string; alone?: true; screen?: FixScreen }
+
+/** The codes whose refusal is fixed on one settings screen. */
+const FIXED_ON: Partial<Record<string, FixScreen>> = { 'sales.seller_tax_id_missing': 'settings.company' }
 
 /**
  * What support needs to find a failure: `code · id` (no code part when the sentence already prints it, or the answer had none),
@@ -224,7 +272,8 @@ export function useProblemDetail(): (problem: ProblemError, unit?: string | null
     if (said !== null) {
       const alone = problem.code !== undefined && ALONE.has(problem.code)
       const words = typeof said === 'string' ? { text: said } : said
-      return { ...words, reference: supportReference(problem), ...(alone ? { alone } : {}) }
+      const screen = problem.code === undefined ? undefined : FIXED_ON[problem.code]
+      return { ...words, reference: supportReference(problem), ...(alone ? { alone } : {}), ...(screen ? { screen } : {}) }
     }
     if (problem.status >= 500 && problem.code === undefined) {
       return { text: intl.formatMessage(message('problem.generic')), reference: supportReference(problem) }

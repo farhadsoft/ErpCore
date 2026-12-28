@@ -28,7 +28,7 @@ The Payments module (`src/Modules/Payments/`) records payments against posted sa
 
 ## User workflows
 
-`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named.
+`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named. `Cashier` does what a cashier's day needs (reads, saves and posts sales, credits them, records payments and refunds, records the shop's expenses) but cannot send an invoice or undo a payment.
 
 ### 1. Check what an invoice owes and record a payment (API)
 

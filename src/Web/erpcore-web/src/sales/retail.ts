@@ -55,5 +55,9 @@ export const buyerOfShop = (buyers: readonly RetailBuyer[], warehouseId: string)
 export const retailBuyer = (buyers: readonly RetailBuyer[], customerId: string | undefined): RetailBuyer | undefined =>
   buyers.find((buyer) => buyer.id === customerId)
 
+/** A shop's sale to a customer who is not a retail buyer: nothing is taken with the post, so it is a debt (decision 182). */
+export const sellsOnCredit = (buyers: readonly RetailBuyer[], warehouseId: string, customerId: string | undefined): boolean =>
+  buyerOfShop(buyers, warehouseId) !== undefined && retailBuyer(buyers, customerId) === undefined
+
 /** The shop named in a buyer's name, which the server writes as "<words>, <warehouse>" and renames with the warehouse. */
 export const shopOfBuyer = (buyer: RetailBuyer): string => buyer.name.slice(buyer.name.indexOf(', ') + 2)

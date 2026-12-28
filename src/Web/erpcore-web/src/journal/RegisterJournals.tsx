@@ -48,6 +48,8 @@ import { DayTotal, type DayChoice } from './DayTotal'
 import { HeldMoney } from './HeldMoney'
 import { can, isLimited } from '../auth/session'
 import { ActionKeys } from '../sales/actionKeys'
+import { PaymentReceipt } from '../documents/PaymentReceipt'
+import { hasReceipt } from '../documents/readReceipt'
 import { PaymentEntry } from './PaymentEntry'
 import { ReverseDialog } from './ReverseDialog'
 
@@ -381,6 +383,17 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
       : selected.reversedById
         ? 'refusal.payments.already_reversed'
         : null
+  /** Counts the presses, so each one reads the payment anew; the row is the one it was pressed on. */
+  const [receipt, setReceipt] = useState<{ payment: Payment; customer: string | null; press: number } | null>(null)
+  const print: JournalAction =
+    !selected || !hasReceipt(selected)
+      ? { kind: 'off', reason: intl.formatMessage(message(selected ? 'print.receipt.none' : 'journal.reason.select')), label: 'print.receipt.action' }
+      : {
+          kind: 'live',
+          label: 'print.receipt.action',
+          onClick: () =>
+            setReceipt((last) => ({ payment: selected, customer: documentOf(selected).customer, press: (last?.press ?? 0) + 1 })),
+        }
 
   return (
     <>
@@ -389,42 +402,43 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
         title="nav.item.paymentReceipts"
         count="journal.count.documents"
         seen={seenCount(journal)}
-        actions={
-          canReverse
-            ? {
-                reverse: offReason
-                  ? { kind: 'off', reason: intl.formatMessage(message(offReason)) }
-                  : {
-                      kind: 'live',
-                      onClick: () => {
-                        setDone(false)
-                        setReversing(selected!)
-                      },
-                    },
-              }
-            : {}
-        }
-        selected={selected ? documentOf(selected).number : null}
-        selection={
-          canReverse
-            ? {
-                key: selected?.id ?? null,
-                onSelect: (payment) => {
-                  if (payment.id === selectedId) return
-                  setSelectedId(payment.id)
-                  setDone(false)
+        actions={{
+          print,
+          ...(canReverse && {
+            reverse: offReason
+              ? { kind: 'off', reason: intl.formatMessage(message(offReason)) }
+              : {
+                  kind: 'live',
+                  onClick: () => {
+                    setDone(false)
+                    setReversing(selected!)
+                  },
                 },
-                // A payment has no screen of its own to open.
-                onOpen: () => undefined,
-              }
-            : undefined
-        }
+          }),
+        }}
+        selected={selected ? documentOf(selected).number : null}
+        selection={{
+          key: selected?.id ?? null,
+          onSelect: (payment) => {
+            if (payment.id === selectedId) return
+            setSelectedId(payment.id)
+            setDone(false)
+            setReceipt(null)
+          },
+          // A payment has no screen of its own to open.
+          onOpen: () => undefined,
+        }}
         notice={
-          done && (
-            <p role="status" className="toast">
-              {intl.formatMessage(message('journal.reverse.done'))}
-            </p>
-          )
+          <>
+            {done && (
+              <p role="status" className="toast">
+                {intl.formatMessage(message('journal.reverse.done'))}
+              </p>
+            )}
+            {receipt && (
+              <PaymentReceipt key={receipt.press} of={receipt} later onDone={() => setReceipt(null)} />
+            )}
+          </>
         }
         // A payment is not created here: the line says where, to a member who may record one.
         why={can(user, 'payments.write') ? (canReverse ? 'journal.why.payments' : 'journal.why.payments.noReverse') : undefined}

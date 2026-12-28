@@ -18,7 +18,7 @@ public interface IAccountService
     /// links instead, so the form never tells a stranger which addresses exist.
     /// </para>
     /// Errors: <c>identity.invalid_company_name</c>, <c>identity.invalid_country</c>, <c>identity.invalid_currency</c>,
-    /// <c>identity.invalid_tax_id</c>, <c>identity.email_taken</c>, <c>identity.invalid_email</c>, <c>identity.invalid_password</c>.
+    /// <c>identity.invalid_tax_id</c>, <c>identity.tax_id_required</c>, <c>identity.email_taken</c>, <c>identity.invalid_email</c>, <c>identity.invalid_password</c>.
     /// </summary>
     Task<Result<TenantId>> SignUpAsync(SignUpRequest request, SignUpLinks links, CancellationToken cancellationToken);
 
@@ -54,7 +54,17 @@ public interface IAccountService
     /// <c>identity.invitation_not_found</c> (not this user's), <c>identity.invitation_expired</c>, <c>identity.invitation_revoked</c>,
     /// <c>identity.invitation_not_pending</c> (already answered or disabled).
     /// </summary>
-    Task<Result> AcceptInvitationAsync(Guid invitationId, Guid userId, CancellationToken cancellationToken);
+    /// <remarks>
+    /// <paramref name="personName"/>, when not blank, becomes the user's employee record in the inviting company, unless the company
+    /// already made one; an unusable name is <c>identity.employee_name_invalid</c> and nothing is accepted.
+    /// </remarks>
+    Task<Result> AcceptInvitationAsync(Guid invitationId, Guid userId, string? personName, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What an emailed invitation link stands for, or null when it cannot be used, for any of the reasons
+    /// <see cref="AcceptInvitationWithPasswordAsync"/> refuses as one: a dead or forged link learns nothing. Changes nothing.
+    /// </summary>
+    Task<InvitationLinkDetails?> DescribeInvitationLinkAsync(Guid userId, Guid membershipId, string? code, CancellationToken cancellationToken);
 
     /// <summary>
     /// The emailed link of a user without a password: sets the first password, confirms the address and accepts the invitation in one
@@ -63,5 +73,7 @@ public interface IAccountService
     /// <c>identity.invitation_link_invalid</c>, so the link says nothing about the invitation behind it; a weak password is
     /// <c>identity.invalid_password</c>.
     /// </summary>
-    Task<Result> AcceptInvitationWithPasswordAsync(Guid userId, Guid membershipId, string? code, string password, CancellationToken cancellationToken);
+    /// <remarks><paramref name="personName"/> as in <see cref="AcceptInvitationAsync"/>.</remarks>
+    Task<Result> AcceptInvitationWithPasswordAsync(
+        Guid userId, Guid membershipId, string? code, string password, string? personName, CancellationToken cancellationToken);
 }

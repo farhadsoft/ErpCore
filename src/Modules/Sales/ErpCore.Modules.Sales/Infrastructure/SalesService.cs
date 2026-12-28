@@ -571,7 +571,10 @@ internal sealed partial class SalesService(
         var cheaper = input.Lines?.Any(line => line.UseTodayPrice) == true
             ? await TodayPricesAsync(order.Id.Value, order.PriceListId, before.Lines, cancellationToken)
             : [];
-        var picked = SellLines(before, input.Lines, cheaper);
+        var goods = input.Lines is null
+            ? new Dictionary<Guid, string>()
+            : await products.GetNamesAsync([.. before.Lines.Select(line => line.ProductId).Distinct()], cancellationToken);
+        var picked = SellLines(before, input.Lines, cheaper, goods);
         if (picked.IsFailure)
         {
             return Result.Failure<InvoiceView>(picked.Error!);
@@ -1324,17 +1327,34 @@ internal sealed partial class SalesService(
         }
 
         var correctedLines = new List<LineDraft>(requested.Count);
+        var faults = new List<LineFault>();
+        var named = new HashSet<Guid>();
         foreach (var (index, line) in requested.Index())
         {
+            var row = index + 1;
             var source = original.FirstOrDefault(candidate => candidate.Id == new InvoiceLineId(line.InvoiceLineId));
+            var again = !named.Add(line.InvoiceLineId);
             if (source is null)
             {
-                return Result.Failure<InvoiceView>(new Error("sales.line_invalid", $"Line {line.InvoiceLineId} of the invoice does not exist."));
+                faults.Add(new(row, "sales.line_invalid", "invoiceLineId", $"Line {row}: not a line of this invoice."));
+                continue;
             }
 
             if (input.Kind == CreditKind.Return && source.ProductKind != ProductKinds.Goods)
             {
-                return Result.Failure<InvoiceView>(NotGoods(index + 1));
+                faults.Add(NotGoodsFault(row, source.ProductName));
+                continue;
+            }
+
+            if (input.Kind == CreditKind.Price != line.NewUnitPrice is not null)
+            {
+                faults.Add(new(
+                    row,
+                    "sales.lines_invalid",
+                    "newUnitPrice",
+                    $"Line {row} ({source.ProductName}): a price change names a new unit price, and a return does not.",
+                    source.ProductName));
+                continue;
             }
 
             // What is left on the line, at the price the latest posted price change left it at. A price change covers all
@@ -1342,18 +1362,24 @@ internal sealed partial class SalesService(
             var alreadyCredited = credited.GetValueOrDefault(source.Id.Value);
             var remaining = source.Quantity - alreadyCredited;
             var quantity = input.Kind == CreditKind.Price ? remaining : line.Quantity;
-            if (quantity <= 0m || quantity > remaining)
+            var left = new CreditSourceLine(
+                source.Id.Value,
+                remaining,
+                CurrentPrice(source, state),
+                source.DiscountPercent,
+                source.VatRateCode,
+                source.VatCategory);
+            if (CreditNoteAmounts.FaultOf(left, new CreditRequest(source.Id.Value, quantity, line.NewUnitPrice), again) is { } wrong)
             {
-                return Result.Failure<InvoiceView>(new Error(
-                    "sales.credit_exceeds_invoiced",
-                    $"Line {index + 1} credits more than the invoice has left."));
-            }
-
-            if (input.Kind == CreditKind.Price != line.NewUnitPrice is not null)
-            {
-                return Result.Failure<InvoiceView>(new Error(
-                    "sales.lines_invalid",
-                    $"Line {index + 1}: a price change names a new unit price, and a return does not."));
+                faults.Add(new(
+                    row,
+                    wrong.Code,
+                    wrong.Field,
+                    $"Line {row} ({source.ProductName}): {wrong.Reason}",
+                    source.ProductName,
+                    wrong.Typed,
+                    wrong.Allowed));
+                continue;
             }
 
             correctedLines.Add(new LineDraft(
@@ -1374,6 +1400,11 @@ internal sealed partial class SalesService(
                 line.NewUnitPrice is { } lowered ? PriceFloor.Stored(lowered) : null,
                 CharacteristicId: source.CharacteristicId,
                 CharacteristicText: source.CharacteristicText));
+        }
+
+        if (faults.Count > 0)
+        {
+            return Result.Failure<InvoiceView>(LineFaults(faults));
         }
 
         // Q15-A, the difference method: what the invoice printed before this credit minus what it prints after it.
@@ -1788,24 +1819,9 @@ internal sealed partial class SalesService(
             // A draft priced against a state that has since changed (another note posted a return or a price
             // change on the same line) is refused, not silently recomputed; the user drafts it again. Read under the advisory lock
             // above, so no other note can post between this check and the commit.
-            foreach (var line in lines)
+            if (await StaleCreditAsync(invoice, lines, correctedLines, state, cancellationToken) is { } stale)
             {
-                var source = correctedLines.First(candidate => candidate.Id == line.CorrectsLineId);
-                var remaining = source.Quantity - creditedBefore.GetValueOrDefault(source.Id.Value);
-
-                // A draft saved before returns became goods-only may still name a service.
-                if (!invoice.IsPriceChange && line.ProductKind != ProductKinds.Goods)
-                {
-                    return Refuse(invoice, NotGoods(line.LineNo));
-                }
-
-                if (line.UnitPrice != CurrentPrice(source, state)
-                    || (invoice.IsPriceChange && line.Quantity != remaining))
-                {
-                    return Refuse(invoice, new Error(
-                        "sales.credit_stale",
-                        $"Line {line.LineNo} was drafted against a price or quantity that another credit note has since changed; draft it again."));
-                }
+                return Refuse(invoice, stale);
             }
 
             var amounts = CreditNoteAmounts.Calculate(
@@ -1908,15 +1924,20 @@ internal sealed partial class SalesService(
         {
             // A code of its own, with the date to use (decision 117). A credit-note draft cannot be changed, so its advice differs.
             // The latest date may be after today (the company's time zone moved), so neither message says it can be used now.
+            var facts = new Dictionary<string, object?> { ["lastDate"] = last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+            var number = invoice.Kind == InvoiceKind.CreditNote ? await NumberSeenOnAsync(tenantId, last, cancellationToken) : null;
+            if (number is not null)
+            {
+                facts["lastNumber"] = number;
+            }
+
+            var note = number is null ? "credit note" : $"credit note {number}";
             var (code, message) = invoice.Kind == InvoiceKind.CreditNote
                 ? ("sales.credit_note_date_before_last",
-                    $"The credit note's date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted credit note ({last:yyyy-MM-dd}): create a new credit note dated that day or later and mark this one for deletion.")
+                    $"The credit note's date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted {note} ({last:yyyy-MM-dd}): create a new credit note dated that day or later and mark this one for deletion.")
                 : ("sales.issue_date_before_last",
                     $"The issue date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted invoice ({last:yyyy-MM-dd}): use that date or a later one.");
-            return Refuse(invoice, new Error(
-                code,
-                message,
-                Extensions: new Dictionary<string, object?> { ["lastDate"] = last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }));
+            return Refuse(invoice, new Error(code, message, Extensions: facts));
         }
 
         // Money taken in advance on the order pays its invoice first, up to what the invoice sells of the order. The use joins this
@@ -2052,7 +2073,7 @@ internal sealed partial class SalesService(
             Address(buyer?.Address),
             profile.Name,
             profile.TaxId,
-            profile.Address is null ? null : JsonSerializer.Serialize(profile.Address));
+            SellerAddressSnapshot.Of(profile));
 
         // Q19: the retention period per country, counted to the end of the year that closes the period (PL Accounting Act art. 74
         // §2; DE § 147 AO), not from the issue date. PL 5 and DE 10 years are the researched figures; UA and AZ are UNVERIFIED, so
@@ -2195,9 +2216,129 @@ internal sealed partial class SalesService(
     private sealed record CreditLineState(decimal Returned, decimal? Price);
 
     /// <summary>A return brings goods back. A service has nothing to bring back; its price is changed instead.</summary>
-    private static Error NotGoods(int lineNo) => new(
+    private static LineFault NotGoodsFault(int row, string product) => new(
+        row,
         "sales.credit_not_goods",
-        $"Line {lineNo} is not goods, so it cannot be returned. Lower its price with a price change credit note.");
+        "invoiceLineId",
+        $"Line {row} ({product}) is not goods, so it cannot be returned. Lower its price with a price change credit note.",
+        product);
+
+    /// <summary>One wrong line of a request: the row counts from 1, as sent.</summary>
+    private sealed record LineFault(
+        int Row,
+        string Code,
+        string Field,
+        string Sentence,
+        string? ProductName = null,
+        decimal? Typed = null,
+        decimal? Allowed = null,
+        string? Number = null);
+
+    /// <summary>
+    /// Every wrong line at once (decision 174): the first one's code, all the sentences, a pointer and the facts per line.
+    /// </summary>
+    private static Error LineFaults(IReadOnlyList<LineFault> faults) => new(
+        faults[0].Code,
+        string.Join(' ', faults.Select(fault => fault.Sentence)),
+        faults.ToDictionary(
+            fault => $"/lines/{fault.Row - 1}/{fault.Field}",
+            fault => (IReadOnlyList<string>)[fault.Sentence]),
+        Extensions: new Dictionary<string, object?>
+        {
+            ["faults"] = faults
+                .Select(fault => new
+                {
+                    code = fault.Code,
+                    row = fault.Row,
+                    productName = fault.ProductName,
+                    typed = fault.Typed?.ToString("0.############", CultureInfo.InvariantCulture),
+                    allowed = fault.Allowed?.ToString("0.############", CultureInfo.InvariantCulture),
+                    number = fault.Number,
+                })
+                .ToList(),
+        });
+
+    /// <summary>
+    /// Every line of the draft credit note that another posted note has moved since it was drafted, each with the latest such note's
+    /// number. That note corrects the same invoice, so it is of the same warehouse, which the caller sees. Null: none moved.
+    /// </summary>
+    private async Task<Error?> StaleCreditAsync(
+        Invoice note,
+        IReadOnlyList<InvoiceLine> lines,
+        IReadOnlyList<InvoiceLine> correctedLines,
+        Dictionary<Guid, CreditLineState> state,
+        CancellationToken cancellationToken)
+    {
+        var faults = new List<LineFault>();
+        var moved = new List<(Guid Line, LineFault Fault)>();
+        var creditedBefore = Returned(state);
+        foreach (var (index, line) in lines.Index())
+        {
+            var row = index + 1;
+            var source = correctedLines.First(candidate => candidate.Id == line.CorrectsLineId);
+            var remaining = source.Quantity - creditedBefore.GetValueOrDefault(source.Id.Value);
+
+            // A draft saved before returns became goods-only may still name a service.
+            if (!note.IsPriceChange && line.ProductKind != ProductKinds.Goods)
+            {
+                faults.Add(NotGoodsFault(row, line.ProductName));
+                continue;
+            }
+
+            var code = line.UnitPrice != CurrentPrice(source, state) || (note.IsPriceChange && line.Quantity != remaining)
+                ? "sales.credit_stale"
+                : remaining <= 0m ? "sales.line_invalid"
+                : line.Quantity > remaining ? "sales.credit_exceeds_invoiced"
+                : null;
+            if (code is not null)
+            {
+                moved.Add((source.Id.Value, new(row, code, "quantity", string.Empty, line.ProductName)));
+            }
+        }
+
+        if (moved.Count > 0)
+        {
+            var others = await db.Invoices.AsNoTracking()
+                .Where(other => other.CorrectsInvoiceId == note.CorrectsInvoiceId && other.Status == InvoiceStatus.Posted)
+                .OrderBy(other => other.PostedAt)
+                .Select(other => new { other.Id, other.Number })
+                .ToListAsync(cancellationToken);
+            var ids = others.Select(other => other.Id).ToList();
+            var corrected = await db.InvoiceLines.AsNoTracking()
+                .Where(line => ids.Contains(line.InvoiceId) && line.CorrectsLineId != null)
+                .Select(line => new { line.InvoiceId, LineId = line.CorrectsLineId!.Value })
+                .ToListAsync(cancellationToken);
+            foreach (var (lineId, fault) in moved)
+            {
+                var number = others.LastOrDefault(other => corrected.Exists(row => row.InvoiceId == other.Id && row.LineId.Value == lineId))?.Number;
+                var by = number is null ? "another credit note" : $"credit note {number}";
+                faults.Add(fault with
+                {
+                    Number = number,
+                    Sentence = $"Line {fault.Row} ({fault.ProductName}) was drafted against a price or quantity that {by} has since changed; draft it again.",
+                });
+            }
+        }
+
+        return faults.Count == 0 ? null : LineFaults([.. faults.OrderBy(fault => fault.Row)]);
+    }
+
+    /// <summary>The number of a posted credit note of that day that the caller may see; another shop's is not named.</summary>
+    private async Task<string?> NumberSeenOnAsync(TenantId tenantId, DateOnly day, CancellationToken cancellationToken)
+    {
+        var notes = db.Invoices.AsNoTracking().Where(other => other.TenantId == tenantId
+            && other.Kind == InvoiceKind.CreditNote
+            && other.Status == InvoiceStatus.Posted
+            && other.IssueDate == day);
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted)
+        {
+            var shops = scope.WarehouseIds.ToArray();
+            notes = notes.Where(other => shops.Contains(other.WarehouseId));
+        }
+
+        return await notes.OrderByDescending(other => other.PostedAt).Select(other => other.Number).FirstOrDefaultAsync(cancellationToken);
+    }
 
     /// <summary>The issue cost of every line a credit note corrects, keyed by the corrected line's id.</summary>
     private async Task<Dictionary<Guid, decimal>> CorrectedCostsAsync(
@@ -2228,9 +2369,24 @@ internal sealed partial class SalesService(
             return error;
         }
 
+        var extensions = error.Extensions;
+        if (extensions?.GetValueOrDefault("shortages") is List<Dictionary<string, object?>> shortages)
+        {
+            // Each short line's own place, as its pointer has it.
+            extensions = new Dictionary<string, object?>(extensions)
+            {
+                ["shortages"] = shortages
+                    .Select(shortage => shortage.GetValueOrDefault("line") is int line && line < goods.Count
+                        ? new Dictionary<string, object?>(shortage) { ["line"] = lines.IndexOf(goods[line]) }
+                        : shortage)
+                    .ToList(),
+            };
+        }
+
         return error with
         {
             Fields = error.Fields.ToDictionary(field => OnInvoiceLine(field.Key), field => field.Value),
+            Extensions = extensions,
         };
 
         string OnInvoiceLine(string pointer)
@@ -2846,7 +3002,10 @@ internal sealed partial class SalesService(
     /// takes the mark of the document that set it.
     /// </summary>
     private static Result<IReadOnlyList<SaleLine>> SellLines(
-        OrderSales sales, IReadOnlyList<SellLineInput>? wanted, Dictionary<Guid, TodayPrice> cheaper)
+        OrderSales sales,
+        IReadOnlyList<SellLineInput>? wanted,
+        Dictionary<Guid, TodayPrice> cheaper,
+        IReadOnlyDictionary<Guid, string> names)
     {
         var open = sales.Open();
         if (wanted is null)
@@ -2861,49 +3020,59 @@ internal sealed partial class SalesService(
         }
 
         var named = new HashSet<Guid>();
+        var faults = new List<LineFault>();
+        var ordered = sales.Lines.ToDictionary(line => line.Id.Value);
         foreach (var (index, line) in wanted.Index())
         {
+            var row = index + 1;
             if (!open.TryGetValue(line.OrderLineId, out var left))
             {
-                return Refused("sales.lines_invalid", $"Line {index + 1}: not a line of this order.", $"/lines/{index}/orderLineId");
+                faults.Add(new(row, "sales.lines_invalid", "orderLineId", $"Line {row}: not a line of this order."));
+                continue;
             }
 
+            var product = names.GetValueOrDefault(ordered[line.OrderLineId].ProductId);
+            var at = product is null ? $"Line {row}" : $"Line {row} ({product})";
             if (!named.Add(line.OrderLineId))
             {
-                return Refused("sales.lines_invalid", $"Line {index + 1}: the order line is named twice.", $"/lines/{index}/orderLineId");
+                faults.Add(new(row, "sales.lines_invalid", "orderLineId", $"{at}: the order line is named twice.", product));
             }
-
-            if (line.Quantity <= 0m)
+            else if (line.Quantity <= 0m)
             {
-                return Refused("sales.lines_invalid", $"Line {index + 1}: a quantity above 0.", $"/lines/{index}/quantity");
+                var sentence = string.Create(
+                    CultureInfo.InvariantCulture, $"{at}: {line.Quantity:0.####} is typed, a quantity above 0 is needed.");
+                faults.Add(new(row, "sales.lines_invalid", "quantity", sentence, product, line.Quantity, left));
             }
-
-            if (line.Quantity > left)
+            else if (line.Quantity > left)
             {
-                return Refused(
-                    "sales.order_quantity_exceeded",
-                    string.Create(CultureInfo.InvariantCulture, $"Line {index + 1}: only {left:0.####} is left to sell."),
-                    $"/lines/{index}/quantity");
+                var sentence = string.Create(
+                    CultureInfo.InvariantCulture, $"{at}: {line.Quantity:0.####} is typed, only {left:0.####} is left to sell.");
+                faults.Add(new(row, "sales.order_quantity_exceeded", "quantity", sentence, product, line.Quantity, left));
             }
-
-            if (line.UseTodayPrice && !cheaper.ContainsKey(line.OrderLineId))
+            else if (line.UseTodayPrice && !cheaper.ContainsKey(line.OrderLineId))
             {
-                return Refused(
+                faults.Add(new(
+                    row,
                     "sales.today_price_not_lower",
-                    $"Line {index + 1}: today's price is no longer offered. Reload the order and choose the price again.",
-                    $"/lines/{index}/useTodayPrice");
+                    "useTodayPrice",
+                    $"{at}: today's price is no longer offered. Reload the order and choose the price again.",
+                    product));
             }
         }
 
+        if (faults.Count > 0)
+        {
+            return Result.Failure<IReadOnlyList<SaleLine>>(LineFaults(faults));
+        }
+
         // In the request's order, so that a later refusal names the line the caller sent.
-        var lines = sales.Lines.ToDictionary(line => line.Id.Value);
         return Result.Success<IReadOnlyList<SaleLine>>(
             [.. wanted.Select(asked => asked.UseTodayPrice
                 ? AtTodayPrice(asked, cheaper[asked.OrderLineId])
-                : Sale(lines[asked.OrderLineId], asked.Quantity, asked.UnitPrice, asked.DiscountPercent, asked.CharacteristicId))]);
+                : Sale(ordered[asked.OrderLineId], asked.Quantity, asked.UnitPrice, asked.DiscountPercent, asked.CharacteristicId))]);
 
         SaleLine AtTodayPrice(SellLineInput asked, TodayPrice today) =>
-            Sale(lines[asked.OrderLineId], asked.Quantity, today.UnitPrice, 0m, asked.CharacteristicId) with { PriceDocumentId = today.PriceDocumentId };
+            Sale(ordered[asked.OrderLineId], asked.Quantity, today.UnitPrice, 0m, asked.CharacteristicId) with { PriceDocumentId = today.PriceDocumentId };
 
         static Result<IReadOnlyList<SaleLine>> Refused(string code, string message, string field) =>
             Result.Failure<IReadOnlyList<SaleLine>>(

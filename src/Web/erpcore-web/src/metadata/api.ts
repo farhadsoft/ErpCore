@@ -18,6 +18,10 @@ export interface StockShortage {
   otherStates?: (ShortState & { quantity: string })[]
   /** Set when a sale was refused: its draft has no number, so it is named by these. */
   sale?: { date: string; warehouse: string; customer?: string }
+  /** Which of the lines sent is short, counted from 0; absent for a count or a cancellation, which send none. */
+  line?: number
+  /** Every short line, this one first, when there are several (decision 174). */
+  all?: StockShortage[]
 }
 
 /** A goods state as a shortage names it; New is built in and has no id, so the screen words it. */
@@ -35,9 +39,22 @@ function shortStateOf(entry: unknown): ShortState | undefined {
 
 /** The shortage a problem body carries, or undefined when it is another problem or a fact is missing. */
 export function shortageOf(body: unknown): StockShortage | undefined {
-  const facts = body as Partial<Record<keyof StockShortage | 'code', unknown>> | null
+  const facts = body as { code?: unknown; shortages?: unknown } | null
   if (facts?.code !== 'inventory.insufficient_stock') return undefined
-  const { productId, productCode, productName, available, requested, characteristicId, characteristic } = facts as Record<string, unknown>
+  const first = lineShortOf(facts)
+  const entries = Array.isArray(facts.shortages) ? facts.shortages : []
+  const all = entries.flatMap((entry: unknown) => lineShortOf(entry) ?? [])
+  // A list with a fault in it is not the whole list: the first shortage alone is said then.
+  return first && all.length > 1 && all.length === entries.length ? { ...first, all } : first
+}
+
+/** One short line's facts, or undefined when one is missing. */
+function lineShortOf(facts: unknown): StockShortage | undefined {
+  if (typeof facts !== 'object' || facts === null) return undefined
+  const { productId, productCode, productName, available, requested, characteristicId, characteristic, line } = facts as Record<
+    string,
+    unknown
+  >
   const { issueDate, warehouseName, customerName } = facts as Record<string, unknown>
   const state = shortStateOf(facts)
   const others = (facts as { otherStates?: unknown }).otherStates
@@ -57,6 +74,7 @@ export function shortageOf(body: unknown): StockShortage | undefined {
         requested,
         ...(typeof characteristicId === 'string' && typeof characteristic === 'string' && { characteristicId, characteristic }),
         ...(state && { state, otherStates }),
+        ...(typeof line === 'number' && Number.isInteger(line) && line >= 0 && { line }),
         ...(typeof issueDate === 'string' &&
           typeof warehouseName === 'string' && {
             sale: { date: issueDate, warehouse: warehouseName, ...(typeof customerName === 'string' && { customer: customerName }) },
@@ -128,9 +146,10 @@ export type PriceFacts =
   // A member's own price limit: the lowest price they may sell the product at (plan B).
   | { code: 'sales.price_below_minimum'; productCode?: string; productName: string; lowestPrice: string }
   // Not a price rule, but read the same way: a receipt dated on or before a count of one of its products (GH #786).
-  | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string }
+  // `covered` lists every such line when there are several (decision 174).
+  | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string; covered?: CoveredLine[] }
   // The same for a receipt dated before a product's opening stock in the warehouse (ERPCO-659).
-  | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string }
+  | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string; covered?: CoveredLine[] }
   | { code: 'identity.period_closed'; closedUntil: string }
   // The same day, met by the cancellation of a goods receipt (ERPCO-713).
   | { code: 'inventory.cancel_period_closed'; closedUntil: string }
@@ -142,7 +161,8 @@ export type PriceFacts =
   | { code: 'sales.retail_payment_date_invalid'; from: string; to: string }
   | { code: 'payments.retail_buyer_full_amount_required'; owed: string }
   // Not before the latest posted document of its kind and year (decision 117).
-  | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string }
+  // `lastNumber` is sent for a credit note, when the caller may see the other one.
+  | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string; lastNumber?: string }
   // The most that may still be paid; `date` when the day of the payment sets the limit (ERPCO-712).
   | { code: 'payments.exceeds_outstanding'; most: string; date?: string }
 
@@ -171,13 +191,27 @@ const PRICE_FACTS = {
   'payments.start_has_earlier_rows': { earliest: day },
   'payments.till_earlier_than_company': { earliest: day },
   'sales.issue_date_before_last': { lastDate: day },
-  'sales.credit_note_date_before_last': { lastDate: day },
+  'sales.credit_note_date_before_last': { lastDate: day, lastNumber: (value: unknown) => value === undefined || name(128)(value) },
   'sales.retail_buyer_other_shop': { customerName: name(400) },
   'sales.retail_buyer_not_offered': { customerName: name(400) },
   'payments.retail_buyer_no_debt': { customerName: name(400) },
   'sales.retail_payment_date_invalid': { from: day, to: day },
   'payments.retail_buyer_full_amount_required': { owed: price },
   'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
+}
+
+/** A receipt's line that a later count or opening stock already covers, counted from 0. */
+export type CoveredLine = { line: number; price: PriceFacts }
+
+/** Every covered line the body lists, or undefined when it lists none or one is not well formed. */
+function coveredOf(entries: unknown): CoveredLine[] | undefined {
+  if (!Array.isArray(entries)) return undefined
+  const covered = entries.flatMap((entry: { line?: unknown } | null) => {
+    const price = priceOf(entry)
+    const line = entry?.line
+    return price && typeof line === 'number' && Number.isInteger(line) && line >= 0 ? [{ line, price }] : []
+  })
+  return covered.length > 1 && covered.length === entries.length ? covered : undefined
 }
 
 /** The price facts a problem body carries, or undefined when its code has none or any of them is missing or not well formed. */
@@ -187,7 +221,10 @@ export function priceOf(body: unknown): PriceFacts | undefined {
   if (!facts || typeof code !== 'string' || !Object.hasOwn(PRICE_FACTS, code)) return undefined
   const checks = Object.entries(PRICE_FACTS[code as keyof typeof PRICE_FACTS])
   if (!checks.every(([key, valid]) => valid(facts[key]))) return undefined
-  return Object.fromEntries([['code', code], ...checks.map(([key]) => [key, facts[key]])]) as PriceFacts
+  const found = Object.fromEntries([['code', code], ...checks.map(([key]) => [key, facts[key]])]) as PriceFacts
+  if (found.code !== 'inventory.counted_since' && found.code !== 'inventory.opened_since') return found
+  const covered = coveredOf(facts.covered)
+  return covered ? { ...found, covered } : found
 }
 
 const PRICE_FAULT_KINDS = ['already_set', 'product_marked', 'price_invalid', 'list_currency', 'date_past'] as const
@@ -271,6 +308,10 @@ export class ProblemError extends Error {
   readonly priceFaults: PriceFault[] | undefined
   /** The numbers of the transfers still on the way, which keep a warehouse from being switched off. */
   readonly openTransfers: string[] | undefined
+  /** What stands on a price document that was not unposted. */
+  readonly held: PriceHolds | undefined
+  /** The lines of a credit note that other posted notes have moved since it was drafted. */
+  readonly staleLines: StaleLine[] | undefined
 
   constructor(
     status: number,
@@ -288,6 +329,8 @@ export class ProblemError extends Error {
     refused?: ProductRefusal,
     priceFaults?: PriceFault[],
     openTransfers?: string[],
+    held?: PriceHolds,
+    staleLines?: StaleLine[],
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -305,6 +348,8 @@ export class ProblemError extends Error {
     this.refused = refused
     this.priceFaults = priceFaults
     this.openTransfers = openTransfers
+    this.held = held
+    this.staleLines = staleLines
   }
 }
 
@@ -338,6 +383,10 @@ export function jsonRequest(body: unknown, method: string, signal?: AbortSignal)
   }
 }
 
+/** The refusal of one of several short lines, so that it is worded as a single shortage is. */
+export const oneShort = (cause: ProblemError, shortage: StockShortage) =>
+  new ProblemError(cause.status, cause.message, cause.code, {}, shortage)
+
 /**
  * The one reader of a failed response for every API file: the problem's status, code, field messages, facts and trace id, and
  * nothing else of the body (see `auth/problem.ts`).
@@ -346,12 +395,53 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body))
+}
+
+/** How many posted documents stand on a price document, the rows of it they took, and the rows of each named one (from 0). */
+export interface PriceHolds {
+  total: number
+  rows: { line: number; productName: string }[]
+  blockers: { id: string; lines: number[] }[]
+}
+
+function priceHoldsOf(body: unknown): PriceHolds | undefined {
+  const { total, rows, blockers } = (body ?? {}) as Partial<PriceHolds>
+  if (typeof total !== 'number' || !Array.isArray(rows) || !Array.isArray(blockers)) return undefined
+  return {
+    total,
+    rows: rows
+      .filter((row) => typeof row?.line === 'number')
+      .map((row) => ({ line: row.line, productName: typeof row.productName === 'string' ? row.productName : '' })),
+    blockers: blockers.filter((one) => typeof one?.id === 'string' && Array.isArray(one.lines)),
+  }
 }
 
 function openTransfersOf(body: unknown): string[] | undefined {
   const numbers = (body as { documents?: unknown } | null)?.documents
   return Array.isArray(numbers) && numbers.length > 0 && numbers.every((one) => typeof one === 'string') ? numbers : undefined
+}
+
+/** One line of a refused posting: the row from 1, the goods and, when known, the credit note that moved it. */
+export type StaleLine = { row: number; productName: string; number?: string; notGoods?: true }
+
+// A posting names the note that moved a line, or refuses as stale; a save's refusal of typed figures does neither.
+function staleLinesOf(body: unknown): StaleLine[] | undefined {
+  const { code, faults } = (body ?? {}) as { code?: unknown; faults?: unknown }
+  if (!Array.isArray(faults) || faults.length === 0) return undefined
+  const lines: StaleLine[] = []
+  for (const fault of faults as ({ code?: unknown; row?: unknown; productName?: unknown; number?: unknown } | null)[]) {
+    const { code: own, row, productName, number } = fault ?? {}
+    if (typeof row !== 'number' || !Number.isInteger(row) || row < 1 || typeof productName !== 'string') return undefined
+    lines.push({
+      row,
+      productName,
+      ...(typeof number === 'string' && number !== '' ? { number } : {}),
+      // A service on an old draft: no other note moved it, so it has words of its own.
+      ...(own === 'sales.credit_not_goods' ? { notGoods: true as const } : {}),
+    })
+  }
+  return code === 'sales.credit_stale' || lines.some((line) => line.number !== undefined) ? lines : undefined
 }
 
 function toPayOf(body: unknown): string | undefined {

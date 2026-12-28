@@ -268,9 +268,9 @@ public sealed class PriceMarkTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal(1, await CountAsync($"SELECT count(*) FROM sales.invoice_lines WHERE invoice_id = '{invoice}' AND price_document_id = '{document}'"));
     }
 
-    /// <summary>M40: eleven invoices block; ten are named and the total says eleven.</summary>
+    /// <summary>M40, decision 174: every one of eleven blocking invoices is named, each with the row it took its price from.</summary>
     [Fact]
-    public async Task The_refusal_names_at_most_ten_invoices_and_counts_all()
+    public async Task The_refusal_names_every_invoice_and_the_row_it_stands_on()
     {
         var document = await PostedDocumentAsync(_product, "10");
         for (var i = 0; i < 11; i++)
@@ -279,9 +279,45 @@ public sealed class PriceMarkTests(PostgresFixture postgres, SharedHost host)
         }
 
         var body = await RefusedAsync(await UnpostRawAsync(document), "catalog.price_setting.in_use");
-        Assert.Equal(10, body.GetProperty("errors").GetProperty("/documents").GetArrayLength());
-        Assert.Equal(10, body.GetProperty("errors").GetProperty("/documentIds").GetArrayLength());
-        Assert.Contains("11 posted document(s)", body.ToString());
+        Assert.Equal(11, body.GetProperty("errors").GetProperty("/documents").GetArrayLength());
+        Assert.Equal(11, body.GetProperty("errors").GetProperty("/documentIds").GetArrayLength());
+        Assert.Equal(11, body.GetProperty("total").GetInt32());
+
+        var row = Assert.Single(body.GetProperty("rows").EnumerateArray());
+        Assert.Equal(0, row.GetProperty("line").GetInt32());
+        Assert.Equal(_product, row.GetProperty("productId").GetGuid());
+        Assert.False(string.IsNullOrEmpty(row.GetProperty("productName").GetString()));
+        var blockers = body.GetProperty("blockers").EnumerateArray().ToList();
+        Assert.Equal(11, blockers.Count);
+        Assert.All(blockers, blocker => Assert.Equal(0, Assert.Single(blocker.GetProperty("lines").EnumerateArray()).GetInt32()));
+    }
+
+    /// <summary>Decision 174: of a document's two rows only the one a posted invoice stands on is named, by its own number.</summary>
+    [Fact]
+    public async Task The_refusal_names_only_the_rows_that_are_held()
+    {
+        var unsold = await _sales.CreateProductAsync("S-2", kind: "service");
+        var created = await ReadAsync(await _sales.PostJsonAsync(Documents, new
+        {
+            documentDate = _sales.Today,
+            comment = "price mark",
+            zeroPricesOff = true,
+            priceListIds = new[] { _list },
+            lines = new[]
+            {
+                new { productId = unsold, cells = new[] { new { priceListId = _list, newUnitPrice = "5" } } },
+                new { productId = _product, cells = new[] { new { priceListId = _list, newUnitPrice = "10" } } },
+            },
+        }));
+        var document = Id(created);
+        Assert.Equal(HttpStatusCode.OK, (await _sales.PostJsonAsync($"{Documents}/{document}/post", new { })).StatusCode);
+        await PostedInvoiceAsync(_product, "10");
+
+        var body = await RefusedAsync(await UnpostRawAsync(document), "catalog.price_setting.in_use");
+
+        Assert.Equal(1, Assert.Single(body.GetProperty("rows").EnumerateArray()).GetProperty("line").GetInt32());
+        var blocker = Assert.Single(body.GetProperty("blockers").EnumerateArray());
+        Assert.Equal(1, Assert.Single(blocker.GetProperty("lines").EnumerateArray()).GetInt32());
     }
 
     /// <summary>
@@ -323,6 +359,10 @@ public sealed class PriceMarkTests(PostgresFixture postgres, SharedHost host)
         var (blindIds, blindText) = await RefusalAsync(blind.Browser);
         Assert.Empty(blindIds);
         Assert.Contains("2 posted document(s)", blindText);
+        // The row of this price document is named to whoever may unpost it; no invoice is.
+        Assert.Contains("\"line\":0", blindText);
+        Assert.Contains("\"blockers\":[]", blindText);
+        Assert.DoesNotContain(inOwn.ToString(), blindText);
 
         var (readerIds, readerText) = await RefusalAsync(reader.Browser);
         Assert.Equal(new[] { inOwn.ToString(), inOther.ToString() }.Order(), readerIds.Order());

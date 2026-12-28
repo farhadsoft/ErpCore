@@ -501,7 +501,10 @@ describe('the comparison with the journal comes after the rows (ERPCO-728)', () 
     checks[0].answer({ title: 'Down' }, 500)
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain(en['reports.stock.ledger.checkFailed'].replace('{reason}', 'HTTP 500'))
+    expect(alert.textContent).toContain(en['reports.stock.ledger.checkFailed'].replace('{reason}', en['problem.noAnswer']))
+    // The status stays for support, under the technical details.
+    expect(alert.parentElement!.querySelector('p')!.textContent).not.toContain('HTTP')
+    expect(alert.parentElement!.querySelector('.state-details')!.textContent).toContain('HTTP 500')
     expect(await lines()).toHaveLength(6)
 
     fireEvent.click(within(alert).getByRole('button', { name: en['journal.retry'] }))

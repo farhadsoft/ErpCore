@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
 import { SectionIcon } from '../components/icons'
+import { FirstDayCard } from '../home/FirstDayCard'
 import { MOST_USED_LIMIT, mostUsed, pinnedWith, readUsage, saveUsage } from '../home/mostUsed'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
@@ -79,6 +80,7 @@ export function HomePage({
         <span className="muted">{t('home.subtitle')}</span>
         <span className="home-date">{formatDate(today, format)}</span>
       </div>
+      <FirstDayCard userId={userId} tenantId={tenantId} today={today} items={items} onOpen={onOpen} />
       <div className="home-columns">
         <div className="home-sections">
           {sections.map((section, index) => (

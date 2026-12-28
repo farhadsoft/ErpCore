@@ -12,6 +12,7 @@ import { getDefinitionCached } from '../metadata/references'
 import type { EntityDefinition, FieldDefinition, FieldErrors, RecordPage, RecordView } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { recordWritePermission } from '../metadata/writePermission'
+import { countryDefault, useCompanyCountry } from '../parties/companyCountry'
 import { LookupField, type LookupInputProps } from './LookupField'
 import type { StockAt } from './stockColumn'
 
@@ -253,6 +254,7 @@ function CreateRecord({
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [failure, setFailure] = useState<string | null>(null)
+  const country = useCompanyCountry(definition.name, true)
 
   async function submit(data: Record<string, unknown>) {
     setBusy(true)
@@ -276,7 +278,16 @@ function CreateRecord({
         </p>
       )}
       {/* A record created while filling a document is one to use: the box starts ticked. */}
-      <MetadataForm definition={definition} initial={{ isActive: true, ...preset }} fieldErrors={errors} busy={busy} locale={locale} onSubmit={(data) => void submit(data)} />
+      {country !== null && (
+        <MetadataForm
+          definition={definition}
+          initial={{ isActive: true, ...countryDefault(definition, country), ...preset }}
+          fieldErrors={errors}
+          busy={busy}
+          locale={locale}
+          onSubmit={(data) => void submit(data)}
+        />
+      )}
     </>
   )
 }

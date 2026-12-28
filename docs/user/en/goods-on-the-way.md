@@ -22,7 +22,7 @@ A warehouse with a transfer on the way cannot be deactivated.
 
 | Action | Button | Starter roles | For a limited member |
 |---|---|---|---|
-| See the list and open a transfer | | Admin, Accountant, Sales, Shop manager, Warehouse | either warehouse |
+| See the list and open a transfer | | Admin, Accountant, Cashier, Sales, Shop manager, Warehouse | either warehouse |
 | Receive | **Receive** | Admin, Sales, Shop manager, Warehouse | receiving warehouse |
 | Receive what was sent back | **Receive returned goods** | Admin, Sales, Shop manager, Warehouse | sending warehouse |
 | Take back what never arrived | **Return to sender** | Admin, Warehouse | sending warehouse |

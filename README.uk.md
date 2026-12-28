@@ -157,7 +157,26 @@ scripts/local-up.sh --seed --locale uk
 
 ```sh
 scripts/local-down.sh        # stop
-scripts/local-down.sh -v     # stop and delete the database
+scripts/local-down.sh -v     # stop and delete the database and the files
+```
+
+#### Нова версія
+
+Виконайте в теці вашого клону:
+
+```sh
+git pull
+scripts/local-up.sh
+```
+
+Дані в базі залишаються: програма сама оновлює базу. Файли, створені до 0.1.13 (PDF-рахунки, логотип), втрачаються під час цього оновлення. Перший запуск після оновлення триває кілька хвилин, бо програма збирається заново. Встановлення на сервері: див. [Оновлення на сервері](docs/self-hosting.md#upgrading) (англійською), спершу зробіть резервну копію.
+
+Якщо `git pull` зупиняється з повідомленням `Your local changes to the following files would be overwritten by merge`, ви вручну змінили файл ErpCore. Виконайте `git stash`, потім знову `git pull`. Вашу зміну відкладено, а не видалено: її показує `git stash list`.
+
+Локальна копія не надсилає листів: посилання з реєстрації, повторного надсилання та відновлення пароля є в журналі. Ця команда виводить найновіше:
+
+```sh
+docker compose -f deploy/docker-compose.local.yml logs erpcore-app | awk '/: http.*\/Account\//{link=$NF} END{print link}'
 ```
 
 Це налаштування лише для локальної перевірки. Воно працює в режимі Development із відомими паролями й пише листи в журнал контейнера.

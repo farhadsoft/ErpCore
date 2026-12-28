@@ -1,0 +1,10 @@
+@using ErpCore.Infrastructure.Email
+@inject IHostEnvironment AppEnvironment
+@inject IConfiguration AppConfiguration
+@* A local test copy has no mail server: say where the link went. Never the link itself (ERPCO-784). *@
+@if (AppEnvironment.IsDevelopment() && EmailExtensions.LogsMail(AppConfiguration))
+{
+    var command = @"docker compose -f deploy/docker-compose.local.yml logs erpcore-app | awk '/: http.*\/Account\//{link=$NF} END{print link}'";
+    <p class="message info">@Context.T("This test copy sends no e-mail. Your link is in the log:")</p>
+    <pre class="command"><code>@command</code></pre>
+}

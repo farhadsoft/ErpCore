@@ -1,4 +1,5 @@
 import { apiFetch } from '../../auth/apiFetch'
+import { saveBlob, serverFileName } from '../../download'
 import type { HeaderProblem } from '../../import/api'
 import { ProblemError, readProblem } from '../../metadata/api'
 
@@ -52,4 +53,11 @@ export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }
   if (response.ok) return (await response.json()) as { id: string }
   const body = (await response.clone().json().catch(() => null)) as RefusalBody | null
   throw new PriceFileRefusal(await readProblem(response), body)
+}
+
+/** Today's prices as a workbook: the file to fill in, so the load's template. */
+export async function downloadPriceTemplate(): Promise<void> {
+  const response = await apiFetch(`${PRICE_FILE}?format=xlsx`)
+  if (!response.ok) throw await readProblem(response)
+  saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? 'prices.xlsx')
 }

@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Runtime.CompilerServices;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Infrastructure.HeavyReads;
@@ -98,95 +98,20 @@ internal static class SalesExportEndpoints
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                // One document more than a download holds, so that one added after the count is refused and never dropped from the file.
-                const int read = InvoiceDownloadLimit + 1;
-                var filter = new InvoiceFilter(kind, status, customerId, read, null, from, to, q, warehouseId, read);
-                // Counted first: a download over the limit is refused before a single document is read.
+                var filter = new InvoiceFilter(kind, status, customerId, BatchRows, null, from, to, q, warehouseId, BatchRows);
+                // Counted first: a wrong filter or too many rows is refused before a single document is read.
                 var count = await sales.CountInvoicesAsync(filter, cancellationToken);
                 if (count.IsFailure)
                 {
                     return SalesProblems.Failure(count.Error!);
                 }
 
-                if (count.Value > InvoiceDownloadLimit)
-                {
-                    return TooManyInvoices(count.Value);
-                }
-
-                var result = await sales.ListInvoicesAsync(filter, cancellationToken);
-                if (result.IsFailure)
-                {
-                    return SalesProblems.Failure(result.Error!);
-                }
-
-                if (result.Value.Count > InvoiceDownloadLimit)
-                {
-                    return TooManyInvoices(result.Value.Count);
-                }
-
-                var table = new ExportTable(
-                    "Sales invoices",
-                    "sales-invoices",
-                    [
-                        new ExportColumn("Id", ExportCellKind.Text),
-                        new ExportColumn("Kind", ExportCellKind.Text),
-                        new ExportColumn("Credit kind", ExportCellKind.Text),
-                        new ExportColumn("Status", ExportCellKind.Text),
-                        new ExportColumn("Number", ExportCellKind.Text),
-                        new ExportColumn("Issue date", ExportCellKind.Date),
-                        new ExportColumn("Sale date", ExportCellKind.Date),
-                        new ExportColumn("Due date", ExportCellKind.Date),
-                        new ExportColumn("Customer id", ExportCellKind.Text),
-                        new ExportColumn("Customer", ExportCellKind.Text),
-                        new ExportColumn("Buyer", ExportCellKind.Text),
-                        new ExportColumn("Buyer tax id", ExportCellKind.Text),
-                        new ExportColumn("Warehouse id", ExportCellKind.Text),
-                        new ExportColumn("Currency", ExportCellKind.Text),
-                        new ExportColumn("Net", ExportCellKind.Money),
-                        new ExportColumn("VAT", ExportCellKind.Money),
-                        new ExportColumn("Gross", ExportCellKind.Money),
-                        new ExportColumn("Corrects invoice id", ExportCellKind.Text),
-                        new ExportColumn("Order id", ExportCellKind.Text),
-                        new ExportColumn("Order number", ExportCellKind.Text),
-                        new ExportColumn("Posted at", ExportCellKind.Date),
-                        new ExportColumn("Marked for deletion", ExportCellKind.Text),
-                        new ExportColumn("Comment", ExportCellKind.Text),
-                        new ExportColumn("Responsible id", ExportCellKind.Text),
-                    ],
-                    [
-                        .. result.Value.Select(invoice => (IReadOnlyList<ExportCell>)
-                        [
-                            ExportCell.Of(invoice.Id),
-                            ExportCell.Of(invoice.Kind),
-                            ExportCell.Of(invoice.CreditKind ?? string.Empty),
-                            ExportCell.Of(invoice.Status),
-                            ExportCell.Of(invoice.Number ?? string.Empty),
-                            ExportCell.Date(invoice.IssueDate),
-                            ExportCell.Date(invoice.SaleDate),
-                            invoice.DueDate is { } due ? ExportCell.Date(due) : ExportCell.Of(string.Empty),
-                            ExportCell.Of(invoice.CustomerId),
-                            ExportCell.Of(invoice.CustomerName ?? string.Empty),
-                            ExportCell.Of(invoice.BuyerName ?? string.Empty),
-                            ExportCell.Of(invoice.BuyerTaxId ?? string.Empty),
-                            ExportCell.Of(invoice.WarehouseId),
-                            ExportCell.Of(invoice.Currency),
-                            ExportCell.Money(invoice.Net),
-                            ExportCell.Money(invoice.Vat),
-                            ExportCell.Money(invoice.Gross),
-                            ExportCell.Of(invoice.CorrectsInvoiceId),
-                            ExportCell.Of(invoice.OrderId),
-                            ExportCell.Of(invoice.OrderNumber ?? string.Empty),
-                            invoice.PostedAt is { } posted ? ExportCell.Instant(posted) : ExportCell.Of(string.Empty),
-                            ExportCell.Of(invoice.MarkedForDeletion ? "true" : "false"),
-                            ExportCell.Of(invoice.Comment ?? string.Empty),
-                            ExportCell.Of(invoice.CreatedBy),
-                        ]),
-                    ],
-                    null);
-                return await ListExport.FileAsync(
+                return await ListExport.RowsAsync(
                     "sales.invoices",
-                    table,
-                    result.Value.Count,
+                    "sales-invoices",
+                    InvoiceColumns,
+                    count.Value,
+                    InvoiceRowsAsync(sales, filter, cancellationToken),
                     format,
                     csv,
                     new { kind, status, customerId, from, to, searched = !string.IsNullOrWhiteSpace(q), warehouseId },
@@ -197,28 +122,97 @@ internal static class SalesExportEndpoints
             .RequirePermission(SalesPermissions.Read)
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
-            .WithSummary("Downloads the invoices and credit notes as CSV or XLSX, with the list's filters")
-            .WithDescription("One download holds at most 20 000 documents. More is refused (`413` `sales.invoice_export_too_large`, with `count` and `limit`): choose a shorter period.");
+            .WithSummary("Downloads the invoices and credit notes as CSV or XLSX, with the list's filters");
 
         return group;
     }
 
-    /// <summary>
-    /// The most documents one download holds. The file is built in memory, and above this it no longer fits the program's limit
-    /// (ERPCO-738); ERPCO-741 writes it row by row and lifts it.
-    /// </summary>
-    internal const int InvoiceDownloadLimit = 20_000;
+    /// <summary>The documents read and written at a time: the memory a download needs does not grow with their number (ERPCO-741).</summary>
+    private const int BatchRows = 1_000;
 
-    private static IResult TooManyInvoices(int count) =>
-        Results.Problem(
-            title: string.Create(
-                CultureInfo.InvariantCulture,
-                $"{count} invoices were found, and one download holds at most {InvoiceDownloadLimit}. Choose a shorter period."),
-            statusCode: StatusCodes.Status413PayloadTooLarge,
-            extensions: new Dictionary<string, object?>
+    private static readonly ExportColumn[] InvoiceColumns =
+    [
+        new ExportColumn("Id", ExportCellKind.Text),
+        new ExportColumn("Kind", ExportCellKind.Text),
+        new ExportColumn("Credit kind", ExportCellKind.Text),
+        new ExportColumn("Status", ExportCellKind.Text),
+        new ExportColumn("Number", ExportCellKind.Text),
+        new ExportColumn("Issue date", ExportCellKind.Date),
+        new ExportColumn("Sale date", ExportCellKind.Date),
+        new ExportColumn("Due date", ExportCellKind.Date),
+        new ExportColumn("Customer id", ExportCellKind.Text),
+        new ExportColumn("Customer", ExportCellKind.Text),
+        new ExportColumn("Buyer", ExportCellKind.Text),
+        new ExportColumn("Buyer tax id", ExportCellKind.Text),
+        new ExportColumn("Warehouse id", ExportCellKind.Text),
+        new ExportColumn("Currency", ExportCellKind.Text),
+        new ExportColumn("Net", ExportCellKind.Money),
+        new ExportColumn("VAT", ExportCellKind.Money),
+        new ExportColumn("Gross", ExportCellKind.Money),
+        new ExportColumn("Corrects invoice id", ExportCellKind.Text),
+        new ExportColumn("Order id", ExportCellKind.Text),
+        new ExportColumn("Order number", ExportCellKind.Text),
+        new ExportColumn("Posted at", ExportCellKind.Date),
+        new ExportColumn("Marked for deletion", ExportCellKind.Text),
+        new ExportColumn("Comment", ExportCellKind.Text),
+        new ExportColumn("Responsible id", ExportCellKind.Text),
+    ];
+
+    /// <summary>The list's own pages, newest first, each starting below the last document of the one before.</summary>
+    private static async IAsyncEnumerable<IReadOnlyList<IReadOnlyList<ExportCell>>> InvoiceRowsAsync(
+        ISalesService sales,
+        InvoiceFilter filter,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var page = filter;
+        while (true)
+        {
+            var result = await sales.ListInvoicesAsync(page, cancellationToken);
+            if (result.IsFailure)
             {
-                ["code"] = "sales.invoice_export_too_large",
-                ["count"] = count,
-                ["limit"] = InvoiceDownloadLimit,
-            });
+                // The count took the same filter, so this is not the user's mistake.
+                throw new InvalidOperationException($"The invoice list refused its own filter: {result.Error!.Code}.");
+            }
+
+            if (result.Value.Count > 0)
+            {
+                yield return [.. result.Value.Select(InvoiceRow)];
+            }
+
+            if (result.Value.Count < page.Limit)
+            {
+                yield break;
+            }
+
+            page = page with { Cursor = result.Value[^1].Id };
+        }
+    }
+
+    private static IReadOnlyList<ExportCell> InvoiceRow(InvoiceView invoice) =>
+    [
+        ExportCell.Of(invoice.Id),
+        ExportCell.Of(invoice.Kind),
+        ExportCell.Of(invoice.CreditKind ?? string.Empty),
+        ExportCell.Of(invoice.Status),
+        ExportCell.Of(invoice.Number ?? string.Empty),
+        ExportCell.Date(invoice.IssueDate),
+        ExportCell.Date(invoice.SaleDate),
+        invoice.DueDate is { } due ? ExportCell.Date(due) : ExportCell.Of(string.Empty),
+        ExportCell.Of(invoice.CustomerId),
+        ExportCell.Of(invoice.CustomerName ?? string.Empty),
+        ExportCell.Of(invoice.BuyerName ?? string.Empty),
+        ExportCell.Of(invoice.BuyerTaxId ?? string.Empty),
+        ExportCell.Of(invoice.WarehouseId),
+        ExportCell.Of(invoice.Currency),
+        ExportCell.Money(invoice.Net),
+        ExportCell.Money(invoice.Vat),
+        ExportCell.Money(invoice.Gross),
+        ExportCell.Of(invoice.CorrectsInvoiceId),
+        ExportCell.Of(invoice.OrderId),
+        ExportCell.Of(invoice.OrderNumber ?? string.Empty),
+        invoice.PostedAt is { } posted ? ExportCell.Instant(posted) : ExportCell.Of(string.Empty),
+        ExportCell.Of(invoice.MarkedForDeletion ? "true" : "false"),
+        ExportCell.Of(invoice.Comment ?? string.Empty),
+        ExportCell.Of(invoice.CreatedBy),
+    ];
 }

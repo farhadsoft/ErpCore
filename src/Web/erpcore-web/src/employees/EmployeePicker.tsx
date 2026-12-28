@@ -9,8 +9,8 @@ import type { EmployeeChoice } from './useEmployeeChoice'
 
 /*
  * The one picker of the employee on a document (ERPCO-548). A wide screen has an ordinary field, a phone has a row of names
- * above the post button, and a low phone screen has the name beside it. Each form owns a choice (useEmployeeChoice) and hands
- * it to these.
+ * above the post button. On a sale, and on a low phone screen, the chosen name stands alone beside the post button and opens
+ * the list (ERPCO-762). Each form owns a choice (useEmployeeChoice) and hands it to these.
  */
 
 /** How many names the row on a phone holds; the rest are behind "…". */
@@ -84,11 +84,20 @@ export function EmployeeSelect({
   )
 }
 
-/** The row above the post button on a phone, or on a low screen the chosen name beside it. */
-export function EmployeeBar({ choice, warehouseId = '' }: { choice: EmployeeChoice; warehouseId?: string }) {
+/** The row above the post button on a phone, or the chosen name beside it: where one line is asked for, or the screen is low. */
+export function EmployeeBar({
+  choice,
+  warehouseId = '',
+  oneLine = false,
+}: {
+  choice: EmployeeChoice
+  warehouseId?: string
+  oneLine?: boolean
+}) {
   const intl = useIntl()
   const labelId = useId()
-  const folded = useSyncExternalStore(watchHeight, () => low()?.matches === true)
+  const lowScreen = useSyncExternalStore(watchHeight, () => low()?.matches === true)
+  const folded = oneLine || lowScreen
   const [row, setRow] = useState<string[]>([])
   const { chosen, people, recent } = choice
   const chosenId = chosen?.id ?? null

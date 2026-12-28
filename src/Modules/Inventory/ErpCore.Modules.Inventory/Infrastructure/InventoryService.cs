@@ -85,7 +85,15 @@ internal sealed class InventoryService(
 
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            if (warehouse.Kind == WarehouseKinds.Shop)
+            {
+                await outbox.PublishAsync(BecameShop(warehouse));
+                await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+            }
+            else
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
         catch (DbUpdateException exception) when (Taken(exception))
         {
@@ -108,14 +116,25 @@ internal sealed class InventoryService(
         }
 
         var day = await profiles.TodayAsync(clock, cancellationToken);
+        var kind = input.Kind ?? WarehouseKinds.Warehouse;
         var saved = await db.AddWithGeneratedCodeAsync(
             (transaction, token) => codes.AssignAsync(day, transaction, token),
-            code => Result.Success(Warehouse.Create(
-                tenantId, code, input.Name!, input.IsActive, input.Kind ?? WarehouseKinds.Warehouse, clock.UtcNow)),
+            code => Result.Success(Warehouse.Create(tenantId, code, input.Name!, input.IsActive, kind, clock.UtcNow)),
             Taken,
+            kind == WarehouseKinds.Shop ? CommitNewShopAsync : null,
             cancellationToken);
-        return saved.IsSuccess ? Result.Success(View(saved.Value)) : Result.Failure<WarehouseDto>(saved.Error!);
+
+        return saved.IsFailure ? Result.Failure<WarehouseDto>(saved.Error!) : Result.Success(View(saved.Value));
     }
+
+    /// <summary>The shop and its event commit together (ADR 0002), in the transaction the code was taken in.</summary>
+    private async Task CommitNewShopAsync(Warehouse shop, CancellationToken cancellationToken)
+    {
+        await outbox.PublishAsync(BecameShop(shop));
+        await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+    }
+
+    private WarehouseBecameShop BecameShop(Warehouse warehouse) => new(warehouse.Id.Value, warehouse.TenantId, tenant.UserId);
 
     public async Task<Result<WarehouseDto>> UpdateWarehouseAsync(Guid id, WarehouseInput input, CancellationToken cancellationToken)
     {
@@ -145,13 +164,26 @@ internal sealed class InventoryService(
         }
 
         var name = warehouse.Name;
+        var wasShop = warehouse.Kind == WarehouseKinds.Shop;
+        var wasActive = warehouse.IsActive;
         warehouse.Update(input.Code!, input.Name!, input.IsActive, input.Kind ?? warehouse.Kind, clock.UtcNow);
         try
         {
-            if (warehouse.Name != name)
+            var renamed = warehouse.Name != name;
+            // Also a shop switched on again: one made switched off got no buyer then. A buyer that exists is left alone.
+            var becameShop = warehouse.Kind == WarehouseKinds.Shop && (!wasShop || (!wasActive && warehouse.IsActive));
+            if (renamed)
             {
                 await outbox.PublishAsync(new WarehouseRenamed(warehouse.Id.Value, warehouse.TenantId, tenant.UserId));
+            }
 
+            if (becameShop)
+            {
+                await outbox.PublishAsync(BecameShop(warehouse));
+            }
+
+            if (renamed || becameShop)
+            {
                 // Saves the warehouse with the event and commits, also the transaction a deactivation opened.
                 await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
             }
@@ -332,9 +364,7 @@ internal sealed class InventoryService(
         var warehouse = new WarehouseId(input.WarehouseId);
         if (!await db.Warehouses.AnyAsync(entity => entity.Id == warehouse && entity.IsActive, cancellationToken))
         {
-            return Result.Failure<StockCountView>(new Error(
-                "inventory.warehouse_not_found",
-                $"No active warehouse has the id {input.WarehouseId}."));
+            return Result.Failure<StockCountView>(StockPostingService.WarehouseNotFound("/warehouseId"));
         }
 
         if ((InvalidLines(input.Lines) ?? await UnknownProductAsync(input.Lines, cancellationToken)) is { } invalid)

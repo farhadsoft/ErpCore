@@ -29,6 +29,11 @@ public sealed partial class NoPhoneHomeTests
         ("Kernel/ErpCore.Infrastructure/Hosting/PublicOrigin.cs", "https://erp.example.com"),
         // Development default of the public origin: the app's own address.
         ("Kernel/ErpCore.Infrastructure/Hosting/PublicOrigin.cs", "http://localhost:8080"),
+        // The XML namespaces of an .xlsx file written row by row; names inside the file, never fetched.
+        ("Kernel/ErpCore.Infrastructure/Export/XlsxRowWriter.cs", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"),
+        ("Kernel/ErpCore.Infrastructure/Export/XlsxRowWriter.cs", "http://schemas.openxmlformats.org/package/2006/relationships"),
+        ("Kernel/ErpCore.Infrastructure/Export/XlsxRowWriter.cs", "http://schemas.openxmlformats.org/package/2006/content-types"),
+        ("Kernel/ErpCore.Infrastructure/Export/XlsxRowWriter.cs", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"),
     ];
 
     [GeneratedRegex("""https?://[^\s"'`<>(){}\\]*""")]

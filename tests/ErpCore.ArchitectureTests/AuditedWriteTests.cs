@@ -43,6 +43,8 @@ public sealed partial class AuditedWriteTests
             "FromSql/ExecuteSql: SELECT … FOR UPDATE on a document being posted or edited and the advisory lock on the invoice a credit note corrects, locks, not writes",
         ["src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/LedgerDbContext.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the company's chart, a lock, not a write",
+        ["src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/JournalWriter.cs"] =
+            "ExecuteSqlRaw: adds the entries it has just saved through EF to the day totals; the totals are sums of the journal, nobody's own change",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/PaymentsService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the invoice being paid, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/PaymentRecording.cs"] =

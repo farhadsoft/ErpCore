@@ -203,6 +203,40 @@ public sealed class GoodsReceiptDateTests(PostgresFixture postgres) : IAsyncLife
     }
 
     [Fact]
+    public async Task A_covered_receipt_names_every_counted_line()
+    {
+        await using var company = await CompanyAsync();
+        var warehouse = await company.CreateWarehouseAsync();
+        var first = await company.CreateProductAsync(vatRate: "18");
+        var uncounted = await company.CreateProductAsync("P-2", vatRate: "18");
+        var last = await company.CreateProductAsync("P-3", vatRate: "18");
+        await PostedAsync(company, warehouse, first, "5", "10", date: null);
+        await PostedAsync(company, warehouse, last, "5", "10", date: null);
+        await CountAsync(company, warehouse, first, "5");
+        await CountAsync(company, warehouse, last, "5");
+
+        var response = await company.PostJsonAsync("/api/inventory/receipts", new
+        {
+            warehouseId = warehouse,
+            documentDate = Text(Today.AddDays(-1)),
+            lines = new[] { first, uncounted, last }.Select(product => new { productId = product, quantity = "1", unitCost = "10" }),
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var refusal = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("inventory.counted_since", refusal.GetProperty("code").GetString());
+        Assert.Equal(
+            ["/lines/0/productId", "/lines/2/productId"],
+            refusal.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+        Assert.Equal(
+            [(0, "P-1", Text(Today)), (2, "P-3", Text(Today))],
+            refusal.GetProperty("covered").EnumerateArray().Select(line => (
+                line.GetProperty("line").GetInt32(),
+                line.GetProperty("productCode").GetString()!,
+                line.GetProperty("countedOn").GetString()!)));
+    }
+
+    [Fact]
     public async Task Two_days_after_a_count_its_day_is_refused_and_the_day_after_is_accepted()
     {
         await using var company = await CompanyAsync();

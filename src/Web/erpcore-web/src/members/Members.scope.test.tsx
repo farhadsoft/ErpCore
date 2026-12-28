@@ -352,3 +352,47 @@ describe('Users: the warehouses chosen in the invitation (GH #620)', () => {
     expect(hasUnsavedChanges()).toBe(true)
   })
 })
+
+describe('Users: an invitation with no warehouse ticked, and the lines under the roles (ERPCO-760)', () => {
+  beforeEach(() => resetUnsavedChanges())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('does not send it, says why, and sends it once a warehouse is ticked', async () => {
+    const api = membersApi()
+    renderMembers()
+    const address = await screen.findByLabelText('Email address')
+    fireEvent.change(address, { target: { value: 'new@example.az' } })
+    const form = address.closest('form') as HTMLFormElement
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Sales' }))
+    fireEvent.click(await within(form).findByRole('radio', { name: /^Only chosen warehouses/ }))
+
+    fireEvent.submit(form)
+    const invites = () => api.posts().filter((post) => post.path === '/api/identity/members/invitations')
+
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      expect.stringContaining('The invitation is not sent: no warehouse is chosen.'),
+    )
+    expect(invites()).toEqual([])
+
+    fireEvent.click(shop(form, 'Mağaza'))
+    fireEvent.submit(form)
+
+    await waitFor(() => expect(invites()).toHaveLength(1))
+  })
+
+  it('says under each starter role what it may do, in the invitation and in the roles of a member', async () => {
+    membersApi()
+    renderMembers()
+    const sales = 'Sells, takes money, returns and refunds; keeps customers, sees sales reports.'
+
+    const box = await screen.findByRole('checkbox', { name: 'Sales' })
+    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe(sales)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change the roles of sales@example.az' }))
+    expect(within(screen.getByRole('dialog')).getByText(sales)).toBeTruthy()
+  })
+})

@@ -5,7 +5,7 @@ import { DocumentDialog } from '../documents/DocumentDialog'
 import { message, type MessageKey } from '../i18n/locale'
 import { useUnsavedChanges } from '../unsaved'
 import type { Member, Role } from './api'
-import { roleName } from './roleName'
+import { roleHint, roleName } from './roleName'
 
 /**
  * The roles of one member. `roles` is what may be offered; saving replaces the member's whole list, and the server checks every
@@ -54,6 +54,8 @@ export function RolesDialog({
             {listed.map((role) => {
               const off = blocked.includes(role.name) && !member.roles.includes(role.name)
               const why = blocked.includes(role.name) ? `${whyId}-${role.id}` : undefined
+              const hint = roleHint(intl, role.name)
+              const hintId = hint ? `${whyId}-${role.id}-hint` : undefined
               return (
                 <div key={role.id}>
                   <label>
@@ -61,13 +63,18 @@ export function RolesDialog({
                       type="checkbox"
                       checked={picked.includes(role.name)}
                       disabled={off}
-                      aria-describedby={why}
+                      aria-describedby={[hintId, why].filter(Boolean).join(' ') || undefined}
                       onChange={(event) =>
                         setPicked(event.target.checked ? [...picked, role.name] : picked.filter((name) => name !== role.name))
                       }
                     />
                     {roleName(intl, role.name)}
                   </label>
+                  {hint && (
+                    <p id={hintId} className="dialog-note">
+                      {hint}
+                    </p>
+                  )}
                   {why && (
                     <p id={why} className="dialog-note">
                       {text('dialog.role.blocked')}

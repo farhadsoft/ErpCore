@@ -18,7 +18,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![1-ci addım](../img/first-week/0208-02-sirket-voen.png)
 
-2. **Anbar > Anbarlar**: **Mağaza 1** və **Mağaza 2** yaradın. **Kod** mütləqdir (M1, M2).
+2. **Anbar > Anbarlar**: **Mağaza 1** və **Mağaza 2** yaradın. **Kod** boş qala bilər: nömrəni proqram verir. Özünüz yazdığınız kod (məsələn, M1, M2) saxlanılır.
 
    ![2-ci addım](../img/first-week/0208-03-anbar.png)
 
@@ -67,6 +67,8 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
    ![4-ci addım](../img/first-week/0208-15-qaliqlar.png)
 
 ## 9 fevral, çərşənbə axşamı: satış
+
+> Mağaza 1-i **Növ**: **Mağaza** ilə yaratmısınızsa, bu müştəriyə satışda **Təsdiqlə** **Bəli** əvəzinə **Borca satış təsdiqlənsin?** soruşur. **Borca təsdiqlə** basın və yazıldığı kimi davam edin. Bu, aşağıdakı hər satışa aiddir. Qeyd koddan götürülüb; həftə yenidən sınaqdan keçirilməyib.
 
 1. **Satış > Satış sənədləri > Yarat**. Pərakəndə alıcı, Mağaza 1. Çay 4 × 10, Qəhvə 2 × 15. **Qiymət** sütunu **Satış** qiymət növündən dolur (başlıqdakı **Qiymət növü** sahəsi). Cəmi 70.
 

@@ -32,7 +32,7 @@ internal sealed class EmployeeService(IdentityDbContext db, ITenantContext tenan
 
     public async Task<Result<EmployeeView>> CreateAsync(EmployeeInput input, CancellationToken cancellationToken)
     {
-        if (Name(input.Name) is not { } name)
+        if (StoredName(input.Name) is not { } name)
         {
             return Result.Failure<EmployeeView>(EmployeeErrors.NameInvalid);
         }
@@ -61,7 +61,7 @@ internal sealed class EmployeeService(IdentityDbContext db, ITenantContext tenan
             return Result.Failure<EmployeeView>(EmployeeErrors.ActiveRequired);
         }
 
-        if (Name(input.Name) is not { } name)
+        if (StoredName(input.Name) is not { } name)
         {
             return Result.Failure<EmployeeView>(EmployeeErrors.NameInvalid);
         }
@@ -96,7 +96,7 @@ internal sealed class EmployeeService(IdentityDbContext db, ITenantContext tenan
             return Result.Failure<EmployeeView>(EmployeeErrors.NoUser);
         }
 
-        if (Name(name) is not { } own)
+        if (StoredName(name) is not { } own)
         {
             return Result.Failure<EmployeeView>(EmployeeErrors.NameInvalid);
         }
@@ -189,14 +189,14 @@ internal sealed class EmployeeService(IdentityDbContext db, ITenantContext tenan
         return null;
     }
 
-    private static bool IsSecondRecordOfAUser(DbUpdateException exception) =>
+    internal static bool IsSecondRecordOfAUser(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: IdentityDbContext.EmployeeUserIndex };
 
     /// <summary>
     /// The name to store, or nothing: trimmed, not too long, with no control or format character (a NUL the database cannot hold, a
     /// direction override, a zero-width space) and with at least one letter, digit, punctuation mark or symbol to see.
     /// </summary>
-    private static string? Name(string? name)
+    internal static string? StoredName(string? name)
     {
         var trimmed = name?.Trim();
         if (trimmed is not { Length: > 0 and <= Employee.MaxNameLength })

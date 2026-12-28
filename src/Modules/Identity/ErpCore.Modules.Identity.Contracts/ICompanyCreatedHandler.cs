@@ -9,5 +9,8 @@ namespace ErpCore.Modules.Identity.Contracts;
 /// </summary>
 public interface ICompanyCreatedHandler
 {
-    Task HandleAsync(TenantId company, CancellationToken cancellationToken);
+    Task HandleAsync(NewCompany company, CancellationToken cancellationToken);
 }
+
+/// <summary>What sign-up knows of the company it just created. <see cref="IsVatPayer"/> is null when nothing asked.</summary>
+public sealed record NewCompany(TenantId Id, string CountryCode, bool? IsVatPayer);

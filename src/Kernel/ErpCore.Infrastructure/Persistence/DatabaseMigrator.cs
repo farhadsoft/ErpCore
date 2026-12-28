@@ -21,6 +21,15 @@ public static class DatabaseMigrator
         }
     }
 
+    /// <summary>Runs one <see cref="IOwnerCommand"/> over the same owner connection; it too must see every company's rows.</summary>
+    public static async Task RunAsync(IOwnerCommand command, IConfiguration configuration, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var connectionString = MigrationsConnectionString(configuration);
+        await RequireRlsBypassAsync(connectionString, cancellationToken);
+        await command.RunAsync(connectionString, cancellationToken);
+    }
+
     /// <summary>
     /// Refuses a migrations role that row-level security filters. The permission grants hand a new module's permissions to every
     /// existing company through <c>INSERT … SELECT FROM identity.tenant_roles</c>, and that table is <c>FORCE ROW LEVEL SECURITY</c>

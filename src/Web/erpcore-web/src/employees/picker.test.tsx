@@ -73,6 +73,10 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const bar = () => screen.findByRole('group', { name: az['employee.label'] })
 const nameButton = async (name: string) => within(await bar()).getByRole('button', { name })
 const pressed = async (name: string) => (await nameButton(name)).getAttribute('aria-pressed')
+/** The one line a sale has on a phone: the chosen name, which opens the list. */
+const lineName = (name: string) => az['employee.folded'].replace('{name}', name)
+const line = (name: string) => screen.findByRole('button', { name: lineName(name) })
+const anyLine = () => screen.queryByRole('button', { name: new RegExp(`^${lineName('')}`) })
 
 async function askToPost() {
   // "Post and close" is the post button a phone has in its bar; every form has it.
@@ -104,16 +108,15 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     const api = draftApi()
     openInvoice()
 
-    expect(await pressed('Aysel')).toBe('true')
-    // Inside the bar of the post button, before it.
-    const row = await bar()
-    const foot = row.closest('.document-primary') as HTMLElement
-    expect(foot.firstElementChild).toBe(row)
-    // Only this shop's names are in the row; the rest are behind "…".
-    expect(within(row).queryByRole('button', { name: 'Lalə' })).toBeNull()
+    const chosen = await line('Aysel Məmmədova')
+    // Inside the bar of the post button, before it, and no row of names (ERPCO-762).
+    const foot = chosen.closest('.document-primary') as HTMLElement
+    expect(foot.firstElementChild).toBe(chosen.parentElement)
+    expect(screen.queryByRole('group', { name: az['employee.label'] })).toBeNull()
 
-    fireEvent.click(await nameButton('Orxan'))
-    expect(await pressed('Orxan')).toBe('true')
+    fireEvent.click(chosen)
+    fireEvent.click(within(screen.getByRole('dialog', { name: az['employee.choose.sale'] })).getByRole('button', { name: 'Orxan Quliyev' }))
+    expect(await line('Orxan Quliyev')).toBeTruthy()
 
     const question = await askToPost()
     expect(question.getByText('Orxan Quliyev')).toBeTruthy()
@@ -129,7 +132,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     draftApi()
     openInvoice()
 
-    expect(await pressed('Orxan')).toBe('true')
+    expect(await line('Orxan Quliyev')).toBeTruthy()
   })
 
   it('remembers for one user: another one on the same device starts with their own name', async () => {
@@ -138,7 +141,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     draftApi([aysel, orxan, person('e-4', 'Nigar Əliyeva', { userId: 'u-2' })])
     openInvoice()
 
-    expect(await pressed('Nigar')).toBe('true')
+    expect(await line('Nigar Əliyeva')).toBeTruthy()
     expect(remembered(owner)?.id).toBe('e-2')
   })
 
@@ -148,8 +151,8 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     openInvoice()
 
     await waitFor(() => expect(remembered()).toBeNull())
-    expect(await pressed('Aysel')).toBe('true')
-    expect(within(await bar()).queryByRole('button', { name: 'Orxan' })).toBeNull()
+    fireEvent.click(await line('Aysel Məmmədova'))
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Orxan Quliyev' })).toBeNull()
   })
 
   it('without the right to read employees there is no picker and no id is sent, not even a remembered one', async () => {
@@ -167,10 +170,11 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     expect(api.sent('POST', '/api/sales/invoices/i-1/post')[0].body).toEqual({ version: 3 })
     expect(api.sent('GET', '/api/identity/employees')).toHaveLength(0)
     expect(screen.queryByRole('group', { name: az['employee.label'] })).toBeNull()
+    expect(anyLine()).toBeNull()
   })
 
-  it('folds into one button on a low screen, which opens the full list', async () => {
-    screenIs('low')
+  it.each(['phone', 'low'] as const)('is one button on a %s screen, which opens the full list', async (kind) => {
+    screenIs(kind)
     draftApi()
     openInvoice()
 
@@ -210,7 +214,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
       },
     })
     openInvoice()
-    expect(await pressed('Orxan')).toBe('true')
+    expect(await line('Orxan Quliyev')).toBeTruthy()
     await askToPost()
     await confirm()
 
@@ -238,6 +242,7 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
     expect(field.value).toBe('Orxan Quliyev')
     expect(field.readOnly).toBe(true)
     expect(screen.queryByRole('group', { name: az['employee.label'] })).toBeNull()
+    expect(anyLine()).toBeNull()
   })
 })
 
@@ -251,7 +256,7 @@ describe('a user with no employee record (ERPCO-548)', () => {
     const question = within(await screen.findByRole('dialog', { name: az['employee.name.title'] }))
     fireEvent.click(question.getByRole('button', { name: az['employee.name.later'] }))
 
-    expect(await pressed('kassa.nizami')).toBe('true')
+    expect(await line('kassa.nizami')).toBeTruthy()
     expect((await askToPost()).getByText('kassa.nizami')).toBeTruthy()
     await confirm()
     await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(1))
@@ -260,7 +265,7 @@ describe('a user with no employee record (ERPCO-548)', () => {
     cleanup()
     draftApi(others)
     openInvoice()
-    expect(await pressed('kassa.nizami')).toBe('true')
+    expect(await line('kassa.nizami')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -304,7 +309,7 @@ describe('the other forms (ERPCO-548)', () => {
 
   it('a stock document carries the chosen name', async () => {
     rememberChoice(owner, 'e-2', 'Orxan Quliyev')
-    const api = draftApi([aysel, orxan], {
+    const api = draftApi([aysel, orxan, lale], {
       'POST /api/inventory/issues': () => json(201, { documentId: 'd-1', movements: [], employeeName: 'Orxan Quliyev' }),
     })
     wrap(<StockPostingForm kind="issue" onClose={() => undefined} />)
@@ -313,6 +318,13 @@ describe('the other forms (ERPCO-548)', () => {
     fireEvent.click(screen.getByLabelText('Məhsul (sətir 1)'))
     fireEvent.change(screen.getByLabelText(`${az['posting.quantity']} (sətir 1)`), { target: { value: '2' } })
     expect(await pressed('Orxan')).toBe('true')
+    // The row stands inside the bar of the post button, before it, with this warehouse's names; the rest are behind "…".
+    const row = await bar()
+    expect((row.closest('.document-primary') as HTMLElement).firstElementChild).toBe(row)
+    expect(within(row).queryByRole('button', { name: 'Lalə' })).toBeNull()
+    fireEvent.click(await nameButton('Aysel'))
+    expect(await pressed('Aysel')).toBe('true')
+    fireEvent.click(await nameButton('Orxan'))
     expect((await askToPost()).getByText('Orxan Quliyev')).toBeTruthy()
     await confirm()
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StockDocument } from '../inventory/api'
@@ -179,9 +179,14 @@ describe('the series on a posted stock document', () => {
     await screen.findByText(named('L-2409'))
 
     press(az['reports.print'])
-    const sheet = window.document.querySelector<HTMLElement>('.transfer-print')!
+    const sheet = await waitFor(() => {
+      const found = window.document.querySelector<HTMLElement>('.transfer-print')
+      expect(found).not.toBeNull()
+      return found!
+    })
     expect(within(sheet).getByText(named('L-2409'))).toBeTruthy()
     expect(within(sheet).getByText(named('L-2410'))).toBeTruthy()
+    fireEvent(window, new Event('afterprint')) // jsdom prints nothing, so it never says it is done
 
     press(az['transit.return'])
     const taking = screen.getByRole('alertdialog')

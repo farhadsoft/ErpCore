@@ -18,7 +18,7 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 | Sales invoices: create, read, update draft, post with gapless number and stock issue | DONE | API in `SalesEndpoints.cs` (`InvoicePostingTests.cs`, `InvoiceImmutabilityTests.cs`, `PostingRulesTests.cs`, `ExemptInvoiceTests.cs`); screen: `src/Web/erpcore-web/src/documents/InvoiceForm.tsx` with the Goods and Additional tabs, Save, Post, Post and close (`InvoiceForm.test.tsx`, 18 tests) (PR #231). A draft cannot be deleted on screen; it can be marked for deletion |
 | Counter sale: an invoice for the retail buyer of a shop is posted together with its whole payment (workflow 19) | DONE (screens; not checked in a browser) | `SalesService.RetailSale.cs`, Payments `PaymentRecording.cs`; `CounterSaleTests.cs`, `CounterSaleOrderTests.cs`; web `documents/RetailPayDialog.tsx`, `documents/InvoiceForm.tsx`, `journal/RetailListPay.tsx`, `journal/CatalogJournals.tsx`, `inventory/WarehouseForm.tsx`; `documents/RetailSale.test.tsx`, `journal/RetailShops.test.tsx`; [user page](../user/en/counter-sale.md) |
 | Sales documents journal (**Sales > Sales documents**) | DONE | `src/Web/erpcore-web/src/journal/DocumentJournal.tsx`, `documents/SalesDocuments.tsx`: status, number, date, customer, warehouse, amount, currency, order link; select, open, Copy, Post, Print; period, filter and column popovers (the hidden columns are kept in the browser per user and view, `journal/columns.ts`); 50 rows per page, newest first (`DocumentJournal.test.tsx`) (PR #230). Replaces the read-only `InvoicesPage.tsx` of PR #170 |
-| Invoice and credit-note PDF download (`GET /api/sales/invoices/{id}/pdf`) | DONE | API in `SalesEndpoints.cs` (`InvoicePdfTests.cs`); screen: **Print** in the journal and **Print: Invoice** on a posted invoice, fetched through `apiFetch` and saved under the server's `Content-Disposition` name, always the last path segment only (`sales/api.ts` `pdfFileName`, `download.ts`; `sales/api.test.ts`) |
+| Invoice and credit-note PDF download (`GET /api/sales/invoices/{id}/pdf`) | DONE | API in `SalesEndpoints.cs` (`InvoicePdfTests.cs`); screen: **Print** in the journal and **Print: Invoice** on a posted invoice, fetched through `apiFetch` and saved under the server's `Content-Disposition` name, always the last path segment only (`sales/api.ts` `pdfFileName`, `download.ts`; `sales/api.test.ts`). The sheet: [what the PDF prints](#what-the-printed-invoice-and-credit-note-show) (PR #1504) |
 | Invoice totals preview (`POST /api/sales/invoices/preview`): net, VAT and gross without saving | DONE | `SalesEndpoints.cs` (`InvoicePreviewTests.cs`, PR #244); the invoice and order forms show these figures while you type (`src/Web/erpcore-web/src/documents/InvoiceForm.tsx`, `OrderForm.tsx`; PR #260) |
 | Mark a draft invoice, credit note or order for deletion, and unmark it | DONE | `SalesEndpoints.cs` (`DeletionMarkTests.cs`, PR #249); **Mark for deletion** / **Unmark** in the sales, returns and orders journals (`journal/DocumentJournal.tsx`, `journal/RegisterJournals.tsx`; PR #260). Nothing is deleted by the mark |
 | Credit notes: return of goods or price change (create a draft from a posted invoice, post with `sales.credit` + `sales.post`) | DONE | UI: **Create based on > Credit note** (`documents/CreditNoteForm.tsx`, PR #289); API: `SalesEndpoints.cs` (`CreditNoteTests.cs`, `SalesPermissionTests.cs`; PR #259, PR #283, PR #286) |
@@ -27,7 +27,7 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 
 ## User workflows
 
-`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named.
+`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named. `Cashier` does what a cashier's day needs (reads, saves and posts sales, credits them, records payments and refunds, records the shop's expenses) but cannot send an invoice or undo a payment.
 
 ### 1. Create and invoice a sales order (API)
 
@@ -159,6 +159,49 @@ Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft
 1. Call `GET /api/sales/invoices/{id}/pdf-preview` for a draft invoice or credit note.
 2. Result: a PDF in the posted layout with a diagonal draft watermark and no number. The watermark is in the invoice language: `QARALAMA` (az), `DRAFT` (en), `WERSJA ROBOCZA` (pl), `ENTWURF` (de) or the Ukrainian word (`Infrastructure/Pdf/InvoiceLabels.cs`). It shows the customer and company data as they are now (`InvoiceDocuments.cs`).
 3. It is not stored or mailed. A posted document answers `409 sales.invoice_posted`; use `/pdf` (`InvoicePdfTests.cs`).
+
+### What the printed invoice and credit note show
+
+PR #1504 drew the sheet again. It is one A4 page layout for the posted PDF, the draft preview and the copy without tax numbers (`Infrastructure/Pdf/InvoicePdfRenderer.cs`, `Infrastructure/InvoiceDocuments.cs`).
+
+**The sheet, from top to bottom**
+
+1. The company logo, the title and the document number.
+2. The dates, then the seller and the buyer side by side. The seller block can hold the company's phone.
+3. One row for each line, in 9 pt type: number, name, quantity, unit, unit price, discount and the amounts. A price-change credit note prints the old price, the new price and the difference instead of the unit price. A series stands under the name. The column heads repeat on every page.
+4. Under the lines: the number of lines and the quantity of each unit. Different units are never added together.
+5. For a VAT payer: one row for each VAT rate (net, VAT, amount), the totals, and the exempt total with its basis when there are exempt lines. A company that is not a VAT payer gets one total and no VAT column.
+6. Two signature lines, "Handed over by" and "Received by". They print on every document: invoice, credit note, draft preview (`InvoiceSheetTests.Every_document_ends_with_two_signature_lines`).
+7. At the foot of every page: the document number and the page number, such as `1 / 2`. A draft has no number there.
+
+**Page breaks.** The last two lines, the totals and the signatures stay on one page (`InvoiceSheetTests.The_last_two_lines_the_totals_and_the_signatures_never_part`).
+
+**Small type.** A long column head makes all the column heads smaller. A large value makes the type of its column smaller. The smallest size is 6 pt (`Infrastructure/Pdf/InvoicePdfRenderer.cs`, `Infrastructure/Pdf/PaperText.cs`).
+
+**Numbers and dates** (`Infrastructure/Pdf/PaperFormat.cs`, `PaperFormatTests.cs`)
+
+- The company's saved display format decides the separators, the date order, the place of the currency, negative numbers and the percent sign.
+- With no saved format, the document's language decides:
+
+| Document language | Amount | Date |
+|---|---|---|
+| Azerbaijani, Ukrainian, Polish | `1 234,56` | `27.12.2026` |
+| German | `1.234,56` | `27.12.2026` |
+| English | `1,234.56` | `2026-12-27` |
+
+- Two settings count only on screen. The paper always shows the currency's code, never its sign. Amounts always have two decimals, and a unit price up to four.
+
+**The phone** (`Infrastructure/SellerAddressSnapshot.cs`, `SellerAddressSnapshotTests.cs`)
+
+- Posting stores the company's phone on the document. A later change of the phone does not change that document (`InvoicePdfTests.A_document_prints_the_phone_it_was_posted_with_and_the_companys_own_format`).
+- A document posted without a phone prints none, also after the company adds one. This covers every document posted before PR #1504 (`InvoicePdfTests.A_document_posted_without_a_phone_prints_none_after_the_company_gets_one`).
+- A draft preview shows the phone the company has now.
+
+**Which documents get the new layout**
+
+- A posted PDF is made at its first download or first email, and is then stored. A stored PDF is never drawn again.
+- A posted document whose PDF was never made gets the new layout. It also gets the display format of the day it is first made.
+- The draft preview and the copy without tax numbers are never stored, so they always have the new layout.
 
 ### `Idempotency-Key` rules across keyed Sales routes (PR #151, GH #128)
 
@@ -332,7 +375,7 @@ Hiding `paid` cannot be tried with a starter role: each one that has `sales.read
 
 On screen ([user page](../user/en/counter-sale.md)):
 
-1. An administrator (`identity.company.manage`) makes the shop's retail buyer: **Warehouse > Warehouses**, **Create** in the **Retail buyer** column; or the tick on the warehouse form; or **+ Create** under the customer box of a new invoice (`CatalogJournals.tsx`, `WarehouseForm.tsx`, `InvoiceForm.tsx`). **Result:** one read-only customer card for that warehouse.
+1. An administrator (`identity.company.manage`) makes the shop's retail buyer: **Warehouse > Warehouses**, **Create buyer** in the **Retail buyer** column; or the tick on the warehouse form; or **+ Create** under the customer box of a new invoice (`CatalogJournals.tsx`, `WarehouseForm.tsx`, `InvoiceForm.tsx`). **Result:** one read-only customer card for that warehouse.
 2. A seller (`sales.write`, `sales.post`, `payments.write`) opens a new invoice and chooses the warehouse. **Result:** the shop's buyer fills in (`InvoiceForm.tsx`). A new customer order does not fill it in (`OrderForm.tsx`).
 3. **Post** opens the payment window. **Post and record payment** or Ctrl+Enter posts; Enter alone does nothing (`RetailPayDialog.tsx`). **Result:** the invoice is posted and owes nothing.
 
@@ -347,7 +390,7 @@ An invoice of an order uses the money held on the order first; the payment is ex
 
 ## How to test it in the UI (counter sale)
 
-1. Sign in as an Admin. Open **Warehouse > Warehouses** and press **Create** in the **Retail buyer** column of a shop that has stock. **Expected:** "Created: Retail buyer, <shop>".
+1. Sign in as an Admin. Open **Warehouse > Warehouses** and press **Create buyer** in the **Retail buyer** column of a shop that has stock. **Expected:** "Created: Retail buyer, <shop>".
 2. Open **Sales > Sales documents > Create** and choose that warehouse. **Expected:** the customer fills in with the shop's retail buyer.
 3. Add a product and press **Post and close**. **Expected:** the **Payment receipt** window, with the amount filled in and **Method** on **Cash**.
 4. Press Enter. **Expected:** nothing happens.
@@ -497,6 +540,19 @@ Sign in as Admin or Accountant.
 4. Press **Preview (PDF)**. Expected: a watermarked PDF.
 5. Press **Post** and confirm. Expected: the credit note gets a number and appears under **Sales > Returns**.
 
+## How to test it in the UI (printed invoice, PR #1504)
+
+Sign in as an Admin. The words on the paper follow the company's country; the English words are given below.
+
+1. **Settings > Company**: type a **Phone** and press **Save**. **Expected:** "Saved."
+2. **Settings > Formats**: choose **One format for the company**, change the decimal separator or the date order, and press **Save**. **Expected:** "Saved."
+3. **Sales > Sales documents**: enter an invoice with two goods in different units. Post it. Press **Print**. **Expected:** a PDF with one row for each line. Under the rows: "2 lines" and one quantity for each unit. At the end: the total, "Handed over by" and "Received by". The phone is in the seller's block. Numbers and dates follow step 2.
+4. Change the phone in **Settings > Company**. Print the same invoice again. **Expected:** the same PDF, with the old phone.
+5. Enter a second invoice, press **Save**, then **Preview (PDF)**. **Expected:** a watermarked PDF with the new phone and two signature lines.
+6. Enter an invoice with enough lines for two pages, and preview it. **Expected:** the column heads repeat, the foot says `1 / 2` and `2 / 2`, and the last two lines are on the same page as the total and the signatures.
+
+These steps were written from the code and tests. The pages were not checked on real paper.
+
 ## How to test it in the UI (document structure, PR #373)
 
 Start the demo stack (`scripts/local-up.sh --seed`) and sign in as the admin.
@@ -523,7 +579,7 @@ Role needed: `sales.write`. These steps follow the code; they were not run in a 
 
 1. Call `GET /api/sales/orders/export` and `GET /api/sales/invoices/export` (`sales.read`) with the list's filters and `format=csv` or `format=xlsx`.
 2. You also need `reporting.export` (starter roles: Admin and Accountant).
-3. Result: each call returns one file for one list and writes its own audit entry. The orders file has a **Number** column and the invoices file an **Order number** column. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). The orders file answers `413 reporting.export_too_large` at 100,000 rows or more. The invoices file holds at most 20,000 documents; more answers `413 sales.invoice_export_too_large` with how many were found: choose a shorter period.
+3. Result: each call returns one file for one list and writes its own audit entry. The orders file has a **Number** column and the invoices file an **Order number** column. Both files end with the columns **Comment** and **Responsible id**, the creator's user id, empty for documents made before creators were stored (`SalesExportEndpoints.cs`, `DocumentCommentTests.cs`). 100,000 rows or more answers `413 reporting.export_too_large`. The invoices file is written row by row, so it holds every document up to that cap.
 
 On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and search text) and **Sales documents** / **Returns** (period, search text, status, warehouse) (`components/ListExportLinks.tsx`). How to test: sign in as Admin, open one of these lists, press **CSV**; expected: a file downloads. A Sales or Warehouse user sees no buttons. Details: [API appendix](../user/en/api-appendix.md#download-lists-csv--xlsx). Tests: `tests/ErpCore.IntegrationTests/Reporting/ListExportTests.cs`.
 

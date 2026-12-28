@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
@@ -128,6 +128,45 @@ describe('the buyer of a new invoice', () => {
   })
 })
 
+describe('the link that makes a warehouse a shop (ERPCO-752)', () => {
+  const link = (shop: string) => az['retail.admin.createNamed'].replace('{name}', `Pərakəndə alıcı, ${shop}`)
+  const places = [
+    { id: 'w-3', name: 'Depo', kind: 'warehouse' },
+    { id: 'w-4', name: 'Sahil', kind: 'shop' },
+  ]
+  const company = { 'GET /api/identity/company': () => json(200, { countryCode: 'AZ' }) }
+
+  beforeEach(() => {
+    signedIn.permissions = [...signedIn.permissions, 'identity.company.manage']
+  })
+
+  it('is offered for a warehouse of the kind shop, and for no other', async () => {
+    const api = stubApi(company, places)
+    open(null)
+    await screen.findByText(az['retail.pickWarehouse'])
+
+    await chooseWarehouse('Sahil')
+    expect(await screen.findByRole('button', { name: link('Sahil') })).toBeTruthy()
+
+    await chooseWarehouse('Depo')
+    await waitFor(() => expect(screen.queryByRole('button', { name: link('Sahil') })).toBeNull())
+    expect(screen.queryByRole('button', { name: link('Depo') })).toBeNull()
+    expect(api.calls.some((call) => call.method === 'PUT')).toBe(false)
+  })
+
+  it('is not offered for the only warehouse when that is no shop', async () => {
+    const api = stubApi(company, [places[0]])
+    open(null)
+
+    const warehouse = screen.getByRole<HTMLInputElement>('combobox', { name: az['form.field.warehouse'] })
+    await waitFor(() => expect(warehouse.value).toBe('Depo'))
+    await waitFor(() => expect(api.calls.some((call) => call.path === '/api/identity/company')).toBe(true))
+    // The country's answer is read after the request: give it its turn before looking for what must not be there.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('button', { name: link('Depo') })).toBeNull()
+  })
+})
+
 describe('posting a retail invoice', () => {
   it('takes the money in the same request; plain Enter does nothing, Ctrl+Enter posts', async () => {
     const api = stubApi({
@@ -147,6 +186,33 @@ describe('posting a retail invoice', () => {
     expect(window_).toBeTruthy()
   })
 
+  it('offers the receipt of the money taken with the sale', async () => {
+    const printed = vi.fn()
+    vi.stubGlobal('print', printed)
+    let sold = false
+    const payment = { id: 'pay-1', invoiceId: 'i-1', paymentDate: today(), method: 'cash', amount: '23.60', currency: 'AZN', kind: 'payment' }
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, sold ? retail({ status: 'posted', number: 'INV/2026/000001' }) : retail()),
+      'POST /api/sales/invoices/i-1/post': () => {
+        sold = true
+        return json(200, {})
+      },
+      'GET /api/payments/payments': () => json(200, [payment]),
+      'GET /api/payments/receivables/i-1': () =>
+        json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '23.60', outstanding: '0.00', currency: 'AZN' }),
+    })
+    await pressPost()
+    const { take } = await paymentWindow()
+    expect(screen.queryByRole('button', { name: az['print.receipt.action'] })).toBeNull()
+    fireEvent.click(take)
+
+    fireEvent.click(await screen.findByRole('button', { name: az['print.receipt.action'] }))
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1))
+    const copy = document.querySelector('.print-copy')!.textContent
+    expect(copy).toContain('INV/2026/000001')
+    expect(copy).toContain(NIZAMI)
+  })
+
   it('takes only the whole amount, and says what was typed and what is to pay', async () => {
     stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, retail()) })
     await pressPost()
@@ -163,12 +229,35 @@ describe('posting a retail invoice', () => {
     expect(within(window_).getByRole('alert').textContent).toMatch(/^30,00\s₼ ödənilməli 23,60.* məbləğindən çoxdur\. Düz 23,60.* alın\.$/)
   })
 
-  it('asks a named customer’s ordinary question', async () => {
-    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
+  // ERPCO-762, point 16: the change is for the person at the till; the sale is sent as before.
+  it('says the change for the money received in cash, and sends neither', async () => {
+    const api = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, retail()),
+      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+    })
     await pressPost()
+    const { window_, amount } = await paymentWindow()
+    const received = within(window_).getByRole('textbox', { name: 'Alınan pul' })
+    const change = () => within(window_).getByRole('status').textContent
+    expect(change()).toBe('')
 
-    expect(screen.getByRole('alertdialog')).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: az['payment.title'] })).toBeNull()
+    fireEvent.change(received, { target: { value: '50' } })
+    expect(change()).toMatch(/^Qaytarılacaq26,40\s₼$/)
+
+    fireEvent.change(received, { target: { value: '20,5' } })
+    expect(change()).toMatch(/^Çatışmır3,10\s₼$/)
+
+    fireEvent.change(received, { target: { value: '23,60' } })
+    expect(change()).toMatch(/^Qaytarılacaq0,00\s₼$/)
+
+    fireEvent.change(window_.querySelector('select')!, { target: { value: 'card' } })
+    expect(within(window_).queryByRole('textbox', { name: 'Alınan pul' })).toBeNull()
+
+    fireEvent.change(window_.querySelector('select')!, { target: { value: 'cash' } })
+    fireEvent.change(within(window_).getByRole('textbox', { name: 'Alınan pul' }), { target: { value: '100' } })
+    fireEvent.keyDown(amount, { key: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(api.posts()).toHaveLength(1))
+    expect(bodyOf(api.posts()[0])).toEqual({ version: 3, payment: { method: 'cash', amount: '23.60', date: today() } })
   })
 
   it('takes what the server says is to pay on an invoice made from an order', async () => {
@@ -339,5 +428,100 @@ describe('a retail invoice whose payment was taken back', () => {
     await screen.findAllByText(az[outstanding === '0.00' ? 'payment.state.none' : 'payment.state.unpaid'])
     await waitFor(() => expect(api.calls.some((call) => call.path === '/api/parties/retail-buyers')).toBe(true))
     expect(screen.queryByText(az['retail.unpaid.banner'])).toBeNull()
+  })
+})
+
+describe('a shop’s sale on credit', () => {
+  const owes = () => az['shopDebt.banner'].replace('{customer}', 'Demo Müştəri MMC')
+  const receivable = () => json(200, { currency: 'AZN', gross: '23.60', paid: '0.00', credited: '0.00', outstanding: '23.60' })
+
+  /** Opens a stored draft of a named customer; after the post it reads as posted. */
+  async function ask(
+    warehouseId = 'w-1',
+    patch: Parameters<typeof stored>[0] = {},
+    more: Parameters<typeof stubApi>[0] = {},
+  ) {
+    let done = false
+    const api = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, done ? posted({ warehouseId }) : stored({ warehouseId, ...patch })),
+      'POST /api/sales/invoices/i-1/post': () => {
+        done = true
+        return json(200, {})
+      },
+      'GET /api/payments/receivables/i-1': receivable,
+      ...more,
+    })
+    open('i-1')
+    const post = await screen.findByRole('button', { name: az['journal.action.post'] })
+    await waitFor(() => expect(api.calls.some((call) => call.path === '/api/parties/retail-buyers')).toBe(true))
+    await waitFor(() => expect(customer().textContent).toBe('Demo Müştəri MMC'))
+    // The buyers are in state one turn after their answer.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    fireEvent.click(post)
+    const question = await screen.findByRole('alertdialog')
+    const answer = (name: string) => within(question).queryByRole('button', { name: new RegExp(`^${name}`) })
+    return { api, question, answer }
+  }
+
+  it('says who will owe how much; "on credit" posts without money', async () => {
+    const { api, question, answer } = await ask()
+
+    expect(within(question).getByRole('heading').textContent).toBe(az['shopDebt.title'])
+    expect(question.textContent!.replace(/\s/g, ' ')).toContain(owes().replace('{amount}', '23,60 ₼'))
+    fireEvent.click(answer(az['shopDebt.onDebt'])!)
+
+    await waitFor(() => expect(api.posts()).toHaveLength(1))
+    expect(bodyOf(api.posts()[0])).toEqual({ version: 3 })
+    expect(screen.queryByRole('dialog', { name: az['payment.title'] })).toBeNull()
+  })
+
+  it('posts first, then opens the payment window that can only leave the debt', async () => {
+    const { api, answer } = await ask()
+
+    fireEvent.click(answer(az['shopDebt.takeNow'])!)
+
+    const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+    expect(bodyOf(api.posts()[0])).toEqual({ version: 3 })
+    await waitFor(() => expect(window_.textContent).toContain('INV/2026/000001 təsdiqləndi'))
+    expect(within(window_).queryByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) })).toBeNull()
+    fireEvent.click(within(window_).getByRole('button', { name: new RegExp(az['shopDebt.keep']) }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: az['payment.title'] })).toBeNull())
+  })
+
+  it('offers the receipt of the money taken after a sale on credit', async () => {
+    const payment = { id: 'pay-1', invoiceId: 'i-1', paymentDate: today(), method: 'cash', amount: '23.60', currency: 'AZN', kind: 'payment' }
+    const { answer } = await ask('w-1', {}, { 'POST /api/payments/payments': () => json(201, payment) })
+    fireEvent.click(answer(az['shopDebt.takeNow'])!)
+    const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+    await waitFor(() => expect(window_.textContent).toContain('INV/2026/000001 təsdiqləndi'))
+    expect(screen.queryByRole('button', { name: az['print.receipt.action'] })).toBeNull()
+
+    fireEvent.submit(window_.querySelector('form')!)
+
+    expect(await screen.findByRole('button', { name: az['print.receipt.action'] })).toBeTruthy()
+    expect(screen.getByText(az['payment.saved'])).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: az['payment.title'] })).toBeNull()
+  })
+
+  it('offers no money to a member who may not record payments, and says why', async () => {
+    signedIn.permissions = ['sales.write', 'sales.post', 'parties.read']
+    const { question, answer } = await ask()
+
+    expect(question.textContent).toContain(az['shopDebt.noRight'])
+    expect(answer(az['shopDebt.takeNow'])).toBeNull()
+    expect(answer(az['shopDebt.onDebt'])).not.toBeNull()
+  })
+
+  it('names only what an order’s advance does not cover', async () => {
+    const { question } = await ask('w-1', { orderId: 'o-1', advanceToApply: '20.00', toPay: '3.60' })
+
+    expect(question.textContent!.replace(/\s/g, ' ')).toContain(owes().replace('{amount}', '3,60 ₼'))
+  })
+
+  it('asks the ordinary question for a warehouse that is no shop', async () => {
+    const { question, answer } = await ask('w-3')
+
+    expect(within(question).getByRole('heading').textContent).toBe(az['journal.post.title'])
+    expect(answer(az['journal.confirm.yes'])).not.toBeNull()
   })
 })

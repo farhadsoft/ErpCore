@@ -7,6 +7,7 @@ import { ExportLinks } from '../components/ExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { ProblemError } from '../metadata/api'
 import { isPositive } from '../documents/PaymentState'
 import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { useWarehouses } from '../inventory/useWarehouses'
@@ -71,6 +72,12 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
+  /** Why a read failed. A 5xx with no code, or no answer at all, says so in words; the status stays in the details (ERPCO-752). */
+  const failureReason = (cause: unknown) => {
+    const wordless = cause instanceof TypeError || (cause instanceof ProblemError && cause.status >= 500 && cause.code === undefined)
+    if (wordless) return t('problem.noAnswer')
+    return cause instanceof Error ? cause.message : String(cause)
+  }
   const { user } = useAuth()
   const allowed: Tab[] = REPORTS.filter(([, right]) => can(user, right)).map(([name]) => name)
   const [chosen, setTab] = useState<Tab>(initialTab)
@@ -111,7 +118,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   const stockSearch = stockQuery(stockSettings, asOf).toString()
   const receivablesSearch = receivablesQuery(asOf, receivablesCustomer.id).toString()
   const [receivables, setReceivables] = useState<{ query: string; report: ReceivablesReport } | null>(null)
-  const [error, setError] = useState<{ forbidden: boolean; reason: string; cause: unknown } | null>(null)
+  const [error, setError] = useState<{ forbidden: boolean; cause: unknown } | null>(null)
   // Which request has been answered: until it is the one asked, the page says the report is on its way (ERPCO-746).
   const [answered, setAnswered] = useState('')
   const asked = JSON.stringify([
@@ -127,7 +134,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
     const failed = (cause: unknown) => {
       if (signal.aborted) return
       setAnswered(asked)
-      setError({ forbidden: cause instanceof ForbiddenError, reason: cause instanceof Error ? cause.message : String(cause), cause })
+      setError({ forbidden: cause instanceof ForbiddenError, cause })
     }
 
     if (!calendarRead) return
@@ -215,8 +222,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
   /** Why the comparison did not come: a busy or too-large refusal in its own words, anything else as the server said it. */
   function checkReason(failed: unknown): string {
     const heavy = heavyReadRefusal(failed)
-    if (heavy) return t(heavy)
-    return failed instanceof Error ? failed.message : String(failed)
+    return heavy ? t(heavy) : failureReason(failed)
   }
 
   function generate() {
@@ -402,7 +408,7 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
           <NoPermission text={t('reports.forbidden')} />
         ) : (
           <LoadError
-            text={t(heavyReadRefusal(error.cause) ?? 'reports.failed', { reason: error.reason })}
+            text={t(heavyReadRefusal(error.cause) ?? 'reports.failed', { reason: failureReason(error.cause) })}
             cause={error.cause}
             onRetry={generate}
           />

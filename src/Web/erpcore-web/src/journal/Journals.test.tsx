@@ -462,7 +462,10 @@ describe('lists that say why there is nothing to press (GH #820)', () => {
     show(<PaymentsJournal />)
 
     await screen.findByText(az['journal.empty.rows'])
-    expect(why()).toBeUndefined()
+    // Only the line of the receipt button is there.
+    expect(why()).toContain(az['print.receipt.action'])
+    expect(why()).not.toContain(words['journal.why.payments'])
+    expect(why()).not.toContain(words['journal.why.payments.noReverse'])
   })
 
   it('says what makes a stock movement on an empty list, not on an empty period', async () => {

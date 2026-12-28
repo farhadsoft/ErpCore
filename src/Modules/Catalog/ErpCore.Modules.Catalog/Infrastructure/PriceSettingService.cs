@@ -34,6 +34,9 @@ internal sealed class PriceSettingService(
 
     private const int MaxCells = 20_000;
 
+    /// <summary>The most posted documents a refused unposting names; the total and the held rows are complete whatever their number.</summary>
+    private const int MaxNamedDependants = 200;
+
     private static readonly Error NotFound = new("catalog.price_setting.not_found", "No price document has that id.");
 
     private static readonly Error NotDraft = new("catalog.price_setting.not_draft", "Only a draft can be changed or deleted.");
@@ -398,32 +401,22 @@ internal sealed class PriceSettingService(
         }
 
         var total = 0;
-        var named = new List<string>();
-        var namedIds = new List<string>();
-        var namedKinds = new List<string>();
+        var held = new HashSet<Guid>();
+        var named = new List<PriceDocumentDependant>();
         var dbTransaction = transaction.GetDbTransaction();
         for (var index = 0; index < answerers.Count; index++)
         {
-            // At most ten are named over all answerers; each one is still asked, because the total needs its answer.
-            var answer = await answerers[index].PostedAsync(document.Id.Value, 10 - named.Count, access[index], dbTransaction, cancellationToken);
+            // A bounded number is named over all answerers; each one is still asked, because the total needs its answer.
+            var answer = await answerers[index]
+                .PostedAsync(document.Id.Value, MaxNamedDependants - named.Count, access[index], dbTransaction, cancellationToken);
             total += answer.Total;
-            named.AddRange(answer.Items.Select(item => $"{item.Kind} {item.Number}, {item.Date:dd.MM.yyyy}"));
-            // The same documents in the same order, beside the text, so the screen can link each one (decision 3 of the plan).
-            namedIds.AddRange(answer.Items.Select(item => item.Id.ToString()));
-            namedKinds.AddRange(answer.Items.Select(item => item.Kind));
+            held.UnionWith(answer.ProductIds);
+            named.AddRange(answer.Items);
         }
 
         if (total > 0)
         {
-            return Result.Failure<PriceSettingView>(new Error(
-                "catalog.price_setting.in_use",
-                $"{total} posted document(s) stand on this document's prices.",
-                new Dictionary<string, IReadOnlyList<string>>
-                {
-                    ["/documents"] = named,
-                    ["/documentIds"] = namedIds,
-                    ["/documentKinds"] = namedKinds,
-                }));
+            return Result.Failure<PriceSettingView>(await InUseAsync(lines, total, held, named, cancellationToken));
         }
 
         foreach (var (_, line, cell) in written)
@@ -443,6 +436,51 @@ internal sealed class PriceSettingService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
+    }
+
+    /// <summary>
+    /// The refusal of an unposting that posted documents stand on: how many, the rows of this document they took a price from, and
+    /// the documents the caller may read, each with its rows. Rows are counted from 0, as they are stored.
+    /// </summary>
+    private async Task<Error> InUseAsync(
+        IReadOnlyList<PriceSettingLine> lines,
+        int total,
+        HashSet<Guid> held,
+        List<PriceDocumentDependant> named,
+        CancellationToken cancellationToken)
+    {
+        var heldRows = lines.Select((line, index) => (line.ProductId, Index: index)).Where(row => held.Contains(row.ProductId.Value)).ToList();
+        var productIds = heldRows.Select(row => row.ProductId).ToList();
+        var products = await db.Products.AsNoTracking()
+            .Where(product => productIds.Contains(product.Id))
+            .ToDictionaryAsync(product => product.Id, cancellationToken);
+        var rowOf = heldRows.ToDictionary(row => row.ProductId.Value, row => row.Index);
+        return new Error(
+            "catalog.price_setting.in_use",
+            $"{total} posted document(s) stand on this document's prices.",
+            // The same documents in the same order in the three lists and in `blockers`, so the screen can link each one.
+            new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["/documents"] = [.. named.Select(item => $"{item.Kind} {item.Number}, {item.Date:dd.MM.yyyy}")],
+                ["/documentIds"] = [.. named.Select(item => item.Id.ToString())],
+                ["/documentKinds"] = [.. named.Select(item => item.Kind)],
+            },
+            new Dictionary<string, object?>
+            {
+                ["total"] = total,
+                ["rows"] = heldRows.Select(row => new
+                {
+                    line = row.Index,
+                    productId = row.ProductId.Value,
+                    productCode = products.GetValueOrDefault(row.ProductId)?.Code,
+                    productName = products.GetValueOrDefault(row.ProductId)?.Name,
+                }).ToList(),
+                ["blockers"] = named.Select(item => new
+                {
+                    id = item.Id,
+                    lines = item.ProductIds.Where(rowOf.ContainsKey).Select(product => rowOf[product]).Order().ToList(),
+                }).ToList(),
+            });
     }
 
     /// <summary>The next PRS number of the posting day's UTC year, on this context's open transaction; the year's first post creates the series.</summary>

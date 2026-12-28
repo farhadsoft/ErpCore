@@ -9,7 +9,7 @@ using PdfSharp.Drawing;
 namespace ErpCore.Modules.Sales.Infrastructure.Pdf;
 
 /// <summary>The seller or buyer block a document prints: what was snapshotted at posting, never the live row.</summary>
-internal sealed record DocumentParty(string? Name, string? TaxId, IReadOnlyList<string> AddressLines);
+internal sealed record DocumentParty(string? Name, string? TaxId, IReadOnlyList<string> AddressLines, string? Phone = null);
 
 /// <summary>
 /// One row of the lines table, with the money the calculator derived at posting. On a price-change credit note
@@ -58,19 +58,23 @@ internal sealed record InvoiceDocumentModel(
     decimal ExemptNet,
     string? ExemptionBasis,
     bool IsVatPayer,
-    bool IsDraft = false);
+    bool IsDraft = false,
+    string? DisplayFormat = null);
 
 /// <summary>
-/// Renders the invoice with MigraDoc over PDFsharp, in the words of <see cref="InvoiceDocumentModel.Labels"/>: a title row with
-/// the logo, the two parties side by side, and each line's name above its figures, so long words and long names both have room.
-/// The currency stands in the column heads and on the totals. The PDF's creation date is the invoice's posting date, so the same
-/// document renders the same header on any machine.
+/// Renders the invoice with MigraDoc over PDFsharp, in the words of <see cref="InvoiceDocumentModel.Labels"/> and in the numbers and
+/// dates of <see cref="PaperFormat"/>: a title with the logo, the two parties side by side, one row per line, and an end block of
+/// the totals and two signature lines that never leaves the last two lines (decision 185). The PDF's creation date is the
+/// invoice's posting date, so the same document renders the same header on any machine.
 /// </summary>
 internal static class InvoicePdfRenderer
 {
-    // Black and white only (GH #839 layout decision): a neutral grey fill, no accent colour.
-    private static readonly Color Tint = new(238, 238, 238);
-    private static readonly Color Rule = new(140, 140, 140);
+    private const double LineSize = 9;
+    private const double HeadSize = 8;
+    private const double PaddingMm = 1;
+
+    // Black and white only (GH #839 layout decision): no fill and no accent colour.
+    private static readonly Color Rule = new(153, 153, 153);
 
     /// <summary>
     /// One render at a time per process (GH #903): PDFsharp 6.2 keeps fonts and glyph data in process-wide caches, and renders
@@ -79,25 +83,26 @@ internal static class InvoicePdfRenderer
     internal static Lock Gate { get; } = new();
 
     /// <summary>
-    /// The lines table's columns in cm, No. first: quantity, unit, unit price, discount, net, VAT rate, VAT, gross. The name has
-    /// its own row. Each table is as wide as the text (18 cm) and each column holds its longest head word in every language.
+    /// The lines table's columns in mm: No., name, quantity, unit, unit price, discount, net, VAT rate, VAT, amount. Each table is as
+    /// wide as the text (180 mm).
     /// </summary>
-    internal static IReadOnlyList<double> InvoiceWidths { get; } = [0.9, 1.8, 1.5, 2.5, 1.7, 2.6, 1.9, 2.4, 2.7];
+    internal static IReadOnlyList<double> InvoiceWidths { get; } = [8, 46.6, 12, 12.2, 17, 13.5, 19, 13.7, 18, 20];
 
     /// <summary>The same for a price-change credit note: old price, new price and difference stand for the unit price.</summary>
-    internal static IReadOnlyList<double> PriceChangeWidths { get; } = [0.9, 1.55, 1.25, 1.8, 1.8, 1.7, 1.4, 1.9, 1.7, 2.0, 2.0];
+    internal static IReadOnlyList<double> PriceChangeWidths { get; } = [7, 30.6, 11, 12.2, 15.6, 14.5, 14.5, 11.9, 17, 13.7, 15, 17];
 
-    /// <summary>A non-payer's invoice: No., quantity, unit, unit price, discount, amount. No column names VAT, net or gross.</summary>
-    internal static IReadOnlyList<double> NonPayerInvoiceWidths { get; } = [0.9, 2.4, 2.4, 4.2, 3.0, 5.1];
+    /// <summary>A non-payer's invoice: No., name, quantity, unit, unit price, discount, amount. No column names VAT, net or gross.</summary>
+    internal static IReadOnlyList<double> NonPayerInvoiceWidths { get; } = [9, 75, 16, 17, 23, 15, 25];
 
     /// <summary>The same for a non-payer's price-change credit note, with old price, new price and difference.</summary>
-    internal static IReadOnlyList<double> NonPayerPriceChangeWidths { get; } = [0.9, 2.0, 1.8, 2.6, 2.6, 2.6, 2.2, 3.3];
+    internal static IReadOnlyList<double> NonPayerPriceChangeWidths { get; } = [9, 59.6, 14, 14, 18, 18, 16, 13.4, 18];
 
     /// <summary>
     /// What a stored document records: the layout number and the language it was printed in, which matters because the company's
-    /// country may change later. Bump the number whenever the layout changes in a way that must invalidate a stored document.
+    /// country may change later. Bump the number whenever the layout changes. A stored document keeps
+    /// its bytes and its number: nothing is rendered again.
     /// </summary>
-    internal static string VersionFor(InvoiceLabels labels) => "3-" + labels.Language;
+    internal static string VersionFor(InvoiceLabels labels) => "4-" + labels.Language;
 
     /// <summary>The bytes of a complete PDF. <paramref name="logo"/> is the stored file, or null when the company has none.</summary>
     public static byte[] Render(InvoiceDocumentModel model, byte[]? logo)
@@ -145,7 +150,7 @@ internal static class InvoicePdfRenderer
         var section = document.AddSection();
         section.PageSetup.PageFormat = PageFormat.A4;
         section.PageSetup.TopMargin = Unit.FromCentimeter(1.5);
-        section.PageSetup.BottomMargin = Unit.FromCentimeter(2.2);
+        section.PageSetup.BottomMargin = Unit.FromCentimeter(1.8);
         section.PageSetup.LeftMargin = Unit.FromCentimeter(1.5);
         section.PageSetup.RightMargin = Unit.FromCentimeter(1.5);
         section.PageSetup.FooterDistance = Unit.FromCentimeter(0.8);
@@ -154,9 +159,7 @@ internal static class InvoicePdfRenderer
         TitleBand(section, model, logo);
         Facts(section, model);
         Parties(section, model);
-        LinesTable(section, model);
-        SummaryTables(section, model);
-        Exemption(section, model);
+        new LinesTable(section, model).Add();
 
         return document;
     }
@@ -186,8 +189,7 @@ internal static class InvoicePdfRenderer
     private static void TitleBand(Section section, InvoiceDocumentModel model, byte[]? logo)
     {
         var hasLogo = logo is { Length: > 0 };
-        var table = section.AddTable();
-        table.Rows.LeftIndent = 0;
+        var table = AddTable(section);
         foreach (var width in hasLogo ? new[] { 4.0, 0.5, 13.5 } : [18.0])
         {
             table.AddColumn(Unit.FromCentimeter(width));
@@ -207,7 +209,7 @@ internal static class InvoicePdfRenderer
         var title = cell.AddParagraph(model.Title);
         title.Format.Font.Size = 17;
         title.Format.Font.Bold = true;
-        var number = cell.AddParagraph($"{model.Labels.Number}: {(model.IsDraft ? model.Labels.DraftPending : model.Number)}");
+        var number = cell.AddParagraph($"{model.Labels.Number} {(model.IsDraft ? model.Labels.DraftPending : model.Number)}");
         number.Format.Font.Size = 10;
     }
 
@@ -232,26 +234,32 @@ internal static class InvoicePdfRenderer
     private static void Facts(Section section, InvoiceDocumentModel model)
     {
         var labels = model.Labels;
-        var table = section.AddTable();
-        table.Format.SpaceAfter = 0;
-        table.Rows.LeftIndent = 0;
-        table.AddColumn(Unit.FromCentimeter(7.0));
-        table.AddColumn(Unit.FromCentimeter(11.0));
-        Spacer(table, 0.3);
-
-        Fact(table, labels.IssueDate, Date(model.IssueDate));
+        var format = Format(model);
+        var facts = new List<(string Label, DateOnly Date)> { (labels.IssueDate, model.IssueDate) };
 
         // The sale date is printed only when it differs from the issue date, so the common case adds no line to read. A German
         // invoice states the time of supply always, also when it is the issue date.
         if (labels.AlwaysPrintSaleDate || model.SaleDate != model.IssueDate)
         {
-            Fact(table, labels.SaleDate, Date(model.SaleDate));
+            facts.Add((labels.SaleDate, model.SaleDate));
         }
 
         // A document posted before the field existed carries no term, and an empty label would be a lie; a new one always does.
         if (model.DueDate is { } due)
         {
-            Fact(table, labels.DueDate, Date(due));
+            facts.Add((labels.DueDate, due));
+        }
+
+        var words = facts.Max(fact => PaperText.WidthMm(fact.Label, LineSize)) + 6;
+        var table = AddTable(section);
+        table.AddColumn(Unit.FromMillimeter(words));
+        table.AddColumn(Unit.FromMillimeter(180 - words));
+        Spacer(table, 3);
+        foreach (var (label, date) in facts)
+        {
+            var row = table.AddRow();
+            row.Cells[0].AddParagraph(label);
+            row.Cells[1].AddParagraph(format.Date(date)).Format.Font.Bold = true;
         }
 
         if (model.CorrectsNumber is { Length: > 0 } corrected)
@@ -261,300 +269,408 @@ internal static class InvoicePdfRenderer
             row.Cells[0].AddParagraph(string.Format(CultureInfo.InvariantCulture, labels.CorrectsInvoice, corrected));
         }
 
-        Spacer(table, 0.3);
-    }
-
-    private static void Fact(Table table, string label, string value)
-    {
-        var row = table.AddRow();
-        row.Cells[0].AddParagraph(label);
-        row.Cells[1].AddParagraph(value).Format.Font.Bold = true;
+        Spacer(table, 4);
     }
 
     private static void Parties(Section section, InvoiceDocumentModel model)
     {
-        var table = section.AddTable();
-        table.Rows.LeftIndent = 0;
-        table.AddColumn(Unit.FromCentimeter(8.8));
-        table.AddColumn(Unit.FromCentimeter(0.4));
-        table.AddColumn(Unit.FromCentimeter(8.8));
+        var table = AddTable(section);
+        foreach (var width in new[] { 87.0, 6.0, 87.0 })
+        {
+            table.AddColumn(Unit.FromMillimeter(width));
+        }
+
         var row = table.AddRow();
+        row.TopPadding = Unit.FromMillimeter(1.5);
         var taxId = model.IsVatPayer ? model.Labels.TaxId : model.Labels.NonPayerTaxId;
-        Party(row.Cells[0], model.Labels.Seller, taxId, model.Seller);
-        Party(row.Cells[2], model.Labels.Buyer, taxId, model.Buyer);
+        Party(row.Cells[0], model.Labels.Seller, taxId, model.Labels.Phone, model.Seller);
+        Party(row.Cells[2], model.Labels.Buyer, taxId, model.Labels.Phone, model.Buyer);
 
         // The space above the lines belongs to this table: heading rows repeat on a new page only as a table's first rows.
-        Spacer(table, 0.4);
+        Spacer(table, 4);
     }
 
-    private static void Party(Cell cell, string label, string taxIdLabel, DocumentParty party)
+    private static void Party(Cell cell, string role, string taxIdLabel, string phoneLabel, DocumentParty party)
     {
-        cell.Shading.Color = Tint;
-        var heading = cell.AddParagraph(label);
-        heading.Format.Font.Bold = true;
-        heading.Format.SpaceBefore = Unit.FromCentimeter(0.15);
+        cell.Borders.Top.Width = 0.75;
+        cell.AddParagraph(role).Format.Font.Size = 8;
+
+        void Line(string text, double size = LineSize, bool bold = false)
+        {
+            var paragraph = cell.AddParagraph(PaperText.BreakLongWords(text, 87, size, bold));
+            paragraph.Format.Font.Size = size;
+            paragraph.Format.Font.Bold = bold;
+        }
 
         if (party.Name is { Length: > 0 } name)
         {
-            cell.AddParagraph(name).Format.Font.Bold = true;
+            Line(name, 10, bold: true);
         }
 
         if (party.TaxId is { Length: > 0 } taxId)
         {
-            cell.AddParagraph($"{taxIdLabel}: {taxId}");
+            Line($"{taxIdLabel}: {taxId}");
         }
 
-        foreach (var addressLine in party.AddressLines)
+        if (party.AddressLines.Count > 0)
         {
-            cell.AddParagraph(addressLine);
+            Line(string.Join(", ", party.AddressLines));
+        }
+
+        if (party.Phone is { Length: > 0 } phone)
+        {
+            Line($"{phoneLabel} {phone}");
         }
     }
 
-    /// <summary>One column of the lines table below the name: its head, its cell, and whether it prints money.</summary>
-    private sealed record Column(
-        string Head,
-        Func<InvoiceLineModel, string> Value,
-        bool Money = false,
-        bool Right = true);
+    /// <summary>One column of the lines table: its head, its cell, and whether its head names the currency.</summary>
+    private sealed record Column(string Head, Func<InvoiceLineModel, string> Value, bool Money = false, bool Right = true);
 
-    private static void LinesTable(Section section, InvoiceDocumentModel model)
+    /// <summary>
+    /// The lines and the end block, one table: only rows of one table can be kept together, and the last two lines, the totals and
+    /// the signatures are one block that does not break.
+    /// </summary>
+    private sealed class LinesTable
     {
-        var labels = model.Labels;
+        private const int Name = 1;
+        private const int Quantity = 2;
+        private const int UnitWord = 3;
 
-        // A price-change credit note prints the old price, the new price and their difference per unit; the amounts are
-        // still the difference of the two states, computed at posting.
-        var priceChange = model.Lines.Any(line => line.NewUnitPrice is not null);
-        var columns = new List<Column>
+        private readonly InvoiceDocumentModel _model;
+        private readonly InvoiceLabels _labels;
+        private readonly PaperFormat _format;
+        private readonly List<Column> _columns;
+        private readonly IReadOnlyList<double> _widths;
+        private readonly Table _table;
+        private readonly double _headSize;
+        private readonly double[] _sizes;
+
+        public LinesTable(Section section, InvoiceDocumentModel model)
         {
-            new(labels.Quantity, line => line.Quantity.ToString("0.####", CultureInfo.InvariantCulture)),
-            new(labels.Unit, line => labels.UnitName(line.UnitCode), Right: false),
+            _model = model;
+            _labels = model.Labels;
+            _format = Format(model);
+
+            // A price-change credit note prints the old price, the new price and their difference per unit; the amounts are
+            // still the difference of the two states, computed at posting.
+            var priceChange = model.Lines.Any(line => line.NewUnitPrice is not null);
+            _columns = Columns(priceChange);
+            _widths = (model.IsVatPayer, priceChange) switch
+            {
+                (true, false) => InvoiceWidths,
+                (true, true) => PriceChangeWidths,
+                (false, false) => NonPayerInvoiceWidths,
+                (false, true) => NonPayerPriceChangeWidths,
+            };
+
+            _table = AddTable(section);
+            _table.TopPadding = Unit.FromMillimeter(0.9);
+            _table.BottomPadding = Unit.FromMillimeter(0.9);
+            for (var index = 0; index < _columns.Count; index++)
+            {
+                var column = _table.AddColumn(Unit.FromMillimeter(_widths[index]));
+                column.LeftPadding = Unit.FromMillimeter(index == 0 ? 0 : PaddingMm);
+                column.RightPadding = Unit.FromMillimeter(index == _columns.Count - 1 ? 0 : PaddingMm);
+            }
+
+            // One size for all heads and one for each column, so a long word or a large sum shrinks its column and never leaves it.
+            _headSize = _columns.Select((column, index) => PaperText.Fit(column.Head.Split(' '), RoomMm(index), HeadSize, bold: true)).Min();
+            _sizes = [.. _columns.Select((column, index) => index == Name
+                ? LineSize
+                : PaperText.Fit(model.Lines.SelectMany(line => column.Value(line).Split(' ')).Concat(RateValues(index)), RoomMm(index), LineSize))];
+        }
+
+        private int Last => _columns.Count - 1;
+
+        // From the right: amount, VAT, VAT rate, net, discount.
+        private int Vat => Last - 1;
+
+        private int Net => Last - 3;
+
+        public void Add()
+        {
+            Head();
+            var rows = _model.Lines.Select(Line).ToList();
+            var first = _table.Rows.Count;
+            if (_model.IsVatPayer)
+            {
+                Rates();
+                PayerTotal();
+                Exemption();
+            }
+            else
+            {
+                NonPayerTotal();
+            }
+
+            Signatures();
+
+            if (rows.Count > 0)
+            {
+                rows[^1].Borders.Bottom.Width = 1.25;
+                rows[^1].Borders.Bottom.Color = Colors.Black;
+            }
+
+            // The block: each of its rows, the last two lines first, holds on to all the rows after it.
+            for (var index = Math.Max(1, first - 2); index < _table.Rows.Count - 1; index++)
+            {
+                _table.Rows[index].KeepWith = _table.Rows.Count - 1 - index;
+            }
+        }
+
+        private List<Column> Columns(bool priceChange)
+        {
+            var columns = new List<Column>
+            {
+                new(_labels.LineNo, line => line.LineNo.ToString(CultureInfo.InvariantCulture), Right: false),
+                new(_labels.Name, line => line.ProductName, Right: false),
+                new(_labels.Quantity, line => _format.Quantity(line.Quantity)),
+                new(_labels.Unit, line => _labels.UnitName(line.UnitCode), Right: false),
+            };
+            if (priceChange)
+            {
+                columns.Add(new(_labels.OldPrice, line => _format.UnitAmount(line.UnitPrice), Money: true));
+                columns.Add(new(_labels.NewPrice, line => _format.UnitAmount(line.NewUnitPrice ?? line.UnitPrice), Money: true));
+                columns.Add(new(_labels.Difference, line => _format.UnitAmount(line.UnitPrice - (line.NewUnitPrice ?? line.UnitPrice)), Money: true));
+            }
+            else
+            {
+                columns.Add(new(_model.IsVatPayer ? _labels.UnitPrice : _labels.NonPayerUnitPrice, line => _format.UnitAmount(line.UnitPrice), Money: true));
+            }
+
+            columns.Add(new(_labels.Discount, line => _format.Quantity(line.DiscountPercent)));
+            if (_model.IsVatPayer)
+            {
+                columns.Add(new(_labels.Net, line => _format.Amount(line.Net), Money: true));
+                columns.Add(new(_labels.VatRate, line => Rate(line.Category, line.VatPercent)));
+                columns.Add(new(_labels.VatAmount, line => _format.Amount(line.Vat), Money: true));
+                columns.Add(new(_labels.Gross, line => _format.Amount(line.Gross), Money: true));
+            }
+            else
+            {
+                columns.Add(new(_labels.NonPayerAmount, line => _format.Amount(line.Gross), Money: true));
+            }
+
+            return columns;
+        }
+
+        private string Rate(VatCategory category, decimal percent) => category switch
+        {
+            VatCategory.Exempt => _labels.ExemptRate,
+            VatCategory.NotSubject => _labels.NotSubjectRate,
+            _ => _format.Percent(percent),
         };
-        if (priceChange)
-        {
-            columns.Add(new(labels.OldPrice, line => UnitAmount(line.UnitPrice), Money: true));
-            columns.Add(new(labels.NewPrice, line => UnitAmount(line.NewUnitPrice ?? line.UnitPrice), Money: true));
-            columns.Add(new(labels.Difference, line => UnitAmount(line.UnitPrice - (line.NewUnitPrice ?? line.UnitPrice)), Money: true));
-        }
-        else
-        {
-            columns.Add(new(model.IsVatPayer ? labels.UnitPrice : labels.NonPayerUnitPrice, line => Amount(line.UnitPrice), Money: true));
-        }
 
-        columns.Add(new(labels.Discount, line => line.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture)));
-        if (model.IsVatPayer)
+        private double RoomMm(int column) =>
+            _widths[column] - (column == 0 || column == Last ? PaddingMm : 2 * PaddingMm);
+
+        /// <summary>What the rate rows print in that column: the sums there are larger than any line's.</summary>
+        private IEnumerable<string> RateValues(int column)
         {
-            columns.Add(new(labels.Net, line => Amount(line.Net), Money: true));
-            columns.Add(new(labels.VatRate, line => line.Category switch
+            if (!_model.IsVatPayer)
             {
-                VatCategory.Exempt => labels.ExemptRate,
-                VatCategory.NotSubject => labels.NotSubjectRate,
-                _ => Percent(line.VatPercent),
-            }));
-            columns.Add(new(labels.VatAmount, line => Amount(line.Vat), Money: true));
-            columns.Add(new(labels.Gross, line => Amount(line.Gross), Money: true));
-        }
-        else
-        {
-            columns.Add(new(labels.NonPayerAmount, line => Amount(line.Gross), Money: true));
-        }
-
-        var widths = (model.IsVatPayer, priceChange) switch
-        {
-            (true, false) => InvoiceWidths,
-            (true, true) => PriceChangeWidths,
-            (false, false) => NonPayerInvoiceWidths,
-            (false, true) => NonPayerPriceChangeWidths,
-        };
-
-        var table = section.AddTable();
-        table.Rows.LeftIndent = 0;
-        table.Format.Font.Size = 8;
-        table.Format.SpaceBefore = 0;
-        foreach (var width in widths)
-        {
-            table.AddColumn(Unit.FromCentimeter(width));
-        }
-
-        LinesHead(table, model, columns);
-
-        foreach (var line in model.Lines)
-        {
-            // The name has the whole width; its figures stand under it, and a page break never separates the two.
-            var names = table.AddRow();
-            names.KeepWith = 1;
-            names.TopPadding = Unit.FromPoint(3);
-            names.Cells[0].AddParagraph(line.LineNo.ToString(CultureInfo.InvariantCulture));
-            names.Cells[1].MergeRight = columns.Count - 1;
-            names.Cells[1].AddParagraph(line.ProductName);
-            if (line.Characteristic is { } characteristic)
-            {
-                names.Cells[1].AddParagraph(string.Format(CultureInfo.InvariantCulture, model.Labels.Series, characteristic));
+                return [];
             }
 
-
-            var figures = table.AddRow();
-            figures.BottomPadding = Unit.FromPoint(3);
-            figures.Borders.Bottom.Width = 0.5;
-            figures.Borders.Bottom.Color = Rule;
-            for (var index = 0; index < columns.Count; index++)
-            {
-                var paragraph = figures.Cells[index + 1].AddParagraph(columns[index].Value(line));
-                paragraph.Format.Alignment = columns[index].Right ? ParagraphAlignment.Right : ParagraphAlignment.Left;
-            }
-
-            names.Cells[0].MergeDown = 1;
-            names.Cells[0].Borders.Bottom.Width = 0.5;
-            names.Cells[0].Borders.Bottom.Color = Rule;
+            return column == Net ? _model.VatSummary.Select(rate => _format.Amount(rate.Net))
+                : column == Vat ? _model.VatSummary.Select(rate => _format.Amount(rate.Vat))
+                : column == Last ? _model.VatSummary.Select(rate => _format.Amount(rate.Net + rate.Vat))
+                : [];
         }
-    }
 
-    private static void LinesHead(Table table, InvoiceDocumentModel model, List<Column> columns)
-    {
-        var names = table.AddRow();
-        names.HeadingFormat = true;
-        names.KeepWith = 1;
-        names.Shading.Color = Tint;
-        names.Format.Font.Bold = true;
-        names.Format.Font.Size = 7;
-
-        var heads = table.AddRow();
-        heads.HeadingFormat = true;
-        heads.Shading.Color = Tint;
-        heads.Format.Font.Bold = true;
-        heads.Format.Font.Size = 7;
-        heads.VerticalAlignment = VerticalAlignment.Bottom;
-        heads.BottomPadding = Unit.FromPoint(2);
-        heads.Borders.Bottom.Width = 1.25;
-
-        names.Cells[0].MergeDown = 1;
-        names.Cells[0].VerticalAlignment = VerticalAlignment.Bottom;
-        names.Cells[0].Borders.Bottom.Width = 1.25;
-        names.Cells[0].AddParagraph(model.Labels.LineNo);
-        names.Cells[1].MergeRight = columns.Count - 1;
-        names.Cells[1].AddParagraph(model.Labels.Name);
-
-        for (var index = 0; index < columns.Count; index++)
+        private void Head()
         {
-            var column = columns[index];
-            var alignment = column.Right ? ParagraphAlignment.Right : ParagraphAlignment.Left;
-            heads.Cells[index + 1].AddParagraph(column.Head).Format.Alignment = alignment;
-            if (column.Money)
+            var row = _table.AddRow();
+            row.HeadingFormat = true;
+            row.Format.Font.Bold = true;
+            row.Format.Font.Size = _headSize;
+            row.VerticalAlignment = VerticalAlignment.Bottom;
+            row.Borders.Bottom.Width = 1.25;
+            for (var index = 0; index < _columns.Count; index++)
             {
-                var currency = heads.Cells[index + 1].AddParagraph($"({model.Currency})");
-                currency.Format.Alignment = alignment;
-                currency.Format.Font.Bold = false;
+                var column = _columns[index];
+                var alignment = column.Right ? ParagraphAlignment.Right : ParagraphAlignment.Left;
+                row.Cells[index].AddParagraph(column.Head).Format.Alignment = alignment;
+                if (column.Money)
+                {
+                    row.Cells[index].AddParagraph($"({_model.Currency})").Format.Alignment = alignment;
+                }
             }
         }
-    }
 
-    private static void SummaryTables(Section section, InvoiceDocumentModel model)
-    {
-        if (model.IsVatPayer)
+        private Row Line(InvoiceLineModel line)
         {
-            RateTable(section, model);
-        }
-
-        var labels = model.Labels;
-        var totals = section.AddTable();
-        totals.Rows.LeftIndent = Unit.FromCentimeter(4.2);
-        totals.AddColumn(Unit.FromCentimeter(7.8));
-        totals.AddColumn(Unit.FromCentimeter(6.0));
-
-        if (model.IsVatPayer)
-        {
-            Total(totals, labels.TotalNet, $"{Amount(model.Net)} {model.Currency}").KeepWith = 2;
-            Total(totals, labels.TotalVat, $"{Amount(model.Vat)} {model.Currency}");
-        }
-        else
-        {
-            Spacer(totals, 0.4);
-        }
-
-        var gross = Total(totals, labels.TotalGross, $"{Amount(model.Gross)} {model.Currency}");
-        gross.Format.Font.Size = 11;
-        gross.Format.Font.Bold = true;
-        gross.Shading.Color = Tint;
-        gross.Borders.Top.Width = 1.25;
-        gross.Borders.Bottom.Width = 1.25;
-    }
-
-    /// <summary>Net and VAT per rate; a non-payer's document has none.</summary>
-    private static void RateTable(Section section, InvoiceDocumentModel model)
-    {
-        var labels = model.Labels;
-        var table = section.AddTable();
-        table.Format.Font.Size = 8;
-        table.Rows.LeftIndent = Unit.FromCentimeter(4.2);
-        foreach (var width in new[] { 5.8, 4.0, 4.0 })
-        {
-            table.AddColumn(Unit.FromCentimeter(width));
-        }
-
-        Spacer(table, 0.4);
-        var head = table.AddRow();
-        head.HeadingFormat = true;
-        head.Shading.Color = Tint;
-        head.Format.Font.Bold = true;
-        head.Borders.Bottom.Width = 1.25;
-        head.Cells[0].AddParagraph(labels.VatRate);
-        Right(head.Cells[1], labels.Net);
-        Right(head.Cells[2], labels.VatAmount);
-
-        foreach (var rate in model.VatSummary)
-        {
-            var row = table.AddRow();
+            var row = _table.AddRow();
             row.Borders.Bottom.Width = 0.5;
             row.Borders.Bottom.Color = Rule;
-            row.Cells[0].AddParagraph(rate.Category switch
+            for (var index = 0; index < _columns.Count; index++)
             {
-                VatCategory.Exempt => labels.ExemptRateTotal,
-                VatCategory.NotSubject => labels.NotSubjectRateTotal,
-                _ => Percent(rate.VatPercent),
-            });
-            Right(row.Cells[1], Amount(rate.Net));
-            Right(row.Cells[2], Amount(rate.Vat));
-        }
-    }
+                if (index == Name)
+                {
+                    row.Cells[index].AddParagraph(PaperText.BreakLongWords(line.ProductName, RoomMm(index), LineSize));
+                    if (line.Characteristic is { } characteristic)
+                    {
+                        var series = string.Format(CultureInfo.InvariantCulture, _labels.Series, characteristic);
+                        row.Cells[index].AddParagraph(PaperText.BreakLongWords(series, RoomMm(index), LineSize));
+                    }
+                }
+                else
+                {
+                    Put(row, index, _columns[index].Value(line), _columns[index].Right);
+                }
+            }
 
-    /// <summary>Q14: the exempt-sales total and the stated basis, only when a VAT payer's document has exempt lines.</summary>
-    private static void Exemption(Section section, InvoiceDocumentModel model)
-    {
-        if (!model.IsVatPayer || model.ExemptNet <= 0m)
+            return row;
+        }
+
+        private void Put(Row row, int column, string text, bool right = true)
         {
-            return;
+            var paragraph = row.Cells[column].AddParagraph(text);
+            paragraph.Format.Alignment = right ? ParagraphAlignment.Right : ParagraphAlignment.Left;
+            paragraph.Format.Font.Size = _sizes[column];
         }
 
-        var total = section.AddParagraph($"{model.Labels.ExemptSales}: {Amount(model.ExemptNet)} {model.Currency}");
-        total.Format.SpaceBefore = Unit.FromCentimeter(0.3);
-        if (model.ExemptionBasis is { Length: > 0 } basis)
+        /// <summary>The number of lines and the quantity of each unit; units are never added together.</summary>
+        private string Counts() => string.Join(" · ", _model.Lines
+            .GroupBy(line => _labels.UnitName(line.UnitCode), StringComparer.Ordinal)
+            .Select(unit => $"{_format.Quantity(unit.Sum(line => line.Quantity))}\u00a0{unit.Key}")
+            .Prepend(_labels.LineCount(_model.Lines.Count)));
+
+        /// <summary>Net, VAT and gross of each rate, under the columns they add up.</summary>
+        private void Rates()
         {
-            section.AddParagraph($"{model.Labels.ExemptionBasis}: {basis}");
+            for (var index = 0; index < Math.Max(1, _model.VatSummary.Count); index++)
+            {
+                var row = EndRow(index == 0 ? 1.5 : 0.5);
+                row.Cells[0].MergeRight = UnitWord;
+                if (index == 0)
+                {
+                    row.Cells[0].AddParagraph(Counts());
+                }
+
+                if (index >= _model.VatSummary.Count)
+                {
+                    continue;
+                }
+
+                var rate = _model.VatSummary[index];
+                row.Cells[UnitWord + 1].MergeRight = Net - UnitWord - 2;
+                row.Cells[UnitWord + 1].AddParagraph(Rate(rate.Category, rate.VatPercent)).Format.Alignment = ParagraphAlignment.Right;
+                Put(row, Net, _format.Amount(rate.Net));
+                Put(row, Vat, _format.Amount(rate.Vat));
+                Put(row, Last, _format.Amount(rate.Net + rate.Vat));
+            }
+        }
+
+        private void PayerTotal()
+        {
+            var total = WideRow(2).AddParagraph();
+            total.Format.Alignment = ParagraphAlignment.Right;
+            total.AddText($"{_labels.TotalNet}: {_format.Amount(_model.Net)}\u00a0 · \u00a0{_labels.TotalVat}: {_format.Amount(_model.Vat)}\u00a0 · \u00a0");
+            Big(total);
+        }
+
+        private void NonPayerTotal()
+        {
+            var row = EndRow(1.5);
+            row.Cells[0].MergeRight = Quantity;
+            row.Cells[0].AddParagraph(Counts());
+            row.Cells[UnitWord].MergeRight = Last - UnitWord;
+            var total = row.Cells[UnitWord].AddParagraph();
+            total.Format.Alignment = ParagraphAlignment.Right;
+            Big(total);
+        }
+
+        private void Big(Paragraph paragraph)
+        {
+            var total = paragraph.AddFormattedText($"{_labels.TotalGross}: {_format.Money(_model.Gross, _model.Currency)}", TextFormat.Bold);
+            total.Font.Size = 11;
+        }
+
+        /// <summary>Q14: the exempt-sales total and the stated basis, only when a VAT payer's document has exempt lines.</summary>
+        private void Exemption()
+        {
+            if (_model.ExemptNet <= 0m)
+            {
+                return;
+            }
+
+            var cell = WideRow(2);
+            cell.AddParagraph($"{_labels.ExemptSales}: {_format.Money(_model.ExemptNet, _model.Currency)}");
+            if (_model.ExemptionBasis is { Length: > 0 } basis)
+            {
+                cell.AddParagraph(PaperText.BreakLongWords($"{_labels.ExemptionBasis}: {basis}", 180, LineSize));
+            }
+        }
+
+        private void Signatures()
+        {
+            // A frame, because the two lines keep their own widths whatever columns the table has.
+            var frame = WideRow(12).AddTextFrame();
+            frame.Width = Unit.FromMillimeter(180);
+            frame.Height = Unit.FromMillimeter(9);
+            var table = frame.AddTable();
+            table.Rows.LeftIndent = 0;
+            table.LeftPadding = 0;
+            table.RightPadding = 0;
+            string[] words = [_labels.HandedOver, _labels.Received];
+            foreach (var word in words)
+            {
+                var width = PaperText.WidthMm(word, LineSize) + 2;
+                table.AddColumn(Unit.FromMillimeter(width));
+                table.AddColumn(Unit.FromMillimeter(85 - width));
+                if (table.Columns.Count == 2)
+                {
+                    table.AddColumn(Unit.FromMillimeter(10));
+                }
+            }
+
+            var signatures = table.AddRow();
+            var hints = table.AddRow();
+            hints.TopPadding = Unit.FromMillimeter(0.5);
+            for (var index = 0; index < words.Length; index++)
+            {
+                signatures.Cells[index * 3].AddParagraph(words[index]);
+                signatures.Cells[(index * 3) + 1].Borders.Bottom.Width = 0.75;
+                var hint = hints.Cells[(index * 3) + 1].AddParagraph(_labels.SignHint);
+                hint.Format.Alignment = ParagraphAlignment.Right;
+                hint.Format.Font.Size = 7;
+            }
+        }
+
+        private Cell WideRow(double topMm)
+        {
+            var row = EndRow(topMm);
+            row.Cells[0].MergeRight = Last;
+            return row.Cells[0];
+        }
+
+        private Row EndRow(double topMm)
+        {
+            var row = _table.AddRow();
+            row.TopPadding = Unit.FromMillimeter(topMm);
+            row.BottomPadding = 0;
+            return row;
         }
     }
 
-    private static Row Total(Table table, string label, string value)
-    {
-        var row = table.AddRow();
-        row.TopPadding = Unit.FromPoint(2);
-        row.BottomPadding = Unit.FromPoint(2);
-        row.Cells[0].AddParagraph(label);
-        var paragraph = row.Cells[1].AddParagraph(value);
-        paragraph.Format.Alignment = ParagraphAlignment.Right;
-        paragraph.Format.Font.Bold = true;
-        return row;
-    }
+    private static PaperFormat Format(InvoiceDocumentModel model) => PaperFormat.For(model.DisplayFormat, model.Labels.Language);
 
-    private static void Right(Cell cell, string text)
+    /// <summary>A table whose text starts and ends at the page's margins.</summary>
+    private static Table AddTable(Section section)
     {
-        var paragraph = cell.AddParagraph(text);
-        paragraph.Format.Alignment = ParagraphAlignment.Right;
+        var table = section.AddTable();
+        table.Rows.LeftIndent = 0;
+        table.LeftPadding = 0;
+        table.RightPadding = 0;
+        return table;
     }
 
     /// <summary>An empty row of a fixed height: space between blocks that are tables.</summary>
-    private static void Spacer(Table table, double centimetres)
+    private static void Spacer(Table table, double millimetres)
     {
         var row = table.AddRow();
-        row.Height = Unit.FromCentimeter(centimetres);
+        row.Height = Unit.FromMillimeter(millimetres);
         row.HeightRule = RowHeightRule.Exactly;
     }
 
@@ -575,14 +691,4 @@ internal static class InvoicePdfRenderer
             graphics.DrawString(word, new XFont(EmbeddedFontResolver.FamilyName, fitted, XFontStyleEx.Bold), brush, new XPoint(0, 0), XStringFormats.Center);
         }
     }
-
-    /// <summary>Money is invariant <c>0.00</c> plus its ISO code: a Polish reader sees the same digits as the stored decimal.</summary>
-    private static string Amount(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
-
-    /// <summary>A price change's unit prices keep up to 4 decimals, so a change below a cent does not print as no change.</summary>
-    private static string UnitAmount(decimal value) => value.ToString("0.00##", CultureInfo.InvariantCulture);
-
-    private static string Percent(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture) + " %";
-
-    private static string Date(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

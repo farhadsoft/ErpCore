@@ -4,7 +4,7 @@
 
 In a shop the shopper pays at once and leaves no name. ErpCore keeps one customer for each shop for such sales, the shop's **retail buyer**. Posting an invoice to the retail buyer also records the payment. The invoice, the stock movement and the payment are saved together, or none of them is.
 
-A **shop** here is a warehouse that has a retail buyer. The **Kind** field of the warehouse (**Warehouse** or **Shop**) is only a label and does not do this.
+A **shop** here is a warehouse that has a retail buyer. A warehouse whose **Kind** is **Shop** gets one by itself. A warehouse of Kind **Warehouse** can be given one too.
 
 ErpCore issues no fiscal receipt.
 
@@ -13,35 +13,37 @@ ErpCore issues no fiscal receipt.
 | To | You need |
 |---|---|
 | make, stop or bring back a shop's retail buyer | `identity.company.manage` (starter role Admin) |
-| sell at the counter | `sales.write`, `sales.post` and `payments.write` (starter roles Admin, Accountant, Sales and Shop manager) |
+| sell at the counter | `sales.write`, `sales.post` and `payments.write` (starter roles Admin, Accountant, Cashier, Sales and Shop manager) |
 | take goods back | `sales.credit` and `sales.post` (the same four starter roles) |
 | give money back | `payments.refund` (the same four starter roles) |
 
 ## Make the shop's retail buyer (once for each shop)
 
-Do this for shops only. There are three ways.
+**A new shop needs nothing from you.** When you save a new warehouse with **Kind**: **Shop**, or change the Kind of a warehouse to **Shop**, ErpCore makes its retail buyer a moment after the save (`WarehouseForm.tsx`, `WarehouseHandlers.cs`, `RetailBuyerTests.cs`). This needs no more than the right to save the warehouse. A shop saved switched off gets its buyer when you switch it on. A buyer that already exists, also a switched-off one, is left as it is.
+
+A warehouse that was a shop before, and has no buyer, gets none by being saved again. Make it in one of three ways. Do this for shops only.
 
 **From the warehouse list**
 
 1. Open **Warehouse > Warehouses**.
-2. In the **Retail buyer** column press **Create** on the shop's row. You see "Created: Retail buyer, <shop>". An inactive warehouse has no button.
+2. In the **Retail buyer** column press **Create buyer** on the shop's row. You see "Created: Retail buyer, <shop>". An inactive warehouse has no button.
 
 **From the warehouse form**
 
-1. Open the warehouse, or press **Create** for a new one.
-2. Tick **This is a shop: give it a retail buyer**. The form says which name will be created.
+1. Open the warehouse.
+2. Tick **This is a shop: give it a retail buyer**. The form says which name will be created. While you are changing the **Kind** to **Shop**, there is no tick: the buyer comes with the Kind.
 3. Press **Save**.
 
-If the form says that the warehouse was saved but its retail buyer was not, the warehouse is there. Read the reason, then press **Create** on its row in the list.
+If the form says that the warehouse was saved but its retail buyer was not, the warehouse is there. Read the reason, then press **Create buyer** on its row in the list.
 
 **From a new invoice**
 
-1. Open a new invoice and choose the **Warehouse**. Leave **Customer** empty.
+1. Open a new invoice and choose the **Warehouse**. Leave **Customer** empty. The button shows only for a warehouse whose **Kind** is **Shop**; for another one use one of the two ways above.
 2. Press **+ Create “Retail buyer, <shop>”**. The buyer is created and put on the invoice.
 
 The buyer's name follows the company's country: "Pərakəndə alıcı, <shop>" for Azerbaijan, Ukrainian for Ukraine, Polish for Poland, and "Retail buyer, <shop>" in English for any other country, Germany included. It changes when you rename the warehouse. Its card cannot be changed: no address, contact or tax ID is kept.
 
-**Stop selling to it.** Open the warehouse, clear the tick and press **Save**. The customer card stays. Tick the box again to bring the buyer back.
+**Stop selling to it.** Open the warehouse, clear the tick and press **Save**. The customer card stays. Saving the shop again does not bring the buyer back; tick the box again for that. Changing the **Kind** to **Warehouse** does not stop the buyer: clear the tick.
 
 ## Sell at the counter
 
@@ -64,11 +66,24 @@ Result: the invoice is posted and paid in full, the goods leave the shop's stock
 - When you change the warehouse, a retail buyer or an empty box follows the new shop. A warehouse that is not a shop empties a box that held a retail buyer. When one shop's buyer replaces another's, the screen says "The buyer changed with the warehouse."
 - A named customer you chose stays.
 - The customer list shows this shop's retail buyer first. Other shops' buyers are not in it.
-- A customer who wants a debt or an invoice in their own name: choose that customer. The invoice then posts the ordinary way, without the payment window.
+- A customer who wants a debt or an invoice in their own name: choose that customer. The payment window does not open. In a shop, **Post** then asks about the debt ([sell on debt from a shop](#sell-on-debt-from-a-shop)).
 
 **From the invoice list.** Select a draft for the shop's retail buyer and press **Post**. The same payment window opens.
 
 **From a customer order.** A new order does not fill in the retail buyer: choose it in the customer list. The invoice made from the order keeps the order's customer. If money is held on the order, the window also shows **From money held on the order** and **To pay** when you post it, and you take only the rest. If nothing is left to pay, you get the usual question instead.
+
+## Sell on debt from a shop
+
+A named customer can owe for goods from a shop. ErpCore says so before it posts (`PostConfirm.tsx`, `retailPost.ts`, `RetailSale.test.tsx`).
+
+1. On a new invoice choose the shop and the customer, add the goods and press **Post**. You can also select a draft in the invoice list and press **Post**.
+2. The question is **Post a sale on credit?**. It says: "No payment taken. <customer> will owe <amount>."
+3. Choose one answer:
+   - **Post and take payment**: the invoice is posted and the **Payment receipt** window opens. Press **Save** to record the money, or **Leave it owed**. The invoice is already posted when the window opens.
+   - **Post on credit**: the invoice is posted and the customer owes the amount.
+   - **No**: nothing is posted.
+
+Without `payments.write` there is no **Post and take payment**, and the question says why. With money held on a customer order, the question names only what stays to pay. If nothing stays to pay, you get the usual question. A warehouse that has no retail buyer, and a credit note, also get the usual question.
 
 ## What is refused, and what to do
 

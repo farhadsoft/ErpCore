@@ -23,6 +23,8 @@ export interface OrderTransfer {
   documentId: string
   number?: string | null
   documentDate: string
+  /** Some of its goods are in no warehouse yet. */
+  onTheWay?: boolean
 }
 
 /** An order as the warehouse sees it. */

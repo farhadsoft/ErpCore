@@ -175,6 +175,20 @@ if (args.Contains("--migrate"))
     }
 }
 
+if (app.Services.GetServices<IOwnerCommand>().FirstOrDefault(command => args.Contains(command.Argument)) is { } ownerCommand)
+{
+    try
+    {
+        await DatabaseMigrator.RunAsync(ownerCommand, app.Configuration, app.Lifetime.ApplicationStopping);
+        return 0;
+    }
+    catch (Exception exception)
+    {
+        app.Logger.OwnerCommandFailed(exception, ownerCommand.Argument);
+        return 1;
+    }
+}
+
 // GH #79: outside Development the serving process holds neither the database owner's login nor a role that can step around
 // row-level security or the ledger's triggers. Only for a process that serves: `codegen write` in the image build has no database.
 if (!app.Environment.IsDevelopment() && (args is [] || args[0].StartsWith('-') || args[0].Equals("run", StringComparison.OrdinalIgnoreCase)))

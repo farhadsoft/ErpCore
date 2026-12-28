@@ -219,9 +219,15 @@ export function startUpdateWatcher(options: UpdateWatcherOptions = {}): () => vo
     }
   }
 
+  // Whether a worker already served this page. A first visit has none until the one just registered claims it.
+  let controlled = false
+
   const onControllerChange = () => {
-    // A new worker claimed this page: the running bundle is the previous one.
-    if (!disposed) {
+    // A new worker took over from an old one: the running bundle is the previous one. The first worker of a first visit
+    // replaces nothing, and a reload for it only loses the user's first menu press.
+    const upgraded = controlled
+    controlled = true
+    if (!disposed && upgraded) {
       onUpdate('available', 'controller')
     }
   }
@@ -231,6 +237,8 @@ export function startUpdateWatcher(options: UpdateWatcherOptions = {}): () => vo
   void (async () => {
     // `npm run dev` serves no /sw.js: registering there only produces a 404 on every load.
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
+      // Read before registering: the new worker claims the page as soon as it is active.
+      controlled = Boolean(navigator.serviceWorker.controller)
       registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)
       // The page can be torn down while the registration is in flight; adding the listener then would outlive the disposer.
       if (disposed) return

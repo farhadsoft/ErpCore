@@ -29,7 +29,7 @@ import {
   type WarehouseName,
 } from '../sales/api'
 import { ActionKeys } from '../sales/actionKeys'
-import { buyerOfShop, retailBuyer, type PostPayment, type RetailBuyer, offerRetailBuyer } from '../sales/retail'
+import { buyerOfShop, retailBuyer, sellsOnCredit, type PostPayment, type RetailBuyer, offerRetailBuyer } from '../sales/retail'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
 import { useUnsavedChanges } from '../unsaved'
 import { useWindowState } from '../components/windowContext'
@@ -45,19 +45,21 @@ import { DocumentLines, DocumentTotals, sharedPercent } from './DocumentLines'
 import { DocumentStructureDialog } from './DocumentStructureDialog'
 import { InvoiceToolbar } from './InvoiceToolbar'
 import { MovementsDialog } from './MovementsDialog'
+import { PaidNotice } from './PaidNotice'
 import { PaymentDialog } from './PaymentDialog'
+import type { ReceiptOf } from './readReceipt'
 import { RefundDialog } from './RefundDialog'
 import { PaymentStateLine, isNegative, isPositive, usePaymentState } from './PaymentState'
 import { ReferenceSelect } from './ReferenceSelect'
 import { postRefusal } from './postRefusal'
 import { RetailPayDialog, type PayRefusal } from './RetailPayDialog'
-import { paymentKey, payFigures, usePayRefusal, type PayFigures } from './retailPost'
+import { leftOwed, paymentKey, payFigures, usePayRefusal, type PayFigures } from './retailPost'
 import { RetailFix, RetailHint, RetailUnpaid } from './RetailNotes'
 import { useRetailAdmin } from './useRetailAdmin'
 import { useRetailBuyers, useShopChoice } from './useRetailBuyers'
 import { above } from './useOrderMoney'
 import { lineSaid } from './lineSaid'
-import { refusedAt, refusedLine, type Refused } from './refusedAt'
+import { refusedAt, refusedCells, refusedLine, stillRefused, type Refused, type RefusedCell } from './refusedAt'
 import {
   blankDraft,
   draftOf,
@@ -83,6 +85,7 @@ import { usePriceList } from './usePriceList'
 import { useFailureText } from './useFailureText'
 import { useUnmarkRefusal } from './useUnmarkRefusal'
 import { ProblemText } from '../components/ProblemText'
+import { useGoToField } from './useGoToField'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { useHeldForDraft, useUsedFromOrder } from './useInvoiceMoney'
 import { usePreview } from './usePreview'
@@ -223,10 +226,12 @@ function InvoiceEditor({
   const [tab, setTab] = useState<Tab>('products')
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<Said | null>(null)
+  const goToField = useGoToField(form, busy)
+  // `cells`: the field behind each short line a refused post lists, in the order of the list.
+  const [error, setError] = useState<(Said & { cells?: (RefusedCell | undefined)[] }) | null>(null)
   // The last post was refused for lack of stock: the warning under the message must not say the same again.
   const [lackedStock, setLackedStock] = useState(false)
-  const [refused, setRefused] = useState<Refused | null>(null)
+  const [refused, setRefused] = useState<Refused[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
   const [keys] = useState(() => new ActionKeys())
@@ -238,6 +243,12 @@ function InvoiceEditor({
   const printForm = usePrintForm()
   const phone = usePhone()
   const [pay, setPay] = useState<Paying | null>(null)
+  /** The payment just taken here, whose receipt is offered. */
+  const [paid, setPaid] = useState<ReceiptOf | null>(null)
+  /** What the post question says a shop's sale on credit will leave owed. */
+  const [owing, setOwing] = useState<{ left: string; currency: string } | null>(null)
+  /** The payment window opened by that question's answer, after the post; `close` when the document closes with it. */
+  const [afterPost, setAfterPost] = useState<{ close: boolean } | null>(null)
   /** A refusal that one button answers: another shop's retail buyer. */
   const [fix, setFix] = useState<Said | null>(null)
   const [swapped, setSwapped] = useState(false)
@@ -356,8 +367,9 @@ function InvoiceEditor({
 
   function edit(patch: Partial<Draft>) {
     setNotice(null)
-    setRefused(null)
     setFix(null)
+    // A mark goes when its own value changes; the other wrong lines stay marked (decision 174).
+    setRefused((current) => stillRefused(current, draft, { ...draft, ...patch }))
     setDraft((current) => ({ ...current, ...patch }))
   }
 
@@ -404,8 +416,10 @@ function InvoiceEditor({
   const warehouseName = (id: string) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? ''
   const { admin, nameFor } = useRetailAdmin()
   const [makingShop, setMakingShop] = useState(false)
-  // An admin whose warehouse has no buyer yet is offered one, where the box is still empty.
-  const newBuyerName = admin && !draft.customerId && !shopBuyer ? nameFor(warehouseName(draft.warehouseId)) : null
+  // An admin whose shop has no buyer yet is offered one, where the box is still empty. Only a warehouse of the kind "shop":
+  // one press would make any other a shop without asking, so that stays on the warehouses page (ERPCO-752).
+  const ofShopKind = warehouses.find((warehouse) => warehouse.id === draft.warehouseId)?.kind === 'shop'
+  const newBuyerName = admin && !draft.customerId && !shopBuyer && ofShopKind ? nameFor(warehouseName(draft.warehouseId)) : null
 
   async function makeShop() {
     const warehouseId = draft.warehouseId
@@ -468,22 +482,30 @@ function InvoiceEditor({
   function ask(action: 'post' | 'postClose') {
     setError(null)
     setFix(null)
+    setOwing(null)
     if ((!detail || changed) && !complete()) return
+    const close = action === 'postClose'
+    const invoice = detail?.kind !== 'credit_note'
     // Its own shop's retail buyer owes nothing: the money is taken in the question itself.
-    const takesMoney =
-      standing?.warehouseId === draft.warehouseId && detail?.kind !== 'credit_note' && can(user, 'payments.write')
-    if (takesMoney) void openPay(action === 'postClose')
-    else setConfirm(action)
+    if (invoice && standing?.warehouseId === draft.warehouseId && can(user, 'payments.write')) {
+      void withFigures(close, (figures) => setPay({ close, ...figures }))
+    } else if (invoice && sellsOnCredit(retail.buyers, draft.warehouseId, draft.customerId)) {
+      void withFigures(close, (figures) => {
+        const left = leftOwed(figures, can(user, 'payments.read'))
+        if (left !== null) setOwing({ left, currency: figures.currency })
+        setConfirm(action)
+      })
+    } else setConfirm(action)
   }
 
-  /** Opens the payment window; an invoice with nothing left to pay gets the ordinary question instead. */
-  async function openPay(close: boolean) {
+  /** Hands on what there is to pay; an invoice with nothing left gets the ordinary question instead. */
+  async function withFigures(close: boolean, then: (figures: PayFigures) => void) {
     const fromOrder = (detail?.orderId ?? null) !== null
     const shown = live ? preview.priced : detail
     const ordinary = () => setConfirm(close ? 'postClose' : 'post')
     // The total on screen is the question's, but what an order's money already paid is the server's to say, about the stored invoice.
     if (!fromOrder && shown?.gross !== undefined && shown.currency !== undefined) {
-      if (above(shown.gross)) setPay({ close, total: shown.gross, currency: shown.currency, toPay: shown.gross })
+      if (above(shown.gross)) then({ total: shown.gross, currency: shown.currency, toPay: shown.gross })
       else ordinary()
       return
     }
@@ -496,7 +518,7 @@ function InvoiceEditor({
         show(target)
       }
       const figures = payFigures(target)
-      if (figures) setPay({ close, ...figures })
+      if (figures) then(figures)
       else ordinary()
     } catch (cause) {
       saveRefused(cause)
@@ -517,14 +539,14 @@ function InvoiceEditor({
   /** A refused save: the message, and the mark on what it points at. */
   function saveRefused(cause: unknown) {
     const at = refusedAt(cause, draft)
-    setRefused(at)
+    setRefused(at ? [at] : [])
     setError(inSentence(lineSaid(intl, reason(cause), cause, at, draft), (said) => saveFailure(intl, said, refusedLine(at))))
   }
 
   async function onSave() {
     setError(null)
     setLackedStock(false)
-    setRefused(null)
+    setRefused([])
     if (!complete()) return
     setBusy(true)
     try {
@@ -537,11 +559,14 @@ function InvoiceEditor({
     }
   }
 
-  /** Posts, with the money of a retail invoice when there is some. Answers what the payment window has to say, if it stays. */
-  async function onPost(close: boolean, payment?: PostPayment): Promise<PayRefusal | null> {
+  /**
+   * Posts, with the money of a retail invoice when there is some. Answers what the payment window has to say, if it stays.
+   * `take` opens the ordinary payment window once a sale on credit is posted: only a retail buyer's money goes with a post.
+   */
+  async function onPost(close: boolean, payment?: PostPayment, take = false): Promise<PayRefusal | null> {
     setConfirm(null)
     setError(null)
-    setRefused(null)
+    setRefused([])
     setFix(null)
     setLackedStock(false)
     if ((!detail || changed) && !complete()) {
@@ -582,12 +607,13 @@ function InvoiceEditor({
       return null
     }
     setPay(null)
-    if (close) {
+    if (close && !take) {
       onClose()
       return null
     }
     // Posted from here on: the form turns read-only even if reading the number back fails.
     show({ ...target, status: 'posted' })
+    if (payment) setPaid({ invoiceId: id })
     try {
       show(await getInvoice(id))
     } catch (cause) {
@@ -595,13 +621,17 @@ function InvoiceEditor({
     } finally {
       setBusy(false)
     }
+    if (take) {
+      setAfterPost({ close })
+      setPanel('payment')
+    }
     return null
   }
 
   /** Says why the post was refused; the retail refusals also do what answers them. */
   async function postRefused(cause: unknown, target: InvoiceDetail, sent: Draft, close: boolean) {
     const code = cause instanceof ProblemError ? cause.code : undefined
-    const { said, refused } = postRefusal(intl, reason, cause, sent, can(user, 'inventory.write'))
+    const { said, refused, itemCells } = postRefusal(intl, reason, cause, sent, can(user, 'inventory.write'))
     const notPosted = (key: MessageKey, values?: Record<string, string>): Said => ({
       text: intl.formatMessage(message('form.postError'), { reason: intl.formatMessage(message(key), values) }),
     })
@@ -629,10 +659,21 @@ function InvoiceEditor({
       else setFix(other)
     } else {
       setLackedStock(code === 'inventory.insufficient_stock')
-      setRefused(refused)
-      setError(said)
+      // Every wrong line is marked at once (decision 174).
+      const cells = refusedCells(cause, sent)
+      setRefused(cells.length > 1 || !refused ? cells : [refused])
+      setError({ ...said, cells: itemCells })
     }
     setBusy(false)
+  }
+
+  /** A click on a listed short line closes the message and goes to that line's field. */
+  function goToCell(index: number) {
+    const cell = error?.cells?.[index]
+    if (!cell) return
+    setError(null)
+    setTab('products')
+    goToField(cell.key, cell.field)
   }
 
   /** Marks the stored draft for deletion or takes the mark off, then shows what the server now holds. */
@@ -832,7 +873,7 @@ function InvoiceEditor({
           structure: detail ? null : saveFirst,
           movements: posted ? null : postFirst,
         }}
-        above={postable ? <EmployeeBar choice={employee} warehouseId={draft.warehouseId} /> : undefined}
+        above={postable ? <EmployeeBar choice={employee} warehouseId={draft.warehouseId} oneLine={!creditNote} /> : undefined}
         // Only what the member's rights allow: the server refuses the rest on saving (GH #919).
         createItems={[
           ...(can(user, 'payments.write')
@@ -902,6 +943,17 @@ function InvoiceEditor({
           notice={noVat && <p className="muted">{noVat}</p>}
           // Nothing is made from a credit note, so its question promises no correction.
           consequence={detail?.kind === 'credit_note' ? 'journal.post.confirm.creditNote' : 'journal.post.confirm'}
+          debt={
+            owing
+              ? {
+                  ...owing,
+                  customer: draft.customerLabel || names[draft.customerId] || missing,
+                  onTake: can(user, 'payments.write')
+                    ? () => void onPost(confirm === 'postClose', undefined, true)
+                    : undefined,
+                }
+              : undefined
+          }
           onConfirm={() => void onPost(confirm === 'postClose')}
           onCancel={() => setConfirm(null)}
         />
@@ -909,7 +961,7 @@ function InvoiceEditor({
       {error && (
         <ConfirmDialog
           title={intl.formatMessage(message('dialog.error'))}
-          message={<ProblemText said={error} />}
+          message={<ProblemText said={error} onItem={error.cells ? goToCell : undefined} />}
           cancelLabel={intl.formatMessage(message('dialog.ok'))}
           onCancel={() => setError(null)}
         />
@@ -919,6 +971,7 @@ function InvoiceEditor({
           {notice}
         </p>
       )}
+      {paid && <PaidNotice of={paid} onClose={() => setPaid(null)} />}
       {/* A posted credit note is corrected by nothing of its own, so it says nothing about a correction. */}
       {closed && !(posted && detail.kind === 'credit_note') && <LockedNotice>{lockedReason}</LockedNotice>}
       {fix && shopBuyer && (
@@ -977,15 +1030,20 @@ function InvoiceEditor({
           number={detail.number}
           warehouseId={detail.warehouseId}
           keys={keys}
+          afterPost={afterPost !== null}
           // A lost or refused answer can leave the balance old (the money arrived, or someone else paid): read it again.
           onClose={() => {
             setPanel(null)
             setPayments((previous) => previous + 1)
+            setAfterPost(null)
+            if (afterPost?.close) onClose()
           }}
-          onPaid={() => {
+          onPaid={(payment) => {
             setPanel(null)
             setPayments((previous) => previous + 1)
-            setNotice(intl.formatMessage(message('payment.saved')))
+            setPaid({ payment })
+            setAfterPost(null)
+            if (afterPost?.close) onClose()
           }}
         />
       )}
@@ -1074,13 +1132,13 @@ function InvoiceEditor({
               {...ownDay}
               value={draft.issueDate}
               disabled={readOnly}
-              aria-invalid={refused?.field === 'date' || undefined}
+              aria-invalid={refused.some((one) => one.field === 'date') || undefined}
               onChange={(event) => {
                 prices.dateChanged()
                 edit({ issueDate: event.target.value })
               }} />
           </label>
-          <label>
+          <label className="field-warehouse">
             {intl.formatMessage(message('form.field.warehouse'))}
             <WarehouseSelect
               ariaLabel={intl.formatMessage(message('form.field.warehouse'))}

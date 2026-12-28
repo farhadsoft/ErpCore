@@ -22,7 +22,7 @@ internal sealed class StandardPriceTypesRunner(IServiceScopeFactory scopes) : IC
     }
 
     /// <summary>A new company gets its price types right after sign-up.</summary>
-    public Task HandleAsync(TenantId company, CancellationToken cancellationToken) => RunAsync(company, cancellationToken);
+    public Task HandleAsync(NewCompany company, CancellationToken cancellationToken) => RunAsync(company.Id, cancellationToken);
 }
 
 /// <summary>

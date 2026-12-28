@@ -68,6 +68,8 @@ public sealed class OrderTransferTests(PostgresFixture postgres, SharedHost host
         Assert.Equal(
             (document, body.GetProperty("number").GetString(), _company.Today),
             (shown.GetProperty("documentId").GetGuid(), shown.GetProperty("number").GetString(), shown.GetProperty("documentDate").GetString()));
+        // Taken in at once: a refused mark for deletion does not name it (GH #1440).
+        Assert.False(shown.GetProperty("onTheWay").GetBoolean());
         var listed = Assert.Single((await ReadAsync("/api/sales/orders")).EnumerateArray());
         Assert.Single(listed.GetProperty("transfers").EnumerateArray());
         var transfer = await ReadAsync($"/api/inventory/documents/{document}");
@@ -117,11 +119,15 @@ public sealed class OrderTransferTests(PostgresFixture postgres, SharedHost host
         var (order, _) = await OrderAsync(10m);
         await SwitchAsync(on: true);
         var document = await SentAsync(order, 10m);
+        async Task<bool> OnTheWayAsync() =>
+            (await ReadAsync($"/api/sales/orders/{order}")).GetProperty("transfers")[0].GetProperty("onTheWay").GetBoolean();
+        Assert.True(await OnTheWayAsync());
 
         await ReceivingAsync(document, "receipts", new { lineNo = 1, good = "6", damagedBack = "4" });
         await RefusedAsync(await SendAsync(order, 1m), HttpStatusCode.Conflict, "sales.order_nothing_left");
 
         await ReceivingAsync(document, "return-confirmations", new { lineNo = 1, quantity = "4" });
+        Assert.False(await OnTheWayAsync());
         await RefusedAsync(await SendAsync(order, 5m), HttpStatusCode.Conflict, "sales.order_quantity_exceeded");
         await SentAsync(order, 4m);
     }

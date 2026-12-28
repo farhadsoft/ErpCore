@@ -12,6 +12,14 @@ import { StockPostingForm } from './StockPostingForm'
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
 vi.setConfig({ testTimeout: 15_000 })
 
+// Nobody is signed in, as in the app's default context, unless a case gives itself rights.
+const rights = vi.hoisted(() => [] as string[])
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({
+    user: rights.length ? { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: rights } : null,
+  }),
+}))
+
 // The reference fields have their own tests; here a choice is one click.
 vi.mock('../documents/ReferenceSelect', () => ({
   ReferenceSelect: ({
@@ -131,6 +139,7 @@ function held() {
 }
 
 afterEach(() => {
+  rights.length = 0
   cleanup()
   vi.unstubAllGlobals()
 })
@@ -353,6 +362,40 @@ describe('stock posting forms (ERPCO-249)', () => {
     const alert = (await screen.findByRole('alert')).textContent
     expect(alert).toContain(az['inventory.limit.lines'].replace('{max}', '500'))
     expect(alert).not.toContain('at most')
+  })
+
+  it('lists every short line under its number, each with its own figures (decision 174)', async () => {
+    const short = (line: number, productName: string, available: string) => ({
+      line,
+      productId: 'p-1',
+      productCode: `P-${line + 1}`,
+      productName,
+      available,
+      requested: '2.5',
+    })
+    stubApi(() =>
+      json(409, {
+        title: 'x',
+        code: 'inventory.insufficient_stock',
+        ...short(0, 'Süd', '1'),
+        errors: { '/lines/0/quantity': ['x'], '/lines/1/quantity': ['x'] },
+        shortages: [short(0, 'Süd', '1'), short(1, 'Çay', '2')],
+      }),
+    )
+    show('issue')
+    fill('issue')
+    fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+    fireEvent.click(field('Məhsul (sətir 2)'))
+    type(`${az['posting.quantity']} (sətir 2)`, '2,5')
+    fireEvent.click(post())
+    confirm()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(az['stock.shortage.several'])
+    const items = within(alert).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items).toHaveLength(2)
+    expect(items[0]).toContain('Sətir 1: Süd (P-1)')
+    expect(items[1]).toContain('Sətir 2: Çay (P-2)')
   })
 
   it('locks the form for a user without the write permission', async () => {
@@ -602,6 +645,35 @@ describe('the date of a goods receipt (GH #786)', () => {
     expect(said).toContain('P-7 Çay məhsulunun bu anbarda 20.12.2026 tarixli ilkin qalığı var')
   })
 
+  it('lists every line a later count or opening stock covers (decision 174)', async () => {
+    const counted = { code: 'inventory.counted_since', productCode: 'P-7', productName: 'Çay', countedOn: '2026-12-20', line: 0 }
+    const opened = { code: 'inventory.opened_since', productCode: 'P-8', productName: 'Qənd', openedOn: '2026-12-21', line: 1 }
+    stubApi(() =>
+      json(409, {
+        ...counted,
+        errors: { '/lines/0/productId': ['x'], '/lines/1/productId': ['x'] },
+        covered: [counted, opened],
+      }),
+    )
+    show('receipt')
+    await shownToday()
+    fill('receipt')
+    fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+    fireEvent.click(field('Məhsul (sətir 2)'))
+    type(`${az['posting.quantity']} (sətir 2)`, '1')
+    type(`${az['posting.unitCost']} (sətir 2)`, '1')
+    type(az['journal.column.date'], '2026-12-19')
+    fireEvent.click(post())
+    await act(async () => confirm())
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(az['refusalFacts.inventory.covered.several'])
+    const items = within(alert).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items).toHaveLength(2)
+    expect(items[0]).toContain('Sətir 1: P-7 Çay')
+    expect(items[1]).toContain('Sətir 2: P-8 Qənd')
+  })
+
   it('is the company\'s today until another is chosen, and is what gets posted', async () => {
     const calls = stubApi(posted)
     show('receipt')
@@ -654,6 +726,22 @@ describe('the date of a goods receipt (GH #786)', () => {
     await shownToday()
     fill('receipt')
     type(az['journal.column.date'], date)
+    fireEvent.click(post())
+
+    expect(dialog()!.textContent).toContain(az[key])
+  })
+
+  it.each([
+    ['receipt', '2026-11-21', 'posting.confirm.receipt'],
+    ['receipt', '2026-11-20', 'posting.confirm.receiptFarBack'],
+    ['issue', null, 'posting.confirm.ledger'],
+  ] as const)('tells who may cancel a receipt: a %s of %s asks with %s', async (kind, date, key) => {
+    rights.push('inventory.receipt.cancel')
+    stubApi(posted)
+    show(kind)
+    if (date) await shownToday()
+    fill(kind)
+    if (date) type(az['journal.column.date'], date)
     fireEvent.click(post())
 
     expect(dialog()!.textContent).toContain(az[key])

@@ -18,7 +18,7 @@ public sealed class InvoiceLabelsTests
     private static readonly string[] PolishWords =
         ["FAKTURA VAT", "KOREKTA", "Faktura", "Termin płatności", "Data sprzedaży", "Sprzedawca"];
 
-    private static readonly string[] EnglishWords = ["Seller", "Buyer", "Number", "Issue date", "Due date", "Net total", "Tax ID"];
+    private static readonly string[] EnglishWords = ["Seller", "Buyer", "Issue date", "Due date", "Net total", "Tax ID"];
 
     public static TheoryData<string?, string> Countries => new()
     {
@@ -45,7 +45,8 @@ public sealed class InvoiceLabelsTests
         {
             var word = (string)property.GetValue(labels)!;
             Assert.False(string.IsNullOrWhiteSpace(word), property.Name);
-            if (labels.Language != "en")
+            // "№" is the number sign of three of the languages and a word of none.
+            if (labels.Language != "en" && word != "№")
             {
                 Assert.True(word != (string)property.GetValue(InvoiceLabels.English)!, $"{labels.Language} {property.Name} is English");
             }
@@ -53,11 +54,11 @@ public sealed class InvoiceLabelsTests
     }
 
     [Theory]
-    [InlineData("AZ", "Hesab-faktura|№: X/1|Tarix|Satış tarixi|Son ödəniş tarixi|Satıcı|Alıcı|VÖEN:|Sıra|Malın (işin, xidmətin) adı|Miqdarı|Ölçü|vahidi|Vahidinin|Endirim|ƏDV-siz|dərəcəsi|məbləği|Yekun|ƏDV-siz cəmi|ƏDV-dən azad olunan:|ƏDV-dən azad olmanın əsası:")]
-    [InlineData("UA", "Рахунок-фактура|№: X/1|Дата складання|Дата постачання|Сплатити до|Постачальник|Покупець|Податковий номер:|з/п|Найменування товару (послуги)|Кількість|виміру|Ціна|Знижка|Сума без|Ставка|Сума ПДВ|Сума з|Разом без ПДВ|Всього|Звільнено від ПДВ:|Підстава звільнення:")]
-    [InlineData("PL", "Faktura|Numer: X/1|Data wystawienia|Data sprzedaży|Termin płatności|Sprzedawca|Nabywca|NIP:|Lp.|Nazwa towaru lub usługi|Ilość|J.m.|Cena|Rabat|Wartość|netto|Stawka VAT|Kwota VAT|brutto|Razem netto|Razem do zapłaty|Sprzedaż zwolniona:|Podstawa zwolnienia:")]
-    [InlineData("DE", "Rechnung|Rechnungsnummer: X/1|Ausstellungsdatum|Liefer-/Leistungsdatum|Zahlbar bis|Verkäufer|Käufer|Steuernummer / USt-IdNr.:|Pos.|Bezeichnung|Menge|Einheit|Einzelpreis|Rabatt|Nettobetrag|Steuersatz|Steuerbetrag|Bruttobetrag|Summe netto|Umsatzsteuer|Gesamtbetrag|Steuerbefreite Umsätze:|Grund der Steuerbefreiung:")]
-    [InlineData("US", "Invoice|Number: X/1|Issue date|Sale date|Due date|Seller|Buyer|Tax ID:|No.|Name|Qty|Unit|Unit price|Disc.|Net|VAT %|Gross|Net total|Total|Exempt sales:|Exemption basis:")]
+    [InlineData("AZ", "Hesab-faktura|№ X/1|Tarix|Satış tarixi|Son ödəniş tarixi|Satıcı|Alıcı|VÖEN:|Sıra|Malın (işin, xidmətin) adı|Miqdarı|Ölçü|vahidi|Vahidinin|Endirim|ƏDV-siz|dərəcəsi|məbləği|Yekun|ƏDV-siz cəmi|ƏDV-dən azad olunan:|ƏDV-dən azad olmanın əsası:")]
+    [InlineData("UA", "Рахунок-фактура|№ X/1|Дата складання|Дата постачання|Сплатити до|Постачальник|Покупець|Податковий номер:|з/п|Найменування товару|(послуги)|К-сть|виміру|Ціна|Знижка|Сума без|Ставка|Сума ПДВ|Сума з|Разом без ПДВ|Всього|Звільнено від ПДВ:|Підстава звільнення:")]
+    [InlineData("PL", "Faktura|Nr X/1|Data wystawienia|Data sprzedaży|Termin płatności|Sprzedawca|Nabywca|NIP:|Lp.|Nazwa towaru lub usługi|Ilość|J.m.|Cena|Rabat|Wartość|netto|Stawka|Kwota VAT|brutto|Razem netto|Razem do zapłaty|Sprzedaż zwolniona:|Podstawa zwolnienia:")]
+    [InlineData("DE", "Rechnung|Nr. X/1|Ausstellungsdatum|Liefer-/Leistungsdatum|Zahlbar bis|Verkäufer|Käufer|Steuernummer / USt-IdNr.:|Pos.|Bezeichnung|Menge|Einheit|Einzelpreis|Rabatt|Netto|USt %|USt|Brutto|Summe netto|Umsatzsteuer|Gesamtbetrag|Steuerbefreite Umsätze:|Grund der Steuerbefreiung:")]
+    [InlineData("US", "Invoice|№ X/1|Issue date|Sale date|Due date|Seller|Buyer|Tax ID:|No.|Name|Qty|Unit|Unit price|Disc.|Net|VAT %|Amount|Net total|Total|Exempt from VAT:|Basis of exemption:")]
     public void An_invoice_prints_every_word_in_its_language(string country, string words)
     {
         var labels = InvoiceLabels.For(country);
@@ -70,10 +71,10 @@ public sealed class InvoiceLabelsTests
     }
 
     [Theory]
-    [InlineData("AZ", "Malın qaytarılması üzrə hesab", "Hesab-fakturaya dəqiqləşdirmə", "FV/1 nömrəli hesab-fakturaya", "Əvvəlki|Yeni qiymət|Fərq", "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.")]
+    [InlineData("AZ", "Malın qaytarılması üzrə hesab", "Hesab-fakturaya dəqiqləşdirmə", "FV/1 nömrəli hesab-fakturaya", "Əvvəlki|Yeni|qiymət|Fərq", "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.")]
     [InlineData("UA", "Коригувальний рахунок", "(зниження ціни)", "До рахунку-фактури № FV/1", "Попередня|Нова ціна|Різниця", "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.")]
     [InlineData("PL", "Faktura korygująca", "(obniżka ceny)", "Dotyczy faktury FV/1", "korektą|korekcie|Różnica", "WERSJAROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.")]
-    [InlineData("DE", "Rechnungskorrektur", "(Preisminderung)", "Zur Rechnung FV/1", "Alter Preis|Neuer Preis|Differenz", "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.")]
+    [InlineData("DE", "Rechnungskorrektur", "(Preisminderung)", "Zur Rechnung FV/1", "Alter|Neuer|Preis|Differenz", "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.")]
     [InlineData("US", "Credit note", "(price reduction)", "Corrects invoice FV/1", "Old price|New price|Difference", "DRAFT", "assigned on posting", "Preview: not an accounting document.")]
     public void Credit_notes_and_drafts_are_in_the_same_language(
         string country, string returned, string priced, string corrects, string priceHeads, string watermark, string pending, string footer)
@@ -131,13 +132,13 @@ public sealed class InvoiceLabelsTests
                 .Order(StringComparer.Ordinal)
                 .ToList();
 
-        var english = Figures(Render(InvoiceLabels.English, "T"));
+        var english = Figures(Render(InvoiceLabels.English, "T", format: PaperFormatTests.English));
 
         Assert.Contains("73.80", english);
         Assert.Contains("2026-12-12", english);
         foreach (var country in AllCountries)
         {
-            Assert.Equal(english, Figures(Render(InvoiceLabels.For(country), "T")));
+            Assert.Equal(english, Figures(Render(InvoiceLabels.For(country), "T", format: PaperFormatTests.English)));
         }
     }
 
@@ -209,7 +210,7 @@ public sealed class InvoiceLabelsTests
         };
     }
 
-    private static byte[] Render(InvoiceLabels labels, string title, string? corrects = null, decimal? newPrice = null, bool draft = false) =>
+    private static byte[] Render(InvoiceLabels labels, string title, string? corrects = null, decimal? newPrice = null, bool draft = false, string? format = null) =>
         InvoicePdfRenderer.Render(
             new InvoiceDocumentModel(
                 labels,
@@ -231,7 +232,8 @@ public sealed class InvoiceLabelsTests
                 60.00m,
                 "art. 1",
                 IsVatPayer: true,
-                IsDraft: draft),
+                IsDraft: draft,
+                DisplayFormat: format),
             logo: null);
 
     private static string Letters(byte[] pdf)

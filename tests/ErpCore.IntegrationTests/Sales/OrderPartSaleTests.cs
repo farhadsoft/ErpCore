@@ -104,6 +104,9 @@ public sealed class OrderPartSaleTests(PostgresFixture postgres) : IAsyncLifetim
                 code);
         }
 
+        var zero = await _sales.PostJsonAsync($"/api/sales/orders/{order}/invoice", new { issueDate = _sales.Today, lines = One(line, "0") });
+        Assert.Contains("0 is typed, a quantity above 0 is needed.", await zero.Content.ReadAsStringAsync(Ct));
+
         Assert.Equal(0, await InvoiceCountAsync(order));
         Assert.Equal(10m, OpenOf(await ReadOrderAsync(order)));
     }

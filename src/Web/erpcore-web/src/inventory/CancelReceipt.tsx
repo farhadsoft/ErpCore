@@ -39,10 +39,13 @@ const FINAL: ReadonlySet<string> = new Set([
 export function CancelReceiptButton({
   document,
   products,
+  warehouse,
   onChange,
 }: {
   document: StockDocument
   products: Products
+  /** The receipt's warehouse by name, when the list of warehouses holds it. */
+  warehouse?: string
   onChange: (document: StockDocument) => void
 }) {
   const intl = useIntl()
@@ -75,7 +78,15 @@ export function CancelReceiptButton({
           {intl.formatMessage(message('form.loadFailed'), { reason: unread.text })}
         </span>
       )}
-      {asking && <CancelReceiptDialog document={document} products={products} onCancelled={onChange} onClose={close} />}
+      {asking && (
+        <CancelReceiptDialog
+          document={document}
+          products={products}
+          warehouse={warehouse}
+          onCancelled={onChange}
+          onClose={close}
+        />
+      )}
     </>
   )
 }
@@ -86,11 +97,13 @@ export function CancelReceiptButton({
 function CancelReceiptDialog({
   document,
   products,
+  warehouse,
   onCancelled,
   onClose,
 }: {
   document: StockDocument
   products: Products
+  warehouse?: string
   onCancelled: (document: StockDocument) => void
   /** `stale`: the receipt may not be what the screen shows. */
   onClose: (stale: boolean) => void
@@ -135,7 +148,13 @@ function CancelReceiptDialog({
     } catch (cause) {
       const code = cause instanceof ProblemError ? cause.code : undefined
       if (code && FINAL.has(code)) {
-        setRefusal(failure(cause))
+        const said = failure(cause)
+        // The goods have left the warehouse: which one, and what to do about it (rule 174).
+        const next =
+          code === 'inventory.cancel_not_enough_stock'
+            ? intl.formatMessage(message('cancelReceipt.returnFirst'), { hasName: warehouse ? 'yes' : 'no', warehouse })
+            : undefined
+        setRefusal(next ? { ...said, next } : said)
         if (code === 'inventory.cancel_already_cancelled') setStale(true)
       } else {
         const lost = answerLost(cause)

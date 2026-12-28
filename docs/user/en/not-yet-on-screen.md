@@ -24,7 +24,7 @@ What is not built yet is not shown, to any role: there is no menu item or button
 - **Roles and permissions:** managing roles and their permissions. Inviting, resending, revoking, accepting, changing a member's roles and disabling a member have screens: [invitations](invitations.md).
 - **Member selling limit:** the limit is set and removed under [Settings > Users and roles](invitations.md#selling-limit-of-a-member). The list of users shows each member's limit. No screen lists the lowest prices ([API appendix](api-appendix.md#members-lowest-selling-price)).
 - **Catalog extras:** barcodes. Price lists are created on screen under **Sales > Price lists** and a price for one product is added on its card ([set prices](set-prices.md)); renaming or deleting a list is not there. The offered VAT rates and the default are set on the [Settings](settings.md) screen. The legal rates stay fixed in the code per country. Switching a rate off is never a way to say "not a VAT payer" (#83, #89). Background: [ADR-0009](../../adr/0009-company-configurable-vat-rates.md).
-- **Product and warehouse codes:** the rule for automatic codes (prefix, digits, year, start number) and a preview of the next one. No code is given on saving yet: you still type it ([API appendix](api-appendix.md)).
+- **Product and warehouse codes:** the rule for automatic codes (prefix, digits, year, start number) and a preview of the next one. The rule has no screen ([API appendix](api-appendix.md)).
 - **Audit:** erasing personal data (GDPR). Reading and downloading the log has a [screen](audit-log.md).
 - **MCP:** the `/mcp` server — with a bearer token and a permission, only your own company's data.
 

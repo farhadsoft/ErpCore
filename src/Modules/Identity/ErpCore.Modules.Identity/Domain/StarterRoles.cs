@@ -22,6 +22,13 @@ internal static class StarterRoles
     /// <summary>Sells like <c>Sales</c>, and also records what the own shop spent today (decision 133).</summary>
     public const string ShopManager = "Shop manager";
 
+    /// <summary>
+    /// A cashier's day at the counter (decision 183): sells, takes money, adds a customer, takes goods back with the money and
+    /// writes what the shop's till paid. No report, no sending, no receiving of goods and no undoing of a payment. Returns, refunds
+    /// and expenses are dated today and stay in the own shop for a member limited to it; that is the member's limit, not this role.
+    /// </summary>
+    public const string Cashier = "Cashier";
+
     private const string AllPermissions = "*";
 
     /// <summary>What a seller may do. The shop manager's list is built from it, so a right added here reaches both.</summary>
@@ -83,6 +90,23 @@ internal static class StarterRoles
                 ReportingPermissions.Dashboard,
                 ReportingPermissions.Export,
                 AuditPermissions.EntriesRead,
+                IdentityPermissions.EmployeesRead,
+            ]),
+        (Cashier,
+            [
+                MetadataPermissions.DefinitionsRead,
+                PartiesPermissions.Read,
+                PartiesPermissions.Write,
+                CatalogPermissions.Read,
+                InventoryPermissions.Read,
+                SalesPermissions.Read,
+                SalesPermissions.Write,
+                SalesPermissions.Post,
+                SalesPermissions.Credit,
+                PaymentsPermissions.Read,
+                PaymentsPermissions.Write,
+                PaymentsPermissions.Refund,
+                PaymentsPermissions.ShopExpense,
                 IdentityPermissions.EmployeesRead,
             ]),
         ("Sales", SellerPermissions),

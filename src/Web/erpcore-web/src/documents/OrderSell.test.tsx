@@ -491,6 +491,38 @@ describe('the Sell window', () => {
     expect(quantity(dialog, 2).getAttribute('aria-invalid')).toBe('true')
     expect(quantity(dialog, 1).getAttribute('aria-invalid')).toBeNull()
   })
+
+  it('marks every short line and goes to the one clicked', async () => {
+    const short = (no: number) => ({
+      productId: `p-${no}`,
+      productCode: `P-${no}`,
+      productName: `Mal ${no}`,
+      available: '0',
+      requested: '3',
+      line: no - 1,
+    })
+    const shortages = [short(2), short(1)]
+    api(
+      () => order(),
+      refusedOnce({
+        code: 'inventory.insufficient_stock',
+        errors: { '/lines/1/quantity': ['Refused'], '/lines/0/quantity': ['Refused'] },
+        ...shortages[0],
+        shortages,
+      }),
+    )
+    await openOrder()
+    const dialog = await sellWindow()
+    create(dialog)
+    const alert = await within(dialog).findByRole('alert')
+    expect(quantity(dialog, 1).getAttribute('aria-invalid')).toBe('true')
+    expect(quantity(dialog, 2).getAttribute('aria-invalid')).toBe('true')
+    // The window goes to the first wrong line by itself, just after the refusal is on screen: a click made before that is undone.
+    await waitFor(() => expect(document.activeElement).toBe(quantity(dialog, 1)))
+
+    fireEvent.click(within(alert).getByRole('button', { name: /^Mal 2/ }))
+    expect(document.activeElement).toBe(quantity(dialog, 2))
+  })
 })
 
 describe('an order with an invoice', () => {

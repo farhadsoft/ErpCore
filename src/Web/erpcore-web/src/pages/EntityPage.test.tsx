@@ -502,6 +502,36 @@ describe('typed values are not dropped without asking (GH #418)', () => {
   })
 })
 
+describe('a new customer or supplier starts in the company\u2019s country', () => {
+  async function newCard(entity: string, countryCode: string) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
+        const url = new URL(String(input), 'http://localhost').pathname
+        if (url === '/api/identity/company') return json({ countryCode })
+        if (url === `/api/metadata/entities/${entity}`) {
+          const options = ['PL', 'AZ'].map((value) => ({ value, label: { en: value } }))
+          return json({ name: entity, label: { en: entity }, fields: [{ name: 'country', type: 'enum', label: { en: 'Country', az: '\u00d6lk\u0259' }, required: true, options }] })
+        }
+        return json({ items: [], nextCursor: null })
+      }),
+    )
+    renderPage(entity)
+    await screen.findByRole('button', { name: new RegExp(`${az['journal.action.create']}$`) })
+    fireEvent.click(action('journal.action.create'))
+    return await screen.findByRole<HTMLSelectElement>('combobox', { name: /\u00d6lk\u0259/ })
+  }
+
+  it.each(['customer', 'supplier'])('fills it in on a new %s', async (entity) => {
+    expect((await newCard(entity, 'AZ')).value).toBe('AZ')
+  })
+
+  it('leaves it empty when the company\u2019s country is not on the list', async () => {
+    expect((await newCard('customer', 'GE')).value).toBe('')
+  })
+})
+
 describe('EntityPage partner details', () => {
   const partner = { id: 'x-1', version: 1, data: { name: 'Ganja Supplies', country: 'AZ' } }
 

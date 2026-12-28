@@ -14,13 +14,21 @@ internal sealed class SignUpModel(IAccountService accounts, AuthRateLimitChecks 
     public string CompanyName { get; set; } = string.Empty;
 
     [BindProperty]
-    public string CountryCode { get; set; } = string.Empty;
+    public string CountryCode { get; set; } = "AZ";
 
     [BindProperty]
-    public string BaseCurrency { get; set; } = string.Empty;
+    public string BaseCurrency { get; set; } = "AZN";
+
+    /// <summary>"yes" or "no" to "Does the company pay VAT?"; nothing is chosen beforehand (decision 181).</summary>
+    [BindProperty]
+    public string? VatPayer { get; set; }
 
     [BindProperty]
     public string? TaxId { get; set; }
+
+    /// <summary>The person's own name, for their employee record: asked here so the app does not stop the first document to ask.</summary>
+    [BindProperty]
+    public string? YourName { get; set; }
 
     [BindProperty]
     public string Email { get; set; } = string.Empty;
@@ -57,6 +65,13 @@ internal sealed class SignUpModel(IAccountService accounts, AuthRateLimitChecks 
             return Page();
         }
 
+        if (VatPayer is not ("yes" or "no"))
+        {
+            IsError = true;
+            Message = HttpContext.T("Answer whether the company pays VAT.");
+            return Page();
+        }
+
         if (!limits.AllowsEmail(Email))
         {
             AuthRateLimitChecks.MarkLimited(Response);
@@ -66,7 +81,7 @@ internal sealed class SignUpModel(IAccountService accounts, AuthRateLimitChecks 
         }
 
         var result = await accounts.SignUpAsync(
-            new SignUpRequest(CompanyName, CountryCode, BaseCurrency, TaxId, Email, Password),
+            new SignUpRequest(CompanyName, CountryCode, BaseCurrency, TaxId, Email, Password, VatPayer == "yes", YourName),
             new SignUpLinks(
                 links.For("/Account/ConfirmEmail"),
                 links.For("/Account/Login"),

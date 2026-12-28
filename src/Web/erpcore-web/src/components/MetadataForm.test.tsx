@@ -364,6 +364,7 @@ describe('a code the company\'s rule gives', () => {
     const { container } = render(<MetadataForm definition={definition([code])} onSubmit={(data) => submitted.push(data)} />)
 
     expect(screen.getByLabelText('Code').hasAttribute('required')).toBe(false)
+    expect(screen.getByLabelText('Code').getAttribute('placeholder')).toBe('the program gives the number')
     submit(container)
 
     expect(submitted).toEqual([{}])
@@ -375,6 +376,7 @@ describe('a code the company\'s rule gives', () => {
       <MetadataForm definition={definition([code])} initial={{ code: 'P-00001' }} onSubmit={(data) => submitted.push(data)} />,
     )
 
+    expect(screen.getByLabelText('Code *').hasAttribute('placeholder')).toBe(false)
     fireEvent.change(screen.getByLabelText('Code *'), { target: { value: '' } })
     submit(container)
 

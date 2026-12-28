@@ -2,6 +2,7 @@ import { apiFetch } from '../auth/apiFetch'
 import { serverFileName } from '../download'
 import { readProblem } from '../metadata/api'
 import type { PostPayment } from './retail'
+import type { WarehouseKind } from '../journal/api'
 
 /**
  * The Sales documents the web app reads: the invoice list and the stored PDF of a posted document. The API decides who
@@ -311,6 +312,7 @@ export interface WarehouseName {
   code?: string
   name: string
   isActive?: boolean
+  kind?: WarehouseKind
 }
 
 /** The company's warehouses, read once so a journal row can show a name instead of an id. */

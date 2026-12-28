@@ -92,6 +92,40 @@ public sealed class PaymentPagesTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task The_download_holds_the_whole_list_in_its_order_past_many_pages()
+    {
+        await MoneyOfEveryKindAsync();
+        var first = (await RowsAsync(_sales.Client, List)).First(row => Text(row, "kind") == "payment");
+
+        // More than two pages of the download, all entered in one moment: the pages are cut inside a tie.
+        await AsOwnerAsync(async owner =>
+        {
+            var columns = Assert.Single(await TestDatabase.StringsAsync(
+                owner,
+                """
+                SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns
+                 WHERE table_schema = 'payments' AND table_name = 'payments' AND is_generated = 'NEVER' AND column_name <> 'id'
+                """,
+                Ct));
+            Assert.Equal(2_500, await TestDatabase.ExecuteAsync(
+                owner,
+                $"INSERT INTO payments.payments (id, {columns}) SELECT gen_random_uuid(), {columns} FROM payments.payments, generate_series(1, 2500) WHERE id = '{Id(first)}'",
+                Ct));
+        });
+
+        var whole = InOrder(await RowsAsync(_sales.Client, List));
+        var csv = await _sales.Client.GetStringAsync($"{List}/export", Ct);
+        var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(line => line.Split(',')).ToList();
+
+        Assert.Equal(2_511, lines.Count);
+        Assert.Equal(
+            whole.Select(row => (Id(row), Text(row, "kind")!, Number(row.GetProperty("amount").ToString()))),
+            lines.Select(cells => (Guid.Parse(cells[0]), cells[1], Number(cells[5]))));
+
+        static decimal Number(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
     public async Task A_member_limited_to_a_shop_gets_full_pages_of_it_past_any_number_of_other_rows()
     {
         var second = await _sales.CreateWarehouseAsync("SECOND");

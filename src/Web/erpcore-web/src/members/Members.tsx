@@ -29,7 +29,7 @@ import {
   type Scope,
 } from './api'
 import { MemberStatusMark, STATUSES, STATUS_LABEL, statusOf, type Status } from './MemberStatus'
-import { roleName } from './roleName'
+import { roleHint, roleName } from './roleName'
 import { RolesDialog } from './RolesDialog'
 import { ScopeDialog } from './ScopeDialog'
 import { ScopeFields, sentScope } from './ScopeFields'
@@ -197,6 +197,12 @@ export function Members({ userId }: { userId?: string }) {
       scope.restrictLocations && data?.warehouses && !seesEverything(data.roles, picked)
         ? sentScope(scope, data.warehouses)
         : undefined
+    // Who sees no warehouse finds every warehouse list empty, with no reason given: such an invitation is not sent.
+    if (limit && limit.warehouseIds.length === 0) {
+      setNotice(null)
+      setFailure({ text: text('members.invite.noWarehouse') })
+      return
+    }
     const sent = await run(() => inviteMember(address, picked, limit), text('members.invited', { email: address }), address)
     if (sent) {
       setEmail('')
@@ -355,20 +361,32 @@ export function Members({ userId }: { userId?: string }) {
             </label>
             <fieldset>
               <legend>{text('members.invite.roles')}</legend>
-              {data.roles.map((role) => (
-                <label key={role.id}>
-                  <input
-                    type="checkbox"
-                    checked={picked.includes(role.name)}
-                    onChange={(event) =>
-                      setPicked(
-                        event.target.checked ? [...picked, role.name] : picked.filter((name) => name !== role.name),
-                      )
-                    }
-                  />
-                  {roleName(intl, role.name)}
-                </label>
-              ))}
+              {data.roles.map((role) => {
+                const hint = roleHint(intl, role.name)
+                const hintId = hint ? `member-role-${role.id}` : undefined
+                return (
+                  <div key={role.id} className="member-role">
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-describedby={hintId}
+                        checked={picked.includes(role.name)}
+                        onChange={(event) =>
+                          setPicked(
+                            event.target.checked ? [...picked, role.name] : picked.filter((name) => name !== role.name),
+                          )
+                        }
+                      />
+                      {roleName(intl, role.name)}
+                    </label>
+                    {hint && (
+                      <small id={hintId} className="muted">
+                        {hint}
+                      </small>
+                    )}
+                  </div>
+                )
+              })}
             </fieldset>
           </div>
           {data.warehouses &&

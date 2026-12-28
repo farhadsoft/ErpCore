@@ -68,6 +68,24 @@ describe('the payment window', () => {
     expect(method(dialog).value).toBe('cash')
   })
 
+  it('says the change for cash, asks for it in no other method, and records the payment as before', async () => {
+    const { api, dialog } = await open({ warehouses: () => json(200, []) })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Alınan pul' }), { target: { value: '30' } })
+    expect(within(dialog).getByRole('status').textContent).toMatch(/^Qaytarılacaq6,40\s₼$/)
+
+    pick(method(dialog), 'bank')
+    expect(within(dialog).queryByRole('textbox', { name: 'Alınan pul' })).toBeNull()
+
+    pick(method(dialog), 'cash')
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Alınan pul' }), { target: { value: '100' } })
+    save(dialog)
+    await waitFor(() => expect(api.sent('POST', PAYMENTS)).toHaveLength(1))
+    const body = api.sent('POST', PAYMENTS)[0].body
+    expect(body).toMatchObject({ method: 'cash', amount: '23.60' })
+    expect(Object.values(body as object)).not.toContain('100')
+    expect(body).not.toHaveProperty('received')
+  })
+
   it.each(['-59.00', '0.00'])('offers no amount when %s is still owed', async (outstanding) => {
     const { dialog } = await open({ outstanding })
     expect(amount(dialog).value).toBe('')

@@ -19,6 +19,8 @@ internal sealed class ModuleMigrator<TContext> : IModuleMigrator
             return;
         }
 
+        // Npgsql's own 30 seconds are too few for a migration that reads a whole journal.
+        context.Database.SetCommandTimeout(TimeSpan.FromMinutes(30));
         await context.Database.MigrateAsync(cancellationToken);
     }
 }

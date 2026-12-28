@@ -6,7 +6,7 @@ Ayın rəqəmlərini kiməsə verməzdən əvvəl onların bir-biri ilə düz g�
 
 **Mühasib** və ya **Administrator** rolu lazımdır.
 
-**Dövrü bir tarixə qədər bağlamaq olur.** **Tənzimləmələr > Şirkət > Dövr bu tarixədək bağlıdır** (`identity.company.manage` lazımdır) sonuncu bağlı günü təyin edir; bundan sonra həmin günə və ondan əvvəlki günlərə mal mədaxili, anbar təsdiqləməsi, qaimə, kredit qaiməsi, ödəniş, pul qaytarılması, onların geri alınması və mühasibat storno yazılışı tarixləndirilə bilməz (bax: [Tənzimləmələr](settings.md#şirkət)). Tarix təyin edilməyənə qədər heç nə ayı kilidləmir və tarixi bu aya düşən sənəd sonradan da təsdiqlənə bilər. Rəqəmləri verməzdən və ayı bağlamazdan dərhal əvvəl yoxlamaları yenidən aparın.
+**Dövrü bir tarixə qədər bağlamaq olur** ([4-cü bölmə](#4-ayı-bağlayın)). Bağlanana qədər heç nə ayı kilidləmir və tarixi bu aya düşən sənəd sonradan da təsdiqlənə bilər. Rəqəmləri verməzdən və ayı bağlamazdan dərhal əvvəl yoxlamaları yenidən aparın.
 
 Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 
@@ -19,7 +19,7 @@ Nümunələrdə ay dekabrdır: ilk gün 1 dekabr, son gün 31 dekabr.
 3. Sonra anbarı sayın və inventarizasiyaları ayın son günü təsdiqləyin: inventarizasiya təsdiqləndiyi günün tarixini alır, ona görə ertəsi gün səhər təsdiqlənən inventarizasiya həm anbarda, həm jurnalda yeni aya düşür. Sayımdan sonra hərəkət edən malların sənədlərini də elə həmin gün təsdiqləyin.
 4. **Satış > Satış sənədləri** açın və **Qaralama** vəziyyəti üzrə süzün. Aya aid qaimələri və kredit-notaları təsdiqləyin. **Mümkünsə, hər birini üzərindəki tarix günü təsdiqləyin** ([səbəbi](#fərq-haradan-yaranır)).
 5. Daxil olan ödənişləri və təchizatçılara etdiyiniz ödənişləri (**Pul vəsaitləri > Təchizatçılara ödənişlər**, [necə](supplier-payments.md)) yazın. Hər birinə əsl ödəniş tarixini qoyun.
-6. **Hesabatlar > Debitor borcları** açın və **Ödənilməmiş pərakəndə satış** işarəli sətirlərə baxın. Pərakəndə satış təsdiqlənəndə tam ödənilir, ona görə belə sətir pulun alınmadığını, yaxud ödənişin geri götürüldüyünü göstərir. **Satış > Satış sənədləri** bəndində həmin qaiməni açın və **Ödəniş qəbul et** düyməsi ilə qalan məbləğin hamısını yazın: hissə qəbul edilmir. Ödəniş yazmaq hüququ lazımdır.
+6. **Hesabatlar > Debitor borcları** açın və **Ödənilməmiş pərakəndə satış** işarəli sətirlərə baxın. Pərakəndə satış təsdiqlənəndə tam ödənilir, ona görə belə sətir pulun alınmadığını, yaxud ödənişin geri götürüldüyünü göstərir. **Satış > Satış sənədləri** bəndində həmin qaiməni açın və **Ödəniş qəbul et** düyməsi ilə qalan məbləğin hamısını yazın: hissə qəbul edilmir. Ödəniş yazmaq hüququ lazımdır. Hesabatın üstündəki **Ödənilməmiş pərakəndə satış** sətri belə qaimələrin sayını, məbləğini və nömrələrini seçdiyiniz tarixdən asılı olmayaraq göstərir.
 7. **Hesabatlar > Jurnala yazılmayan əməliyyatlar** açın. Siyahı boş olmalıdır. Orada olan sənəd jurnalda yoxdur. Səbəbini aradan qaldırın və **Hamısını təkrar et** düyməsini basın; düyməni görmürsünüzsə, administratora deyin. İkinci siyahı, **Jurnal yazılışı olmayan sənədlər**, də boş olmalıdır; boş deyilsə, administratora xəbər verin. Siyahıların boş olması hər şeyin jurnalda olduğunu göstərmir: jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar bu siyahıda görünmür.
 
 ## 2. Jurnal tarazdırmı?
@@ -50,11 +50,30 @@ Qeydlər:
 - Ödəniş siyahısında üsullar üzrə cəm yoxdur. Siyahını yükləyin (**CSV** və ya **XLSX**) və cədvəl proqramında toplayın. Üsulun bütün sətirlərini fayldakı işarəsi ilə toplayın: `payment` və `refund`, `advance` və `advance_refund` (müştəri sifarişləri üzrə pul) və onların `_undo` ilə bitən geri alınması. Faylda üsul `cash`, `card` və ya `bank` yazılır.
 - Əks yazılış əks işarəli ayrıca sətirdir və hesabın o biri tərəfinə düşür. Ona görə debet **çıxılsın** krediti tutuşdurun: əks yazılışdan sonra təkcə **Debet** düz gəlmir.
 - Ayın xərcləri **Pul vəsaitləri > Xərclər** siyahısındakı cəmdir: dövr = ay, **Haradan** = 5-ci yoxlama üçün **Kassa (nağd)**, 6-cı üçün **Bank**. Hələ jurnalda olmayan və ya jurnala yazılmayan xərc bu cəmdə var, hesabda yoxdur: cəmlərin altındakı sətir nə qədər olduğunu deyir.
-- **Təchizatçılara ödənişlər** ayrıca siyahıdır: onlar **Ödəniş qəbzləri**ndə, **Xərclər**də və **Köçürmələr**də yoxdur. **Pul vəsaitləri > Təchizatçılara ödənişlər** açın və dövrü ay edin (siyahı **Bu ay** ilə açılır). Siyahıda cəm və yükləmə yoxdur: **Məbləğ** sütununu əl ilə toplayın. **Haradan** sütununda **Kassa (nağd)** olan sətirlər 5-ci, **Bank** olanlar 6-cı yoxlamaya gedir. Əks yazılış əks işarəli ayrıca sətirdir: işarəsi ilə toplayın. **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb** vəziyyətli ödəniş siyahıda var, hesabda yoxdur. Siyahı üçün pul ödəmək icazəsi lazımdır.
+- **Təchizatçılara ödənişlər** ayrıca siyahıdır: onlar **Ödəniş qəbzləri**ndə, **Xərclər**də və **Köçürmələr**də yoxdur. **Pul vəsaitləri > Təchizatçılara ödənişlər** açın və dövrü ay edin (siyahı **Bu ay** ilə açılır). Keçən ayı bağlayırsınızsa, dövrdə **Keçən ay** seçin. Siyahıda cəm və yükləmə yoxdur: **Məbləğ** sütununu əl ilə toplayın. Siyahı bir dəfəyə 50 sətir göstərir: daha çoxdursa (sayın yanında **+** olur), siyahının altındakı ox ilə bütün səhifələri keçib toplayın. **Haradan** sütununda **Kassa (nağd)** olan sətirlər 5-ci, **Bank** olanlar 6-cı yoxlamaya gedir. Əks yazılış əks işarəli ayrıca sətirdir: işarəsi ilə toplayın. **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb** vəziyyətli ödəniş siyahıda var, hesabda yoxdur. Siyahı üçün pul ödəmək icazəsi lazımdır.
 - **Kassalarda dəyişiklik** və **Bankda dəyişiklik** pul köçürmələrinin və sahibkarın pulunun ay ərzində etdiyidir. **Pul vəsaitləri > Kassa** açın, **Bütün mağazalar** seçin (bir kassası olan şirkətdə belə seçim yoxdur və lazım deyil) və **Köçürmələr və sahibkarın pulu** bölməsində **Ay** sahəsində bağladığınız ayı seçin. Rəqəmlər öz işarəsi ilə toplanır; siyahıda yazılış yoxdursa, sıfırdır. Bunun üçün pul ödəmək icazəsi lazımdır. Siyahı yalnız bu ayı və keçən ayı göstərir, ona görə bu iki yoxlamanı növbəti aydan sonrakı ay başlamazdan əvvəl edin. Banka və ya bankdan köçürmə, yaxud sahibkarın pulu hələ jurnalda deyilsə, rəqəmdə var, hesabda yoxdur.
 - 531 hesabı təchizatçılara mal üçün borcdur. Hər mədaxil və təchizatçıya ilkin borc onu artırır. Təchizatçıya ödəniş və mədaxilin ləğvi azaldır ([təchizatçıya ödəniş](supplier-payments.md), [yazılışlar](posting-reference.md#təchizatçıya-ödəniş-və-ilkin-borc)); ƏDV ödəyicisi təchizatçıya burada hələ ödəniş edə bilmir. Kimə nə qədər borclu olduğunuzu **Alış > Hesabatlar > Kimə borcluyuq** göstərir (**Borcumuz**): bu, ayın sonunun yox, **bu günün** rəqəmidir. Təchizatçısız mədaxil də 531 hesabındadır, amma heç kimin borcunda deyil, ona görə **Borcumuz** 531 hesabından az ola bilər.
 - 701 hesabı satılanın və silinənin maya dəyəridir. Mədaxil ləğv edilərkən anbardan çıxarıla bilməyən fərq də bura düşür. Onu bütöv göstərən hesabat yoxdur. Yolda zərər yazılan mal **Anbar > Yerdəyişmə fərqləri və itkilər** hesabatında, **Zərər (maya)** sütunundadır. Hesabatın dövrü fərqin ilk qeyd olunduğu gündür, zərər yazılma günü deyil, ona görə əvvəlki ayda görülən itki bu ayın siyahısında olmur. **Başlanğıc** xanasını boşaldın (və ya ən köhnə fərqdən əvvəlki tarix qoyun), sonra **Zərər yazılma tarixi** həmin aya düşən sətirləri götürün. Ekran bir dəfəyə 100 sətir göstərir, ona görə ayı toplamazdan əvvəl bütün sətirlər görünənə qədər **Daha … sətir göstər** düyməsini basın və ya faylı yükləyin. Faylda sütunlar **Written off on** və **Written off cost** adlanır. **Zərər (maya)** altındakı cəm ayın deyil, filtrlərə uyğun bütün sətirlərin cəmidir, hələ ekranda görünməyənlər də daxil olmaqla. İki gündə zərər yazılan sətir sonuncu günü göstərir, mayası isə ikisinin birlikdədir.
 - Qalığın nədən yarandığını görmək üçün **Hesabatlar > Hesab kartı** açın, hesabı seçin və sətrə klikləyin. Bir dəfəyə 100 sətir göstərir: qalanı üçün **Daha 100 sətir göstər** düyməsini basın.
+
+## 4. Ayı bağlayın
+
+Bunu **Administrator** edir (`identity.company.manage` icazəsi; standart **Mühasib** rolunda yoxdur). Yalnız bitmiş günü bağlamaq olur: 31 dekabrı 1 yanvardan.
+
+1. Bütün yoxlamalar düz gələndən sonra **Tənzimləmələr > Şirkət** açın.
+2. **Dövr bu tarixədək bağlıdır** xanasında ayın son gününü seçin.
+3. **Bağlanma tarixini yadda saxla** düyməsini basın.
+
+**Nəticə:** o günə və ondan əvvəlki günlərə aşağıdakıları yazmaq olmur. Proqram «Dövr … tarixinədək bağlıdır. Daha sonrakı tarix seçin.» kimi mesajla rədd edir.
+
+- mal mədaxili, anbar sənədlərinin və inventarizasiyanın təsdiqlənməsi, malların ilkin qalığı;
+- qaimə və kredit-nota (qaralamanın təsdiqlənməsi də);
+- ödəniş, pul qaytarılması, müştəri sifarişi üzrə pul;
+- xərc, pul köçürməsi, sahibkarın pulu, təchizatçıya ödəniş;
+- başlanğıc pul və borclar;
+- bunların geri alınması və mühasibat storno yazılışı.
+
+Ekran mühasibat yazılışlarının uğursuz olduğunu xəbər verirsə, əvvəlcə [1-ci bölmənin](#1-sənədləri-bitirin) 7-ci addımını edin: təkrar cəhd köhnə tarixi saxlayır. Ətraflı: [Tənzimləmələr](settings.md#şirkət).
 
 ## Hesabatın üstündəki yazını oxumaq
 

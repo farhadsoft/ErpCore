@@ -157,8 +157,21 @@ Nümayiş qaimələrinin tarixi 75 günə qədər geridir. Ayın əvvəlində on
 
 ```sh
 scripts/local-down.sh        # stop
-scripts/local-down.sh -v     # stop and delete the database
+scripts/local-down.sh -v     # stop and delete the database and the files
 ```
+
+#### Yeni versiyaya keçmək
+
+Klonun qovluğunda işə salın:
+
+```sh
+git pull
+scripts/local-up.sh
+```
+
+Bazadakı məlumat qalır: proqram bazanı özü yeniləyir. 0.1.13-dən əvvəl yaranan fayllar (faktura PDF-ləri, loqo) bu yeniləmədə itir. Yeniləmədən sonrakı ilk işəsalma bir neçə dəqiqə çəkir, çünki proqram yenidən yığılır. Serverdəki quraşdırma üçün [Serverdə yeniləmə](docs/self-hosting.md#upgrading) bölməsinə baxın (ingiliscə): əvvəlcə ehtiyat nüsxə çıxarın.
+
+`git pull` `Your local changes to the following files would be overwritten by merge` yazıb dayanırsa, ErpCore-un bir faylını əl ilə dəyişmisiniz. `git stash`, sonra yenə `git pull` işlədin. Dəyişikliyiniz kənara qoyulur, silinmir: `git stash list` onu göstərir.
 
 Bu quraşdırma yalnız lokal sınaq üçündür. O, Development rejimində, məlum şifrələrlə işləyir və məktubları konteyner jurnalına yazır.
 
@@ -176,7 +189,19 @@ Bu quraşdırma yalnız lokal sınaq üçündür. O, Development rejimində, mə
    scripts/local-up.sh --seed --locale az
    ```
 
-4. <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın.
+4. <http://localhost:8080> ünvanını Chrome, Edge və ya Firefox-da açın. Lokal nüsxə e-poçt göndərmir: qeydiyyat, «Yenidən göndər» və «Şifrəni unutmusunuz?» keçidi jurnaldadır. Bu əmr ən yenisini çıxarır:
+
+   ```sh
+   docker compose -f deploy/docker-compose.local.yml logs erpcore-app | awk '/: http.*\/Account\//{link=$NF} END{print link}'
+   ```
+5. Sonra yeni versiyaya keçmək üçün Git Bash-da, ErpCore qovluğunda işlədin:
+
+   ```sh
+   git pull
+   scripts/local-up.sh
+   ```
+
+   `git pull` əl ilə dəyişdiyiniz fayllara görə dayanırsa, `git stash`, sonra yenə `git pull` işlədin. 0.1.13-dən əvvəl yaranan fayllar (faktura PDF-ləri, loqo) bu yeniləmədə itir.
 
 ### Serverdə işə salın
 

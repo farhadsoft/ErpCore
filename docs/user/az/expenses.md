@@ -12,7 +12,7 @@ Kassanı saymaq hələ burada yoxdur. Təchizatçıya ödəniş [Kimə borcluyuq
 |---|---|
 | Administrator | Bu səhifədəki hər şeyi |
 | Mühasib | bu ekrandan sonra yaradılmış şirkətdə xərc yazır və əks yazılış edir. Köhnə şirkətdə bunu yalnız Administrator edir: yenilənmə rola yeni icazə vermir |
-| Satıcı-menecer | Öz mağazasının bu gün nağd xərclədiyini yazır. Həmin mağazanın bugünkü nağd xərclərini görür, [amma hamısını yox](#mağazanın-xərcləri) |
+| Satıcı-menecer, Kassir | Öz mağazasının bu gün nağd xərclədiyini yazır. Həmin mağazanın bugünkü nağd xərclərini görür, [amma hamısını yox](#mağazanın-xərcləri) |
 | Satış, Anbar | Xərcləri görmür |
 
 ## Xərc yazmaq
@@ -46,12 +46,14 @@ Xərc dəyişdirilmir və silinmir.
 
 ## Mağazanın xərcləri
 
-**Satıcı-menecer** eyni **Pul vəsaitləri > Xərclər** bəndini açır və yalnız öz mağazasının bugünkü nağd xərclərini görür. Siyahıda mağazalara açıq maddələr və istifadəçinin özünün yazdığı xərclər olur. Ofisin başqa maddə ilə yazdığı xərc, məsələn əməkhaqqı, həmin kassadan ödənsə də, siyahıda görünmür. Pəncərə pulun nəyə xərcləndiyini, məbləği və şərhi soruşur. Pul həmişə öz mağazasının kassasından nağd çıxır və bu günün tarixi ilə yazılır. Əməkhaqqı heç vaxt təklif edilmir.
+**Satıcı-menecer** və ya **Kassir** eyni **Pul vəsaitləri > Xərclər** bəndini açır və yalnız öz mağazasının bugünkü nağd xərclərini görür. Siyahıda mağazalara açıq maddələr və istifadəçinin özünün yazdığı xərclər olur. Ofisin başqa maddə ilə yazdığı xərc, məsələn əməkhaqqı, həmin kassadan ödənsə də, siyahıda görünmür. Pəncərə pulun nəyə xərcləndiyini, məbləği və şərhi soruşur. Pul həmişə öz mağazasının kassasından nağd çıxır və bu günün tarixi ilə yazılır. Əməkhaqqı heç vaxt təklif edilmir.
 
 Bunun üçün Administrator iki iş görür:
 
-1. **Tənzimləmələr > İstifadəçilər və rollar** bölməsində istifadəçiyə **Satıcı-menecer** rolunu verir və onu öz mağazası ilə məhdudlaşdırır ([bir neçə mağaza](several-shops.md)).
+1. **Tənzimləmələr > İstifadəçilər və rollar** bölməsində istifadəçiyə **Satıcı-menecer** və ya **Kassir** rolunu verir və onu öz mağazası ilə məhdudlaşdırır ([bir neçə mağaza](several-shops.md)).
 2. Aşağıdakı kimi, mağazaların istifadə edə biləcəyi maddələri açır.
+
+Mağazalara açıq maddə yoxdursa, pəncərə bunu yazır və **Yadda saxla** düyməsi işləmir.
 
 ## Xərc maddələri
 

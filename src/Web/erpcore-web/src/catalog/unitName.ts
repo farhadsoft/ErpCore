@@ -25,3 +25,8 @@ export function unitName(intl: IntlShape, code: string): string {
   const key = unitNameKey(code)
   return key ? intl.formatMessage(message(key)) : code
 }
+
+/** The same unit in the few letters a narrow column of a printed sheet has room for, as the invoice writes it. */
+export function shortUnitName(intl: IntlShape, code: string): string {
+  return unitNameKey(code) ? intl.formatMessage(message(`unit.short.${code}` as MessageKey)) : code
+}

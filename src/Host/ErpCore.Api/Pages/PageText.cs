@@ -41,11 +41,22 @@ internal static class PageText
         ["Password"] = "Şifrə",
         ["New password (at least 12 characters)"] = "Yeni şifrə (ən azı 12 simvol)",
         ["Company name"] = "Şirkətin adı",
-        ["Country (ISO 3166, e.g. PL)"] = "Ölkə (ISO 3166, məsələn AZ)",
-        ["Base currency (ISO 4217, e.g. PLN)"] = "Əsas valyuta (ISO 4217, məsələn AZN)",
-        ["Tax ID (optional)"] = "VÖEN (istəyə görə)",
+        ["Country"] = "Ölkə",
+        ["VAT rates are ready for Azerbaijan, Poland, Ukraine and Germany. In other countries products cannot be added yet."] =
+            "ƏDV dərəcələri Azərbaycan, Polşa, Ukrayna və Almaniya üçün hazırdır. Başqa ölkələrdə hələ məhsul əlavə etmək olmur.",
+        ["Base currency"] = "Əsas valyuta",
+        ["Does the company pay VAT?"] = "Şirkət ƏDV ödəyicisidir?",
+        ["Yes"] = "Bəli",
+        ["No"] = "Xeyr",
+        ["If not, VAT is added to no document."] = "Deyilsə, heç bir sənədə ƏDV əlavə olunmur.",
+        ["Tax ID"] = "VÖEN",
+        ["Required if the company pays VAT."] = "Şirkət ƏDV ödəyicisidirsə, məcburidir.",
+        ["At least 12 characters, with an upper-case letter, a lower-case letter, a digit and a symbol."] =
+            "Ən azı 12 simvol: böyük hərf, kiçik hərf, rəqəm və işarə olmalıdır.",
+        ["Answer whether the company pays VAT."] = "Şirkətin ƏDV ödəyicisi olub-olmadığını seçin.",
         ["Your email"] = "E-poçt ünvanınız",
-        ["Password (at least 12 characters)"] = "Şifrə (ən azı 12 simvol)",
+        ["Your first and last name"] = "Adınız və soyadınız",
+        ["It is written on your documents."] = "Sənədlərinizə bu ad yazılır.",
 
         ["Save the password and accept"] = "Şifrəni yadda saxla və qəbul et",
         ["Send a reset link"] = "Bərpa keçidi göndər",
@@ -94,6 +105,7 @@ internal static class PageText
         ["My invitations"] = "Dəvətlərim",
         ["Check your email"] = "E-poçtunuzu yoxlayın",
         ["The link is valid for 24 hours."] = "Keçid 24 saat qüvvədədir.",
+        ["This test copy sends no e-mail. Your link is in the log:"] = "Bu sınaq nüsxəsi e-poçt göndərmir. Keçidiniz jurnaldadır:",
         ["No email? Send it again"] = "Məktub gəlmədi? Yenidən göndər",
         ["Email confirmed"] = "E-poçt təsdiqləndi",
         ["Confirmation failed"] = "Təsdiq alınmadı",
@@ -104,11 +116,25 @@ internal static class PageText
         ["You have joined the company"] = "Şirkətə qoşuldunuz",
         ["Invitation not accepted"] = "Dəvət qəbul olunmadı",
         ["Invitations sent to {0}"] = "{0} ünvanına gələn dəvətlər",
+        ["Company: {0}"] = "Şirkət: {0}",
+        ["Email: {0}"] = "E-poçt: {0}",
+        ["Roles: {0}"] = "Rollar: {0}",
         ["You will get an email when a new invitation arrives."] = "Yeni dəvət gələndə e-poçtla xəbər veriləcək.",
         ["Back to ErpCore"] = "ErpCore-a qayıt",
         ["Language"] = "Dil",
         ["open-source ERP"] = "açıq mənbəli ERP",
         [AuthRateLimitChecks.TooMany] = "Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.",
+    };
+
+    /// <summary>The roles every company starts with, by stored name, in the words of the app's member list.</summary>
+    private static readonly Dictionary<string, string> AzerbaijaniRoles = new(StringComparer.Ordinal)
+    {
+        ["Admin"] = "Administrator",
+        ["Accountant"] = "Mühasib",
+        ["Cashier"] = "Kassir",
+        ["Sales"] = "Satış",
+        ["Shop manager"] = "Satıcı-menecer",
+        ["Warehouse"] = "Anbar",
     };
 
     /// <summary>The refusals a page can show, by error code: their English text comes from the module that refused.</summary>
@@ -117,8 +143,10 @@ internal static class PageText
         ["identity.invalid_company_name"] = "Şirkətin adı 1–200 simvoldan ibarət olmalı və idarəedici simvol ehtiva etməməlidir.",
         ["identity.invalid_country"] = "Ölkə iki hərfli ISO 3166 kodu olmalıdır, məsələn AZ.",
         ["identity.invalid_currency"] = "Valyuta üç hərfli ISO 4217 kodu olmalıdır, məsələn AZN.",
-        ["identity.invalid_tax_id"] = "VÖEN ən çox 50 simvol ola bilər.",
+        ["identity.invalid_tax_id"] = "VÖEN ən çox 20 simvol ola bilər.",
+        ["identity.tax_id_required"] = "ƏDV ödəyicisi olan şirkətin VÖEN-i yazılmalıdır: VÖEN-i yazın və ya ƏDV ödəyicisi olmadığınızı seçin.",
         ["identity.invalid_email"] = "Düzgün e-poçt ünvanı yazın.",
+        ["identity.employee_name_invalid"] = "Adınızı yazın: ən çox 100 simvol, gizli və ya idarəedici simvol olmadan.",
         ["identity.invalid_password"] =
             "Şifrə 12–128 simvoldan ibarət olmalı, içində latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.",
         ["identity.email_not_confirmed"] = "Əvvəlcə e-poçt ünvanınızı təsdiqləyin: keçid aldığınız məktubdadır.",
@@ -195,6 +223,11 @@ internal static class PageText
 
     public static string T(this HttpContext context, string english) =>
         context.Language() == AzerbaijaniCode && Azerbaijani.TryGetValue(english, out var text) ? text : english;
+
+    /// <summary>Role names as one line; a role that is not a starter one keeps its stored name.</summary>
+    public static string RoleNames(this HttpContext context, IEnumerable<string> roles) =>
+        string.Join(", ", roles.Select(name =>
+            context.Language() == AzerbaijaniCode && AzerbaijaniRoles.TryGetValue(name, out var text) ? text : name));
 
     public static string T(this HttpContext context, Error error) =>
         context.Language() == AzerbaijaniCode && AzerbaijaniErrors.TryGetValue(error.Code, out var text) ? text : error.Message;

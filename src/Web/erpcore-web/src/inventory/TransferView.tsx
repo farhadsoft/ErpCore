@@ -1,20 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
+import { useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited, type SessionUser } from '../auth/session'
 import { ProductName } from '../catalog/ProductName'
 import { Banner, LockedNotice } from '../components/states'
 import { FormButton } from '../documents/DocumentChrome'
+import { PrintNotices } from '../documents/PrintNotices'
+import { usePrintSheet } from '../documents/usePrintSheet'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { totalsByCurrency } from '../journal/decimal'
-import { useRecordSummaries } from '../metadata/useRecordNames'
+import type { RecordSummary } from '../metadata/references'
 import { quantityText } from '../reporting/quantityText'
 import { SeriesText } from '../series/SeriesText'
-import { useSeriesNames } from '../series/useSeriesNames'
-import { getCompany } from '../settings/api'
 import { ActionKeys } from '../sales/actionKeys'
 import type { StockDocument } from './api'
 import { OrderLink } from './OrderLink'
@@ -27,7 +26,7 @@ import { TransferPrint } from './TransferPrint'
 import { TransferReturnQuestion, TransferWriteOffQuestion } from './TransferQuestions'
 import { TransitMarks } from './TransitMark'
 import { TransferReceive } from './TransferReceive'
-import { useWarehouses } from './useWarehouses'
+import { useStockDocumentNames } from './useStockDocumentNames'
 
 const hasExpected = (document: StockDocument) => document.lines.some((line) => isPositive(expectedOf(line)))
 
@@ -63,12 +62,7 @@ export function TransferView({ document, onChange, close, openItem }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const { user } = useAuth()
-  const warehouses = useWarehouses()
-  const products = useRecordSummaries(
-    'product',
-    [...document.lines.map((line) => line.productId), ...(document.receipts ?? []).flatMap((receipt) => receipt.lines.map((line) => line.productId))],
-  )
-  const names = useSeriesNames(document.lines.flatMap((line) => (line.characteristicId ? [line.productId] : [])))
+  const { products, series: names, warehouses, company, state, readAgain } = useStockDocumentNames(document, true)
   // By line number: two lines of one product are told apart by their series.
   const series: LineSeries = Object.fromEntries(
     document.lines.flatMap((line) => {
@@ -83,28 +77,7 @@ export function TransferView({ document, onChange, close, openItem }: Props) {
   const [done, setDone] = useState<Received | null>(null)
   // Someone else acted first: the form stays, with the new quantities.
   const [stale, setStale] = useState<Received | null>(null)
-  // The printed sheet is headed with the company's name; one that cannot be read leaves the sheet without it.
-  const [company, setCompany] = useState('')
-  useEffect(() => {
-    const abort = new AbortController()
-    getCompany(abort.signal).then(
-      (answer) => setCompany(answer.company.name),
-      () => {},
-    )
-    return () => abort.abort()
-  }, [])
-  const [printedAt, setPrintedAt] = useState<Date | null>(null)
-  // Left in the page after printing, the sheet would be what any later print gives, from a hidden window too.
-  useEffect(() => {
-    const clear = () => setPrintedAt(null)
-    window.addEventListener('afterprint', clear)
-    return () => window.removeEventListener('afterprint', clear)
-  }, [])
-  const print = () => {
-    // The sheet must be in the page before the browser draws it.
-    flushSync(() => setPrintedAt(new Date()))
-    window.print()
-  }
+  const job = usePrintSheet({ state, readAgain })
   const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const missing = text('sales.missing')
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
@@ -176,6 +149,19 @@ export function TransferView({ document, onChange, close, openItem }: Props) {
       </dl>
       {document.comment && <p className="transfer-comment">{document.comment}</p>}
 
+      {/* Also while a form is open: what the browser prints is the sheet, never the screen. */}
+      <PrintNotices job={job} />
+      {job.printedAt && job.state === 'ready' && (
+        <TransferPrint
+          document={document}
+          products={products}
+          series={series}
+          from={from}
+          to={to}
+          company={company}
+          printedAt={job.printedAt}
+        />
+      )}
       {form === 'receive' && (
         <TransferReceive
           // New quantities are a new form: what was typed for the old ones does not fit them.
@@ -243,21 +229,9 @@ export function TransferView({ document, onChange, close, openItem }: Props) {
                 }}
               />
             )}
-            <FormButton text={text('reports.print')} onClick={print} />
+            <FormButton text={text('reports.print')} busy={job.waiting} onClick={job.print} />
             <span className="journal-toolbar-end">{close}</span>
           </div>
-          {printedAt && (
-            <TransferPrint
-              document={document}
-              products={products}
-              series={series}
-              title={title}
-              from={from}
-              to={to}
-              company={company}
-              printedAt={printedAt}
-            />
-          )}
           {document.transitState === 'closed' && <LockedNotice>{text('stockDoc.locked')}</LockedNotice>}
           <SentLines document={document} products={products} series={series} />
         </>
@@ -290,7 +264,7 @@ export function TransferView({ document, onChange, close, openItem }: Props) {
   )
 }
 
-export type Products = ReturnType<typeof useRecordSummaries>
+export type Products = Readonly<Record<string, RecordSummary>>
 
 /** The series name of each line that has one, by line number. */
 export type LineSeries = Readonly<Record<number, string>>

@@ -115,8 +115,8 @@ public static class Extensions
             writer.WriteString("name", name);
             writer.WriteString("status", entry.Status.ToString());
 
-            // Both counts are one integer over the whole instance: wolverine.wolverine_dead_letters is its global table, and the
-            // ledger adds up its companies before it reports. No tenant id, message type, body or exception text comes with it.
+            // Each count is one integer over the whole instance: wolverine.wolverine_dead_letters is its global table, and the
+            // ledger adds up its companies before it reports either of its own. No tenant id, message type, body or exception text comes with it.
             if (entry.Data.TryGetValue("count", out var value) && value is long count)
             {
                 writer.WriteStartObject("data");

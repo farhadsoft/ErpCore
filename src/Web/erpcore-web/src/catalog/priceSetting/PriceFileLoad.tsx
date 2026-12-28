@@ -2,18 +2,25 @@ import { useRef, useState } from 'react'
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../../auth/apiFetch'
+import { useAuth } from '../../auth/AuthProvider'
+import { can } from '../../auth/session'
 import { SessionError } from '../../auth/sessionHold'
 import { Close, FileIcon, UploadIcon, WarningIcon } from '../../components/icons'
 import { useWindowState } from '../../components/windowContext'
 import { useDisplayFormat } from '../../i18n/displayFormat'
-import { formatQuantity } from '../../i18n/format'
+import { formatPercent, formatQuantity } from '../../i18n/format'
 import { message, type MessageKey } from '../../i18n/locale'
 import { referenceOf } from '../../i18n/useProblemTitle'
 import type { HeaderProblem } from '../../import/api'
+import { addDecimals } from '../../journal/decimal'
 import { ProblemError } from '../../metadata/api'
 import { useRecordRefusal } from '../../metadata/useRecordRefusal'
+import { heavyReadRefusal } from '../../reporting/heavyRead'
+import { useVatPayerToday } from '../../sales/useVatPayerToday'
+import { useCompanyDate } from '../../today'
 import { useUnsavedChanges } from '../../unsaved'
-import { loadPriceFile, PriceFileRefusal, type PriceFileRow, type PriceFileRowError } from './priceFileApi'
+import { defaultVatRate, useVatRates } from '../vatRateField'
+import { downloadPriceTemplate, loadPriceFile, PriceFileRefusal, type PriceFileRow, type PriceFileRowError } from './priceFileApi'
 
 /** The server's bound on the body; a larger file is not sent. */
 const MAX_BYTES = 2 * 1024 * 1024
@@ -78,6 +85,14 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   const format = useDisplayFormat()
   const { shown } = useWindowState()
   const refusal = useRecordRefusal()
+  const { user } = useAuth()
+  // The template is the price list itself, so it takes the download's two rights.
+  const mayDownload = can(user, 'catalog.read') && can(user, 'reporting.export')
+  // A shelf price typed into the file would have VAT added a second time, so a payer is told before choosing it.
+  const payer = useVatPayerToday()
+  const rates = useVatRates(payer === true)
+  const { today } = useCompanyDate()
+  const [templateFailure, setTemplateFailure] = useState<{ cause: unknown } | null>(null)
   const [file, setFile] = useState<Chosen | null>(null)
   const [fault, setFault] = useState<MessageKey | null>(null)
   const [loading, setLoading] = useState(false)
@@ -107,6 +122,15 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
       if (picks.current === id) setFile({ name: picked.name, type, bytes })
     } catch {
       if (picks.current === id) setFault('import.refusal.type')
+    }
+  }
+
+  async function template() {
+    setTemplateFailure(null)
+    try {
+      await downloadPriceTemplate()
+    } catch (cause) {
+      setTemplateFailure({ cause })
     }
   }
 
@@ -153,6 +177,13 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     return [refusal.text(cause)]
   }
 
+  /** The template is the "today's prices" file, so a refused download reads as that link's does. */
+  function templateRefused(cause: unknown): string {
+    if (cause instanceof ProblemError && cause.status === 413) return text('export.tooLarge')
+    const heavy = heavyReadRefusal(cause)
+    return heavy ? text(heavy) : refused(cause).join(' ')
+  }
+
   /** A code this bundle has no words for keeps the server's sentence and the code. */
   function rowError(error: PriceFileRowError, own: number): string {
     if (error.code === 'metadata.import_duplicate_row') {
@@ -168,6 +199,9 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
 
   // In a window that is not on screen the dialog waits (GH #477).
   if (!shown) return null
+
+  const standard = Array.isArray(rates) ? rates.find((rate) => rate.code === defaultVatRate(rates, today)) : undefined
+  const percent = standard && Number(standard.percent) > 0 ? String(standard.percent) : null
 
   const rows: PriceFileRow[] = failed?.cause instanceof PriceFileRefusal ? failed.cause.rows : []
   const lines = fault
@@ -216,6 +250,31 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
                 }}
               />
               <p>{text('priceSetting.file.intro')}</p>
+              {payer === true && (
+                <p>
+                  {text('priceSetting.file.vat')}
+                  {percent &&
+                    ` ${text('priceSetting.file.vatExample', {
+                      rate: formatPercent(percent, format),
+                      gross: number(Number(addDecimals(['100', percent]))),
+                    })}`}
+                </p>
+              )}
+              {mayDownload && (
+                <>
+                  <p className="import-link">
+                    <Button className="link-button" isDisabled={loading} onPress={() => void template()}>
+                      {text('import.template')}
+                    </Button>
+                  </p>
+                  <p className="muted import-hint">{text('priceSetting.file.templateHint')}</p>
+                  {templateFailure && (
+                    <p role="alert" className="error">
+                      {templateRefused(templateFailure.cause)}
+                    </p>
+                  )}
+                </>
+              )}
               {lines.length > 0 && (
                 <div role="alert" className="state-error import-problem">
                   <WarningIcon />

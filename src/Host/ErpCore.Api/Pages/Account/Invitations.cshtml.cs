@@ -35,14 +35,14 @@ public sealed class InvitationsModel(IAccountService accounts, IOptions<Identity
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(Guid invitationId)
+    public async Task<IActionResult> OnPostAsync(Guid invitationId, string? yourName)
     {
         if (await CurrentUserIdAsync() is not { } userId)
         {
             return Challenge(IdentityConstants.ApplicationScheme);
         }
 
-        var result = await accounts.AcceptInvitationAsync(invitationId, userId, HttpContext.RequestAborted);
+        var result = await accounts.AcceptInvitationAsync(invitationId, userId, yourName, HttpContext.RequestAborted);
         IsError = result.IsFailure;
         Message = result.IsFailure
             ? HttpContext.T(result.Error!)

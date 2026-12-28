@@ -409,7 +409,10 @@ describe('a mark the server refuses in the orders journal', () => {
             invoices: [
               { id: 'i-1', number: 'INV/9', status: 'posted', issueDate: '2026-12-20', warehouseId: 'w-1', markedForDeletion: false },
             ],
-            transfers: [{ documentId: 't-1', number: 'YR/4', documentDate: '2026-12-20' }],
+            transfers: [
+              { documentId: 't-0', number: 'YR/3', documentDate: '2026-12-19', onTheWay: false },
+              { documentId: 't-1', number: 'YR/4', documentDate: '2026-12-20', onTheWay: true },
+            ],
             toSend: [{ productId: 'p-1', productName: 'Süd', quantity: '2', moved: '0', inTransit: '2', leftToSend: '0' }],
           }),
         ),
@@ -427,6 +430,8 @@ describe('a mark the server refuses in the orders journal', () => {
     )
     expect(screen.getByRole('alert').textContent).not.toContain('INV/9')
     expect(screen.getByRole('alert').textContent).not.toContain(az['order.mark.draft'])
+    // YR/3 has been received, so it does not hold the mark (GH #1440).
+    expect(screen.getByRole('alert').textContent).not.toContain('YR/3,')
   })
 
   it.each(['sales.order_money_held', 'sales.order_money_recorded'] as const)('says in the app language that the order has money: %s', async (code) => {

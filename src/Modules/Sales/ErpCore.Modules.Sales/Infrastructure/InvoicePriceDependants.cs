@@ -59,9 +59,21 @@ internal sealed class InvoicePriceDependants(
                 && invoice.Status == InvoiceStatus.Posted
                 && db.InvoiceLines.Any(line => line.InvoiceId == invoice.Id && line.PriceDocumentId == priceDocumentId));
         var total = await posted.CountAsync(cancellationToken);
-        if (total == 0 || take <= 0 || !allowed.MayName)
+        if (total == 0)
         {
-            return new PriceDocumentDependantsResult(total, []);
+            return new PriceDocumentDependantsResult(0, [], []);
+        }
+
+        // The rows of the price document that are stood on: the same truth for every caller, like the total, and it names no invoice.
+        var marked = db.InvoiceLines.AsNoTracking().Where(line => line.PriceDocumentId == priceDocumentId);
+        var held = await marked
+            .Where(line => posted.Any(invoice => invoice.Id == line.InvoiceId))
+            .Select(line => line.ProductId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (take <= 0 || !allowed.MayName)
+        {
+            return new PriceDocumentDependantsResult(total, held, []);
         }
 
         var places = allowed.WarehouseIds;
@@ -73,8 +85,17 @@ internal sealed class InvoicePriceDependants(
             .Take(take)
             .Select(invoice => new { invoice.Id, invoice.Number, invoice.IssueDate })
             .ToListAsync(cancellationToken);
+        var ids = rows.Select(row => row.Id).ToList();
+        var products = (await marked
+                .Where(line => ids.Contains(line.InvoiceId))
+                .Select(line => new { line.InvoiceId, line.ProductId })
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToLookup(line => line.InvoiceId, line => line.ProductId);
         return new PriceDocumentDependantsResult(
             total,
-            [.. rows.Select(row => new PriceDocumentDependant(InvoiceKindName, row.Id.Value, row.Number ?? string.Empty, row.IssueDate))]);
+            held,
+            [.. rows.Select(row => new PriceDocumentDependant(
+                InvoiceKindName, row.Id.Value, row.Number ?? string.Empty, row.IssueDate, [.. products[row.Id]]))]);
     }
 }

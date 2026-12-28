@@ -16,7 +16,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 1](../img/first-week/0208-02-sirket-voen.png)
 
-2. **Warehouse > Warehouses**: create **Mağaza 1** and **Mağaza 2** (two shops). **Code** is required (M1, M2).
+2. **Warehouse > Warehouses**: create **Mağaza 1** and **Mağaza 2** (two shops). **Code** may be left empty: the program gives it. A code you type, such as M1 or M2, is kept.
 
    ![step 2](../img/first-week/0208-03-anbar.png)
 
@@ -65,6 +65,8 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
    ![step 4](../img/first-week/0208-15-qaliqlar.png)
 
 ## 9 February, Tuesday: sale
+
+> If you created Mağaza 1 with **Kind**: **Shop**, **Post** on a sale to this customer asks **Post a sale on credit?** instead of **Yes**. Press **Post on credit** and go on as written. This applies to every sale below. This note is taken from the code; the week was not tried again.
 
 1. **Sales > Sales documents > Create**. Walk-in customer, Mağaza 1. Tea 4 × 10, Coffee 2 × 15. **Price** fills in from the price list **Satış**. Total 70.
 

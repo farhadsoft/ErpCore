@@ -470,7 +470,8 @@ internal sealed partial class BffHarness : IAsyncLifetime
         InvitationLink link,
         string? password = null,
         Guid? membershipId = null,
-        string? code = null)
+        string? code = null,
+        string? yourName = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(link);
@@ -486,6 +487,7 @@ internal sealed partial class BffHarness : IAsyncLifetime
                 ["MembershipId"] = (membershipId ?? link.MembershipId).ToString(),
                 ["Code"] = code ?? link.Code,
                 ["NewPassword"] = password ?? Password,
+                ["YourName"] = yourName ?? string.Empty,
                 ["__RequestVerificationToken"] = HiddenValue(html, "__RequestVerificationToken"),
             }),
             TestContext.Current.CancellationToken);

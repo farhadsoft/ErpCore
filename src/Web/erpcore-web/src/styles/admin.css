@@ -46,10 +46,19 @@
   border: 0;
 }
 
-/* A floated legend takes part in the row instead of sitting on the fieldset's edge. */
+/* A floated legend takes part in the box instead of sitting on the fieldset's edge; at full width it has its own line, so the first
+   role on a phone is not indented beside it. */
 .member-invite legend {
   float: inline-start;
+  inline-size: 100%;
   padding: 0;
+}
+
+.member-invite .member-role {
+  display: flex;
+  align-self: flex-start;
+  flex-direction: column;
+  max-width: 16rem;
 }
 
 .member-invite fieldset label {

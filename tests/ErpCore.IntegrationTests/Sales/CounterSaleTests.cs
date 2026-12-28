@@ -109,6 +109,81 @@ public sealed class CounterSaleTests(PostgresFixture postgres, CounterSaleHost h
         await _company.AssertUntouchedAsync(invoice);
     }
 
+    /// <summary>ERPCO-760: the ready role for the cashier is enough for every step of the guide "Kassirin bir günü", for a member
+    /// limited to the own shop: a sale for cash, a sale on debt to a customer added on the spot, a return with the money back and
+    /// an expense from the till. It dates nothing back and undoes no payment.</summary>
+    [Fact]
+    public async Task The_cashier_role_is_enough_for_a_day_at_the_counter()
+    {
+        await Sales.MapExpensesAsync();
+        await Sales.OpenForShopsAsync("utilities");
+        var cashier = await MemberAsync(host.Harness, Sales.Client, "Cashier");
+        await RestrictAsync(host.Harness, cashier.Email, _company.Shop);
+        var browser = cashier.Browser;
+
+        Task<HttpResponseMessage> Send(string path, object body) => BffHarness.PostJsonAsync(
+            browser, path, body, new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") });
+
+        async Task<Guid> Made(string path, object body)
+        {
+            var response = await Send(path, body);
+            Assert.True(response.StatusCode == HttpStatusCode.Created, $"{path}: {await response.Content.ReadAsStringAsync(Ct)}");
+            return Id(await response.Content.ReadFromJsonAsync<JsonElement>(Ct));
+        }
+
+        object Draft(Guid customer, string date) => new
+        {
+            customerId = customer,
+            issueDate = date,
+            warehouseId = _company.Shop,
+            lines = new[] { new { productId = _company.Product, quantity = "4", unitPrice = "25", discountPercent = "0" } },
+        };
+
+        foreach (var path in new[]
+        {
+            "/api/inventory/warehouses", $"/api/inventory/stock?productId={_company.Product}&warehouseId={_company.Shop}", "/api/parties/retail-buyers", "/api/metadata/records/customer",
+            "/api/metadata/records/product", "/api/metadata/entities/product/schema", "/api/sales/price-lists",
+            "/api/sales/vat-status", "/api/sales/invoices", "/api/payments/payments", "/api/payments/shop-expenses",
+            "/api/payments/shop-expenses/articles",
+        })
+        {
+            var read = await browser.GetAsync(path, Ct);
+            Assert.True(read.StatusCode == HttpStatusCode.OK, $"{path}: {(int)read.StatusCode} {await read.Content.ReadAsStringAsync(Ct)}");
+        }
+
+        // A sale for cash to the shop's retail buyer.
+        var sale = await Made("/api/sales/invoices", Draft(_company.Buyer, Sales.Today));
+        await Sales.TrackedAsync(async () => await OkAsync(_company.PayAndPostAsync(sale, "100.00", browser: browser)));
+
+        // A sale on debt to a customer who was not in the list, and the money when it is brought.
+        var customer = await Made(
+            "/api/metadata/records/customer", new { data = new { name = "New buyer", kind = "legal", country = "AZ" } });
+        var debt = await Made("/api/sales/invoices", Draft(customer, Sales.Today));
+        await Sales.TrackedAsync(async () => await OkAsync(Send($"/api/sales/invoices/{debt}/post", new { })));
+        await Sales.TrackedAsync(async () => await Made(
+            "/api/payments/payments", new { invoiceId = debt, amount = "100.00", method = "cash", paymentDate = Sales.Today }));
+        await _company.AssertOwedAsync(debt, "100.00", "0.00");
+
+        // One piece comes back and its money is given back.
+        var line = (await _company.InvoiceAsync(sale)).GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var credit = await Made(
+            $"/api/sales/invoices/{sale}/credit-notes",
+            new { issueDate = Sales.Today, lines = new[] { new { invoiceLineId = line, quantity = "1" } } });
+        await Sales.TrackedAsync(async () => await OkAsync(Send($"/api/sales/invoices/{credit}/post", new { })));
+        await Sales.TrackedAsync(async () => await Made(
+            "/api/payments/refunds", new { invoiceId = sale, amount = "25.00", method = "cash" }));
+
+        // An expense from the till.
+        await Made("/api/payments/shop-expenses", new { category = "utilities", amount = "5.00" });
+
+        // Not another day, and no undoing of a payment.
+        await RefusedAsync(
+            Send("/api/sales/invoices", Draft(_company.Buyer, Sales.TodayPlus(-1))), HttpStatusCode.Conflict, "sales.date_not_today");
+        var payment = (await _company.PaymentsAsync(debt))[0];
+        var reversed = await Send($"/api/payments/payments/{Id(payment)}/reverse", new { date = Sales.Today, reason = "Typed twice" });
+        Assert.Equal(HttpStatusCode.Forbidden, reversed.StatusCode);
+    }
+
     [Theory]
     [InlineData("99.99")]
     [InlineData("100.01")]

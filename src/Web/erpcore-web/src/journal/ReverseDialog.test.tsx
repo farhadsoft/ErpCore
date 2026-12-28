@@ -64,6 +64,7 @@ function api(rows: object[], reverse: (attempt: number) => Response = () => json
         return json({ id: 'i-1', number: 'FV/2026/0012', customerName: 'Alıcı', customerId: invoice.customerId })
       if (url.pathname === '/api/parties/retail-buyers')
         return json([{ id: 'r-1', name: 'Pərakəndə alıcı, Nizami', warehouseId: 'w-1', offered: true }])
+      if (url.pathname === '/api/payments/receivables/i-1') return json({ invoiceId: 'i-1', outstanding: '30.00', currency: 'AZN' })
       return json([])
     }),
   )
@@ -110,15 +111,57 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('the receipt of a payment in the list (ERPCO-772)', () => {
+  const receiptButton = () => screen.getByRole('button', { name: az['print.receipt.action'] })
+  const reason = () => document.getElementById(receiptButton().getAttribute('aria-describedby') ?? '')?.textContent
+
+  it('prints for a member who may only read, with the hour what is left was read at', async () => {
+    session.permissions = ['payments.read']
+    const printed = vi.fn()
+    vi.stubGlobal('print', printed)
+    api([row('p-1', { createdAt: '2026-12-22T08:00:00Z' })])
+    show()
+    const [line] = await rows(1)
+    expect(off(receiptButton())).toBe(true)
+    expect(reason()).toBe(az['journal.reason.select'])
+
+    fireEvent.click(line)
+    fireEvent.click(receiptButton())
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1))
+    const copies = [...document.querySelectorAll('.print-copy')].map((copy) => copy.textContent)
+    expect(copies).toHaveLength(2)
+    expect(copies[0]).toContain('FV/2026/0012')
+    expect(copies[0]).toMatch(/Qalıq borc.*30,00.*\(\d\d\.\d\d\.\d{4}/)
+
+    // A second press reads and prints anew.
+    fireEvent(window, new Event('afterprint'))
+    expect(document.querySelector('.print-sheet')).toBeNull()
+    fireEvent.click(receiptButton())
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(2))
+  })
+
+  it.each([
+    ['an undone payment', { reversedById: 'p-2' }],
+    ['an undo', { reversesId: 'p-0', amount: '-450.00', kind: 'payment_undo' }],
+    ['money given back', { kind: 'refund', amount: '-450.00' }],
+  ])('is not offered for %s, and says why', async (_, extra) => {
+    api([row('p-1', extra)])
+    show()
+    fireEvent.click((await rows(1))[0])
+
+    expect(off(receiptButton())).toBe(true)
+    expect(reason()).toBe(az['print.receipt.none'])
+  })
+})
+
 describe('undo of a payment recorded by mistake (GH #95)', () => {
-  it('has no button and selects nothing for a member who may not undo', async () => {
+  it('has no button for a member who may not undo', async () => {
     session.permissions = ['payments.read', 'payments.write']
     api([row('p-1')])
     show()
     fireEvent.click((await rows(1))[0])
 
     expect(screen.queryByRole('button', { name: az['journal.action.reverse'] })).toBeNull()
-    expect(bodyRows()[0].getAttribute('aria-current')).toBeNull()
   })
 
   it('asks for a row first, then sends the date and the reason and marks both rows', async () => {

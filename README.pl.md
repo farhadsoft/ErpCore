@@ -157,7 +157,26 @@ Faktury demo są datowane do 75 dni wstecz. Na początku miesiąca przesuń wcze
 
 ```sh
 scripts/local-down.sh        # stop
-scripts/local-down.sh -v     # stop and delete the database
+scripts/local-down.sh -v     # stop and delete the database and the files
+```
+
+#### Nowa wersja
+
+Uruchom w folderze swojego klona:
+
+```sh
+git pull
+scripts/local-up.sh
+```
+
+Dane w bazie zostają: program sam aktualizuje bazę. Pliki utworzone przed 0.1.13 (faktury PDF, logo) przepadają przy tej aktualizacji. Pierwszy start po aktualizacji trwa kilka minut, bo program jest budowany od nowa. Instalacja na serwerze: zob. [Aktualizacja na serwerze](docs/self-hosting.md#upgrading) (po angielsku), najpierw zrób kopię zapasową.
+
+Jeśli `git pull` przerywa komunikatem `Your local changes to the following files would be overwritten by merge`, zmieniono ręcznie plik ErpCore. Uruchom `git stash`, a potem ponownie `git pull`. Zmiana zostaje odłożona, nie usunięta: pokazuje ją `git stash list`.
+
+Lokalna kopia nie wysyła e-maili: link z rejestracji, ponownej wysyłki i z odzyskiwania hasła jest w logu. To polecenie wypisuje najnowszy:
+
+```sh
+docker compose -f deploy/docker-compose.local.yml logs erpcore-app | awk '/: http.*\/Account\//{link=$NF} END{print link}'
 ```
 
 Ta konfiguracja służy tylko do lokalnych prób. Działa w trybie Development ze znanymi hasłami i zapisuje e-maile w logu kontenera.

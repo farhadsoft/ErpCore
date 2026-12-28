@@ -110,6 +110,42 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
+    public async Task A_refused_issue_names_every_short_line_and_points_at_each()
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var first = await CreateProductAsync(_client, "P-1", "First");
+        var enough = await CreateProductAsync(_client, "P-2", "Enough");
+        var last = await CreateProductAsync(_client, "P-3", "Last");
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, enough, 5m, 10.00m)).StatusCode);
+
+        var response = await PostAsync("/api/inventory/issues", new
+        {
+            warehouseId = warehouse,
+            lines = new[]
+            {
+                new { productId = first, quantity = "1" },
+                new { productId = enough, quantity = "2" },
+                new { productId = last, quantity = "3" },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var root = problem.RootElement;
+        Assert.Equal("inventory.insufficient_stock", root.GetProperty("code").GetString());
+        Assert.Equal(
+            ["/lines/0/quantity", "/lines/2/quantity"],
+            root.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+        Assert.Equal(
+            [(0, "P-1", "1"), (2, "P-3", "3")],
+            root.GetProperty("shortages").EnumerateArray().Select(shortage => (
+                shortage.GetProperty("line").GetInt32(),
+                shortage.GetProperty("productCode").GetString()!,
+                shortage.GetProperty("requested").GetString()!)));
+        Assert.Equal(5m, Amount((await BalanceAsync(warehouse, enough)).GetProperty("quantity")));
+    }
+
+    [Fact]
     public async Task A_refused_issue_never_shows_another_companys_product_name()
     {
         var outsider = await host.OpenCompanyAsync("stock-outsider");

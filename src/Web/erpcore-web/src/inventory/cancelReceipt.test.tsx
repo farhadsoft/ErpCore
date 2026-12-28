@@ -287,6 +287,12 @@ describe('a refused cancellation', () => {
     ])
     const lead = LANGUAGES[locale]['refusalFacts.inventory.cancel_not_enough_stock.lead']
     expect(said(refusal).split(lead)).toHaveLength(2)
+    // Where the goods are missing from, and what to do about it.
+    const next = LANGUAGES[locale]['cancelReceipt.returnFirst']
+      .replace('{hasName, select, yes {', '')
+      .replace('{warehouse}', 'Əsas anbar')
+      .replace('} other {}}', '')
+    expect(refusal.querySelector('.problem-next')?.textContent).toBe(next)
   })
 
   it.each(LOCALES.flatMap((locale) => REFUSALS.map((refusal) => [locale, refusal[0], refusal] as const)))(

@@ -647,7 +647,12 @@ describe('warehouse create and edit (ERPCO-249)', () => {
   })
 
   it('sets the kind of a warehouse to shop and shows the saved one (ERPCO-688)', async () => {
-    const api = stubApi({ [`PUT ${PATH}/w-1`]: () => json(200, { ...warehouses[0], kind: 'shop' }) })
+    // Decision 182: the manager's choice of the kind also asks for the shop's retail buyer.
+    const api = stubApi({
+      [`PUT ${PATH}/w-1`]: () => json(200, { ...warehouses[0], kind: 'shop' }),
+      'GET /api/parties/retail-buyers': () => json(200, []),
+      'PUT /api/parties/retail-buyers/w-1': () => new Response(null, { status: 204 }),
+    })
     await openList()
     fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
     const kind = () => screen.getByLabelText<HTMLSelectElement>(az['journal.column.kind'])
@@ -659,7 +664,44 @@ describe('warehouse create and edit (ERPCO-249)', () => {
 
     await screen.findByText(az['form.saved'])
     expect(api.sent('PUT', `${PATH}/w-1`)[0].body).toEqual({ code: 'MAIN', name: 'Əsas anbar', isActive: true, kind: 'shop' })
+    expect(api.sent('PUT', '/api/parties/retail-buyers/w-1')[0].body).toEqual({ offered: true })
     expect(kind().value).toBe('shop')
+    expect(hasUnsavedChanges()).toBe(false)
+  })
+
+  it('says the warehouse was saved and its retail buyer was not, when the second call fails (ERPCO-757)', async () => {
+    stubApi({
+      [`PUT ${PATH}/w-1`]: () => json(200, { ...warehouses[0], kind: 'shop' }),
+      'GET /api/parties/retail-buyers': () => json(200, []),
+      'PUT /api/parties/retail-buyers/w-1': () => json(500, { title: 'Alınmadı.' }),
+    })
+    await openList()
+    fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
+    fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
+
+    fireEvent.click(button(az['form.action.save']))
+
+    const start = az['retail.admin.buyerFailed'].split('{reason}')[0]
+    expect((await screen.findByRole('alert')).textContent).toContain(start)
+    expect(screen.queryByText(az['form.saved'])).toBeNull()
+  })
+
+  it('keeps the saved tick when the buyer list cannot be read again (ERPCO-757)', async () => {
+    let reads = 0
+    stubApi({
+      [`PUT ${PATH}/w-1`]: () => json(200, { ...warehouses[0], kind: 'shop' }),
+      'GET /api/parties/retail-buyers': () => (reads++ === 0 ? json(200, []) : json(500, { title: 'Alınmadı.' })),
+      'PUT /api/parties/retail-buyers/w-1': () => new Response(null, { status: 204 }),
+    })
+    await openList()
+    fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
+    fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
+
+    fireEvent.click(button(az['form.action.save']))
+
+    await screen.findByText(az['form.saved'])
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: az['retail.admin.toggle'] }).checked).toBe(true)
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(hasUnsavedChanges()).toBe(false)
   })
 
@@ -708,7 +750,8 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     fireEvent.click(button(az['journal.action.create']))
 
     fireEvent.click(button(az['form.action.save']))
-    expect(screen.getByRole('alert').textContent).toBe('Doldurun: Kod, Ad')
+    // A new warehouse may leave the code to the program, so only the name is asked for.
+    expect(screen.getByRole('alert').textContent).toBe('Doldurun: Ad')
     expect(api.sent('POST', PATH)).toHaveLength(0)
 
     type(az['journal.column.code'], 'B')

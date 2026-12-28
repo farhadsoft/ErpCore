@@ -62,7 +62,8 @@
 }
 
 /* What the buyer is owed back, with the button that gives it (GH #95). */
-.refund-band {
+.refund-band,
+.paid-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

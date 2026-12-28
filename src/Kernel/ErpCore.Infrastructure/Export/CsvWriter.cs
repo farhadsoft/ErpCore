@@ -10,29 +10,39 @@ namespace ErpCore.Infrastructure.Export;
 /// </summary>
 public static class CsvWriter
 {
-    private static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
+    internal const string ContentType = "text/csv; charset=utf-8";
+
+    internal static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
 
     public static ExportFile Write(ExportTable table, bool excelEu)
     {
-        var separator = excelEu ? ';' : ',';
+        var separator = Separator(excelEu);
         var builder = new StringBuilder();
-        // A header can be a company-edited field label, so it passes the same guard as a text cell.
-        Line(builder, table.Columns.Select(column => Quote(CellSanitizer.Text(column.Header), separator)), separator);
+        Header(builder, table.Columns, separator);
         foreach (var row in table.Rows)
         {
-            Line(builder, row.Select(cell => Cell(cell, separator, excelEu)), separator);
+            Row(builder, row, separator, excelEu);
         }
 
         if (table.Totals is { } totals)
         {
-            Line(builder, totals.Select(cell => Cell(cell, separator, excelEu)), separator);
+            Row(builder, totals, separator, excelEu);
         }
 
         var content = new byte[Bom.Length + Encoding.UTF8.GetByteCount(builder.ToString())];
         Bom.CopyTo(content, 0);
         Encoding.UTF8.GetBytes(builder.ToString(), content.AsSpan(Bom.Length));
-        return new ExportFile(content, "text/csv; charset=utf-8", table.FileName + ".csv", ExportFormats.Csv);
+        return new ExportFile(content, ContentType, table.FileName + ".csv", ExportFormats.Csv);
     }
+
+    internal static char Separator(bool excelEu) => excelEu ? ';' : ',';
+
+    // A header can be a company-edited field label, so it passes the same guard as a text cell.
+    internal static void Header(StringBuilder builder, IReadOnlyList<ExportColumn> columns, char separator) =>
+        Line(builder, columns.Select(column => Quote(CellSanitizer.Text(column.Header), separator)), separator);
+
+    internal static void Row(StringBuilder builder, IReadOnlyList<ExportCell> row, char separator, bool excelEu) =>
+        Line(builder, row.Select(cell => Cell(cell, separator, excelEu)), separator);
 
     private static string Cell(ExportCell cell, char separator, bool excelEu) => cell.Kind switch
     {

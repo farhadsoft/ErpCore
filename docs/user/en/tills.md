@@ -12,7 +12,7 @@ Paying a supplier is on [Whom we owe](supplier-payments.md), and the tills count
 |---|---|
 | Admin | Everything on this page |
 | Accountant | Sees the tills and the opening money, moves money, records the owner's money and reverses these records, in a company created after expenses came. In an older company only Admin does: an upgrade does not give a role a new right |
-| Shop manager, Sales, Warehouse | Do not see this page |
+| Shop manager, Sales, Cashier, Warehouse | Do not see this page |
 
 A member who is limited to some shops sees only the tills of those shops, and no total of the company. Such a member moves money out of an own till into any till, and records the owner's money in an own till: both with today's date, and never to or from the bank. **Reverse** on a move is there only when both of its ends are own tills.
 

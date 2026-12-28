@@ -13,6 +13,8 @@ public static class XlsxWriter
     /// <summary>The most characters an Excel cell holds; ClosedXML refuses a longer value.</summary>
     public const int CellLimit = 32_767;
 
+    internal const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     public static ExportFile Write(ExportTable table)
     {
         using var workbook = new XLWorkbook();
@@ -45,7 +47,7 @@ public static class XlsxWriter
         workbook.SaveAs(stream);
         return new ExportFile(
             stream.ToArray(),
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ContentType,
             table.FileName + ".xlsx",
             ExportFormats.Xlsx);
     }

@@ -18,7 +18,7 @@ namespace ErpCore.Modules.Ledger.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("ledger")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -147,6 +147,10 @@ namespace ErpCore.Modules.Ledger.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_journal_entries");
 
+                    b.HasIndex("TenantId", "ReversesEntryId")
+                        .HasDatabaseName("ix_journal_entries_reverses")
+                        .HasFilter("reverses_entry_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "SourceType", "SourceEventId")
                         .IsUnique()
                         .HasDatabaseName("ux_journal_entries_source");
@@ -209,6 +213,51 @@ namespace ErpCore.Modules.Ledger.Infrastructure.Migrations
                     b.ToTable("posting_failures", "ledger");
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Ledger.Infrastructure.AccountDay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AccountCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("account_code");
+
+                    b.Property<decimal>("Credit")
+                        .HasPrecision(20, 2)
+                        .HasColumnType("numeric(20,2)")
+                        .HasColumnName("credit");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<decimal>("Debit")
+                        .HasPrecision(20, 2)
+                        .HasColumnType("numeric(20,2)")
+                        .HasColumnName("debit");
+
+                    b.Property<long>("Lines")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lines");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_account_days");
+
+                    b.HasIndex("TenantId", "Date", "AccountCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_account_days_day");
+
+                    b.ToTable("account_days", "ledger");
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Ledger.Infrastructure.JournalLineRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -256,6 +305,50 @@ namespace ErpCore.Modules.Ledger.Infrastructure.Migrations
                         .HasDatabaseName("ix_journal_lines_entry_id_line_no");
 
                     b.ToTable("journal_lines", "ledger");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Ledger.Infrastructure.SourceDay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<long>("Entries")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entries");
+
+                    b.Property<decimal>("Fingerprint")
+                        .HasPrecision(28)
+                        .HasColumnType("numeric(28,0)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<bool>("HasStockLine")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_stock_line");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("source_type");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_source_days");
+
+                    b.HasIndex("TenantId", "Date", "SourceType", "HasStockLine")
+                        .IsUnique()
+                        .HasDatabaseName("ux_source_days_day");
+
+                    b.ToTable("source_days", "ledger");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Ledger.Infrastructure.JournalLineRow", b =>

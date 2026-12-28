@@ -1,3 +1,4 @@
+using System.Globalization;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.SharedKernel;
 
@@ -16,6 +17,58 @@ namespace ErpCore.Modules.Sales.Domain;
 /// </summary>
 internal static class CreditNoteAmounts
 {
+    /// <summary>
+    /// What is wrong with one requested line: the rules <see cref="Calculate"/> refuses with, apart from the sum, so that a caller
+    /// can name every wrong line at once (decision 174). <paramref name="source"/> carries the quantity still uncredited and today's
+    /// price; <paramref name="again"/> is whether an earlier line of the request named it. Null: nothing is wrong.
+    /// </summary>
+    public static CreditFault? FaultOf(CreditSourceLine? source, CreditRequest request, bool again)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (source is null)
+        {
+            return new("sales.line_invalid", "invoiceLineId", "the invoice line cannot be credited any more.");
+        }
+
+        // A credit note corrects invoice lines, not products: a line named twice is a wrong request (GH #679). The same product on
+        // two lines is two ids, each returned at its own line's price.
+        if (again)
+        {
+            return new("sales.lines_invalid", "invoiceLineId", "the invoice line is corrected twice in one credit note.");
+        }
+
+        if (source.Quantity <= 0m || (request.NewUnitPrice is null && (request.Quantity <= 0m || request.Quantity > source.Quantity)))
+        {
+            var reason = source.Quantity <= 0m
+                ? "nothing is left on the invoice line to credit."
+                : $"{Text(request.Quantity)} is typed, the quantity is above 0 and at most {Text(source.Quantity)}.";
+            return new("sales.credit_exceeds_invoiced", "quantity", reason, request.Quantity, Math.Max(source.Quantity, 0m));
+        }
+
+        if (request.NewUnitPrice is not { } price)
+        {
+            return null;
+        }
+
+        // A price change applies to everything still on the line and only lowers the price: a rise needs a debit note, which does
+        // not exist. The column holds 4 decimals: a finer price would draft, round on save and never post.
+        if (request.Quantity != source.Quantity)
+        {
+            return new("sales.credit_stale", "quantity", "the invoice line no longer has the quantity the credit note names.");
+        }
+
+        return price < 0m || price >= source.UnitPrice || decimal.Round(price, 4) != price
+            ? new(
+                "sales.credit_price_invalid",
+                "newUnitPrice",
+                $"{Text(price)} is typed, the new unit price is at least 0, below {Text(source.UnitPrice)} and has at most 4 decimals.",
+                price,
+                source.UnitPrice)
+            : null;
+    }
+
+    private static string Text(decimal value) => value.ToString("0.############", CultureInfo.InvariantCulture);
+
     public static Result<CreditAmounts> Calculate(
         IReadOnlyList<CreditSourceLine> original,
         IReadOnlyDictionary<Guid, decimal> creditedBefore,
@@ -51,47 +104,16 @@ internal static class CreditNoteAmounts
         var repriced = new Dictionary<Guid, decimal>();
         foreach (var request in credit)
         {
-            if (!byId.TryGetValue(request.Id, out var source))
+            var again = requested.ContainsKey(request.Id) || repriced.ContainsKey(request.Id);
+            if (FaultOf(byId.GetValueOrDefault(request.Id), request, again) is { } fault)
             {
-                return Fail("sales.line_invalid", $"Line {request.Id} of the invoice cannot be credited any more.");
+                return Fail(fault.Code, $"A line of the credit note is refused: {fault.Reason}");
             }
 
             if (request.NewUnitPrice is { } newPrice)
             {
-                // A price change applies to everything still on the line, once per note, and only lowers the price: a rise needs a
-                // debit note, which does not exist.
-                if (requested.ContainsKey(request.Id) || repriced.ContainsKey(request.Id))
-                {
-                    return Fail("sales.lines_invalid", $"Line {request.Id} of the invoice is corrected twice in one credit note.");
-                }
-
-                if (request.Quantity != source.Quantity)
-                {
-                    return Fail("sales.credit_stale", $"Line {request.Id} of the invoice no longer has the quantity the credit note names.");
-                }
-
-                // The column holds 4 decimals: a finer price would draft, round on save and never post.
-                if (newPrice < 0m || newPrice >= source.UnitPrice || decimal.Round(newPrice, 4) != newPrice)
-                {
-                    return Fail(
-                        "sales.credit_price_invalid",
-                        $"A price change lowers the unit price of line {request.Id}: the new price is at least 0, below {source.UnitPrice} and has at most 4 decimals.");
-                }
-
                 repriced[request.Id] = newPrice;
                 continue;
-            }
-
-            // A credit note corrects invoice lines, not products: a line named twice is a wrong request (GH #679). The same product on
-            // two lines is two ids, each returned at its own line's price.
-            if (requested.ContainsKey(request.Id) || repriced.ContainsKey(request.Id))
-            {
-                return Fail("sales.lines_invalid", $"Line {request.Id} of the invoice is corrected twice in one credit note.");
-            }
-
-            if (request.Quantity <= 0m || request.Quantity > source.Quantity)
-            {
-                return Fail("sales.credit_exceeds_invoiced", "A credit asks for more than the invoice has left.");
             }
 
             requested[request.Id] = request.Quantity;
@@ -257,6 +279,9 @@ internal static class CreditNoteAmounts
     private static Result<CreditAmounts> Fail(string code, string message) =>
         Result.Failure<CreditAmounts>(new Error(code, message));
 }
+
+/// <summary>Why one requested line cannot be credited, and which of its fields is at fault.</summary>
+internal sealed record CreditFault(string Code, string Field, string Reason, decimal? Typed = null, decimal? Allowed = null);
 
 /// <summary>One corrected invoice line as it stands today, with the quantity still uncredited supplied per call.</summary>
 internal sealed record CreditSourceLine(

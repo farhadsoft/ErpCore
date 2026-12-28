@@ -111,7 +111,7 @@ internal sealed partial class StockPostingService
             // Through the company's own catalog: the database's keys do not look at the company.
             if (await products.GetAsync(productId, cancellationToken) is null)
             {
-                return Result.Failure<IReadOnlyList<StockMoved>>(ProductNotFound(productId));
+                return Result.Failure<IReadOnlyList<StockMoved>>(ProductNotFound());
             }
         }
 

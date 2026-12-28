@@ -27,7 +27,13 @@ internal sealed class AcceptInvitationModel(IAccountService accounts, AuthRateLi
     public string? Code { get; set; }
 
     [BindProperty]
+    public string? YourName { get; set; }
+
+    [BindProperty]
     public string NewPassword { get; set; } = string.Empty;
+
+    /// <summary>What a live link stands for; null for one that cannot be used, and then the page names nothing.</summary>
+    public InvitationLinkDetails? Invitation { get; private set; }
 
     public string? Message { get; private set; }
 
@@ -46,11 +52,15 @@ internal sealed class AcceptInvitationModel(IAccountService accounts, AuthRateLi
         context.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
     }
 
-    public void OnGet(Guid? userId, Guid? membershipId, string? code)
+    public async Task OnGetAsync(Guid? userId, Guid? membershipId, string? code)
     {
         UserId = userId;
         MembershipId = membershipId;
         Code = code;
+        if (userId is { } user && membershipId is { } membership)
+        {
+            Invitation = await accounts.DescribeInvitationLinkAsync(user, membership, code, HttpContext.RequestAborted);
+        }
     }
 
     public async Task<IActionResult> OnPostAsync()
@@ -68,7 +78,7 @@ internal sealed class AcceptInvitationModel(IAccountService accounts, AuthRateLi
             return Page();
         }
 
-        var result = await accounts.AcceptInvitationWithPasswordAsync(userId, membershipId, Code, NewPassword, HttpContext.RequestAborted);
+        var result = await accounts.AcceptInvitationWithPasswordAsync(userId, membershipId, Code, NewPassword, YourName, HttpContext.RequestAborted);
         if (result.IsSuccess)
         {
             Finished = true;
@@ -83,6 +93,7 @@ internal sealed class AcceptInvitationModel(IAccountService accounts, AuthRateLi
 
         IsError = true;
         Message = HttpContext.T(result.Error);
+        Invitation = await accounts.DescribeInvitationLinkAsync(userId, membershipId, Code, HttpContext.RequestAborted);
         return Page();
     }
 

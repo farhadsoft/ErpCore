@@ -23,11 +23,11 @@ The rest of this page covers **accepting** an invitation.
 
 ### A. New user: via the invitation link
 
-1. **Open the link from the email** — the `/Account/AcceptInvitation` page (heading "Accept the invitation"). The form has a single field: "Choose a password (at least 12 characters)":
+1. **Open the link from the email** — the `/Account/AcceptInvitation` page (heading "Accept the invitation"). The page names the company, your e-mail address and the roles you are invited to, then has two fields: "Your first and last name" and "Choose a password (at least 12 characters)". The name is written on your documents; if the company already gave you one, theirs stays. An administrator who limits an invitation to some warehouses must tick at least one, or nothing is sent.
 
    ![](../img/invitations/01-accept-form.png)
 
-2. **Enter the password** (demo: `Demo!Passw0rd#1`) and press **"Save the password and accept"**. The heading becomes "You have joined the company", with the message "Your password is saved and you have joined the company." This does three things in one step: the password is set, the email is confirmed, the membership is activated.
+2. **Enter your name and the password** (demo: `Demo!Passw0rd#1`) and press **"Save the password and accept"**. The heading becomes "You have joined the company", with the message "Your password is saved and you have joined the company." This does three things in one step: the password is set, the email is confirmed, the membership is activated.
 
    ![](../img/invitations/02-accepted.png)
 
@@ -39,7 +39,7 @@ The rest of this page covers **accepting** an invitation.
 
    ![](../img/invitations/03-invitations-list.png)
 
-5. **Press the "Accept" button.** The success message: "The invitation is accepted. The company is available at your next sign-in."
+5. **Enter "Your first and last name" and press the "Accept" button.** The success message: "The invitation is accepted. The company is available at your next sign-in."
 
 6. **Log out and sign in again** — the company enters the session and appears in the [company switcher](navigation.md).
 

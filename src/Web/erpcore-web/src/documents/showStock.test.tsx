@@ -244,6 +244,21 @@ describe('"Show stock" on a product choice (decision 177)', () => {
     expect(field.value).toBe('Yağ filtri')
   })
 
+  it('names the unit of every number in the other warehouses on a phone', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    localStorage.setItem('erpcore.showStock.u-1', '1')
+    fireEvent.click(open())
+    const dialog = await screen.findByRole('dialog', { name: 'Məhsul: seçim' })
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Digər anbarlar: Yağ filtri' }))
+
+    const opened = dialog.querySelector('.stock-detail')!
+    expect(Array.from(opened.children, (line) => line.textContent)).toEqual(['Filial96 Ədəd', 'Mağaza4 Ədəd'])
+  })
+
   it('opens the selection window on a tap on a phone, which has no room for a list under the field', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === 'screen and (max-width: 600px)',

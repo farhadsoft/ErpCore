@@ -90,6 +90,10 @@ export type Payment = OrderOfMoney & DebtOfMoney & {
   kind?: PaymentKind
   /** The user who recorded it. */
   createdBy?: string | null
+  /** The moment it was recorded. */
+  createdAt?: string
+  /** The employee who took the money, where one is named. */
+  employeeName?: string | null
   warehouseId?: string | null
   /** On an undo: the row it takes back. That row carries `reversedById`, the undo its `reason`. */
   reversesId?: string | null
@@ -201,7 +205,7 @@ export async function listMovements(
   return { rows: page.items, next: page.nextCursor }
 }
 
-/** What a warehouse is to the company. It only labels: no rule reads it. */
+/** What a warehouse is to the company. No server rule reads it; a new invoice offers to make a retail buyer for a shop only. */
 export const WAREHOUSE_KINDS = ['warehouse', 'shop'] as const
 
 export type WarehouseKind = (typeof WAREHOUSE_KINDS)[number]

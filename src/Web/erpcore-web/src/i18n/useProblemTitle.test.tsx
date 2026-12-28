@@ -66,6 +66,12 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     }
   })
 
+  it('names the screen that fixes a missing seller tax ID (decision 181)', () => {
+    const { result } = renderHook(() => useProblemDetail(), { wrapper: inLocale('en') })
+
+    expect(result.current(problem('sales.seller_tax_id_missing')).screen).toBe('settings.company')
+  })
+
   it('keeps no interest wording in a message', () => {
     for (const locale of [az, en, uk])
       for (const code of CODES) expect(locale[`refusal.${code}` as keyof typeof en], code).not.toMatch(/faiz|sələm|interest|відсотк|odsetk|Zinsen/i)

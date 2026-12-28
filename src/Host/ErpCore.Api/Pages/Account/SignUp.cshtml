@@ -27,6 +27,7 @@ else if (Model.Sent)
 {
     <p class="message success" role="alert">@Model.Message</p>
     <p class="note">@HttpContext.T("The link is valid for 24 hours.")</p>
+    <partial name="_MailInLog" />
     <div class="links">
         <a asp-page="/Account/ResendConfirmation">@HttpContext.T("No email? Send it again")</a>
         <a asp-page="/Account/Login">@HttpContext.T("Back to sign in")</a>
@@ -44,36 +45,60 @@ else
             <input asp-for="CompanyName" required />
         </div>
         <div class="field">
-            <label asp-for="CountryCode">@HttpContext.T("Country (ISO 3166, e.g. PL)")</label>
-            <input asp-for="CountryCode" maxlength="2" list="countries" required />
-            <datalist id="countries">
-                <option value="AZ"></option>
-                <option value="PL"></option>
-                <option value="UA"></option>
-                <option value="DE"></option>
-            </datalist>
+            <label asp-for="CountryCode">@HttpContext.T("Country")</label>
+            <select asp-for="CountryCode" required aria-describedby="country-hint">
+                @{ var countries = SignUpChoices.Countries(HttpContext.Language()); }
+                @foreach (var country in countries.First)
+                {
+                    <option value="@country.Code">@country.Label</option>
+                }
+                <hr />
+                @foreach (var country in countries.Rest)
+                {
+                    <option value="@country.Code">@country.Label</option>
+                }
+            </select>
+            <p class="note" id="country-hint">@HttpContext.T("VAT rates are ready for Azerbaijan, Poland, Ukraine and Germany. In other countries products cannot be added yet.")</p>
         </div>
         <div class="field">
-            <label asp-for="BaseCurrency">@HttpContext.T("Base currency (ISO 4217, e.g. PLN)")</label>
-            <input asp-for="BaseCurrency" maxlength="3" list="currencies" required />
-            <datalist id="currencies">
-                <option value="AZN"></option>
-                <option value="PLN"></option>
-                <option value="UAH"></option>
-                <option value="EUR"></option>
-            </datalist>
+            <label asp-for="BaseCurrency">@HttpContext.T("Base currency")</label>
+            <select asp-for="BaseCurrency" required>
+                @{ var currencies = SignUpChoices.Currencies(HttpContext.Language()); }
+                @foreach (var currency in currencies.First)
+                {
+                    <option value="@currency.Code">@currency.Label</option>
+                }
+                <hr />
+                @foreach (var currency in currencies.Rest)
+                {
+                    <option value="@currency.Code">@currency.Label</option>
+                }
+            </select>
+        </div>
+        <fieldset class="choice" aria-describedby="vat-hint">
+            <legend>@HttpContext.T("Does the company pay VAT?")</legend>
+            <label><input type="radio" asp-for="VatPayer" id="VatPayerYes" value="yes" required /> @HttpContext.T("Yes")</label>
+            <label><input type="radio" asp-for="VatPayer" id="VatPayerNo" value="no" required /> @HttpContext.T("No")</label>
+            <p class="note" id="vat-hint">@HttpContext.T("If not, VAT is added to no document.")</p>
+        </fieldset>
+        <div class="field">
+            <label asp-for="TaxId">@HttpContext.T("Tax ID")</label>
+            <input asp-for="TaxId" maxlength="20" aria-describedby="tax-id-hint" />
+            <p class="note" id="tax-id-hint">@HttpContext.T("Required if the company pays VAT.")</p>
         </div>
         <div class="field">
-            <label asp-for="TaxId">@HttpContext.T("Tax ID (optional)")</label>
-            <input asp-for="TaxId" maxlength="50" />
+            <label asp-for="YourName">@HttpContext.T("Your first and last name")</label>
+            <input asp-for="YourName" autocomplete="name" maxlength="100" required aria-describedby="name-hint" />
+            <p class="note" id="name-hint">@HttpContext.T("It is written on your documents.")</p>
         </div>
         <div class="field">
             <label asp-for="Email">@HttpContext.T("Your email")</label>
             <input asp-for="Email" type="email" autocomplete="username" required />
         </div>
         <div class="field">
-            <label asp-for="Password">@HttpContext.T("Password (at least 12 characters)")</label>
-            <input asp-for="Password" type="password" autocomplete="new-password" required />
+            <label asp-for="Password">@HttpContext.T("Password")</label>
+            <input asp-for="Password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="password-rule" />
+            <p class="note" id="password-rule">@HttpContext.T("At least 12 characters, with an upper-case letter, a lower-case letter, a digit and a symbol.")</p>
         </div>
         <button type="submit">@HttpContext.T("Create account")</button>
     </form>

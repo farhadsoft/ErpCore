@@ -118,6 +118,44 @@ public sealed class InvitationLifecycleTests(PostgresFixture postgres) : IAsyncL
     }
 
     [Fact]
+    public async Task The_link_page_names_the_company_the_address_and_the_roles_only_while_the_link_works()
+    {
+        var company = await AdminAsync();
+        var invited = $"life-names-{Guid.NewGuid():N}@example.com";
+        var lapsed = $"life-names-lapsed-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await _harness.InviteAsync(invited, ["Cashier"])).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await _harness.InviteAsync(lapsed, ["Cashier"])).StatusCode);
+        var link = _harness.InvitationLinkFor(invited);
+        var expired = _harness.InvitationLinkFor(lapsed);
+        await ExpireAsync(company, expired.MembershipId);
+        var browser = _harness.NewBrowser();
+        async Task<string> PageAsync(Uri uri) => WebUtility.HtmlDecode(await browser.GetStringAsync(uri.PathAndQuery, Ct));
+        static void Names(string page, string email)
+        {
+            Assert.Contains("Company: Acme", page, StringComparison.Ordinal);
+            Assert.Contains($"Email: {email}", page, StringComparison.Ordinal);
+            Assert.Contains("Roles: Cashier", page, StringComparison.Ordinal);
+        }
+
+        static void NamesNothing(string page)
+        {
+            Assert.DoesNotContain("Acme", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("life-names", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("Roles:", page, StringComparison.Ordinal);
+        }
+
+        Names(await PageAsync(link.Uri), invited);
+        // A password the rules refuse leaves the invitation as it was, and the page still says whose it is.
+        var weak = await BffHarness.PostInvitationLinkAsync(browser, link, password: "short");
+        Names(WebUtility.HtmlDecode(await weak.Content.ReadAsStringAsync(Ct)), invited);
+
+        // Somebody else's token, and an invitation that has run out: the form, and not a word about either.
+        NamesNothing(await PageAsync(new Uri(link.Uri.AbsoluteUri.Replace(Uri.EscapeDataString(link.Code), Uri.EscapeDataString(expired.Code), StringComparison.Ordinal))));
+        NamesNothing(await PageAsync(expired.Uri));
+        Assert.Equal("Invited", await StatusAsync(link.MembershipId));
+    }
+
+    [Fact]
     public async Task An_existing_user_gets_a_link_that_carries_no_token()
     {
         await AdminAsync();

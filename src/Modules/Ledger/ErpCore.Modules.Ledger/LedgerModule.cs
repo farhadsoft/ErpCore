@@ -25,6 +25,7 @@ public sealed class LedgerModule : IModule
         services.AddModuleDbContext<LedgerDbContext>(config);
         services.AddPermissions(LedgerPermissions.All);
         services.AddScoped<ChartProvisioner>();
+        services.AddScoped<JournalWriter>();
         services.AddScoped<LedgerPostingService>();
         services.AddScoped<ILedgerPosting, LedgerPostingService>();
         services.AddScoped<ILedgerService, LedgerService>();
@@ -34,6 +35,11 @@ public sealed class LedgerModule : IModule
         services.AddSingleton<UnpostedCheck>();
         services.AddHostedService<UnpostedCheckService>();
         services.AddHealthChecks().AddCheck<UnpostedStatus>("unposted_documents", tags: ["ready"]);
+        services.AddSingleton<JournalTotalsStatus>();
+        services.AddSingleton<JournalTotalsCheck>();
+        services.AddHostedService<JournalTotalsCheckService>();
+        services.AddHealthChecks().AddCheck<JournalTotalsStatus>("ledger_totals", tags: ["ready"]);
+        services.AddSingleton<IOwnerCommand, RebuildJournalTotals>();
         services.AddScoped<IOpeningStockReadiness, OpeningBalanceReadiness>();
         services.AddScoped<IOpeningDebtReadiness, OpeningBalanceReadiness>();
         services.AddScoped<ISupplierOpeningReadiness, OpeningBalanceReadiness>();

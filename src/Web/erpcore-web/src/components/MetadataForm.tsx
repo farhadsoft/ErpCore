@@ -258,6 +258,8 @@ export function MetadataForm({
             {...shared}
             type="text"
             maxLength={field.maxLength}
+            // Only while the program can give the code: a record that has one made the field required above.
+            placeholder={field.autoCode && !field.required ? t('record.code.auto') : undefined}
             defaultValue={initialText(initial, field.name)}
           />
         )

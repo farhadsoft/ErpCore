@@ -168,6 +168,36 @@ public sealed class InvoicePostingTests(PostgresFixture postgres) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task A_refused_sale_points_at_each_short_line_of_the_invoice_past_a_service_line()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var service = await _sales.CreateProductAsync("S-1", "service");
+        var first = await _sales.CreateProductAsync();
+        var second = await _sales.CreateProductAsync("P-2");
+        var created = await _sales.PostJsonAsync(
+            "/api/sales/invoices",
+            new
+            {
+                customerId = customer,
+                warehouseId = warehouse,
+                issueDate = "2026-11-28",
+                lines = new[] { service, first, second }
+                    .Select(product => new { productId = product, quantity = "1", unitPrice = "20", discountPercent = "0" }),
+            });
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+
+        var refused = await _sales.PostAsync(id);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(
+            ["/lines/1/quantity", "/lines/2/quantity"],
+            body.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+        Assert.Equal([1, 2], body.GetProperty("shortages").EnumerateArray().Select(short_ => short_.GetProperty("line").GetInt32()));
+    }
+
+    [Fact]
     public async Task A_service_line_posts_without_moving_stock()
     {
         var warehouse = await _sales.CreateWarehouseAsync();

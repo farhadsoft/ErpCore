@@ -11,7 +11,8 @@ import { draftOf } from '../documents/draft'
 import { PdfScreen } from '../documents/PdfScreen'
 import { postRefusal } from '../documents/postRefusal'
 import type { PayRefusal } from '../documents/RetailPayDialog'
-import { paymentKey, usePayRefusal } from '../documents/retailPost'
+import { leftOwed, payFigures, paymentKey, usePayRefusal } from '../documents/retailPost'
+import { PaymentDialog } from '../documents/PaymentDialog'
 import { useFailureText } from '../documents/useFailureText'
 import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { useUnmarkRefusal } from '../documents/useUnmarkRefusal'
@@ -25,6 +26,7 @@ import { LIST_EXPORTS } from '../reporting/api'
 import {
   INVOICE_PAGE_SIZE,
   downloadInvoicePdf,
+  getInvoice,
   listInvoices,
   listWarehouses,
   markInvoice,
@@ -33,7 +35,7 @@ import {
   type InvoiceSummary,
 } from '../sales/api'
 import { ActionKeys } from '../sales/actionKeys'
-import { retailBuyer, type PostPayment } from '../sales/retail'
+import { retailBuyer, sellsOnCredit, type PostPayment } from '../sales/retail'
 import { ColumnChooser } from './ColumnChooser'
 import { CommentText } from './CommentText'
 import { COLUMNS, useHiddenColumns, type ColumnId } from './columns'
@@ -49,6 +51,7 @@ import type { JournalActions } from './JournalToolbar'
 import { JournalView, type JournalColumn } from './JournalView'
 import { MarkConfirm } from './MarkConfirm'
 import { InvoicePostConfirm } from './InvoicePostConfirm'
+import type { ShopDebt } from './PostConfirm'
 import { PageTotals } from './PageTotals'
 import { RetailListPay } from './RetailListPay'
 import { ALL_TIME, type PeriodChoice } from './period'
@@ -104,6 +107,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
   const [confirmId, setConfirmId] = useState<string | null>(null)
   // A retail buyer's row whose invoice turned out to have nothing to take: it gets the ordinary question.
   const [plainId, setPlainId] = useState<string | null>(null)
+  // A sale on credit just posted from the list, whose money is being taken.
+  const [taking, setTaking] = useState<InvoiceDetail | null>(null)
   const retail = useRetailBuyers()
   const payRefusal = usePayRefusal()
   /** The document whose PDF a phone has open over the list (GH #895). */
@@ -238,8 +243,30 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     }
   }
 
-  /** Posts the row as it was read for the question; with money, a refusal about it goes back to the payment window. */
-  async function post(row: InvoiceSummary, read: InvoiceDetail, payment?: PostPayment): Promise<PayRefusal | null> {
+  /** A shop's sale on credit is asked as one (decision 182). */
+  function debtOf(row: InvoiceSummary, read: InvoiceDetail): ShopDebt | undefined {
+    if (read.status !== 'draft' || !read.warehouseId || !sellsOnCredit(retail.buyers, read.warehouseId, read.customerId)) return
+    const figures = payFigures(read)
+    const left = figures && leftOwed(figures, can(user, 'payments.read'))
+    if (!left) return
+    return {
+      customer: read.customerName || missing,
+      left,
+      currency: read.currency,
+      onTake: can(user, 'payments.write') ? () => void post(row, read, undefined, true) : undefined,
+    }
+  }
+
+  /**
+   * Posts the row as it was read for the question; with money, a refusal about it goes back to the payment window.
+   * `take` opens the ordinary payment window once a sale on credit is posted.
+   */
+  async function post(
+    row: InvoiceSummary,
+    read: InvoiceDetail,
+    payment?: PostPayment,
+    take = false,
+  ): Promise<PayRefusal | null> {
     // The payment window stays until the answer.
     if (!payment) setConfirmId(null)
     setActionError(null)
@@ -258,6 +285,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
       )
       setConfirmId(null)
       reload()
+      // Read again for the number the post gave it; without one the window still takes the money.
+      if (take) setTaking(await getInvoice(row.id).catch(() => read))
     } catch (cause) {
       const kept = payment ? payRefusal(cause, read.currency) : null
       if (kept) return kept
@@ -519,6 +548,24 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
           }}
           onCancel={() => setConfirmId(null)}
           onConfirm={(read) => void post(confirmRow, read)}
+          debtOf={(read) => debtOf(confirmRow, read)}
+        />
+      )}
+      {taking && (
+        <PaymentDialog
+          invoiceId={taking.id}
+          number={taking.number}
+          warehouseId={taking.warehouseId}
+          keys={postKeys}
+          afterPost
+          onClose={() => {
+            setTaking(null)
+            reload()
+          }}
+          onPaid={() => {
+            setTaking(null)
+            reload()
+          }}
         />
       )}
       {/* Only the refused name's list: the own-name question must not cover the question before a post. */}

@@ -35,6 +35,7 @@ import {
   type Documents,
   type ThisDocumentWindow,
 } from './components/documentWindows'
+import { ScreenLinkContext, type FixScreen } from './components/screenLinks'
 import { titledDocuments } from './components/windowNames'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import {
@@ -248,6 +249,9 @@ function Shell() {
     } else go(place)
   }
 
+  /** The way to the settings screen that fixes a refusal, for a member who has that screen. */
+  const screenLink = (screen: FixScreen) => (menu.items.some((candidate) => candidate.id === screen) ? () => open('settings', screen, 'company') : null)
+
   // The Studio page is keyed by its entity, so another entity replaces it just as another screen would.
   function pickStudioEntity(next: string) {
     function proceed() {
@@ -444,6 +448,7 @@ function Shell() {
   return (
     <CompanyFormatProvider tenantId={user?.tenantId ?? undefined}>
     <DocumentsContext.Provider value={documents}>
+    <ScreenLinkContext.Provider value={screenLink}>
       <div className="app-shell">
         <TopBar
           user={user}
@@ -571,6 +576,7 @@ function Shell() {
       </div>
       <UpdateBanner />
       <SessionNotice />
+    </ScreenLinkContext.Provider>
     </DocumentsContext.Provider>
     </CompanyFormatProvider>
   )

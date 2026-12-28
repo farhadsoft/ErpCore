@@ -110,6 +110,85 @@ describe('the warehouse form', () => {
   })
 })
 
+describe('a warehouse whose kind becomes "shop"', () => {
+  const depot = { ...genclik, kind: 'warehouse' }
+
+  it('gets its buyer without a second tick', async () => {
+    const api = stubApi((method, url) => (method === 'PUT' && url.pathname === '/api/inventory/warehouses/w-2' ? json(genclik) : undefined))
+    show(<WarehouseForm initial={depot as never} onClose={() => {}} />)
+    await screen.findByRole('checkbox', { name: az['retail.admin.toggle'] })
+
+    fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
+
+    expect(screen.queryByRole('checkbox', { name: az['retail.admin.toggle'] })).toBeNull()
+    await screen.findByText(az['retail.admin.willCreate'].replace('{name}', 'Pərakəndə alıcı, Gənclik'))
+    fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+    await screen.findByText(az['form.saved'])
+    const writes = api.calls.filter((call) => call.method === 'PUT').map((call) => call.path)
+    expect(writes).toEqual(['/api/inventory/warehouses/w-2', '/api/parties/retail-buyers/w-2'])
+  })
+
+  it('leaves the buyer to the server for a member who may not set it', async () => {
+    signedIn.permissions = ['parties.read', 'inventory.write']
+    const api = stubApi((method, url) => (method === 'PUT' && url.pathname === '/api/inventory/warehouses/w-2' ? json(genclik) : undefined))
+    show(<WarehouseForm initial={depot as never} onClose={() => {}} />)
+
+    fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
+    fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+
+    await screen.findByText(az['form.saved'])
+    const writes = api.calls.filter((call) => call.method === 'PUT').map((call) => call.path)
+    expect(writes).toEqual(['/api/inventory/warehouses/w-2'])
+  })
+})
+
+describe('the list’s "Post" of a shop’s sale on credit', () => {
+  const row = {
+    id: 'i-1',
+    kind: 'invoice',
+    status: 'draft',
+    number: null,
+    issueDate: '2026-12-05',
+    currency: 'AZN',
+    gross: '23.60',
+    buyerName: null,
+    customerName: 'Demo Müştəri MMC',
+    customerId: 'c-1',
+    warehouseId: 'w-1',
+  }
+  const read = { ...row, saleDate: '2026-12-05', dueDate: null, net: '20.00', vat: '3.60', exemptionBasis: null, lines: [], version: 4 }
+
+  it('asks it as one, posts, and opens the payment window over the list', async () => {
+    signedIn.permissions = ['sales.write', 'sales.post', 'parties.read', 'payments.write', 'payments.read']
+    let done = false
+    const api = stubApi((method, url) => {
+      if (url.pathname === '/api/sales/invoices') return json([row])
+      if (url.pathname === '/api/sales/invoices/i-1')
+        return json(done ? { ...read, status: 'posted', number: 'INV/2026/000001' } : read)
+      if (method === 'POST' && url.pathname === '/api/sales/invoices/i-1/post') {
+        done = true
+        return json({})
+      }
+      if (url.pathname === '/api/payments/receivables/i-1')
+        return json({ currency: 'AZN', gross: '23.60', paid: '0.00', credited: '0.00', outstanding: '23.60' })
+      return undefined
+    })
+    show(<DocumentJournal kind="invoice" />)
+    await screen.findByText('Demo Müştəri MMC')
+    await waitFor(() => expect(api.sent('GET', '/api/parties/retail-buyers')).not.toHaveLength(0))
+    fireEvent.click(document.querySelector('tbody tr')!)
+    fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
+
+    const question = await screen.findByRole('alertdialog', { name: az['shopDebt.title'] })
+    fireEvent.click(within(question).getByRole('button', { name: az['shopDebt.takeNow'] }))
+
+    const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+    expect(bodyOf(api.sent('POST', '/api/sales/invoices/i-1/post')[0])).toEqual({ version: 4 })
+    await waitFor(() => expect(window_.textContent).toContain('INV/2026/000001 təsdiqləndi'))
+    expect(within(window_).getByRole('button', { name: new RegExp(az['shopDebt.keep']) })).toBeTruthy()
+  })
+})
+
 describe('the buyer’s card', () => {
   const field = (name: string) => ({ name, type: 'string', label: { az: name, en: name } })
 

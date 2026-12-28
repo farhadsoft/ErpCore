@@ -219,6 +219,47 @@ describe('a too-early issue date says the real cause and the date to use (decisi
   )
 })
 
+describe('a refused credit note names the lines and the other credit note (GH #1440)', () => {
+  it('lists every line another note has moved, with its number where the server names one', async () => {
+    await refusedPost(
+      () =>
+        problem({
+          code: 'sales.credit_stale',
+          // The server points at each line; the heading must still name none of them.
+          errors: { '/lines/0/quantity': ['.'], '/lines/1/quantity': ['.'], '/lines/2/invoiceLineId': ['.'] },
+          faults: [
+            { code: 'sales.credit_stale', row: 1, productName: 'Süd 1 L', number: 'KOR/2026/0003' },
+            { code: 'sales.line_invalid', row: 2, productName: 'Çörək', number: null },
+            { code: 'sales.credit_not_goods', row: 3, productName: 'Çatdırılma', number: null },
+          ],
+          traceId: PARENT,
+        }),
+      () => void inEnglish(),
+      'Post',
+      'Yes',
+    )
+
+    const said = text(screen.getByRole('alertdialog'))
+    expect(said).toContain('Line 1, Süd 1 L: credit note KOR/2026/0003 has changed what it can still credit.')
+    expect(said).toContain('Line 2, Çörək: another credit note has changed what it can still credit.')
+    expect(said).toContain('Line 3, Çatdırılma: a service cannot be returned; reduce its price instead.')
+    expect(sentence()).toBe(`The document was not posted: ${en['refusalFacts.sales.credit_stale.lead']}`)
+    // One overtaken line on screen is marked too, though the heading names none.
+    expect(screen.getByLabelText('Quantity 1').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('names the latest credit note when the draft is dated before it', async () => {
+    await refusedPost(
+      () => problem({ code: 'sales.credit_note_date_before_last', lastDate: '2026-12-03', lastNumber: 'KOR/2026/0004', traceId: PARENT }),
+      () => void inEnglish(),
+      'Post',
+      'Yes',
+    )
+
+    expect(sentence()).toContain('the latest posted credit note KOR/2026/0004 (2026-12-03).')
+  })
+})
+
 describe('a member who cannot receive goods is told whom to ask (GH #1139)', () => {
   const advice =
     'Reduce the quantity, or if the wrong warehouse is chosen, choose the right one. If the goods are here but not in stock, ask the warehouse keeper or an administrator to receive them.'

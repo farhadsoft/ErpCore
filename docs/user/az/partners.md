@@ -8,7 +8,7 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
 ## İlkin şərtlər
 
-- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib, Satış və Satıcı-menecer rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
+- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
 - Şirkət seçilmiş olmalıdır (yuxarı paneldəki şirkət menyusu).
 - AZ tərəfdaşı üçün VÖEN **10 rəqəmdir**; PL üçün NIP (10 rəqəm, yoxlama rəqəmi ilə), UA üçün EDRPOU/РНОКПП, DE üçün USt-IdNr. yoxlanılır.
 

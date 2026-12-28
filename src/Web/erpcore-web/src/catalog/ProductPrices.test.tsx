@@ -125,6 +125,8 @@ describe('the price history on the product card (decision 172)', () => {
     expect(shown.getByRole('heading').textContent).toBe('Qiymət tarixçəsi (3)')
     const [, first, second, third] = shown.getAllByRole('row')
     expect(texts(first)[0]).toBe('20.12.2026')
+    // A phone's card has no header row: the date takes its name from here.
+    expect(within(first).getAllByRole('cell')[0].getAttribute('data-label')).toBe('Qüvvədədir')
     expect(texts(first).slice(2)).toEqual(['PRS/2026/0002', '12,50 qüvvədə olan', 'anar@example.com'])
     expect(texts(second).slice(2, 4)).toEqual(['PRS/2026/0001 Ləğv edilib', '11,00'])
     expect(second.className).toBe('muted')

@@ -16,12 +16,16 @@ internal sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options)
 
     public DbSet<JournalLineRow> JournalLines => Set<JournalLineRow>();
 
+    public DbSet<AccountDay> AccountDays => Set<AccountDay>();
+
+    public DbSet<SourceDay> SourceDays => Set<SourceDay>();
+
     public DbSet<PostingFailure> PostingFailures => Set<PostingFailure>();
 
     /// <summary>
     /// The company's chart lock, held to the end of the current transaction. Everything that writes an account or a role takes it
     /// before it reads: the posting that merges the template and the three chart writes of the API, so none of them decides on rows
-    /// another is about to change.
+    /// another is about to change. Everything that writes the journal holds it too, because the day totals are shared rows.
     /// </summary>
     public Task LockChartAsync(TenantId tenantId, CancellationToken cancellationToken) =>
         Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({tenantId.Value.ToString()}))", cancellationToken);
@@ -61,6 +65,11 @@ internal sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options)
             entry.HasIndex(entity => new { entity.TenantId, entity.SourceType, entity.SourceEventId })
                 .IsUnique()
                 .HasDatabaseName("ux_journal_entries_source");
+
+            // "Was this entry reversed?" is asked while a receipt is cancelled: without the index it reads the whole journal.
+            entry.HasIndex(entity => new { entity.TenantId, entity.ReversesEntryId })
+                .HasFilter("reverses_entry_id IS NOT NULL")
+                .HasDatabaseName("ix_journal_entries_reverses");
         });
 
         modelBuilder.Entity<JournalLineRow>(line =>
@@ -73,6 +82,27 @@ internal sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options)
             line.Property(entity => entity.Currency).HasColumnType("character(3)").IsRequired();
             line.HasOne<JournalEntry>().WithMany().HasForeignKey(entity => entity.EntryId);
             line.HasIndex(entity => new { entity.EntryId, entity.LineNo }).IsUnique();
+        });
+
+        modelBuilder.Entity<AccountDay>(day =>
+        {
+            day.ToTable("account_days");
+            day.HasKey(entity => entity.Id);
+            day.Property(entity => entity.Id).HasDefaultValueSql("gen_random_uuid()");
+            day.HasIndex(entity => new { entity.TenantId, entity.Date, entity.AccountCode }).IsUnique().HasDatabaseName("ux_account_days_day");
+            day.Property(entity => entity.AccountCode).HasMaxLength(20);
+            day.Property(entity => entity.Debit).HasPrecision(20, 2);
+            day.Property(entity => entity.Credit).HasPrecision(20, 2);
+        });
+
+        modelBuilder.Entity<SourceDay>(day =>
+        {
+            day.ToTable("source_days");
+            day.HasKey(entity => entity.Id);
+            day.Property(entity => entity.Id).HasDefaultValueSql("gen_random_uuid()");
+            day.HasIndex(entity => new { entity.TenantId, entity.Date, entity.SourceType, entity.HasStockLine }).IsUnique().HasDatabaseName("ux_source_days_day");
+            day.Property(entity => entity.SourceType).HasMaxLength(40);
+            day.Property(entity => entity.Fingerprint).HasPrecision(28, 0);
         });
 
         modelBuilder.Entity<PostingFailure>(failure =>

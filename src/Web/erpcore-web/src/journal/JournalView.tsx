@@ -6,6 +6,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { FilterRow } from './JournalFilters'
 import { JournalToolbar, type JournalActions } from './JournalToolbar'
 import { OffLines } from '../components/OffToolbar'
+import { usePhone } from '../components/usePhone'
 import { Pager, type PagerProps } from './Pager'
 import { onRowKey } from './rowKeys'
 import { StatusLegend, StatusMark, type RowState } from './StatusMark'
@@ -114,6 +115,7 @@ export function JournalView<Row>({
   noticeFirst = false,
 }: Props<Row>) {
   const intl = useIntl()
+  const phone = usePhone()
   const totals = columns.some((column) => column.total)
   const titled = columns.some((column) => column.card === 'title')
   const missing = intl.formatMessage(message('sales.missing'))
@@ -265,7 +267,11 @@ export function JournalView<Row>({
           {pager && <Pager {...pager} />}
         </div>
       )}
-      {hint && <p className="muted journal-hint">{intl.formatMessage(message(hint))}</p>}
+      {hint && (
+        <p className="muted journal-hint">
+          {intl.formatMessage(message(phone && hint === 'journal.hint.open' ? 'journal.hint.tap' : hint))}
+        </p>
+      )}
     </Frame>
   )
 }

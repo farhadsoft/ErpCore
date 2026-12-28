@@ -66,7 +66,7 @@ Most filters reload the report as soon as you change them. On **Stock**, **Setti
 
 **Key figures** has no filter. Its message is: **There is too much data to work out the figures here. Open the report you need under Reports and narrow it by period or filter.**
 
-**Invoice list downloads** (from **Sales documents** and **Returns**) hold at most 20,000 documents. With more, a window says how many were found, for example: **25,000 invoices were found, and one download holds at most 20,000. Choose a shorter period.** Two shorter periods give the same rows.
+**Invoice list downloads** (from **Sales documents** and **Returns**) hold every document of the list, up to 99,999, the same limit as other downloads. With more, a window says: **The export has 100 000 rows or more. Narrow the filter and try again.**
 
 In a rare case one very large report can still stop the app. Docker then starts it again. Narrow the report before you ask for it again.
 

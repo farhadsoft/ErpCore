@@ -6,7 +6,7 @@ Check that the month's figures agree with each other before you pass them on. Th
 
 You need the **Accountant** or **Admin** role.
 
-**The books can be closed through a date.** **Settings > Company > Books closed until** (needs `identity.company.manage`) sets the last closed day; after that no goods receipt, stock posting, invoice, credit note, payment, refund, undo of either or ledger reversal can be dated on that day or earlier (see [Settings](settings.md#company)). Until you set a date, nothing locks a month, and a document dated inside the month can still be posted later. Run the checks again just before you pass the figures on, and before you close the month.
+**The books can be closed through a date** ([part 4](#4-close-the-month)). Until you close it, nothing locks a month, and a document dated inside the month can still be posted later. Run the checks again just before you pass the figures on, and before you close the month.
 
 In the examples the month is December: first day 1 December, last day 31 December.
 
@@ -19,7 +19,7 @@ The **Accountant** role cannot post stock documents or counts. Ask a person who 
 3. Then count stock and post the counts on the last day of the month: a count takes the day you post it, so one posted the next morning belongs to the new month, in stock and in the journal. Post what moves after the count on the same day.
 4. Open **Sales > Sales documents** and filter by status **Draft**. Post the invoices and credit notes that belong to the month. **Post each one on the day it is dated, if you can** ([why](#where-a-difference-comes-from)).
 5. Record the payments that came in and the payments you made to suppliers (**Cash and bank > Payments to suppliers**, [how](supplier-payments.md)). Give each its real payment date.
-6. Open **Reports > Receivables** and look for rows marked **Unpaid retail sale**. A retail sale is paid in full when it is posted, so such a row means the money was not recorded, or the payment was reversed. Open that invoice under **Sales > Sales documents** and use **Record payment** for the whole amount still owed: a part is refused. You need the right to record payments.
+6. Open **Reports > Receivables** and look for rows marked **Unpaid retail sale**. A retail sale is paid in full when it is posted, so such a row means the money was not recorded, or the payment was reversed. Open that invoice under **Sales > Sales documents** and use **Record payment** for the whole amount still owed: a part is refused. You need the right to record payments. The **Unpaid retail sale** line above the report gives the count, the amount and the numbers of such invoices, whatever date you picked.
 7. Open **Reports > Posting failures**. The list should be empty. A document listed there is not in the journal. Fix the cause and choose **Retry all**; if you do not see the button, ask your administrator. The second list, **Documents without a journal entry**, should be empty too; if it is not, tell your administrator. Empty lists do not mean that everything is in the journal: counts posted before counts were written to the journal are not listed here.
 
 ## 2. Is the journal balanced?
@@ -50,11 +50,30 @@ Notes:
 - The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method, with the sign it has in the file: `payment` and `refund`, `advance` and `advance_refund` (money on customer orders), and their undos, whose kind ends in `_undo`. In the file the method reads `cash`, `card` or `bank`.
 - An undo is a row of its own with the opposite sign, and it stands on the other side of the account. So compare debit **minus** credit: **Debit** alone does not agree after any undo.
 - The month's expenses are the total in **Cash and bank > Expenses**, period = the month, **Paid from** = **Till (cash)** for check 5 and **Bank** for check 6. An expense not in the journal yet, or whose posting failed, is in that total but not in the account: the line under the totals says how much.
-- **Payments to suppliers** are a list of their own: they are not in **Payment receipts**, **Expenses** or the moves of money. Open **Cash and bank > Payments to suppliers** and set the period to the month (it opens on **This month**). The list has no total and no download: add up the **Amount** column by hand. Rows with **Till (cash)** in **Paid from** go into check 5, rows with **Bank** into check 6. A reversal is a row of its own with the opposite sign: add it with its sign. A payment marked **Not in the journal yet** or **Posting failed** is in the list but not in the account. You need the right to pay money out.
+- **Payments to suppliers** are a list of their own: they are not in **Payment receipts**, **Expenses** or the moves of money. Open **Cash and bank > Payments to suppliers** and set the period to the month (it opens on **This month**). If you are closing last month, choose **Last month**. The list has no total and no download: add up the **Amount** column by hand. It shows 50 rows at a time: with more (the count ends in **+**), add up every page, using the arrows under the list. Rows with **Till (cash)** in **Paid from** go into check 5, rows with **Bank** into check 6. A reversal is a row of its own with the opposite sign: add it with its sign. A payment marked **Not in the journal yet** or **Posting failed** is in the list but not in the account. You need the right to pay money out.
 - **Change in the tills** and **Change in the bank** are what moves of money and the owner's money did in the month. Open **Cash and bank > Tills**, choose **All shops** (a company with one till has no such choice and needs none), and under **Moves and owner's money** set **Month** to the month you close. They are added with their signs; with no records in the list they are zero. You need the right to pay money out. The list shows this month and last month only, so do these two checks before the month after next begins. A record to or from the bank, or of the owner's money, that is not in the journal yet is in the figure but not in the account.
 - Account 531 is what the company owes suppliers for goods. Every goods receipt and every opening debt to a supplier raise it. A payment to a supplier and a cancelled goods receipt lower it ([paying a supplier](supplier-payments.md), [posting reference](posting-reference.md#payment-to-a-supplier-and-the-opening-debt)); a VAT payer cannot pay a supplier here yet. **Purchases > Reports > Whom we owe** shows who you owe how much (**We owe**): that is **today's** figure, not the month end's. A receipt with no supplier is in 531 too, but in nobody's debt, so **We owe** can be lower than account 531.
 - Account 701 is the cost of what was sold or issued. A difference that a cancelled goods receipt cannot take out of stock also goes there. No report shows the whole of it. Goods written off on the way are in **Warehouse > Transfer differences and losses**, column **Loss (cost)**. Its period is the day the difference was first recorded, not the day of the write-off, so a loss noticed in an earlier month is not in this month's list. Clear **From** (or set it before the oldest difference), then take the rows whose **Written off on** date is in the month. The screen shows 100 rows at a time, so press **Show … more lines** until every row is there, or download the file, before you add up the month. In the file the columns are **Written off on** and **Written off cost**. The total under **Loss (cost)** is of every row the filters match, also rows not yet on screen, not of the month. A line written off on two days shows the last day, with the cost of both.
 - To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
+
+## 4. Close the month
+
+The **Admin** does this (permission `identity.company.manage`; the standard **Accountant** role does not have it). Only a day that is over can be closed: 31 December from 1 January on.
+
+1. When every check agrees, open **Settings > Company**.
+2. In **Books closed until**, choose the last day of the month.
+3. Press **Save closing date**.
+
+**Result:** none of these can be dated on that day or earlier. The program refuses it and says that the books are closed through that date.
+
+- a goods receipt, posting a stock document or a count, opening stock;
+- an invoice or a credit note (posting a draft too);
+- a payment, money given back, money on a customer order;
+- an expense, a move of money, the owner's money, a payment to a supplier;
+- opening money and opening debts;
+- the undo of any of these, and a ledger reversal.
+
+If the screen says that some journal postings failed, do step 7 of [part 1](#1-finish-the-documents) first: a retry keeps the old date. More: [Settings](settings.md#company).
 
 ## Reading the message above a report
 

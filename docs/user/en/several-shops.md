@@ -9,20 +9,20 @@ In ErpCore a shop is a **warehouse**. There is no separate "shop" record. Produc
 ## Prerequisites
 
 - To create places, move goods and count: the **Admin** or **Warehouse** role.
-- To sell: the **Admin**, **Accountant**, **Sales** or **Shop manager** role.
+- To sell: the **Admin**, **Accountant**, **Cashier**, **Sales** or **Shop manager** role.
 - At least one product of the goods kind ([products](products.md)).
 
 ## 1. Create the places
 
 1. Open **Warehouse > Warehouses** and press **Create**.
 2. Enter **Code** and **Name**, for example `MAIN` "Central warehouse", `SHOP1` "Shop on Nizami street".
-3. Choose **Kind**: **Warehouse** or **Shop**. The list shows it. It is only a label: stock, sales and rights do not depend on it.
+3. Choose **Kind**: **Warehouse** or **Shop**. The list shows it. Stock and rights do not depend on it. A **Shop** gets its retail buyer by itself when you save it ([counter sale](counter-sale.md)).
 4. Press **Save**.
 5. Repeat for every shop.
 
 A place that closes is not deleted: tick **Inactive**.
 
-To sell to shoppers who pay at once and leave no name, give each shop a retail buyer ([counter sale](counter-sale.md)).
+Shoppers who pay at once and leave no name are sold to the shop's retail buyer. A shop saved as above has one. For an older shop without it, see [counter sale](counter-sale.md).
 
 ## 2. Bring goods in
 
@@ -45,17 +45,17 @@ The goods move at once, and the shop does not have to confirm anything. If the c
 2. The report lists each warehouse with its products: **Quantity**, **Reserved**, **Free** and **Value**.
 3. To see one place, press **Settings…**, choose the **Warehouse** and press **Generate** ([reports](reports.md)).
 
-**Sales**, **Shop manager** and **Warehouse** roles cannot open this report. For them **Warehouse > Stock balances** (the item is also under **Sales**) opens a product search: it shows the quantity of each product found in each warehouse, without cost or price.
+**Sales**, **Shop manager**, **Cashier** and **Warehouse** roles cannot open this report. For them **Warehouse > Stock balances** (the item is also under **Sales**) opens a product search: it shows the quantity of each product found in each warehouse, without cost or price.
 
 ## 5. Sell from a shop
 
 1. Open **Sales > Sales documents** and press **Create**.
 2. Choose the **Customer** and the shop in **Warehouse**. Choose the warehouse on a new invoice, unless you are limited to one warehouse or the company has only one active warehouse: then it is filled in. If you type instead, write the whole name or code: a part of it leaves the box "Not chosen".
-3. Add the products and press **Post** ([sales documents](sales-documents.md)).
+3. Add the products and press **Post** ([sales documents](sales-documents.md)). For a named customer in a shop the question is **Post a sale on credit?** ([sell on debt from a shop](counter-sale.md#sell-on-debt-from-a-shop)).
 
 The goods leave the warehouse on the invoice. If that warehouse does not have enough, posting is refused, even when another shop has the goods. A company that allows negative stock is the exception ([settings](settings.md)).
 
-An **Admin**, **Accountant**, **Sales** or **Shop manager** member records the payment. For cash and card choose the **Till** of the shop that took the money ([record a payment](sales-documents.md#record-a-payment)).
+An **Admin**, **Accountant**, **Cashier**, **Sales** or **Shop manager** member records the payment. For cash and card choose the **Till** of the shop that took the money ([record a payment](sales-documents.md#record-a-payment)).
 
 To list one shop's invoices, use the **Warehouse** filter in **Sales documents**.
 
@@ -84,7 +84,7 @@ An **Admin** opens **Settings > Users and roles**, types the email, ticks the ro
 | Record a payment | yes | yes | yes | no |
 | Credit note (return) | yes | yes | yes | no |
 
-The fifth ready-made role, **Shop manager**, may do everything **Sales** may, and may also record what the own shop spent today ([expenses](expenses.md#expenses-of-a-shop)).
+The fifth ready-made role, **Shop manager**, may do everything **Sales** may, and may also record what the own shop spent today ([expenses](expenses.md#expenses-of-a-shop)). The sixth, **Cashier**, is for the counter only: it sells, takes and gives back money, adds a customer, takes goods back and records the shop's expense, but has no sales or money reports and does not send documents or receive transfers.
 
 ## 8. Limit a member to their own warehouses
 

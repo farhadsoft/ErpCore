@@ -7,7 +7,7 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 ## İlkin şərtlər
 
 - **Mədaxil**, **Məxaric** və **Anbarlar arası yerdəyişmə** menyuda yalnız həm `inventory.write`, həm də `inventory.read` icazəsi olan üzvə görünür. İlkin rollardan bunlar Administrator və Anbardır.
-- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Satış, Satıcı-menecer, Anbar). İnventarizasiyanı saxlamaq və təsdiqləmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
+- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Anbar). İnventarizasiyanı saxlamaq və təsdiqləmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
 - Aktiv anbar və ən azı bir mal növlü məhsul ([anbarlar və inventarizasiya](stocktaking.md), [məhsullar](products.md)).
 
 ## Jurnallar
@@ -18,7 +18,7 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 - Filtrlər: **Dövr** (sənəd tarixinə görə) və **Anbar**. Yerdəyişmədə anbar hər iki tərəfə uyğun gəlir.
 - Təsdiqlənmiş sənədi açmaq üçün nömrəsinə klikləyin, sətrə iki dəfə basın və ya sətri seçib Enter, yaxud **Aç** basın.
 - **Yarat** (Ins) yeni sənəd açır.
-- Bu jurnallarda **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ** və **Çap** düymələri hələ yoxdur (iki addımlı yerdəyişmə sənədinin öz **Çap** düyməsi var).
+- Bu jurnallarda **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ** və **Çap** düymələri hələ yoxdur (təsdiqlənmiş yerdəyişmə sənədinin öz **Çap** düyməsi var).
 - Nömrələmədən əvvəl təsdiqlənmiş sənədin nömrəsi yerində "—" yazılır. Hərəkətlərinin hamısı bir növdən olmayan köhnə sənəd üç jurnalın heç birində yoxdur. **Anbar hərəkətləri**-ndən istifadə edin.
 
 ## Mədaxil, məxaric və yerdəyişmə
@@ -116,15 +116,25 @@ Yoldakı mallar **Anbar > Yolda olan mallar** siyahısında görünür.
 
 **Hesabatlar.** Yoldakı mal anbar hesabatında anbarların öz qalığına qatılmır, ayrıca qrupda göstərilir. Anbar süzgəci olmayanda cəmin dəyərinə daxildir; bir anbar seçiləndə cəmdən kənarda göstərilir. Ana səhifədəki **Anbarın dəyəri** kartı yoldakı hissəni ayrıca yazır.
 
-**Çap.** İki addımlı yerdəyişmə sənədində **Çap** düyməsi var. Hələ heç nə qəbul edilməyibsə, vərəqdə göndərilən miqdarlar, boş **Gələn** sütunu və iki imza yeri olur: onu malla birlikdə göndərin. Sonra vərəqdə hər miqdarın hara getdiyi, səbəblər və tarixçə göstərilir. Vərəqdə maya dəyəri yazılmır.
+**Çap.** Qəbulun təsdiqi tələb olunsa da, olunmasa da, təsdiqlənmiş yerdəyişməni jurnaldan açın və **Çap** basın. Həmin sənəd ekranda olanda **Ctrl+P** (Mac-da Cmd+P) eyni A4 vərəqi çap edir. Vərəqdə maya dəyəri yazılmır. Hər səhifədə sənədin nömrəsi və səhifə yazılır.
+
+- Hələ heç nə qeyd edilməyibsə (qəbul, geri qaytarma, zərər), vərəqdə göndərilən miqdarlar, hər vahid üzrə cəm və iki imza yeri olur: onu malla birlikdə göndərin. Qəbulun təsdiqi tələb olunanda boş **Gələn** sütunu da olur.
+- İki addımlı yerdəyişmədə nəsə qeyd edildikdən sonra vərəqdə hər miqdarın hara getdiyi, səbəblər və tarixçə göstərilir. İmza yerləri və **Gələn** sütunu olmur.
+
+- **Təsdiqlə** basandan dərhal sonra görünən ekranda **Çap** düyməsi yoxdur və orada Ctrl+P vərəqi yox, ekranı çap edir. Ekranı bağlayıb yerdəyişməni jurnaldan açın.
+- Qəbul formasında və qayıdan malın qəbulu formasında **Çap** düyməsi yoxdur. Yalnız qəbul edən anbarla məhdudlaşan üzv birbaşa qəbul formasını görür. Orada Ctrl+P basın, yaxud brauzerin çap menyusundan istifadə edin.
+
+**Vərəq adları gözləyir.** Məhsulların və anbarların adları hələ yüklənərkən çap istəsəniz, ekranda "Məhsulların və anbarların adları hələ yüklənir. Adlar gələn kimi çap başlayacaq." yazılır və sonra çap başlayır. Adları yükləmək mümkün olmasa, heç nə çap edilmir və ekranda "Çap edilmədi: məhsulların və anbarların adlarını yükləmək mümkün olmadı. Bağlantını yoxlayın və yenidən çap edin. Təkrarlansa, administratora bildirin." yazılır. Yenidən cəhd üçün **Çap** basın. Brauzerin öz menyusundan çap gözləmir: adlar gəlməmişdən əvvəl vərəq əvəzinə bir cümləlik səhifə çıxır. Yalnız şirkətin adı, ünvanı və telefonu oxunmasa, vərəq onlarsız çap olunur.
 
 ### UI-də necə yoxlamalı
 
 1. Administrator kimi daxil olun, **Anbar tənzimləmələri** tabında **Qəbulu təsdiqləmək tələb olunsun** seçimini yandırıb saxlayın.
-2. **Anbarlar arası yerdəyişmə** > **Yarat**: iki sətirli sənəd təsdiqləyin. **Gözlənilən:** sənəddə **Yolda** nişanı var, mal **Yolda olan mallar** siyahısında görünür.
+2. **Anbarlar arası yerdəyişmə** > **Yarat**: iki sətir yazın, **Təsdiqlə və bağla** basın, sonra sənədi jurnaldan açın. **Gözlənilən:** sənəddə **Yolda** nişanı var, mal **Yolda olan mallar** siyahısında görünür.
 3. Sənəddə **Çap** basın. **Gözlənilən:** boş **Gələn** sütunu və imza yerləri, maya dəyəri yoxdur.
 4. **Qəbul et**: bir sətirdə az miqdar yazın, səbəb kimi **Əskik** seçin. **Gözlənilən:** **Fərq var** nişanı.
 5. **Geri qaytar** və ya **Zərər kimi yaz** ilə qalanı bağlayın. **Gözlənilən:** **Bağlanıb** nişanı, tarixçədə hər iki addım.
+6. Bağlanmış sənəddə **Ctrl+P** basın. **Gözlənilən:** tarixçəli vərəq, imza yerləri və **Gələn** sütunu yoxdur.
+7. **Qəbulu təsdiqləmək tələb olunsun** seçimini söndürüb saxlayın. Yeni yerdəyişməni **Təsdiqlə və bağla** ilə təsdiqləyin, jurnaldan açın və **Çap** basın. **Gözlənilən:** iki imza yeri, **Gələn** sütunu və maya dəyəri yoxdur.
 
 ## İnventarizasiya
 
@@ -147,7 +157,7 @@ Təsdiqlənmiş sənəd yalnız oxumaq üçün açılır və "Təsdiqlənmiş an
 - Nömrə, tarix, anbar (yerdəyişmədə iki anbar), sətirlər və varsa şərh görünür.
 - Mədaxildə göstərilibsə, təchizatçı (təsdiqləmə anındakı adı ilə) və onun sənəd nömrəsi də görünür. Təchizatçının adını mədaxili aça bilən hər kəs, o cümlədən Satış rolu görür; maya dəyəri üçün ayrıca icazə qalır.
 - Sətirlərin vahid maya dəyəri və **Ümumi maya dəyəri**, aşağıda isə yekun göstərilir. Mədaxildə vahid sütunu **Vahidin maya dəyəri (ƏDV-siz)**, məxaric və yerdəyişmədə isə **Vahidin maya dəyəri** adlanır.
-- **Bağla** jurnala qaytarır. Təsdiqlənmiş anbar sənədində **Çap**, **Əsasında yarat** və **Hərəkətlər** düymələri hələ yoxdur (iki addımlı yerdəyişmənin **Çap** düyməsi istisnadır).
+- **Bağla** jurnala qaytarır. Təsdiqlənmiş anbar sənədində **Çap**, **Əsasında yarat** və **Hərəkətlər** düymələri hələ yoxdur (yerdəyişmənin **Çap** düyməsi istisnadır).
 
 Maya dəyərlərini, "maya dəyəri 0" işarəsini və aşağıdakı xəbərdarlıqları yalnız `inventory.cost.read` icazəsi olan üzv görür (Administrator, Mühasib, Anbar). Başqalarında, məsələn Satış rolunda, maya sütunları göstərilmir.
 
@@ -188,7 +198,7 @@ Server təsdiqlənən hər mədaxil, məxaric, yerdəyişmə və inventarizasiya
 
 - Mədaxil, məxaric və yerdəyişmədə saxlanılan qaralama.
 - Yeni yerdəyişmə formasında şərh xanası.
-- Anbar sənədləri üçün **Kopyala**, **Əsasında yarat** və **Silinməyə işarələ**; **Çap** yalnız iki addımlı yerdəyişmədə var.
+- Anbar sənədləri üçün **Kopyala**, **Əsasında yarat** və **Silinməyə işarələ**; **Çap** yalnız yerdəyişmədə var.
 
 ## Məlum məhdudiyyətlər
 

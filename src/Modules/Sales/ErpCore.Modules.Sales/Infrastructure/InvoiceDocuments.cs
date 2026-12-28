@@ -183,7 +183,7 @@ internal sealed partial class InvoiceDocuments(
             profile?.Address?.Line1,
             profile?.Address?.Line2,
             profile?.Address is { } company ? Postal(company.PostalCode, company.City) : null,
-            null));
+            null), profile?.Phone);
         var buyerParty = new DocumentParty(buyer?.Name, buyer?.TaxId, AddressLines(
             buyer?.Address?.Line1,
             buyer?.Address?.Line2,
@@ -291,7 +291,8 @@ internal sealed partial class InvoiceDocuments(
                 : invoice.ExemptAmount ?? 0m,
             invoice.ExemptionBasis,
             invoice.IsVatPayer,
-            isDraft);
+            isDraft,
+            profile?.DisplayFormat);
 
         return InvoicePdfRenderer.Render(model, await LogoAsync(profile, cancellationToken));
     }
@@ -315,12 +316,12 @@ internal sealed partial class InvoiceDocuments(
 
     private static DocumentParty Seller(Invoice invoice)
     {
-        var address = Parse<CompanyAddress>(invoice.SellerAddress);
+        var address = Parse<SellerAddressSnapshot>(invoice.SellerAddress);
         return new DocumentParty(invoice.SellerName, invoice.SellerTaxId, AddressLines(
             address?.Line1,
             address?.Line2,
-            address is null ? null : Postal(address.PostalCode, address.City),
-            null));
+            address?.City is { } city ? Postal(address.PostalCode, city) : null,
+            null), address?.Phone);
     }
 
     private static DocumentParty Buyer(Invoice invoice)

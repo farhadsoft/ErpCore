@@ -48,11 +48,11 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
 
     [Theory]
     [InlineData("/Account/Login", new[] { "E-poçt", "Şifrə", ">Daxil ol</button>", "Hesab yaradın", "Şifrəni unutmusunuz?", "Təsdiq məktubunu yenidən göndər" })]
-    [InlineData("/Account/SignUp", new[] { "Şirkət hesabı yaradın", "Şirkətin adı", "Ölkə (ISO 3166, məsələn AZ)", "Əsas valyuta (ISO 4217, məsələn AZN)", "VÖEN (istəyə görə)", "E-poçt ünvanınız", "Şifrə (ən azı 12 simvol)", "Hesab yarat", "Artıq hesabım var" })]
+    [InlineData("/Account/SignUp", new[] { "Şirkət hesabı yaradın", "Şirkətin adı", "Ölkə", "Azərbaycan", "Əsas valyuta", "Şirkət ƏDV ödəyicisidir?", "Bəli", "Xeyr", "VÖEN", "Adınız və soyadınız", "Sənədlərinizə bu ad yazılır.", "E-poçt ünvanınız", "Ən azı 12 simvol: böyük hərf, kiçik hərf, rəqəm və işarə olmalıdır.", "Hesab yarat", "Artıq hesabım var" })]
     [InlineData("/Account/ForgotPassword", new[] { "Şifrəni unutmusunuz?", "E-poçt", "Bərpa keçidi göndər", "Daxil olma səhifəsinə qayıt" })]
     [InlineData("/Account/ResendConfirmation", new[] { "Təsdiq məktubunu yenidən göndər", "Keçidi yenidən göndər", "Daxil olma səhifəsinə qayıt" })]
     [InlineData("/Account/ResetPassword", new[] { "Yeni şifrə seçin", "Yeni şifrə (ən azı 12 simvol)", "Şifrəni yadda saxla", "Daxil olma səhifəsinə keç" })]
-    [InlineData("/Account/AcceptInvitation", new[] { "ErpCore-da şirkətinizə qoşulun", "Şifrə seçin (ən azı 12 simvol)", "Şifrəni yadda saxla və qəbul et" })]
+    [InlineData("/Account/AcceptInvitation", new[] { "ErpCore-da şirkətinizə qoşulun", "Adınız və soyadınız", "Sənədlərinizə bu ad yazılır.", "Şifrə seçin (ən azı 12 simvol)", "Şifrəni yadda saxla və qəbul et" })]
     [InlineData("/Account/ConfirmEmail", new[] { "E-poçt ünvanınızı təsdiqləyin", "Keçid natamamdır.", "Daxil ol" })]
     public async Task Every_account_page_is_in_Azerbaijani_for_an_Azerbaijani_browser(string path, string[] expected)
     {
@@ -196,6 +196,7 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
         var page = await (await browser.GetAsync("/Account/Invitations", Ct)).Content.ReadAsStringAsync(Ct);
         var list = WebUtility.HtmlDecode(page);
         Assert.Contains($"{admin} tərəfindən dəvət olunub", list, StringComparison.Ordinal);
+        Assert.Contains("Rollar: Satış", list, StringComparison.Ordinal);
         Assert.Contains(" tarixinə qədər etibarlıdır", list, StringComparison.Ordinal);
         Assert.Contains(">Qəbul et</button>", list, StringComparison.Ordinal);
 
@@ -253,6 +254,7 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
         ["CompanyName"] = "Nümunə MMC",
         ["CountryCode"] = country,
         ["BaseCurrency"] = "AZN",
+        ["VatPayer"] = "no",
         ["Email"] = email,
         ["Password"] = password,
     };

@@ -23,11 +23,25 @@ public static class GeneratedCodeSave
     /// the field <c>/code</c>: typing one is the way past it. Everything <paramref name="assign"/> needs from another connection is read
     /// before this call, because the counter stays locked until the commit.
     /// </summary>
+    public static Task<Result<TEntity>> AddWithGeneratedCodeAsync<TEntity>(
+        this DbContext db,
+        Func<DbTransaction, CancellationToken, Task<Result<string>>> assign,
+        Func<string, Result<TEntity>> create,
+        Func<DbUpdateException, bool> codeTaken,
+        CancellationToken cancellationToken)
+        where TEntity : class =>
+        db.AddWithGeneratedCodeAsync(assign, create, codeTaken, commit: null, cancellationToken);
+
+    /// <summary>
+    /// The same, for a record saved with an event: <paramref name="commit"/> runs after the record's successful save, in place of the
+    /// commit, and must commit the transaction. A retry for a taken code therefore never leaves a message behind.
+    /// </summary>
     public static async Task<Result<TEntity>> AddWithGeneratedCodeAsync<TEntity>(
         this DbContext db,
         Func<DbTransaction, CancellationToken, Task<Result<string>>> assign,
         Func<string, Result<TEntity>> create,
         Func<DbUpdateException, bool> codeTaken,
+        Func<TEntity, CancellationToken, Task>? commit,
         CancellationToken cancellationToken)
         where TEntity : class
     {
@@ -58,7 +72,9 @@ public static class GeneratedCodeSave
                 try
                 {
                     await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    await (commit is null
+                        ? transaction.CommitAsync(cancellationToken)
+                        : commit(created.Value, cancellationToken)).ConfigureAwait(false);
                     return created;
                 }
                 catch (DbUpdateException exception) when (codeTaken(exception))

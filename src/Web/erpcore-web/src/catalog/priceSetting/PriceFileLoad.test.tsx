@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { saveBlob } from '../../download'
 import az from '../../locales/az.json'
 import { resetUnsavedChanges } from '../../unsaved'
 import { PriceSetting } from './PriceSetting'
@@ -15,6 +16,7 @@ const permissions = { current: ALL }
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-1', permissions: permissions.current } }),
 }))
+vi.mock('../../download', async (original) => ({ ...(await original<typeof import('../../download')>()), saveBlob: vi.fn() }))
 vi.mock('../../documents/ReferenceSelect', async () => await import('../../documents/testingSelect'))
 
 const json = (body: unknown, status = 200) =>
@@ -37,7 +39,7 @@ const problem = (status: number, code: string, extra: object = {}) =>
   json({ status, code, title: 'Refused', detail: 'The server sentence.', ...extra }, status)
 
 /** The routes of the list and of the draft it opens; `load` answers the file. */
-function stubServer(load: () => Response | Promise<Response>) {
+function stubServer(load: () => Response | Promise<Response>, file = () => new Response('xlsx'), vatPayer = true) {
   const sent: { method: string; path: string; type: string | null }[] = []
   vi.stubGlobal(
     'fetch',
@@ -46,6 +48,10 @@ function stubServer(load: () => Response | Promise<Response>) {
       const method = init?.method ?? 'GET'
       sent.push({ method, path: url.pathname, type: new Headers(init?.headers).get('Content-Type') })
       if (url.pathname === '/api/catalog/price-setting/import') return await load()
+      if (url.pathname === '/api/catalog/price-setting/file') return file()
+      if (url.pathname === '/api/sales/vat-status') return json({ isVatPayer: vatPayer })
+      if (url.pathname === '/api/catalog/vat-rates')
+        return json([{ code: 'AZ18', label: 'ƏDV 18%', percent: 18, isDefault: true, isEnabled: true, validFrom: '2001-01-01', validTo: null }])
       if (url.pathname === '/api/identity/company/calendar') return json({ today: '2026-12-25' })
       if (url.pathname === '/api/identity/members') return json([{ userId: 'u-1', email: 'a@example.com' }])
       if (url.pathname === '/api/catalog/price-lists') return json([{ id: 'retail', name: 'Satış', isDefault: true, currency: 'AZN' }])
@@ -95,6 +101,60 @@ afterEach(() => {
 })
 
 describe('price file', () => {
+  it('gives the file to fill in as the template, from the load window', async () => {
+    const sent = stubServer(() => json({}, 404))
+    show()
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('button', { name: az['import.template'] }))
+
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(expect.anything(), 'prices.xlsx'))
+    expect(sent.map((s) => s.path)).toContain('/api/catalog/price-setting/file')
+  })
+
+  it.each([
+    [503, 'app.report_busy', 'refusal.app.report_busy'],
+    [413, 'reporting.export_too_large', 'export.tooLarge'],
+  ] as const)('words a template refused with %i in the app language', async (status, code, key) => {
+    stubServer(
+      () => json({}, 404),
+      () => problem(status, code),
+    )
+    show()
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('button', { name: az['import.template'] }))
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(az[key])
+  })
+
+  it('tells a VAT payer that the file takes prices without VAT, with the price with VAT beside it', async () => {
+    stubServer(() => json(DRAFT))
+    show()
+    const dialog = await openDialog()
+
+    const example = az['priceSetting.file.vatExample'].replace('{rate}', '18%').replace('{gross}', '118')
+    await waitFor(() => expect(dialog.textContent).toContain(`${az['priceSetting.file.vat']} ${example}`))
+  })
+
+  it('says nothing of VAT to a company that does not pay it', async () => {
+    const sent = stubServer(() => json(DRAFT), undefined, false)
+    show()
+    const dialog = await openDialog()
+    await waitFor(() => expect(sent.some((call) => call.path === '/api/sales/vat-status')).toBe(true))
+    // The answer is read after the request is seen.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(dialog.textContent).not.toContain(az['priceSetting.file.vat'])
+  })
+
+  it('offers no template to somebody who may not take files out', async () => {
+    permissions.current = ['catalog.read', 'catalog.write']
+    stubServer(() => json({}, 404))
+    show()
+    const dialog = await openDialog()
+
+    expect(within(dialog).queryByRole('button', { name: az['import.template'] })).toBeNull()
+  })
+
   it('opens the draft the load made', async () => {
     const sent = stubServer(() => json({ id: 'd-9', products: 1, prices: 1 }, 201))
     show()

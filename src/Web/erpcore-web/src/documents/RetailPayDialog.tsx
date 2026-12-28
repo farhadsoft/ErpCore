@@ -12,6 +12,7 @@ import { normalizeDecimal } from '../metadata/fields'
 import type { PaymentMethod } from '../sales/payments'
 import type { PostPayment } from '../sales/retail'
 import { useCompanyToday, useOwnDayOnly } from '../today'
+import { CashChange } from './CashChange'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { priceMoney } from '../catalog/priceText'
@@ -187,6 +188,7 @@ export function RetailPayDialog({
               })}
             </p>
           )}
+          {method === 'cash' && <CashChange amount={typed} currency={currency} />}
           <EmployeeSelect choice={employee} warehouseId={warehouseId} label="retail.pay.takenBy" />
         </div>
         <p className="dialog-note under">{label(note)}</p>

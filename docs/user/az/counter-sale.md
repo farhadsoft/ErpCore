@@ -4,7 +4,7 @@
 
 Mağazada alıcı pulu dərhal ödəyir və adını demir. ErpCore belə satışlar üçün hər mağazaya bir müştəri saxlayır: mağazanın **pərakəndə alıcısı**. Pərakəndə alıcının qaiməsi təsdiqlənəndə ödəniş də qeyd olunur. Qaimə, anbar hərəkəti və ödəniş ya birlikdə saxlanılır, ya da heç biri.
 
-Burada **mağaza** pərakəndə alıcısı olan anbardır. Anbarın **Növ** xanası (**Anbar** və ya **Mağaza**) yalnız addır və bunu etmir.
+Burada **mağaza** pərakəndə alıcısı olan anbardır. **Növ** xanasında **Mağaza** olan anbar alıcını özü alır. **Növ** xanasında **Anbar** olan anbara da alıcı vermək olar.
 
 ErpCore fiskal çek vermir.
 
@@ -13,35 +13,37 @@ ErpCore fiskal çek vermir.
 | Nə üçün | Nə lazımdır |
 |---|---|
 | mağazanın pərakəndə alıcısını yaratmaq, dayandırmaq, qaytarmaq | `identity.company.manage` (ilkin rol Administrator) |
-| piştaxtadan satmaq | `sales.write`, `sales.post` və `payments.write` (Administrator, Mühasib, Satış və Satıcı-menecer rolları) |
+| piştaxtadan satmaq | `sales.write`, `sales.post` və `payments.write` (Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rolları) |
 | malı geri qəbul etmək | `sales.credit` və `sales.post` (həmin dörd rol) |
 | pulu qaytarmaq | `payments.refund` (həmin dörd rol) |
 
 ## Mağazanın pərakəndə alıcısını yaratmaq (hər mağaza üçün bir dəfə)
 
-Bunu yalnız mağazalar üçün edin. Üç yol var.
+**Yeni mağaza üçün heç nə etmək lazım deyil.** Yeni anbarı **Növ**: **Mağaza** ilə yadda saxlayanda və ya anbarın növünü **Mağaza** edəndə, ErpCore yadda saxlandıqdan az sonra onun pərakəndə alıcısını yaradır (`WarehouseForm.tsx`, `WarehouseHandlers.cs`, `RetailBuyerTests.cs`). Bunun üçün anbarı yadda saxlamaq hüququ kifayətdir. Aktiv olmayan kimi saxlanmış mağaza alıcını aktiv ediləndə alır. Artıq olan alıcıya, söndürülmüş olsa da, toxunulmur.
+
+Əvvəldən mağaza olan və alıcısı olmayan anbar yenidən yadda saxlamaqla alıcı almır. Onu üç yoldan biri ilə yaradın. Bunu yalnız mağazalar üçün edin.
 
 **Anbarlar siyahısından**
 
 1. **Anbar > Anbarlar** bəndini açın.
-2. **Pərakəndə alıcı** sütununda mağazanın sətrindəki **Yarat** düyməsini basın. "Yaradıldı: Pərakəndə alıcı, <mağaza>" görünür. Aktiv olmayan anbarda düymə yoxdur.
+2. **Pərakəndə alıcı** sütununda mağazanın sətrindəki **Alıcı yarat** düyməsini basın. "Yaradıldı: Pərakəndə alıcı, <mağaza>" görünür. Aktiv olmayan anbarda düymə yoxdur.
 
 **Anbarın formasından**
 
-1. Anbarı açın və ya yeni anbar üçün **Yarat** basın.
-2. **Mağazadır: pərakəndə alıcı olsun** xanasını işarələyin. Forma hansı adın yaradılacağını yazır.
+1. Anbarı açın.
+2. **Mağazadır: pərakəndə alıcı olsun** xanasını işarələyin. Forma hansı adın yaradılacağını yazır. **Növ** xanasını **Mağaza** edərkən bu xana göstərilmir: alıcı növlə birlikdə yaranır.
 3. **Yadda saxla** basın.
 
-Forma anbarın saxlanıldığını, pərakəndə alıcısının isə saxlanılmadığını yazırsa, anbar artıq var. Səbəbi oxuyun, sonra siyahıda onun sətrindəki **Yarat** düyməsini basın.
+Forma anbarın saxlanıldığını, pərakəndə alıcısının isə saxlanılmadığını yazırsa, anbar artıq var. Səbəbi oxuyun, sonra siyahıda onun sətrindəki **Alıcı yarat** düyməsini basın.
 
 **Yeni qaimədən**
 
-1. Yeni qaimə açın və **Anbar** seçin. **Müştəri** xanasını boş saxlayın.
+1. Yeni qaimə açın və **Anbar** seçin. **Müştəri** xanasını boş saxlayın. Düymə yalnız **Növ** xanasında **Mağaza** olan anbarda görünür; başqa anbar üçün yuxarıdakı iki yoldan birini işlədin.
 2. **+ “Pərakəndə alıcı, <mağaza>” yarat** basın. Alıcı yaradılır və qaiməyə yazılır.
 
 Alıcının adı şirkətin ölkəsindən asılıdır: Azərbaycan üçün "Pərakəndə alıcı, <mağaza>", Ukrayna üçün ukraynaca, Polşa üçün polyakca, qalan bütün ölkələr (Almaniya da) üçün ingiliscə "Retail buyer, <mağaza>". Anbarın adını dəyişəndə o da dəyişir. Onun kartı dəyişdirilmir: ünvan, əlaqə şəxsi və VÖEN yazılmır.
 
-**Satışı dayandırmaq.** Anbarı açın, işarəni götürün və **Yadda saxla** basın. Müştəri kartı qalır. Alıcını qaytarmaq üçün xananı yenidən işarələyin.
+**Satışı dayandırmaq.** Anbarı açın, işarəni götürün və **Yadda saxla** basın. Müştəri kartı qalır. Mağazanı yenidən yadda saxlamaq alıcını qaytarmır; bunun üçün xananı yenidən işarələyin. **Növ** xanasını **Anbar** etmək alıcını dayandırmır: işarəni götürün.
 
 ## Piştaxtadan satmaq
 
@@ -64,11 +66,24 @@ Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından
 - Anbarı dəyişəndə pərakəndə alıcı və ya boş xana yeni mağazaya uyğunlaşır. Mağaza olmayan anbar seçiləndə pərakəndə alıcı olan xana boşalır. Bir mağazanın alıcısı başqasınınkı ilə əvəz olunanda ekran "Alıcı anbarla birlikdə dəyişdi." yazır.
 - Özünüz seçdiyiniz adlı müştəri qalır.
 - Müştəri siyahısında əvvəlcə bu mağazanın pərakəndə alıcısı durur. Başqa mağazaların alıcıları siyahıda yoxdur.
-- Alıcı borc və ya öz adına qaimə istəyirsə, həmin müştərini seçin. Onda qaimə adi qaydada, ödəniş pəncərəsi olmadan təsdiqlənir.
+- Alıcı borc və ya öz adına qaimə istəyirsə, həmin müştərini seçin. Onda ödəniş pəncərəsi açılmır. Mağazada **Təsdiqlə** borc barədə soruşur ([mağazadan borcla satış](#mağazadan-borcla-satış)).
 
 **Qaimələr siyahısından.** Mağazanın pərakəndə alıcısına olan qaralamanı seçib **Təsdiqlə** basın. Eyni ödəniş pəncərəsi açılır.
 
 **Müştəri sifarişindən.** Yeni sifarişdə pərakəndə alıcı özü yazılmır: onu müştəri siyahısından seçin. Sifarişdən yaradılan qaimə sifarişin müştərisini saxlayır. Sifarişdə pul saxlanılırsa, qaiməni təsdiqləyəndə pəncərədə **Sifarişdəki puldan** və **Ödənilməli** də göstərilir, siz yalnız qalanı alırsınız. Ödəniləcək heç nə qalmayıbsa, bunun əvəzinə adi sual çıxır.
+
+## Mağazadan borcla satış
+
+Adlı müştəri mağazadan götürdüyü mala görə borclu qala bilər. ErpCore təsdiqləməzdən əvvəl bunu yazır (`PostConfirm.tsx`, `retailPost.ts`, `RetailSale.test.tsx`).
+
+1. Yeni qaimədə mağazanı və müştərini seçin, malları əlavə edib **Təsdiqlə** basın. Qaimələr siyahısında qaralamanı seçib **Təsdiqlə** basmaq da olar.
+2. **Borca satış təsdiqlənsin?** soruşulur və yazılır: "Ödəniş alınmayıb. <müştəri> <məbləğ> borclu qalacaq."
+3. Cavablardan birini seçin:
+   - **Təsdiqlə və ödəniş qəbul et**: qaimə təsdiqlənir və **Ödəniş qəbzi** pəncərəsi açılır. Pulu qeyd etmək üçün **Yadda saxla**, borcda saxlamaq üçün **Borc qalsın** basın. Pəncərə açılanda qaimə artıq təsdiqlənib.
+   - **Borca təsdiqlə**: qaimə təsdiqlənir, müştəri məbləği borclu qalır.
+   - **Xeyr**: heç nə təsdiqlənmir.
+
+`payments.write` hüququ olmayanda **Təsdiqlə və ödəniş qəbul et** olmur və səbəbi yazılır. Müştəri sifarişində pul saxlanılırsa, sualda yalnız ödənilməli qalıq göstərilir. Ödəniləcək heç nə qalmırsa, adi sual çıxır. Pərakəndə alıcısı olmayan anbarda və kredit qaiməsində də adi sual çıxır.
 
 ## Nəyə imtina edilir və nə etməli
 

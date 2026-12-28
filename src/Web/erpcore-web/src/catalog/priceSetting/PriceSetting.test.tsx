@@ -184,6 +184,19 @@ describe('the price setting screen (GH #775 PR D)', () => {
     expect(bar.textContent).not.toContain(az['status.markRow'])
   })
 
+  it('says to tap the number, not to click it, on a phone', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    stubServer()
+    show()
+
+    expect(await screen.findByText(az['journal.hint.tap'])).toBeTruthy()
+    expect(screen.queryByText(az['journal.hint.open'])).toBeNull()
+  })
+
   it('starts a draft with a column per price type and the company date, and saves what was typed', async () => {
     const sent = stubServer()
     show()
@@ -833,6 +846,35 @@ describe('posting says what is wrong and what looks odd (decisions 171 and 174)'
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
+  it('names the rows posted documents stand on, each invoice with its rows, and how many are not listed (decision 174)', async () => {
+    stubServer(
+      (request) =>
+        request.path.endsWith('/unpost')
+          ? json(
+              {
+                code: 'catalog.price_setting.in_use',
+                title: 'In use.',
+                errors: { '/documents': ['Invoice FV/2026/0007, 22.12.2026'], '/documentIds': ['inv-1'], '/documentKinds': ['Invoice'] },
+                total: 3,
+                rows: [{ line: 1, productName: 'Çörək' }],
+                blockers: [{ id: 'inv-1', lines: [1] }],
+              },
+              409,
+            )
+          : undefined,
+      postedTwo,
+    )
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+
+    await unpost()
+
+    expect(await screen.findByText('Qaimə FV/2026/0007, 22.12.2026 — bu qiymət sənədinin sətirləri: 2')).toBeTruthy()
+    expect(screen.getByText('Burada göstərilməyən təsdiqlənmiş sənədlər: 2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sətir 2, Çörək' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
   it('names both odd prices in the question, still offers Yes, and leads to the box', async () => {
     stubServer(checkAnswers({ faults: [], belowCost: [warning()], wholesaleAboveSale: [] }), two)
     show('d-1')
@@ -888,5 +930,34 @@ describe('posting says what is wrong and what looks odd (decisions 171 and 174)'
     fireEvent.click(await screen.findByRole('button', { name: 'PRS/2026/0007' }))
 
     await waitFor(() => expect(sent.some((request) => request.path.endsWith('/documents/d-7'))).toBe(true))
+  })
+
+  it('names the product the next document prices again (ERPCO-752)', async () => {
+    const line = (productId: string, name: string, newUnitPrice: string | null) => ({
+      productId,
+      code: productId,
+      name,
+      unitCode: 'PCS',
+      cells: [{ priceListId: 'retail', newUnitPrice }],
+    })
+    stubServer(
+      (request) =>
+        request.path.endsWith('/documents/d-7')
+          ? json(document('posted', { id: 'd-7', lines: [line('p-2', 'Kefir', '3'), line('p-3', 'Ayran', '1'), line('p-4', 'Qatıq', '1'), line('p-5', 'Şor', '0')] }))
+          : undefined,
+      document('posted', {
+        next: { id: 'd-7', number: 'PRS/2026/0007' },
+        // Zero prices are off in both documents, so a zero is no price: not here (Qatıq), not in the later one (Şor).
+        lines: [line('p-1', 'Süd 1 L', '12'), line('p-2', 'Kefir', '2'), line('p-4', 'Qatıq', '0'), line('p-5', 'Şor', '4')],
+      }),
+    )
+    show('d-1')
+
+    const link = await screen.findByRole('button', { name: 'PRS/2026/0007' })
+    const expected = az['priceSetting.nextFor']
+      .replace('{product}', 'Kefir')
+      .replace('{more, plural, =0 {} other { və daha # məhsul}}', '')
+      .replace('{number}', 'PRS/2026/0007')
+    await waitFor(() => expect(link.parentElement!.textContent).toBe(expected))
   })
 })

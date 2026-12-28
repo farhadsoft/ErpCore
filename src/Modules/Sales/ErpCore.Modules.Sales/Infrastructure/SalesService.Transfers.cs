@@ -329,11 +329,15 @@ internal sealed partial class SalesService
             .OrderBy(transfer => transfer.Id)
             .ToListAsync(cancellationToken);
         var documents = (await transferProgress.OfAsync([.. links.Select(link => link.DocumentId)], cancellationToken))
-            .DistinctBy(row => row.DocumentId)
-            .ToDictionary(row => row.DocumentId);
+            .ToLookup(row => row.DocumentId);
         return links.ToLookup(
             link => link.OrderId.Value,
-            link => new OrderTransferView(link.DocumentId, documents[link.DocumentId].Number, documents[link.DocumentId].DocumentDate));
+            link =>
+            {
+                var goods = documents[link.DocumentId];
+                var first = goods.First();
+                return new OrderTransferView(link.DocumentId, first.Number, first.DocumentDate, goods.Any(row => row.OnTheWay > 0m));
+            });
     }
 
     private AuditRecord Sent(SalesOrder order, OrderTransferInput input, OrderSentView sent) =>

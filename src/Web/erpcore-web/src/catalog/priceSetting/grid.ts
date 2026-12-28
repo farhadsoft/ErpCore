@@ -39,6 +39,28 @@ export function rowsOf(document: PriceDocument, newKey: () => string): PriceRow[
   }))
 }
 
+/**
+ * The names of the products that have a price in the same price type in both: what a later document prices again. A zero that
+ * a document leaves unwritten is no price of it.
+ */
+export function repricedBy(rows: PriceRow[], zeroPricesOff: boolean, later: PriceDocument): string[] {
+  const priced = new Set(
+    later.lines.flatMap((line) =>
+      line.cells
+        .filter((cell) => cell.newUnitPrice !== null && !skipsZero(cell.newUnitPrice, later.zeroPricesOff))
+        .map((cell) => cellKey(line.productId, cell.priceListId)),
+    ),
+  )
+  return rows
+    .filter((row) =>
+      Object.keys(row.cells).some((listId) => {
+        const value = typed(row, listId)
+        return value !== '' && !skipsZero(value, zeroPricesOff) && priced.has(cellKey(row.productId, listId))
+      }),
+    )
+    .map((row) => row.name)
+}
+
 /** What a read of current prices says about these products in these price types. */
 export function currentOf(productIds: string[], listIds: string[], products: FillProduct[]): Record<string, string | null> {
   const read: Record<string, string | null> = {}

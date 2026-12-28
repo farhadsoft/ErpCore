@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime } from '../i18n/format'
 import { message } from '../i18n/locale'
+import { CountSheetDialog } from '../inventory/CountSheetDialog'
 import { listCounts, type CountSummary } from '../inventory/api'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { LIST_EXPORTS } from '../reporting/api'
@@ -26,7 +29,10 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
   const [status, setStatus] = useState<'draft' | 'posted' | ''>('')
   const [warehouseId, setWarehouseId] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
+  const [sheet, setSheet] = useState(false)
   const range = usePeriodRange(period)
+  // The sheet is a list of products: without the right to read them there is nothing to print.
+  const readsProducts = can(useAuth().user, 'catalog.read')
 
   const journal = useJournal<CountSummary>(
     `counts|${range.from}|${range.to}|${status}|${warehouseId}`,
@@ -34,7 +40,11 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
     'journal.forbidden',
   )
 
-  const actions: JournalActions = onCreate ? { create: { kind: 'live', onClick: onCreate } } : {}
+  const actions: JournalActions = {
+    ...(onCreate && { create: { kind: 'live', onClick: onCreate } }),
+    ...(readsProducts && { print: { kind: 'live', onClick: () => setSheet(true), label: 'count.sheet' } }),
+  }
+  const filtered = warehouses.find((warehouse) => warehouse.id === warehouseId && warehouse.isActive !== false)
   const warehouseName = (row: CountSummary) =>
     warehouses.find((warehouse) => warehouse.id === row.warehouseId)?.name ?? intl.formatMessage(message('sales.missing'))
   const current = journal.rows.find((row) => row.id === selected)
@@ -44,42 +54,45 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
     row.documentDate ? formatDate(row.documentDate, format) : formatDateTime(row.createdAt, format)
 
   return (
-    <JournalView
-      title="nav.item.stocktaking"
-      count="journal.count.documents"
-      seen={seenCount(journal)}
-      actions={actions}
-      selected={current && (current.number ?? `${dateOf(current)} · ${warehouseName(current)}`)}
-      filters={
-        <>
-          <PeriodPopover value={period} onChange={setPeriod} />
-          <StatusSelect value={status} options={STATUS_OPTIONS.counts} onChange={setStatus} />
-          <WarehouseSelect value={warehouseId} options={warehouses} onChange={setWarehouseId} />
-        </>
-      }
-      exports={<ListExportLinks list={LIST_EXPORTS.counts} filters={{ from: range.from, to: range.to, status, warehouseId }} />}
-      columns={[
-        { label: 'journal.column.number', cell: (row) => row.number ?? missing },
-        { label: 'journal.column.date', cell: dateOf },
-        { label: 'journal.column.warehouse', cell: warehouseName },
-        { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
-        { label: 'journal.column.employee', card: 'skip', cell: (row) => row.employeeName || missing },
-      ]}
-      rows={journal.rows}
-      rowKey={(row) => row.id}
-      state={{ of: (row) => row.status, legend: ['posted', 'draft'] }}
-      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
-      loading={journal.loading}
-      error={journal.error}
-      cause={journal.cause}
-      onRetry={journal.reload}
-      pager={pagerOf(journal)}
-      filtered={period.kind !== 'all' || status !== '' || warehouseId !== ''}
-      onClear={() => {
-        setPeriod(ALL_TIME)
-        setStatus('')
-        setWarehouseId('')
-      }}
-    />
+    <>
+      <JournalView
+        title="nav.item.stocktaking"
+        count="journal.count.documents"
+        seen={seenCount(journal)}
+        actions={actions}
+        selected={current && (current.number ?? `${dateOf(current)} · ${warehouseName(current)}`)}
+        filters={
+          <>
+            <PeriodPopover value={period} onChange={setPeriod} />
+            <StatusSelect value={status} options={STATUS_OPTIONS.counts} onChange={setStatus} />
+            <WarehouseSelect value={warehouseId} options={warehouses} onChange={setWarehouseId} />
+          </>
+        }
+        exports={<ListExportLinks list={LIST_EXPORTS.counts} filters={{ from: range.from, to: range.to, status, warehouseId }} />}
+        columns={[
+          { label: 'journal.column.number', cell: (row) => row.number ?? missing },
+          { label: 'journal.column.date', cell: dateOf },
+          { label: 'journal.column.warehouse', cell: warehouseName },
+          { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
+          { label: 'journal.column.employee', card: 'skip', cell: (row) => row.employeeName || missing },
+        ]}
+        rows={journal.rows}
+        rowKey={(row) => row.id}
+        state={{ of: (row) => row.status, legend: ['posted', 'draft'] }}
+        selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
+        loading={journal.loading}
+        error={journal.error}
+        cause={journal.cause}
+        onRetry={journal.reload}
+        pager={pagerOf(journal)}
+        filtered={period.kind !== 'all' || status !== '' || warehouseId !== ''}
+        onClear={() => {
+          setPeriod(ALL_TIME)
+          setStatus('')
+          setWarehouseId('')
+        }}
+      />
+      {sheet && <CountSheetDialog warehouse={filtered} onClose={() => setSheet(false)} />}
+    </>
   )
 }

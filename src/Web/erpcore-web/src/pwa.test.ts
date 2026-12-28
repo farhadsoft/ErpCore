@@ -234,3 +234,53 @@ describe('startUpdateWatcher', () => {
     disposeAgain()
   })
 })
+
+describe("the service worker's takeover (look through 0.1.12, point 16)", () => {
+  /** A browser's worker container, with or without a worker already serving the page. */
+  function browser(controller: object | null) {
+    const container = Object.assign(new EventTarget(), { controller, register: async () => ({ update: async () => undefined }) })
+    Object.defineProperty(navigator, 'serviceWorker', { value: container, configurable: true })
+    return () => container.dispatchEvent(new Event('controllerchange'))
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sessionStorage.clear()
+    vi.stubEnv('PROD', true)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+    resetUpdateState()
+  })
+
+  async function watch(takeOver: () => void) {
+    const reload = vi.fn()
+    const dispose = startUpdateWatcher({ buildId: 'b1', fetchBuild: async () => 'b1', reload })
+    await vi.advanceTimersByTimeAsync(0)
+    takeOver()
+    notifyNavigation()
+    return { reload, dispose }
+  }
+
+  it('does not reload a first visit, whose first worker replaces nothing', async () => {
+    const takeOver = browser(null)
+
+    const { reload, dispose } = await watch(takeOver)
+    expect(reload).not.toHaveBeenCalled()
+
+    // The next worker to take over is an upgrade, in the same tab.
+    takeOver()
+    notifyNavigation()
+    expect(reload).toHaveBeenCalledTimes(1)
+    dispose()
+  })
+
+  it('reloads at the next navigation when a new worker takes over from an old one', async () => {
+    const { reload, dispose } = await watch(browser({}))
+
+    expect(reload).toHaveBeenCalledTimes(1)
+    dispose()
+  })
+})

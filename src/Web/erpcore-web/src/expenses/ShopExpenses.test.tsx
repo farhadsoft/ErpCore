@@ -99,6 +99,23 @@ describe('the expenses of the own shop', () => {
     expect(new Set(reads.map((url) => url.pathname))).toEqual(new Set(['/api/payments/shop-expenses']))
   })
 
+  it('says what an administrator has to do when no article is open to the shops, and cannot save', async () => {
+    const { sent } = serve({ articles: () => [], shops: [SHOPS[0]] })
+    render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <ShopExpenses />
+      </IntlProvider>,
+    )
+    fireEvent.keyDown(document.body, { key: 'Insert' })
+    const dialog = await screen.findByRole('dialog')
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(az['expense.atShop.noArticles'])
+    expect(dialog.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(true)
+    fireEvent.submit(dialog.querySelector('form')!)
+    expect(within(dialog).getAllByRole('alert')).toHaveLength(1)
+    expect(sent).toEqual([])
+  })
+
   it('says whom to ask when the program does not know the shop', async () => {
     serve({ answer: () => refusal('payments.own_shop_unknown', 409) })
     const dialog = await open()

@@ -46,6 +46,7 @@ public sealed class CatalogModule : IModule
         services.AddSingleton<StandardPriceTypesRunner>();
         services.AddSingleton<ICompanyCreatedHandler>(provider => provider.GetRequiredService<StandardPriceTypesRunner>());
         services.AddHostedService<StandardPriceTypesStartup>();
+        services.AddSingleton<ICompanyCreatedHandler, DefaultVatRateAtSignUp>();
         // An edited price is logged without its list, so without the cost permission no price in the trail is shown.
         services.AddSingleton(new AuditFieldMask(nameof(PriceListItem), [nameof(PriceListItem.UnitPrice)], InventoryPermissions.CostRead));
         services.AddSingleton(new AuditFieldMask(

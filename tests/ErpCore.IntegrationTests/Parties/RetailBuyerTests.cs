@@ -318,6 +318,75 @@ public sealed class RetailBuyerTests(PostgresFixture postgres, SharedHost host) 
             $"SELECT count(*) FROM parties.parties WHERE tenant_id = '{company.Tenant.Value}' AND retail_warehouse_id IS NOT NULL"));
     }
 
+    [Theory]
+    [InlineData("SHOP")]
+    [InlineData("")]
+    public async Task A_warehouse_made_as_a_shop_gets_its_buyer_by_itself(string code)
+    {
+        await using var company = await CompanyAsync();
+        var shop = Guid.Empty;
+
+        await company.TrackedAsync(async () =>
+        {
+            var response = await company.PostJsonAsync(
+                "/api/inventory/warehouses", new { code, name = "Corner", isActive = true, kind = "shop" });
+            Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+            shop = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        });
+
+        var buyer = Read(Assert.Single(await ListAsync(company)));
+        Assert.Equal(("Klient detaliczny, Corner", shop, true), (buyer.Name, buyer.Warehouse, buyer.Offered));
+    }
+
+    [Fact]
+    public async Task A_change_to_the_shop_kind_makes_the_buyer_and_never_brings_a_switched_off_one_back()
+    {
+        await using var company = await CompanyAsync();
+        var shop = await company.CreateWarehouseAsync("SHOP");
+        Assert.Empty(await ListAsync(company));
+
+        await company.TrackedAsync(() => KindAsync(company, shop, "shop"));
+        var made = Read(Assert.Single(await ListAsync(company)));
+        Assert.Equal((shop, true), (made.Warehouse, made.Offered));
+
+        Assert.Equal(HttpStatusCode.OK, (await company.PutJsonAsync($"{Route}/{shop}", new { offered = false })).StatusCode);
+        await company.TrackedAsync(async () =>
+        {
+            await KindAsync(company, shop, "warehouse");
+            await KindAsync(company, shop, "shop");
+        });
+
+        var after = Read(Assert.Single(await ListAsync(company)));
+        Assert.Equal((made.Id, false), (after.Id, after.Offered));
+    }
+
+    [Fact]
+    public async Task A_shop_made_switched_off_gets_its_buyer_when_it_is_switched_on()
+    {
+        await using var company = await CompanyAsync();
+        var shop = Guid.Empty;
+        await company.TrackedAsync(async () =>
+        {
+            var response = await company.PostJsonAsync(
+                "/api/inventory/warehouses", new { code = "SHOP", name = "Warehouse SHOP", isActive = false, kind = "shop" });
+            Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+            shop = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        });
+        Assert.Empty(await ListAsync(company));
+
+        await company.TrackedAsync(() => KindAsync(company, shop, "shop"));
+
+        var buyer = Read(Assert.Single(await ListAsync(company)));
+        Assert.Equal((shop, true), (buyer.Warehouse, buyer.Offered));
+    }
+
+    private static async Task KindAsync(SalesHarness company, Guid warehouse, string kind)
+    {
+        var response = await company.PutJsonAsync(
+            $"/api/inventory/warehouses/{warehouse}", new { code = "SHOP", name = "Warehouse SHOP", isActive = true, kind });
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+    }
+
     [Fact]
     public async Task The_buyer_follows_its_warehouses_name()
     {

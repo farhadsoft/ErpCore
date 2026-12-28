@@ -18,7 +18,7 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 
 /// <summary>
 /// Posts one document to the journal, in one transaction: the chart is ensured, the rules build the lines, the entry and its rows are
-/// written, <see cref="JournalEntryPosted"/> goes through the outbox and the flush commits it all. The (source type, source event id)
+/// written with their day totals, <see cref="JournalEntryPosted"/> goes through the outbox and the flush commits it all. The (source type, source event id)
 /// index makes a redelivered event idempotent. A business refusal (an unmapped role, an unknown account) rolls back and is recorded in
 /// <c>posting_failures</c> for the accountant to fix and retry; an infrastructure fault is left to Wolverine.
 /// </summary>
@@ -29,6 +29,7 @@ internal sealed partial class LedgerPostingService(
     ITenantProfileQuery profiles,
     ISalesInvoiceQuery invoices,
     ChartProvisioner charts,
+    JournalWriter journal,
     IDbContextOutbox<LedgerDbContext> outbox,
     ILogger<LedgerPostingService> logger) : ILedgerPosting
 {
@@ -379,13 +380,13 @@ internal sealed partial class LedgerPostingService(
                 return await RefuseAsync(message, tenantId, sourceType, sourceEventId, entry.Error!, cancellationToken);
             }
 
-            db.JournalEntries.Add(entry.Value);
-            db.JournalLines.AddRange(posting.Value.Lines.Select((line, index) => JournalLineRow.From(tenantId, entry.Value.Id, index + 1, line)));
-
-            await outbox.PublishAsync(new JournalEntryPosted(entry.Value.Id.Value, tenantId, tenant.UserId));
             try
             {
-                // The flush saves the entry, its lines and the envelope, then commits this transaction.
+                // Published first, so that the envelope goes to the database in one trip with the entry and its lines.
+                await outbox.PublishAsync(new JournalEntryPosted(entry.Value.Id.Value, tenantId, tenant.UserId));
+                await journal.WriteAsync([new JournalPart(entry.Value, posting.Value.Lines)], cancellationToken);
+
+                // The flush commits this transaction.
                 await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
                 return Result.Success();
             }
@@ -427,6 +428,9 @@ internal sealed partial class LedgerPostingService(
         var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // As every posting does first: the day totals are shared rows, and two undos could otherwise wait for each other's.
+        await db.LockChartAsync(tenantId, cancellationToken);
         var original = await FindAsync(originalType, originalId, cancellationToken);
         if (original is null)
         {
@@ -451,6 +455,7 @@ internal sealed partial class LedgerPostingService(
         var now = clock.UtcNow;
         try
         {
+            var parts = new List<JournalPart>();
             if (chain.Count % 2 == 0)
             {
                 // Reversed by hand: the original does not count now. Undo that first, exactly as a hand reversal would, but never on a
@@ -460,19 +465,20 @@ internal sealed partial class LedgerPostingService(
                     date > last.Date ? date : last.Date,
                     now,
                     PostingTexts.Reversal(language, last.Description, last.SourceEventId));
-                await AddMirroredAsync(undone, last, cancellationToken);
-                await outbox.PublishAsync(new JournalEntryPosted(undone.Id.Value, tenantId, tenant.UserId));
-
-                // Saved on its own: two concurrent deliveries take the keys of the two entries in the same order, so neither deadlocks.
-                await db.SaveChangesAsync(cancellationToken);
+                parts.Add(await MirroredAsync(undone, last, cancellationToken));
             }
 
             var text = PostingTexts.Reversal(language, original.Description, original.SourceEventId);
             var reversal = original.Reverse(date, now, text, reversalType, reversalId, linked: chain.Count == 1);
-            await AddMirroredAsync(reversal, original, cancellationToken);
-            await outbox.PublishAsync(new JournalEntryPosted(reversal.Id.Value, tenantId, tenant.UserId));
+            parts.Add(await MirroredAsync(reversal, original, cancellationToken));
+            foreach (var part in parts)
+            {
+                await outbox.PublishAsync(new JournalEntryPosted(part.Entry.Id.Value, tenantId, tenant.UserId));
+            }
 
-            // The flush saves the entry, its lines and the envelopes, then commits this transaction.
+            await journal.WriteAsync(parts, cancellationToken);
+
+            // The flush commits this transaction.
             await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
             return Result.Success();
         }
@@ -494,20 +500,15 @@ internal sealed partial class LedgerPostingService(
             entry => entry.SourceType == sourceType && entry.SourceEventId == sourceEventId,
             cancellationToken);
 
-    /// <summary>Adds an entry with the stored lines of the one it reverses, debit and credit swapped.</summary>
-    private async Task AddMirroredAsync(JournalEntry reversal, JournalEntry reversed, CancellationToken cancellationToken)
+    /// <summary>An entry with the stored lines of the one it reverses, debit and credit swapped.</summary>
+    private async Task<JournalPart> MirroredAsync(JournalEntry reversal, JournalEntry reversed, CancellationToken cancellationToken)
     {
         var lines = await db.JournalLines.AsNoTracking()
             .Where(line => line.EntryId == reversed.Id)
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
 
-        db.JournalEntries.Add(reversal);
-        db.JournalLines.AddRange(lines.Select(line => JournalLineRow.From(
-            reversal.TenantId,
-            reversal.Id,
-            line.LineNo,
-            new JournalLine(new AccountCode(line.AccountCode), line.Debit, line.Credit, new Currency(line.Currency)).Mirror())));
+        return new JournalPart(reversal, [.. lines.Select(line => line.ToLine().Mirror())]);
     }
 
     private static readonly Error OriginalNotBooked = new(

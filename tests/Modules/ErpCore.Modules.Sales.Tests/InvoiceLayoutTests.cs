@@ -1,6 +1,5 @@
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Sales.Infrastructure.Pdf;
-using PdfSharp.Drawing;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 
@@ -13,7 +12,8 @@ namespace ErpCore.Modules.Sales.Tests;
 public sealed class InvoiceLayoutTests
 {
     private const double PointsPerCm = 72 / 2.54;
-    private const double PaddingCm = 0.24;
+    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
+
     private const string LongName =
         "Großküchenkühlanlageninstallationsdienstleistungspauschale with a long description that has to wrap onto a second and a third " +
         "line so that the figures below it move down the page together with it, never over it";
@@ -26,95 +26,48 @@ public sealed class InvoiceLayoutTests
         { "AZ", false }, { "UA", false }, { "PL", false }, { "DE", false }, { "US", false },
     };
 
+    /// <summary>
+    /// Ordinary sums keep 9 pt and every head at least 7 pt in every language. A larger sum shrinks its own column, which
+    /// <see cref="No_letter_prints_over_another_or_past_the_margin"/> proves with the largest ones.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Countries))]
-    public void Every_head_word_and_large_number_fits_its_column(string country)
+    public void Every_head_word_and_ordinary_number_fits_its_column(string country)
     {
-        EmbeddedFontResolver.Register();
         var labels = InvoiceLabels.For(country);
-        var invoice = new[]
-        {
-            (labels.LineNo, "999"), (labels.Quantity, "9999"), (labels.Unit, "C62"), (labels.UnitPrice, "99999.99"),
-            (labels.Discount, "99.99"), (labels.Net, "99999.99"), (labels.VatRate, "23 %"), (labels.VatAmount, "99999.99"),
-            (labels.Gross, "99999.99"),
-        };
-        var priceChange = new[]
-        {
-            (labels.LineNo, "999"), (labels.Quantity, "9999"), (labels.Unit, "C62"), (labels.OldPrice, "9999.9999"),
-            (labels.NewPrice, "9999.9999"), (labels.Difference, "9999.9999"), (labels.Discount, "99.99"), (labels.Net, "99999.99"),
-            (labels.VatRate, "23 %"), (labels.VatAmount, "99999.99"), (labels.Gross, "99999.99"),
-        };
-
-        var nonPayerInvoice = new[]
-        {
-            (labels.LineNo, "999"), (labels.Quantity, "9999"), (labels.Unit, "C62"), (labels.NonPayerUnitPrice, "99999.99"),
-            (labels.Discount, "99.99"), (labels.NonPayerAmount, "99999.99"),
-        };
-        var nonPayerPriceChange = new[]
-        {
-            (labels.LineNo, "999"), (labels.Quantity, "9999"), (labels.Unit, "C62"), (labels.OldPrice, "9999.9999"),
-            (labels.NewPrice, "9999.9999"), (labels.Difference, "9999.9999"), (labels.Discount, "99.99"), (labels.NonPayerAmount, "99999.99"),
-        };
+        string[] rates = ["23%", .. labels.ExemptRate.Split(' '), .. labels.NotSubjectRate.Split(' ')];
+        string[] units = [.. UnitCodes.Select(labels.UnitName)];
+        (string Head, string[] Values)[] first = [(labels.LineNo, ["999"]), (labels.Name, []), (labels.Quantity, ["9 999"]), (labels.Unit, units)];
+        (string Head, string[] Values)[] prices = [(labels.OldPrice, ["9 999,99"]), (labels.NewPrice, ["9 999,99"]), (labels.Difference, ["9 999,99"])];
+        (string Head, string[] Values) discount = (labels.Discount, ["99,99"]);
+        (string Head, string[] Values)[] payer = [discount, (labels.Net, ["99 999,99"]), (labels.VatRate, rates), (labels.VatAmount, ["9 999,99"]), (labels.Gross, ["99 999,99"])];
+        (string Head, string[] Values)[] nonPayer = [discount, (labels.NonPayerAmount, ["99 999,99"])];
 
         // Measuring reads the process-wide font caches that a render in another test class fills.
         using var alone = InvoicePdfRenderer.Gate.EnterScope();
-        using var page = new PdfSharp.Pdf.PdfDocument();
-        using var graphics = XGraphics.FromPdfPage(page.AddPage());
-        var head = new XFont(EmbeddedFontResolver.FamilyName, 7, XFontStyleEx.Bold);
-        var cell = new XFont(EmbeddedFontResolver.FamilyName, 8, XFontStyleEx.Regular);
+        EmbeddedFontResolver.Register();
         foreach (var (columns, widths) in new[]
         {
-            (invoice, InvoicePdfRenderer.InvoiceWidths),
-            (priceChange, InvoicePdfRenderer.PriceChangeWidths),
-            (nonPayerInvoice, InvoicePdfRenderer.NonPayerInvoiceWidths),
-            (nonPayerPriceChange, InvoicePdfRenderer.NonPayerPriceChangeWidths),
+            (first.Append((labels.UnitPrice, ["99 999,99"])).Concat(payer).ToList(), InvoicePdfRenderer.InvoiceWidths),
+            (first.Concat(prices).Concat(payer).ToList(), InvoicePdfRenderer.PriceChangeWidths),
+            (first.Append((labels.NonPayerUnitPrice, ["99 999,99"])).Concat(nonPayer).ToList(), InvoicePdfRenderer.NonPayerInvoiceWidths),
+            (first.Concat(prices).Concat(nonPayer).ToList(), InvoicePdfRenderer.NonPayerPriceChangeWidths),
         })
         {
-            Assert.Equal(columns.Length, widths.Count);
-            Assert.True(widths.Sum() <= 18.0 + 1e-9, $"the table is {widths.Sum()} cm wide");
-            for (var index = 0; index < columns.Length; index++)
+            Assert.Equal(columns.Count, widths.Count);
+            Assert.Equal(180, widths.Sum(), 6);
+            for (var index = 0; index < columns.Count; index++)
             {
-                var (title, value) = columns[index];
-                var room = (widths[index] - PaddingCm) * PointsPerCm;
-                foreach (var word in title.Split(' '))
+                var room = widths[index] - (index == 0 || index == columns.Count - 1 ? 1 : 2);
+                foreach (var word in columns[index].Head.Split(' '))
                 {
-                    Assert.True(graphics.MeasureString(word, head).Width <= room, $"{labels.Language}: '{word}' is wider than its column");
+                    Assert.True(PaperText.WidthMm(word, 7, bold: true) <= room, $"{labels.Language}: '{word}' is wider than its column");
                 }
 
-                Assert.True(graphics.MeasureString(value, cell).Width <= room, $"{labels.Language}: {value} is wider than the '{title}' column");
-            }
-        }
-    }
-
-    [Theory]
-    [MemberData(nameof(Countries))]
-    public void Every_unit_and_tax_word_fits_its_column(string country)
-    {
-        EmbeddedFontResolver.Register();
-        var labels = InvoiceLabels.For(country);
-        using var page = new PdfSharp.Pdf.PdfDocument();
-        using var graphics = XGraphics.FromPdfPage(page.AddPage());
-        var cell = new XFont(EmbeddedFontResolver.FamilyName, 8, XFontStyleEx.Regular);
-        string[] units = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
-        var taxWords = $"{labels.ExemptRate} {labels.NotSubjectRate}".Split(' ');
-
-        // The unit is the third column of both tables; the VAT rate is the seventh, and the ninth on a price change.
-        foreach (var (widths, rate) in new[] { (InvoicePdfRenderer.InvoiceWidths, 6), (InvoicePdfRenderer.PriceChangeWidths, 8) })
-        {
-            foreach (var (word, column) in units.Select(code => (labels.UnitName(code), 2)).Concat(taxWords.Select(word => (word, rate))))
-            {
-                var room = (widths[column] - PaddingCm) * PointsPerCm;
-                Assert.True(graphics.MeasureString(word, cell).Width <= room, $"{labels.Language}: '{word}' is wider than its column");
-            }
-        }
-
-        // A non-payer's tables have the unit in the same place and no VAT rate.
-        foreach (var widths in new[] { InvoicePdfRenderer.NonPayerInvoiceWidths, InvoicePdfRenderer.NonPayerPriceChangeWidths })
-        {
-            var room = (widths[2] - PaddingCm) * PointsPerCm;
-            foreach (var word in units.Select(labels.UnitName))
-            {
-                Assert.True(graphics.MeasureString(word, cell).Width <= room, $"{labels.Language}: '{word}' is wider than its column");
+                foreach (var value in columns[index].Values)
+                {
+                    Assert.True(PaperText.WidthMm(value, 9) <= room, $"{labels.Language}: {value} is wider than the '{columns[index].Head}' column");
+                }
             }
         }
     }

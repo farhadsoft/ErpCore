@@ -10,7 +10,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { addDecimals } from '../journal/decimal'
-import { ProblemError } from '../metadata/api'
+import { ProblemError, oneShort } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import type { ActionKeys } from '../sales/actionKeys'
@@ -224,16 +224,16 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
       return
     }
     const { shortage } = cause
-    const short =
-      shortage &&
-      asked.find(
-        (row) =>
-          row.productId === shortage.productId &&
-          (!shortage.characteristicId || seriesId(row) === shortage.characteristicId),
-      )
-    if (short) {
-      // Said under its line, which names the goods and the figures.
-      setWrong({ [rowKey(short)]: reason(cause).text })
+    const short = (shortage?.all ?? (shortage ? [shortage] : [])).flatMap((one) => {
+      const holds = (row: (typeof asked)[number]) =>
+        row.productId === one.productId && (!one.characteristicId || seriesId(row) === one.characteristicId)
+      const at = one.line === undefined ? undefined : asked[one.line]
+      const row = at && holds(at) ? at : asked.find(holds)
+      return row ? [[rowKey(row), reason(oneShort(cause, one)).text] as const] : []
+    })
+    if (short.length > 0) {
+      // Each said under its own line, which names the goods and the figures (decision 174).
+      setWrong(Object.fromEntries(short))
       return
     }
     const at = Object.keys(cause.errors)

@@ -103,8 +103,10 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set())
   /** What is wrong with a line, said under it. */
   const [wrong, setWrong] = useState<Readonly<Record<string, string>>>({})
-  /** A line the last refusal pointed at without words of its own. */
-  const [refusedLine, setRefusedLine] = useState<string | null>(null)
+  /** The lines the last refusal pointed at without words of their own. */
+  const [refusedLines, setRefusedLines] = useState<ReadonlySet<string>>(new Set())
+  /** The line behind each short line the last refusal lists, in the order of the list. */
+  const [listed, setListed] = useState<readonly (string | undefined)[]>([])
   /** Set once the order turned out to have changed: the invoices made meanwhile, and what a cut quantity was. */
   const [changed, setChanged] = useState<{
     made: OrderInvoice[]
@@ -120,7 +122,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   /** The lines to sell at today's price; every other line keeps the order's. */
   const [atToday, setAtToday] = useState<ReadonlySet<string>>(new Set())
   /** The line whose price at today's turned out not to be lower any more. */
-  const [dearer, setDearer] = useState<string | null>(null)
+  const [dearer, setDearer] = useState<ReadonlySet<string>>(new Set())
   // Money may have been taken since the order on screen was read, and with it today's prices are offered.
   const [fresh, setFresh] = useState<OrderDetail | null>(null)
   const { money } = useOrderMoney(order.id, can(user, 'payments.read'), String(order.version))
@@ -260,9 +262,10 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     if (busy) return
     setError(null)
     setWrong({})
-    setRefusedLine(null)
+    setRefusedLines(new Set())
+    setListed([])
     setChanged(null)
-    setDearer(null)
+    setDearer(new Set())
     if (!warehouseId || !issueDate) {
       setError({ text: t('order.invoice.incomplete') })
       return
@@ -318,10 +321,8 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
       setSoldOut(true)
       return
     }
-    const at = Object.keys(cause.errors)
-      .map((pointer) => /^\/lines\/(\d+)\//.exec(pointer)?.[1])
-      .find((index) => index !== undefined)
-    const line = at === undefined ? undefined : sent[Number(at)]?.orderLineId
+    const pointed = Object.keys(cause.errors).flatMap((pointer) => sent[Number(/^\/lines\/(\d+)\//.exec(pointer)?.[1])]?.orderLineId ?? [])
+    const line = pointed[0]
     if (cause.code !== undefined && CHANGED.includes(cause.code)) {
       const now = await getOrder(order.id).catch(() => null)
       if (now) {
@@ -331,12 +332,18 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
       }
     }
     if (cause.code === 'sales.today_price_not_lower' && line !== undefined) {
+      // Every line whose offer is gone, not only the first (decision 174).
+      const gone = Object.keys(cause.errors).flatMap((pointer) => {
+        const index = /^\/lines\/(\d+)\/useTodayPrice$/.exec(pointer)?.[1]
+        const id = index === undefined ? undefined : sent[Number(index)]?.orderLineId
+        return id === undefined ? [] : [id]
+      })
       const now = await getOrder(order.id).catch(() => null)
       if (now) {
         setFresh(now)
         onReread(now)
-        setAtToday((current) => toggled(current, [line], false))
-        setDearer(line)
+        setAtToday((current) => toggled(current, gone, false))
+        setDearer(new Set(gone))
         return
       }
     }
@@ -350,11 +357,23 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
       // The line says which and how low; the window's line says only why nothing was made.
       return failed({ ...reason(cause), text: t('refusal.sales.price_below_minimum') })
     }
-    setRefusedLine(line ?? null)
+    // Every wrong line is marked at once, and a listed one is gone to by a click (decision 174).
+    setRefusedLines(new Set(pointed))
+    setListed(cause.shortage?.all?.map((short) => (short.line === undefined ? undefined : sent[short.line]?.orderLineId)) ?? [])
     const said = reason(cause)
     // The server counts lines of the request; the window shows no numbers, so the goods name the line (decision 174).
     const refusedRow = lines.find((shown) => shown.id === line)
-    failed(refusedRow ? { ...said, text: t('lineRefusal.named', { product: nameOf(refusedRow), reason: said.text }) } : said)
+    // Several short lines are listed, each naming its own goods.
+    failed(
+      refusedRow && !cause.shortage?.all
+        ? { ...said, text: t('lineRefusal.named', { product: nameOf(refusedRow), reason: said.text }) }
+        : said,
+    )
+  }
+
+  /** A click on a listed short line goes to its quantity. */
+  function goToLine(index: number) {
+    form.current?.querySelector<HTMLInputElement>(`tbody[data-line="${listed[index]}"] .sell-now input`)?.focus()
   }
 
   const title = t('order.invoice.title')
@@ -473,10 +492,10 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
               const code = products[line.productId]?.code
               const today = line.sellable ? todayOf(line.id) : null
               const discount = trimZeros(line.discountPercent)
-              const invalid = note !== undefined || refusedLine === line.id
+              const invalid = note !== undefined || refusedLines.has(line.id)
               return (
                 // One group per line: the line, and what is said about it under it.
-                <tbody key={line.id} data-closed={line.sellable ? undefined : true} data-refused={invalid || undefined}>
+                <tbody key={line.id} data-line={line.id} data-closed={line.sellable ? undefined : true} data-refused={invalid || undefined}>
                   <tr>
                     <td className="sell-tick">
                       {line.sellable && (
@@ -507,7 +526,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                           invalid={invalid && note === undefined}
                           onChange={(value) => {
                             setPicked((current) => ({ ...current, [line.id]: value }))
-                            setRefusedLine(null)
+                            setRefusedLines((current) => toggled(current, [line.id], false))
                           }}
                         />
                       )}
@@ -527,7 +546,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                                 onChange={() => {
                                   setAtToday(toggled(atToday, [line.id], use))
                                   setWrong((current) => without(current, line.id))
-                                  setDearer(null)
+                                  setDearer(new Set())
                                 }}
                               />
                               <span className="sell-choice-price">{priced(use ? today : line.unitPrice)}</span>
@@ -563,7 +582,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                             onChange={(value) => {
                               setTyped((current) => ({ ...current, [line.id]: value }))
                               setWrong((current) => without(current, line.id))
-                              setRefusedLine(null)
+                              setRefusedLines((current) => toggled(current, [line.id], false))
                             }}
                           />
                           <span>{line.unitCode ? unitName(intl, line.unitCode) : ''}</span>
@@ -573,11 +592,11 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                       )}
                     </td>
                   </tr>
-                  {(note !== undefined || was !== undefined || dearer === line.id) && (
+                  {(note !== undefined || was !== undefined || dearer.has(line.id)) && (
                     <tr className="sell-note">
                       <td />
                       <td colSpan={6} id={noteId}>
-                        {dearer === line.id ? (
+                        {dearer.has(line.id) ? (
                           <span role="alert" className="error">
                             {t('order.sell.notLower', { productName: nameOf(line) })}
                           </span>
@@ -600,7 +619,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
         </fieldset>
         {error && (
           <p role="alert" className="error">
-            <ProblemText said={error} />
+            <ProblemText said={error} onItem={listed.length > 0 ? goToLine : undefined} />
           </p>
         )}
         <div className="modal-actions">

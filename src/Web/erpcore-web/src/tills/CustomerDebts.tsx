@@ -3,10 +3,12 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited } from '../auth/session'
 import { LoadError } from '../components/states'
+import { PaidNotice } from '../documents/PaidNotice'
 import { PaymentDialog } from '../documents/PaymentDialog'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import type { Payment } from '../journal/api'
 import { addDecimals } from '../journal/decimal'
 import { useReason } from '../journal/useJournal'
 import { useRead } from '../ledger/useRead'
@@ -33,7 +35,7 @@ export function CustomerDebts({ customerId }: { customerId: string }) {
   const [version, setVersion] = useState(0)
   const [keys] = useState(() => new ActionKeys())
   const [paying, setPaying] = useState<OpeningDebt | null>(null)
-  const [paid, setPaid] = useState(false)
+  const [paid, setPaid] = useState<Payment | null>(null)
   const read = useRead(reads ? `customerDebts:${customerId}:${version}` : null, (signal) => readOpeningDebts(signal, customerId))
   // The block stays while the debts are read again.
   const [shown, setShown] = useState(read.data)
@@ -61,9 +63,7 @@ export function CustomerDebts({ customerId }: { customerId: string }) {
   return (
     <section className="party-panel customer-debts" aria-labelledby={titleId}>
       {paid && (
-        <p role="status" className="toast">
-          {label('payment.saved')}
-        </p>
+        <PaidNotice key={paid.id} of={{ payment: paid }} onClose={() => setPaid(null)} />
       )}
       <div className="party-panel-bar">
         <h3 id={titleId}>{label('debts.card.title')}</h3>
@@ -129,7 +129,7 @@ export function CustomerDebts({ customerId }: { customerId: string }) {
                         className="journal-button opening-debt-pay"
                         aria-label={`${label('opening.debt.pay')}: ${row.customerName}, ${row.number}`}
                         onClick={() => {
-                          setPaid(false)
+                          setPaid(null)
                           setPaying(row)
                         }}
                       >
@@ -149,9 +149,9 @@ export function CustomerDebts({ customerId }: { customerId: string }) {
           keys={keys}
           // A lost or refused answer can leave the list old: read it again.
           onClose={reread}
-          onPaid={() => {
+          onPaid={(payment) => {
             reread()
-            setPaid(true)
+            setPaid(payment)
           }}
         />
       )}

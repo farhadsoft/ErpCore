@@ -64,6 +64,32 @@ public sealed class ForeignIdTests(PostgresFixture postgres, SharedHost host) : 
         await AssertNoMovementsAsync(foreign);
     }
 
+    /// <summary>ERPCO-783: saving a count refuses a warehouse in the words of a posting, at its box, without the internal number.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_count_refuses_a_warehouse_it_cannot_use_at_its_box_and_without_the_number(bool foreign)
+    {
+        var warehouse = await WarehouseAsync(foreign ? _owner : _stranger);
+        if (!foreign)
+        {
+            var off = await BffHarness.PutJsonAsync(
+                _stranger, $"/api/inventory/warehouses/{warehouse}", new { code = "OFF-783", name = "Closed", isActive = false });
+            Assert.True(off.IsSuccessStatusCode, await off.Content.ReadAsStringAsync(Ct));
+        }
+
+        using var problem = await AssertNotFoundAsync(
+            await BffHarness.PostJsonAsync(_stranger, "/api/inventory/counts", Count(warehouse, await ProductAsync(_stranger))),
+            "inventory.warehouse_not_found");
+
+        var body = problem.RootElement.ToString();
+        Assert.True(problem.RootElement.TryGetProperty("errors", out var errors) && errors.TryGetProperty("/warehouseId", out _), body);
+        Assert.Equal(
+            "This warehouse was not found or is switched off. Choose another.",
+            Assert.Single(errors.GetProperty("/warehouseId").EnumerateArray()).GetString());
+        Assert.DoesNotContain(warehouse.ToString(), body, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task Another_companys_product_is_404_product_not_found_in_a_posting_and_in_a_count()
     {

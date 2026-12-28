@@ -250,7 +250,7 @@ internal sealed record OrderView(
 internal sealed record OrderPaidView(string State, decimal Amount, decimal Total);
 
 /// <summary>One transfer sent from an order, as the order lists it.</summary>
-internal sealed record OrderTransferView(Guid DocumentId, string Number, DateOnly DocumentDate);
+internal sealed record OrderTransferView(Guid DocumentId, string Number, DateOnly DocumentDate, bool OnTheWay);
 
 /// <summary>
 /// The answer of a send, the whole of it: the warehouse member who asks sees no price and no customer, so neither is here, in a

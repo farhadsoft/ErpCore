@@ -8,6 +8,9 @@
 #   scripts/local-up.sh --reset --seed  # a clean demo every time
 #   scripts/local-up.sh --reset --seed --locale az   # the demo company of one country: az (AZN), uk (UAH), pl (PLN) or de (EUR, the default)
 #   scripts/local-up.sh --no-cache      # cold build of this image only
+#
+# Short forms: -s = --seed, -l = --locale (with a value), -r = --reset, -h = --help. Each on its own: -r -s -l az, not -rs.
+# At a terminal, --reset asks before it deletes an existing database; --yes or -y does not ask.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,19 +18,21 @@ RESET=false
 SEED=false
 NO_CACHE=false
 LOCALE=""
+YES=false
 DEMO_LOCALES="az uk pl de"
 ARGS="$*"
 
 usage() {
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --reset) RESET=true ;;
-    --seed) SEED=true ;;
+    --reset | -r) RESET=true ;;
+    --seed | -s) SEED=true ;;
+    --yes | -y) YES=true ;;
     --no-cache) NO_CACHE=true ;;
-    --locale)
+    --locale | -l)
       if [[ $# -lt 2 ]]; then echo "local-up: --locale needs a value ($DEMO_LOCALES)" >&2; exit 2; fi
       LOCALE=$2
       shift
@@ -91,6 +96,20 @@ if [[ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" ]] && (exec 3<>"/dev/tcp/127.0.0.
 fi
 
 if $RESET; then
+  # Only a person is asked: at a terminal, without --yes, and when this project has a volume to lose. Tests and other
+  # scripts have no terminal or pass --yes.
+  if ! $YES && [[ -t 0 ]]; then
+    # The project compose would use (COMPOSE_PROJECT_NAME or the file's name). Whatever cannot be read, the question is asked.
+    project=$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name: *//p') || project=""
+    if [[ -z "$project" ]] || ! volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") ||
+      [[ -n "$volumes" ]]; then
+      read -r -p "This deletes the local database. Type yes: " answer || answer=""
+      if [[ "$answer" != yes ]]; then
+        echo "local-up: nothing was deleted" >&2
+        exit 1
+      fi
+    fi
+  fi
   echo "reset: dropping the database volume"
   "${COMPOSE[@]}" down -v --remove-orphans
 fi

@@ -9,20 +9,20 @@ ErpCore-da mağaza **anbar** kimi açılır. Ayrıca "mağaza" qeydi yoxdur. Mə
 ## İlkin şərtlər
 
 - Yer yaratmaq, məhsul yerdəyişməsi etmək və saymaq üçün: **Administrator** və ya **Anbar** rolu.
-- Satmaq üçün: **Administrator**, **Mühasib**, **Satış** və ya **Satıcı-menecer** rolu.
+- Satmaq üçün: **Administrator**, **Mühasib**, **Kassir**, **Satış** və ya **Satıcı-menecer** rolu.
 - Ən azı bir mal növlü məhsul ([məhsullar](products.md)).
 
 ## 1. Yerləri yaradın
 
 1. **Anbar > Anbarlar** bəndini açıb **Yarat** basın.
 2. **Kod** və **Ad** daxil edin, məsələn `MERKEZ` "Mərkəzi anbar", `MAG1` "Nizami küçəsindəki mağaza".
-3. **Növ** seçin: **Anbar** və ya **Mağaza**. O, siyahıda görünür. Bu yalnız addır: qalıq, satış və hüquqlar ondan asılı deyil.
+3. **Növ** seçin: **Anbar** və ya **Mağaza**. O, siyahıda görünür. Qalıq və hüquqlar ondan asılı deyil. **Mağaza** yadda saxlananda pərakəndə alıcısını özü alır ([piştaxta satışı](counter-sale.md)).
 4. **Yadda saxla** basın.
 5. Hər mağaza üçün təkrarlayın.
 
 Bağlanan yer silinmir: **Aktiv deyil** xanasını işarələyin.
 
-Dərhal ödəyən və adını deməyən alıcılara satmaq üçün hər mağazaya pərakəndə alıcı verin ([piştaxta satışı](counter-sale.md)).
+Dərhal ödəyən və adını deməyən alıcılara satış mağazanın pərakəndə alıcısına yazılır. Yuxarıdakı qayda ilə saxlanan mağazada o artıq var. Alıcısı olmayan köhnə mağaza üçün [piştaxta satışı](counter-sale.md) səhifəsinə baxın.
 
 ## 2. Məhsulu mədaxil edin
 
@@ -45,17 +45,17 @@ Yerdəyişmə dərhal baş verir və mağazadan ayrıca cavab tələb olunmur. �
 2. Hesabat hər anbarı onun məhsulları ilə göstərir: **Miqdar**, **Rezervdə**, **Sərbəst** və **Dəyər**.
 3. Bir yerə baxmaq üçün **Parametrlər…** basın, **Anbar** seçin və **Yarat** basın ([hesabatlar](reports.md)).
 
-**Satış**, **Satıcı-menecer** və **Anbar** rolları bu hesabatı aça bilmir. Onlarda **Anbar > Anbar qalıqları** bəndi (**Satış** altında da var) mal axtarışını açır: tapılan hər malın hər anbardakı miqdarı görünür, maya dəyəri və qiymət göstərilmir.
+**Satış**, **Satıcı-menecer**, **Kassir** və **Anbar** rolları bu hesabatı aça bilmir. Onlarda **Anbar > Anbar qalıqları** bəndi (**Satış** altında da var) mal axtarışını açır: tapılan hər malın hər anbardakı miqdarı görünür, maya dəyəri və qiymət göstərilmir.
 
 ## 5. Mağazadan satın
 
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** basın.
 2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbarı seçin. Cəmi bir anbarla məhdudlaşdırılmısınızsa və ya şirkətdə yalnız bir aktiv anbar varsa, həmin anbar özü dolur. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
-3. Məhsulları əlavə edib **Təsdiqlə** basın ([satış sənədləri](sales-documents.md)).
+3. Məhsulları əlavə edib **Təsdiqlə** basın ([satış sənədləri](sales-documents.md)). Mağazada adlı müştəri üçün **Borca satış təsdiqlənsin?** soruşulur ([mağazadan borcla satış](counter-sale.md#mağazadan-borcla-satış)).
 
 Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, təsdiqləmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).
 
-Ödənişi **Administrator**, **Mühasib**, **Satış** və ya **Satıcı-menecer** rolundakı istifadəçi qeyd edir. Nağd və kart üçün pulu qəbul edən mağazanın **Kassa**sını seçin ([ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək)).
+Ödənişi **Administrator**, **Mühasib**, **Kassir**, **Satış** və ya **Satıcı-menecer** rolundakı istifadəçi qeyd edir. Nağd və kart üçün pulu qəbul edən mağazanın **Kassa**sını seçin ([ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək)).
 
 Bir mağazanın qaimələrini görmək üçün **Satış sənədləri**ndə **Anbar** filtrindən istifadə edin.
 
@@ -84,7 +84,7 @@ Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalı�
 | Ödəniş qeyd etmək | bəli | bəli | bəli | xeyr |
 | Kredit qaiməsi (qaytarma) | bəli | bəli | bəli | xeyr |
 
-Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər ([xərclər](expenses.md#mağazanın-xərcləri)).
+Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər ([xərclər](expenses.md#mağazanın-xərcləri)). Altıncı rol, **Kassir**, yalnız piştaxta üçündür: satır, pul alır və qaytarır, müştəri əlavə edir, qaytarma edir və mağazanın xərcini yazır, amma satış və pul hesabatlarını görmür, sənəd göndərmir və yerdəyişmə qəbul etmir.
 
 ## 8. İstifadəçini öz anbarları ilə məhdudlaşdırın
 

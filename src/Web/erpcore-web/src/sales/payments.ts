@@ -78,11 +78,13 @@ export async function createRefund(input: RefundInput, idempotencyKey: string): 
   if (!response.ok) throw await failure(response)
 }
 
-export async function createPayment(input: PaymentInput, idempotencyKey: string): Promise<void> {
+/** Answers the payment as the list shows it, so its receipt can be printed. */
+export async function createPayment(input: PaymentInput, idempotencyKey: string): Promise<Payment> {
   const response = await apiFetch('/api/payments/payments', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify(input),
   })
   if (!response.ok) throw await failure(response)
+  return (await response.json()) as Payment
 }

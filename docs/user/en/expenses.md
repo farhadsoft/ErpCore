@@ -12,7 +12,7 @@ Counting a till is not here yet. Paying a supplier is on [Whom we owe](supplier-
 |---|---|
 | Admin | Everything on this page |
 | Accountant | Records expenses and takes them back, in a company created after this screen came. In an older company only Admin can: an upgrade does not give a role a new right |
-| Shop manager | Records what the own shop spent today, in cash. Sees today's cash expenses of that shop, [not all of them](#expenses-of-a-shop) |
+| Shop manager, Cashier | Records what the own shop spent today, in cash. Sees today's cash expenses of that shop, [not all of them](#expenses-of-a-shop) |
 | Sales, Warehouse | Do not see expenses |
 
 ## Record an expense
@@ -46,12 +46,14 @@ The button does nothing for a row that is already reversed, for the opposite row
 
 ## Expenses of a shop
 
-A **Shop manager** opens the same **Cash and bank > Expenses** and sees only today's cash expenses of the own shop. The list has the articles open to shops, and what the member recorded themselves. An expense the office recorded under another article, such as a salary, is not on it, even when it was paid from that till. The window asks what it was spent on, the amount and a comment. The money is always cash from the own shop's till, dated today. Salaries are never offered.
+A **Shop manager** or a **Cashier** opens the same **Cash and bank > Expenses** and sees only today's cash expenses of the own shop. The list has the articles open to shops, and what the member recorded themselves. An expense the office recorded under another article, such as a salary, is not on it, even when it was paid from that till. The window asks what it was spent on, the amount and a comment. The money is always cash from the own shop's till, dated today. Salaries are never offered.
 
 For this the Admin does two things:
 
-1. Gives the member the role **Shop manager** and limits them to their shop, under **Settings > Users and roles** ([several shops](several-shops.md)).
+1. Gives the member the role **Shop manager** or **Cashier** and limits them to their shop, under **Settings > Users and roles** ([several shops](several-shops.md)).
 2. Opens the articles the shops may use, as below.
+
+With no article open to shops, the window says so and **Save** is switched off.
 
 ## Expense articles
 

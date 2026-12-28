@@ -73,6 +73,30 @@ describe('paying an old debt', () => {
     await waitFor(() => expect(reads.filter((path) => path === '/api/payments/opening-debts').length).toBeGreaterThan(before))
   })
 
+  it('offers the receipt of the money just taken, with the old document on it', async () => {
+    const printed = vi.fn()
+    vi.stubGlobal('print', printed)
+    const taken = {
+      id: 'p-1', invoiceId: null, openingDebtId: 'd-2', customerId: 'c-1', paymentDate: TODAY, method: 'cash', amount: '220.00', currency: 'AZN',
+    }
+    serveTills({ openings, debts: () => [partly], answer: () => json(taken, 201) })
+    openCard('payments.read', 'payments.write')
+    fireEvent.click(await screen.findByRole('button', { name: payButton('FS-61') }))
+    const window = await dialog()
+    await waitFor(() => expect(amountBox(window).value).toBe('220,00'))
+    submit(window)
+
+    fireEvent.click(await screen.findByRole('button', { name: az['print.receipt.action'] }))
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1))
+    const copy = document.querySelector('.print-copy')!.textContent
+    expect(copy).toContain('Sahil Market')
+    expect(copy).toMatch(/FS-61 · 28\.11\.2026 · 320,00/)
+
+    fireEvent(globalThis.window, new Event('afterprint'))
+    fireEvent.click(screen.getByRole('button', { name: az['print.receipt.close'] }))
+    expect(screen.queryByText(az['payment.saved'])).toBeNull()
+  })
+
   it('says more than what is left in the words of a debt and reads what is left again', async () => {
     let left = '220.00'
     serveTills({

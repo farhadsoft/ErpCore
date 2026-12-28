@@ -8,7 +8,7 @@ Create and edit customer and supplier records and browse the list. The screensho
 
 ## Prerequisites
 
-- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant, Sales and Shop manager have both; the Warehouse role has read only.
+- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant, Cashier, Sales and Shop manager have both; the Warehouse role has read only.
 - A company must be selected (the company menu in the top bar).
 - For an AZ partner the VÖEN is **10 digits**; for PL the NIP (10 digits with a check digit) is validated, for UA the EDRPOU/РНОКПП, for DE the USt-IdNr.
 

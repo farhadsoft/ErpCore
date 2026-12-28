@@ -99,7 +99,9 @@ export function ProductPriceHistory({
             <tbody>
               {page.rows.map((row, index) => (
                 <tr key={page.offset + index} className={row.status === 'unposted' ? 'muted' : undefined}>
-                  <td data-label={t('product.price.from')}>{formatDate(row.validFrom, format)}</td>
+                  <td className="price-history-from" data-label={t('priceHistory.validFrom')}>
+                    {formatDate(row.validFrom, format)}
+                  </td>
                   <td data-label={t('priceHistory.postedAt')}>{row.setAt ? formatDateTime(row.setAt, format) : missing}</td>
                   <td data-card="title">
                     {source(row)}

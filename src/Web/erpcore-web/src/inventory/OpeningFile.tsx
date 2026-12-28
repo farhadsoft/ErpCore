@@ -417,6 +417,8 @@ function FileLoad({
       ) : (
         <>
           <p className="muted">{text(bySeries ? 'openingFile.intro.series' : 'openingFile.intro')}</p>
+          {/* Said before the upload: a row without a cost is refused, and a shop may not have the figure at hand. */}
+          <p>{text('openingFile.costHint')}</p>
           <p className="muted">{text('openingFile.limit')}</p>
           <p>
             <button type="button" className="journal-button" onClick={() => void template()}>

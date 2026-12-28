@@ -1,6 +1,6 @@
 # Kassirin bir günü
 
-Yalnız öz mağazasında işləyən, **Satıcı-menecer** rolu olan kassir üçün. Ətraflı: [piştaxta satışı](counter-sale.md), [xərclər](expenses.md).
+Yalnız öz mağazasında işləyən, **Kassir** (və ya **Satıcı-menecer**) rolu olan kassir üçün. Ətraflı: [piştaxta satışı](counter-sale.md), [xərclər](expenses.md).
 
 Proqramın ünvanı: ....................................... Administratorun telefonu: .......................................
 
@@ -20,7 +20,7 @@ Proqramın ünvanı: ....................................... Administratorun tel
 ## 3. Borcla satış
 
 1. Yeni qaimədə **Müştəri** xanasında alıcının adını seçin. Pərakəndə alıcıya borc verilmir. Ad siyahıda yoxdursa, əvvəlcə **Satış > Müştərilər** bəndində yaradın ([ətraflı](partners.md)).
-2. Malı yazın və **Təsdiqlə** basın. Ödəniş pəncərəsi açılmır, qaimə borcda qalır.
+2. Malı yazın və **Təsdiqlə** basın. **Borca satış təsdiqlənsin?** soruşulur. **Borca təsdiqlə** basın: qaimə borcda qalır. Alıcı pulu elə indi verirsə, **Təsdiqlə və ödəniş qəbul et** basın.
 3. Alıcı pulu gətirəndə: həmin qaiməni açın, **Əsasında yarat > Ödəniş qəbzi** seçin, üsulu və məbləği yoxlayın, **Yadda saxla** basın.
 
 ## 4. Malın qaytarılması

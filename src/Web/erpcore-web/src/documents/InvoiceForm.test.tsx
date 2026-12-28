@@ -314,6 +314,48 @@ describe('InvoiceForm', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('marks every short line of a refused post and goes to the one clicked', async () => {
+    const second = { ...line, id: 'l-2', lineNo: 2, productId: 'p-2', productName: 'Yağ' }
+    const short = (at: number, productId: string, productName: string) => ({
+      productId,
+      productCode: productId.toUpperCase(),
+      productName,
+      available: '1',
+      requested: '2',
+      line: at,
+    })
+    // The server's list need not follow the table: each item goes to its own row.
+    const shortages = [short(1, 'p-2', 'Yağ'), short(0, 'p-1', 'Süd 1 L')]
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [line, second] })),
+      'POST /api/sales/invoices/i-1/post': () =>
+        json(409, {
+          title: 'Refused',
+          code: 'inventory.insufficient_stock',
+          errors: { '/lines/1/quantity': ['Refused'], '/lines/0/quantity': ['Refused'] },
+          ...shortages[0],
+          shortages,
+        }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    const failure = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    const box = (name: string) => screen.getByRole('textbox', { name, hidden: true })
+    expect(box('Miqdar 1').getAttribute('aria-invalid')).toBe('true')
+    expect(box('Miqdar 2').getAttribute('aria-invalid')).toBe('true')
+
+    fireEvent.click(within(failure).getByRole('button', { name: /^Sətir 2:/ }))
+    await waitFor(() => expect(document.activeElement).toBe(box('Miqdar 2')))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    // Correcting one line leaves the other marked.
+    fireEvent.change(box('Miqdar 2'), { target: { value: '1' } })
+    expect(box('Miqdar 2').getAttribute('aria-invalid')).toBeNull()
+    expect(box('Miqdar 1').getAttribute('aria-invalid')).toBe('true')
+  })
+
   it('says which product is short when posting is refused for stock', async () => {
     stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, stored()),

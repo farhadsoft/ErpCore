@@ -249,6 +249,15 @@
     min-height: 44px;
   }
 
+  /* Three answers on a shop's sale on credit: the long first one takes its own line. */
+  .confirm.posting.debt .modal-actions {
+    flex-wrap: wrap;
+  }
+
+  .confirm.posting.debt .modal-actions .primary {
+    flex-basis: 100%;
+  }
+
   /* Every window's answers, and the receipts list's own buttons, are a finger high (UI Designer's look at #1350). */
   .modal-actions button,
   .payments-journal .list-toolbar .journal-button {
@@ -513,8 +522,8 @@
     font-weight: 400;
   }
 
-  /* A bare number on a card says nothing: how many receipts are unpaid names itself. */
-  .journal .journal-table[data-cards] tbody td.payables-count::before {
+  /* A bare number or date on a card says nothing: how many receipts are unpaid, and from when a price holds, name themselves. */
+  .journal .journal-table[data-cards] tbody td:is(.payables-count, .price-history-from)::before {
     content: attr(data-label) ': ';
     color: var(--ink-3);
   }
@@ -603,12 +612,14 @@
 
   /* The invoice's header: two boxes to a row, so the first line is on the first screen. Its number is in the title. */
   .document-fields.invoice-header {
+    grid-auto-flow: row dense;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: var(--space-2);
   }
 
-  .invoice-header > .field-wide {
+  /* A shop's name is long: the warehouse has a row of its own, and the two dates share the one above it. */
+  .invoice-header > :is(.field-wide, .field-warehouse) {
     grid-column: 1 / -1;
   }
 
@@ -1134,6 +1145,10 @@
   .audit-toggle,
   .home-card-heading .home-link {
     min-width: 40px;
+  }
+
+  .home-first .home-link {
+    min-height: 52px;
   }
 
   .dashboard .dashboard-link,
@@ -2319,7 +2334,7 @@
     content: '✓ ' / '';
   }
 
-  /* On a low screen the chosen name is one button beside the post button. */
+  /* On a sale, and on a low screen, the chosen name is one button beside the post button. */
   .employee-folded {
     display: flex;
     min-width: 0;

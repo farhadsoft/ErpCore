@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Text } from 'react-aria-components'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../../auth/AuthProvider'
@@ -62,6 +62,7 @@ import {
   type Current,
   type PinnedFault,
   type PriceRow,
+  repricedBy,
 } from './grid'
 import { PercentDialog } from './PercentDialog'
 import { PriceTable } from './PriceTable'
@@ -330,6 +331,23 @@ export function PriceSettingForm({
     return () => abort.abort()
   }, [visit])
 
+  // `next` names no product: the later document is read for the ones this document shares with it (ERPCO-752, point 11).
+  const nextId = draft?.status === 'posted' ? draft.next?.id : undefined
+  const [later, setLater] = useState<PriceDocument | null>(null)
+  useEffect(() => {
+    if (!nextId) return
+    const abort = new AbortController()
+    getPriceDocument(nextId, abort.signal).then(
+      (found) => !abort.signal.aborted && setLater(found),
+      () => undefined, // the line still leads there, naming no product
+    )
+    return () => abort.abort()
+  }, [nextId])
+  const repriced = useMemo(
+    () => (draft && later && later.id === nextId ? repricedBy(draft.rows, draft.zeroPricesOff, later) : []),
+    [draft, later, nextId],
+  )
+
   const faults = useAsked(rowFaults(rows, listIds))
 
   /** What the last try was refused with is old as soon as anything is edited or tried again (ERPCO-752). */
@@ -417,18 +435,34 @@ export function PriceSettingForm({
     }
   }
 
-  /** The documents that took a price from this one. A posted invoice stays posted, so only a new price document changes prices. */
+  /**
+   * The rows of this document that posted documents took a price from, then those documents, each with its rows. A posted invoice
+   * stays posted, so only a new price document changes prices.
+   */
   function stoodOn(cause: ProblemError): Refused {
     const ids = cause.errors['/documentIds'] ?? []
     const kinds = cause.errors['/documentKinds'] ?? []
-    const lines = (cause.errors['/documents'] ?? []).map((named, index) => {
+    const held: RefusedLine[] = (cause.held?.rows ?? []).map(({ line, productName }) => {
+      const row = rows[line]
+      return {
+        id: `row-${line}`,
+        text: t('priceSetting.unpost.row', { n: line + 1, product: productName }),
+        go: row && (() => goTo(row.key)),
+      }
+    })
+    const ofDocument = new Map((cause.held?.blockers ?? []).map((one) => [one.id, one.lines.map((line) => line + 1)]))
+    const withRows = (text: string, id: string | undefined) => {
+      const numbers = ofDocument.get(id ?? '')
+      return numbers?.length ? t('priceSetting.unpost.ofRows', { document: text, rows: numbers.join(', ') }) : text
+    }
+    const documents = (cause.errors['/documents'] ?? []).map((named, index) => {
       // The server writes `{kind} {number}, dd.MM.yyyy`.
       const [, number, day, month, year] = /^Invoice (.*), (\d{2})\.(\d{2})\.(\d{4})$/.exec(named) ?? []
-      if (kinds[index] !== 'Invoice' || number === undefined) return { id: ids[index] ?? named, text: named }
+      if (kinds[index] !== 'Invoice' || number === undefined) return { id: ids[index] ?? named, text: withRows(named, ids[index]) }
       const id = ids[index]
       return {
         id: id ?? named,
-        text: t('priceSetting.unpost.invoice', { number, date: formatDate(`${year}-${month}-${day}`, format) }),
+        text: withRows(t('priceSetting.unpost.invoice', { number, date: formatDate(`${year}-${month}-${day}`, format) }), id),
         go:
           id && openItem && can(user, 'sales.read')
             ? () => {
@@ -438,7 +472,10 @@ export function PriceSettingForm({
             : undefined,
       }
     })
-    return { code: cause.code!, lines, todo: 'priceSetting.unpost.todo.newDocument' }
+    // The total is true for everyone; the documents are named only to who may read them, and not beyond a number.
+    const unnamed = (cause.held?.total ?? 0) - documents.length
+    const rest = unnamed > 0 ? [{ id: 'unnamed', text: t('priceSetting.unpost.unnamed', { count: unnamed }) }] : []
+    return { code: cause.code!, lines: [...held, ...documents, ...rest], todo: 'priceSetting.unpost.todo.newDocument' }
   }
 
   function replacedText(reason: string): string {
@@ -711,7 +748,9 @@ export function PriceSettingForm({
 
       {draft.status === 'posted' && draft.next && (
         <p className="next-document">
-          {intl.formatMessage(message('priceSetting.next'), {
+          {intl.formatMessage(message(repriced.length > 0 ? 'priceSetting.nextFor' : 'priceSetting.next'), {
+            product: repriced[0],
+            more: repriced.length - 1,
             number: (
               <button key="next" type="button" className="link-button" onClick={() => draft.next && onOpenDocument(draft.next.id)}>
                 {draft.next.number ?? t('sales.missing')}

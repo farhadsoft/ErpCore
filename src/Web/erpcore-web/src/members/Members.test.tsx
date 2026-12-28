@@ -327,7 +327,9 @@ describe('Members (GH #139)', () => {
       ['Admin', true],
       ['Shop manager', true],
     ])
-    expect(screen.getByRole('checkbox', { name: 'Admin', description: en['dialog.role.blocked'] })).toBeTruthy()
+    expect(
+      screen.getByRole('checkbox', { name: 'Admin', description: `${en['members.role.admin.hint']} ${en['dialog.role.blocked']}` }),
+    ).toBeTruthy()
   })
 
   it('asks to untick a held role the user cannot give before saving (GH #466)', async () => {

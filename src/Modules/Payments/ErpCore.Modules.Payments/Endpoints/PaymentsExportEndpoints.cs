@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Infrastructure.HeavyReads;
@@ -30,57 +31,12 @@ internal static class PaymentsExportEndpoints
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
-                var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId);
-                if (result.IsFailure)
-                {
-                    return PaymentsProblems.Failure(result.Error!);
-                }
-
-                var table = new ExportTable(
-                    "Payments",
-                    "payments",
-                    [
-                        new ExportColumn("Id", ExportCellKind.Text),
-                        new ExportColumn("Kind", ExportCellKind.Text),
-                        new ExportColumn("Invoice id", ExportCellKind.Text),
-                        new ExportColumn("Payment date", ExportCellKind.Date),
-                        new ExportColumn("Method", ExportCellKind.Text),
-                        new ExportColumn("Amount", ExportCellKind.Money),
-                        new ExportColumn("Currency", ExportCellKind.Text),
-                        new ExportColumn("Recorded at", ExportCellKind.Date),
-                        new ExportColumn("Reverses id", ExportCellKind.Text),
-                        new ExportColumn("Reason", ExportCellKind.Text),
-                        new ExportColumn("Order id", ExportCellKind.Text),
-                        new ExportColumn("Order number", ExportCellKind.Text),
-                        new ExportColumn("Opening debt id", ExportCellKind.Text),
-                        new ExportColumn("Old document number", ExportCellKind.Text),
-                        new ExportColumn("Customer", ExportCellKind.Text),
-                    ],
-                    [
-                        .. result.Value.Select(payment => (IReadOnlyList<ExportCell>)
-                        [
-                            ExportCell.Of(payment.Id),
-                            ExportCell.Of(payment.Kind),
-                            ExportCell.Of(payment.InvoiceId),
-                            ExportCell.Date(payment.PaymentDate),
-                            ExportCell.Of(payment.Method),
-                            ExportCell.Money(payment.Amount),
-                            ExportCell.Of(payment.Currency),
-                            ExportCell.Instant(payment.CreatedAt),
-                            ExportCell.Of(payment.ReversesId),
-                            ExportCell.Of(payment.Reason ?? string.Empty),
-                            ExportCell.Of(payment.OrderId),
-                            ExportCell.Of(payment.OrderNumber ?? string.Empty),
-                            ExportCell.Of(payment.OpeningDebtId),
-                            ExportCell.Of(payment.OldNumber ?? string.Empty),
-                            ExportCell.Of(payment.CustomerName ?? string.Empty),
-                        ]),
-                    ],
-                    null);
-                return await ListExport.FileAsync(
+                return await ListExport.RowsAsync(
                     "payments.payments",
-                    table,
-                    result.Value.Count,
+                    "payments",
+                    PaymentColumns,
+                    null,
+                    PaymentRowsAsync(payments, invoiceId, openingDebtId, from, to, cancellationToken),
                     format,
                     csv,
                     new { invoiceId, openingDebtId, from, to },
@@ -96,4 +52,64 @@ internal static class PaymentsExportEndpoints
 
         return group;
     }
+
+    /// <summary>How many rows of the download are read and written at a time.</summary>
+    private const int BatchRows = 1_000;
+
+    private static readonly ExportColumn[] PaymentColumns =
+    [
+        new("Id", ExportCellKind.Text),
+        new("Kind", ExportCellKind.Text),
+        new("Invoice id", ExportCellKind.Text),
+        new("Payment date", ExportCellKind.Date),
+        new("Method", ExportCellKind.Text),
+        new("Amount", ExportCellKind.Money),
+        new("Currency", ExportCellKind.Text),
+        new("Recorded at", ExportCellKind.Date),
+        new("Reverses id", ExportCellKind.Text),
+        new("Reason", ExportCellKind.Text),
+        new("Order id", ExportCellKind.Text),
+        new("Order number", ExportCellKind.Text),
+        new("Opening debt id", ExportCellKind.Text),
+        new("Old document number", ExportCellKind.Text),
+        new("Customer", ExportCellKind.Text),
+    ];
+
+    /// <summary>The pages of the payment list one behind the other: the same rows in the same order as the list, a page at a time.</summary>
+    private static async IAsyncEnumerable<IReadOnlyList<IReadOnlyList<ExportCell>>> PaymentRowsAsync(
+        IPaymentsService payments,
+        Guid? invoiceId,
+        Guid? openingDebtId,
+        DateOnly? from,
+        DateOnly? to,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        PaymentCursor? after = null;
+        do
+        {
+            var page = await payments.ListPageAsync(BatchRows, after, cancellationToken, invoiceId, from, to, openingDebtId);
+            yield return [.. page.Value.Rows.Select(PaymentRow)];
+            after = page.Value.Next;
+        }
+        while (after is not null);
+    }
+
+    private static IReadOnlyList<ExportCell> PaymentRow(PaymentView payment) =>
+    [
+        ExportCell.Of(payment.Id),
+        ExportCell.Of(payment.Kind),
+        ExportCell.Of(payment.InvoiceId),
+        ExportCell.Date(payment.PaymentDate),
+        ExportCell.Of(payment.Method),
+        ExportCell.Money(payment.Amount),
+        ExportCell.Of(payment.Currency),
+        ExportCell.Instant(payment.CreatedAt),
+        ExportCell.Of(payment.ReversesId),
+        ExportCell.Of(payment.Reason ?? string.Empty),
+        ExportCell.Of(payment.OrderId),
+        ExportCell.Of(payment.OrderNumber ?? string.Empty),
+        ExportCell.Of(payment.OpeningDebtId),
+        ExportCell.Of(payment.OldNumber ?? string.Empty),
+        ExportCell.Of(payment.CustomerName ?? string.Empty),
+    ];
 }

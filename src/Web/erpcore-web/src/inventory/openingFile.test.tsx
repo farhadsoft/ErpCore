@@ -467,6 +467,12 @@ describe('opening stock from a file', () => {
 
   const intro = () => plain(document.body)
 
+  it('says before a file is chosen that every row needs a cost, and what to do without one', async () => {
+    await open(null)
+
+    expect(intro()).toContain(az['openingFile.costHint'])
+  })
+
   it('speaks of series to a company that keeps them', async () => {
     useCharacteristics = true
     await open()

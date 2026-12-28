@@ -235,7 +235,7 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
         foreach (var text in new[] { preview, pdf })
         {
             Assert.Equal(isVatPayer, text.Contains("ƏDV", StringComparison.Ordinal));
-            Assert.Contains(isVatPayer ? "Yekunməbləğ47.20AZN" : "Yekunməbləğ40.00AZN", text);
+            Assert.Contains(isVatPayer ? "Yekunməbləğ:47,20AZN" : "Yekunməbləğ:40,00AZN", text);
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
         foreach (var text in new[] { preview, pdf })
         {
             Assert.Equal(invoicedAsPayer, text.Contains("ƏDV", StringComparison.Ordinal));
-            Assert.Contains(invoicedAsPayer ? "Yekunməbləğ23.60AZN" : "Yekunməbləğ20.00AZN", text);
+            Assert.Contains(invoicedAsPayer ? "Yekunməbləğ:23,60AZN" : "Yekunməbləğ:20,00AZN", text);
         }
     }
 
@@ -278,7 +278,7 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
 
         Assert.Equal(isVatPayer, text.Contains("ƏDV", StringComparison.Ordinal));
         Assert.Contains("Əvvəlkiqiymət", text);
-        Assert.Contains(isVatPayer ? "Yekunməbləğ11.80AZN" : "Yekunməbləğ10.00AZN", text);
+        Assert.Contains(isVatPayer ? "Yekunməbləğ:11,80AZN" : "Yekunməbləğ:10,00AZN", text);
     }
 
     [Fact]
@@ -290,8 +290,8 @@ public sealed class NonVatPayerTests(PostgresFixture postgres) : IClassFixture<P
 
         var text = await PdfAsync(shop.Sales, invoice);
 
-        Assert.Contains("ƏDV-sizcəmi40.00AZN", text);
-        Assert.Contains("Yekunməbləğ47.20AZN", text);
+        Assert.Contains("ƏDV-sizcəmi:40,00", text);
+        Assert.Contains("Yekunməbləğ:47,20AZN", text);
     }
 
     [Theory]

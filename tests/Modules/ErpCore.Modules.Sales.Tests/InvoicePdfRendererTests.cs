@@ -40,7 +40,7 @@ public sealed class InvoicePdfRendererTests
         Assert.Contains("assigned on posting", text);
         Assert.Contains("not an accounting document", text);
         Assert.DoesNotContain("FV/2026/0001", text);
-        Assert.Contains("Number: assigned", text);
+        Assert.Contains("№ assigned", text);
         using var document = PdfDocument.Open(pdf);
         Assert.DoesNotContain("FV/2026/0001", document.Information.Title ?? string.Empty);
         Assert.Contains("73.80", text);
@@ -55,7 +55,7 @@ public sealed class InvoicePdfRendererTests
         Assert.DoesNotContain("DRAFT", Letters(pdf));
         Assert.DoesNotContain("assigned on posting", text);
         Assert.DoesNotContain("accounting document", text);
-        Assert.Contains("Number: FV/2026/0001", text);
+        Assert.Contains("№ FV/2026/0001", text);
     }
 
     [Fact]
@@ -102,15 +102,15 @@ public sealed class InvoicePdfRendererTests
         var text = Text(InvoicePdfRenderer.Render(model, logo: null));
 
         Assert.Contains("10.00", text);
-        Assert.Contains("Exempt sales: 20.00 PLN", text);
-        Assert.Matches(@"0 %\s+10\.00", text);
-        Assert.Matches(@"Exempt\s+20\.00", text);
+        Assert.Contains("Exempt from VAT: PLN 20.00", text);
+        Assert.Matches(@"0%\s+10\.00", text);
+        Assert.Matches(@"exempt\s+20\.00", text);
     }
 
     [Theory]
     [InlineData("AZ", "ədəd|kq|q|l|m|m²|saat|gün|dəst|km")]
     [InlineData("UA", "шт.|кг|г|л|м|м²|год|дн.|компл.|км")]
-    [InlineData("PL", "szt.|kg|g|l|m|m²|godz.|dzień|kpl.|km")]
+    [InlineData("PL", "szt.|kg|g|l|m|m²|godz.|dn.|kpl.|km")]
     [InlineData("DE", "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km")]
     [InlineData("US", "pcs|kg|g|l|m|m²|h|day|set|km")]
     public void Every_unit_prints_as_a_word_and_an_unknown_code_as_it_is(string country, string words)
@@ -127,35 +127,36 @@ public sealed class InvoicePdfRendererTests
     }
 
     [Theory]
-    [InlineData("AZ", VatCategory.Exempt, "azad", "ƏDV-dən azad olunan")]
-    [InlineData("AZ", VatCategory.NotSubject, "cəlb olunmur", "ƏDV-yə cəlb olunmayan")]
-    [InlineData("UA", VatCategory.Exempt, "звільн.", "Звільнено від ПДВ")]
-    [InlineData("UA", VatCategory.NotSubject, "не об’єкт", "Не є об’єктом оподаткування ПДВ")]
-    [InlineData("PL", VatCategory.Exempt, "zw", "zw")]
-    [InlineData("PL", VatCategory.NotSubject, "np", "np")]
-    [InlineData("DE", VatCategory.Exempt, "befreit", "Steuerfrei")]
-    [InlineData("DE", VatCategory.NotSubject, "nicht stb.", "Nicht steuerbar")]
-    [InlineData("US", VatCategory.Exempt, "exempt", "Exempt")]
-    [InlineData("US", VatCategory.NotSubject, "not subject", "Not subject to VAT")]
-    public void A_rate_with_no_tax_prints_as_words_by_its_category(string country, VatCategory category, string line, string summary)
+    [InlineData("AZ", VatCategory.Exempt, "azad")]
+    [InlineData("AZ", VatCategory.NotSubject, "cəlb olunmur")]
+    [InlineData("UA", VatCategory.Exempt, "звільн.")]
+    [InlineData("UA", VatCategory.NotSubject, "не об’єкт")]
+    [InlineData("PL", VatCategory.Exempt, "zw")]
+    [InlineData("PL", VatCategory.NotSubject, "np")]
+    [InlineData("DE", VatCategory.Exempt, "befreit")]
+    [InlineData("DE", VatCategory.NotSubject, "nicht stb.")]
+    [InlineData("US", VatCategory.Exempt, "exempt")]
+    [InlineData("US", VatCategory.NotSubject, "not subject")]
+    public void A_rate_with_no_tax_prints_as_words_by_its_category(string country, VatCategory category, string words)
     {
         var model = Model(new DateOnly(2026, 11, 28)) with
         {
             Labels = InvoiceLabels.For(country),
+            DisplayFormat = PaperFormatTests.English,
             Lines = [new InvoiceLineModel(1, "Widget", 3m, "C62", 20.00m, 0m, 60.00m, 0m, category, 0m, 60.00m)],
             VatSummary = [new VatSummaryModel(0m, category, 60.00m, 0m)],
         };
 
         var text = Text(InvoicePdfRenderer.Render(model, logo: null)).ReplaceLineEndings(" ");
 
-        // The line cell may wrap, so its words are looked for one by one; the summary row is wide enough for one line.
-        foreach (var word in line.Split(' '))
+        // The line cell may wrap, so its words are looked for one by one; the rate row is wide enough for one line.
+        foreach (var word in words.Split(' '))
         {
             Assert.Contains(word, text);
         }
 
-        Assert.Contains($"{summary} 60.00 0.00", text);
-        Assert.DoesNotContain("0 %", text);
+        Assert.Contains($"{words} 60.00 0.00 60.00", text);
+        Assert.DoesNotContain("0%", text);
     }
 
     [Fact]
@@ -169,8 +170,7 @@ public sealed class InvoicePdfRendererTests
 
         var text = Text(InvoicePdfRenderer.Render(model, logo: null));
 
-        Assert.Contains("Exempt sales", text);
-        Assert.Contains("20.00 PLN", text);
+        Assert.Contains("Exempt from VAT: PLN 20.00", text);
         Assert.Contains("art. 113 ust. 1", text);
     }
 
@@ -294,7 +294,7 @@ public sealed class InvoicePdfRendererTests
         Assert.Contains("60.00", text);
         Assert.Contains("13.50", text);
         // In Azerbaijani the amount column and the total have the same words, so the label is looked for with its sum.
-        Assert.Contains(Squash($"{total} 73.50 PLN"), text);
+        Assert.Contains(Squash($"{total}: PLN 73.50"), text);
         Assert.Contains(Squash($"{unitPrice} (PLN)"), text);
         Assert.Contains(Squash($"{taxId}: 1111111111"), text);
     }
@@ -304,7 +304,7 @@ public sealed class InvoicePdfRendererTests
     {
         var text = Squash(Letters(InvoicePdfRenderer.Render(NonPayerPriceNote(InvoiceLabels.English), logo: null)));
 
-        foreach (var word in new[] { "Oldprice", "Newprice", "Difference", "Amount", "20.00", "17.50", "2.50", "Total7.50PLN" })
+        foreach (var word in new[] { "Oldprice", "Newprice", "Difference", "Amount", "20.00", "17.50", "2.50", "Total:PLN7.50" })
         {
             Assert.Contains(word, text);
         }
@@ -335,6 +335,7 @@ public sealed class InvoicePdfRendererTests
     private static InvoiceDocumentModel NonPayer(InvoiceLabels labels) => Model(new DateOnly(2026, 11, 28)) with
     {
         Labels = labels,
+        DisplayFormat = PaperFormatTests.English,
         Title = labels.InvoiceTitle,
         Lines =
         [

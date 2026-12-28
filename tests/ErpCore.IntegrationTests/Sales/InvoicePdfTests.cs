@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Identity;
 using ErpCore.IntegrationTests.Sales;
 using Npgsql;
 
@@ -141,9 +142,9 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Contains("WERSJAROBOCZA", Squash(bytes));
         Assert.Contains("po zaksięgowaniu", text);
         Assert.Contains("obniżka ceny", text);
-        Assert.Contains("20.00", text);
-        Assert.Contains("17.50", text);
-        Assert.Contains("2.50", text);
+        Assert.Contains("20,00", text);
+        Assert.Contains("17,50", text);
+        Assert.Contains("2,50", text);
         Assert.Empty(await StoredAsync(draft));
     }
 
@@ -196,7 +197,7 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         }
 
         Assert.DoesNotContain("Duedate", text);
-        Assert.Equal($"3-{language}", await RendererVersionAsync(company, invoice));
+        Assert.Equal($"4-{language}", await RendererVersionAsync(company, invoice));
     }
 
     [Theory]
@@ -238,7 +239,7 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Contains("Invoice", text);
         Assert.Contains("Seller", text);
         Assert.DoesNotContain("Sprzedawca", text);
-        Assert.Equal("3-en", await RendererVersionAsync(_sales, invoice));
+        Assert.Equal("4-en", await RendererVersionAsync(_sales, invoice));
     }
 
     [Fact]
@@ -271,7 +272,60 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal(issued, again);
         Assert.Equal(stored, (await StoredAsync(invoice, company)).Single());
         Assert.Equal(stored.Sha256, Convert.ToHexStringLower(SHA256.HashData(again)));
-        Assert.Equal("3-az", await RendererVersionAsync(company, invoice));
+        Assert.Equal("4-az", await RendererVersionAsync(company, invoice));
+    }
+
+    [Fact]
+    public async Task A_document_prints_the_phone_it_was_posted_with_and_the_companys_own_format()
+    {
+        await using var company = await CompanyAsync("AZ", "AZN", "1400057421");
+        await SetPhoneAsync(company, "+994 12 555 01 02");
+        var format = DisplayFormatTests.Format(".", "'", "yyyy/MM/dd");
+        Assert.Equal(HttpStatusCode.NoContent, (await DisplayFormatTests.PutAsync(company.Client, format)).StatusCode);
+        var draft = await DraftInvoiceAsync(company, "18");
+        var preview = Squash(await DownloadAsync(company, $"/api/sales/invoices/{draft}/pdf-preview"));
+        Assert.Equal(HttpStatusCode.OK, (await company.PostAsync(draft)).StatusCode);
+
+        // The first download is after the change: the document still has the phone of its posting day.
+        await SetPhoneAsync(company, "+994 50 999 99 99");
+        var issued = await DownloadAsync(company, $"/api/sales/invoices/{draft}/pdf");
+
+        foreach (var text in new[] { preview, Squash(issued) })
+        {
+            Assert.Contains("Tel.:+994125550102", text);
+            Assert.DoesNotContain("9999999", text);
+            Assert.Contains("Yekunməbləğ:70.80AZN", text);
+            Assert.Matches(@"Tarix\d{4}/\d{2}/\d{2}", text);
+        }
+
+        // Another format changes no document that was already issued.
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await DisplayFormatTests.PutAsync(company.Client, DisplayFormatTests.Format(",", ".", "dd.MM.yyyy"))).StatusCode);
+        Assert.Equal(issued, await DownloadAsync(company, $"/api/sales/invoices/{draft}/pdf"));
+    }
+
+    [Fact]
+    public async Task A_document_posted_without_a_phone_prints_none_after_the_company_gets_one()
+    {
+        await using var company = await CompanyAsync("AZ", "AZN", "1400057421");
+        await SetPhoneAsync(company, null);
+        var invoice = await PostedInvoiceAsync(company, "18");
+        await SetPhoneAsync(company, "+994 12 555 01 02");
+
+        var text = Squash(await DownloadAsync(company, $"/api/sales/invoices/{invoice}/pdf"));
+
+        Assert.DoesNotContain("Tel.:", text);
+        Assert.Contains("Yekunməbləğ:70,80AZN", text);
+    }
+
+    private async Task SetPhoneAsync(SalesHarness company, string? phone)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(_sales.Handler.OwnerConnectionString, Ct);
+        await using var command = new NpgsqlCommand("UPDATE identity.tenants SET phone = @phone WHERE id = @tenant", owner);
+        command.Parameters.AddWithValue("phone", NpgsqlTypes.NpgsqlDbType.Text, (object?)phone ?? DBNull.Value);
+        command.Parameters.AddWithValue("tenant", company.Tenant.Value);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
     }
 
     /// <summary>The text without any white space, so that a phrase matches however the extractor splits or wraps it.</summary>

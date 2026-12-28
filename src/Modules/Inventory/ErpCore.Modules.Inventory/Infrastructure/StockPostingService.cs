@@ -388,14 +388,21 @@ internal sealed partial class StockPostingService(
         // elsewhere.
         var rules = await RulesAsync(tenantId, cancellationToken);
         var parts = await PartsAsync([.. asked.Select(product => (warehouse.Value, product))], tenantId, rules, cancellationToken);
-        foreach (var original in originals)
+        var lacking = new List<(int Line, Error Refusal)>();
+        foreach (var (index, original) in originals.Index())
         {
             var balance = balances[(warehouse.Value, original.ProductId)];
             if (parts.IsSplit(balance) && parts.Available(balance, original.CharacteristicId, state: null) < original.Quantity)
             {
-                return Result.Failure<StockPostingResult>(await ShortAsync(
-                    parts, balance, original.CharacteristicId, state: null, original.Quantity, cancellationToken));
+                lacking.Add((index, await ShortAsync(
+                    parts, balance, original.CharacteristicId, state: null, original.Quantity, cancellationToken)));
             }
+        }
+
+        if (lacking.Count > 0)
+        {
+            // A cancellation sends no lines, so the refusal names products only.
+            return Result.Failure<StockPostingResult>(Shortages(lacking, byLine: false));
         }
 
         var reversalId = Guid.CreateVersion7();
@@ -604,6 +611,9 @@ internal sealed partial class StockPostingService(
         var isCount = count is not null || posting.Kind == StockMovementKinds.CountAdjustment;
         var counted = isCount ? CountValues(posting.WarehouseId, lines, balances) : [];
 
+        // Every short line is named at once (decision 174): the loop goes on past one, without taking its goods, and the refusal is
+        // returned after it, before anything is saved.
+        var shortages = new List<(int Line, Error Refusal)>();
         foreach (var (index, line) in lines.Index())
         {
             var source = balances[(posting.WarehouseId, line.ProductId)];
@@ -613,8 +623,9 @@ internal sealed partial class StockPostingService(
                 if (line.Quantity < 0
                     && IsShort(parts.Available(source, line.CharacteristicId, state: null), -line.Quantity, allowNegative, state: null))
                 {
-                    return Result.Failure<PostedStock>(await ShortAsync(
-                        parts, source, line.CharacteristicId, state: null, -line.Quantity, cancellationToken));
+                    shortages.Add((index, await ShortAsync(
+                        parts, source, line.CharacteristicId, state: null, -line.Quantity, cancellationToken)));
+                    continue;
                 }
 
                 var (unitCost, lastUnitCost, cost) = counted[index];
@@ -639,8 +650,9 @@ internal sealed partial class StockPostingService(
                 if (IsShort(
                     parts.Available(source, line.CharacteristicId, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
-                    return Result.Failure<PostedStock>(await ShortAsync(
-                        parts, source, line.CharacteristicId, line.StateId, line.Quantity, cancellationToken));
+                    shortages.Add((index, await ShortAsync(
+                        parts, source, line.CharacteristicId, line.StateId, line.Quantity, cancellationToken)));
+                    continue;
                 }
 
                 var unitCost = source.State.AverageUnitCost;
@@ -656,8 +668,9 @@ internal sealed partial class StockPostingService(
                 if (IsShort(
                     parts.Available(source, line.CharacteristicId, line.StateId), line.Quantity, allowNegative, line.StateId))
                 {
-                    return Result.Failure<PostedStock>(await ShortAsync(
-                        parts, source, line.CharacteristicId, line.StateId, line.Quantity, cancellationToken));
+                    shortages.Add((index, await ShortAsync(
+                        parts, source, line.CharacteristicId, line.StateId, line.Quantity, cancellationToken)));
+                    continue;
                 }
 
                 var unitCost = source.State.AverageUnitCost;
@@ -675,6 +688,12 @@ internal sealed partial class StockPostingService(
                         line.Quantity, cost);
                 }
             }
+        }
+
+        if (shortages.Count > 0)
+        {
+            // A count's adjustments are not the lines the user sees, so its refusal names products only.
+            return Result.Failure<PostedStock>(Shortages(shortages, byLine: count is null));
         }
 
         // Each line fits its column on its own, but a balance it lands on, or a count's difference, may not.
@@ -755,7 +774,7 @@ internal sealed partial class StockPostingService(
         {
             if (!held.Any(warehouse => warehouse.Id.Value == id && warehouse.IsActive))
             {
-                return WarehouseNotFound(id);
+                return WarehouseNotFound(id == posting.WarehouseId ? "/warehouseId" : "/targetWarehouseId");
             }
         }
 
@@ -797,29 +816,37 @@ internal sealed partial class StockPostingService(
                 where count.WarehouseId == warehouse && count.PostedAt != null && received.Contains(line.ProductId)
                 select new { line.ProductId, count.DocumentDate, count.PostedAt })
             .ToListAsync(cancellationToken);
+        var opened = await OpenedLaterAsync(warehouse, received, chosen, cancellationToken);
 
-        foreach (var productId in received)
+        // Every covered line at once (decision 174).
+        var covered = new List<CoveredLine>();
+        foreach (var (index, line) in posting.Lines.Index())
         {
             // A count from before documents had dates counts on the company's day of its posting.
             var latest = counted
-                .Where(count => count.ProductId == productId)
+                .Where(count => count.ProductId == line.ProductId)
                 .Select(count => count.DocumentDate ?? CompanyTime.Today(count.PostedAt!.Value, timeZone))
                 .DefaultIfEmpty(DateOnly.MinValue)
                 .Max();
             if (chosen <= latest)
             {
-                return await CountedSinceAsync(productId, latest, cancellationToken);
+                covered.Add(new CoveredLine(index, line.ProductId, Counted: true, latest));
+            }
+            else if (opened.TryGetValue(line.ProductId, out var from))
+            {
+                covered.Add(new CoveredLine(index, line.ProductId, Counted: false, from));
             }
         }
 
-        return await OpenedLaterAsync(warehouse, received, chosen, cancellationToken);
+        return covered.Count == 0 ? null : await CoveredAsync(covered, cancellationToken);
     }
 
     /// <summary>
-    /// Why a receipt cannot be dated before a product's latest opening stock in the warehouse: that opening is what was there at the
-    /// start of its date, so it holds what had arrived already. On the date itself, or later, the goods are new.
+    /// The products whose opening stock in the warehouse is dated after the receipt, each with the latest such date: that opening
+    /// is what was there at the start of its date, so it holds what had arrived already. On the date itself, or later, the goods
+    /// are new.
     /// </summary>
-    private async Task<Error?> OpenedLaterAsync(
+    private async Task<Dictionary<Guid, DateOnly>> OpenedLaterAsync(
         WarehouseId warehouse,
         List<Guid> received,
         DateOnly chosen,
@@ -832,7 +859,7 @@ internal sealed partial class StockPostingService(
             .ToListAsync(cancellationToken);
         if (documents.Count == 0)
         {
-            return null;
+            return [];
         }
 
         var dates = documents.ToDictionary(document => document.Id.Value, document => document.DocumentDate);
@@ -842,46 +869,58 @@ internal sealed partial class StockPostingService(
             .Select(movement => new { movement.DocumentId, movement.ProductId })
             .ToListAsync(cancellationToken);
 
-        foreach (var productId in received)
-        {
-            var latest = lines.Where(line => line.ProductId == productId)
-                .Select(line => dates[line.DocumentId])
-                .DefaultIfEmpty(DateOnly.MinValue)
-                .Max();
-            if (latest > chosen)
-            {
-                var product = await products.GetAsync(productId, cancellationToken);
-                var label = product is null ? "this product" : $"{product.Code} {product.Name}";
-                var day = latest.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                return new Error(
-                    "inventory.opened_since",
-                    $"{label} has opening stock from {day}, so that stock already covers this receipt.",
-                    Extensions: new Dictionary<string, object?>
-                    {
-                        ["productCode"] = product?.Code,
-                        ["productName"] = product?.Name,
-                        ["openedOn"] = day,
-                    });
-            }
-        }
-
-        return null;
+        return lines.GroupBy(line => line.ProductId)
+            .ToDictionary(product => product.Key, product => product.Max(line => dates[line.DocumentId]));
     }
 
-    private async Task<Error> CountedSinceAsync(Guid productId, DateOnly countedOn, CancellationToken cancellationToken)
+    private sealed record CoveredLine(int Line, Guid ProductId, bool Counted, DateOnly Day);
+
+    /// <summary>
+    /// The refusal of a receipt that a later count or opening stock already covers. It points at every such line; its own facts are
+    /// the first counted line's, else the first opened one's, and <c>covered</c> holds all of them when there are several.
+    /// </summary>
+    private async Task<Error> CoveredAsync(List<CoveredLine> covered, CancellationToken cancellationToken)
     {
-        var product = await products.GetAsync(productId, cancellationToken);
-        var label = product is null ? "this product" : $"{product.Code} {product.Name}";
-        var day = countedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var named = new Dictionary<Guid, ProductInfo?>();
+        foreach (var productId in covered.Select(line => line.ProductId).Distinct())
+        {
+            named[productId] = await products.GetAsync(productId, cancellationToken);
+        }
+
+        var refusals = covered.Select(line =>
+        {
+            var product = named[line.ProductId];
+            var label = product is null ? "this product" : $"{product.Code} {product.Name}";
+            var day = line.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return (
+                line.Line,
+                line.Counted,
+                Code: line.Counted ? "inventory.counted_since" : "inventory.opened_since",
+                Message: line.Counted
+                    ? $"{label} was counted on {day}, so the count already covers this receipt."
+                    : $"{label} has opening stock from {day}, so that stock already covers this receipt.",
+                Facts: new Dictionary<string, object?>
+                {
+                    ["productCode"] = product?.Code,
+                    ["productName"] = product?.Name,
+                    [line.Counted ? "countedOn" : "openedOn"] = day,
+                });
+        }).ToList();
+
+        var first = refusals.FirstOrDefault(refusal => refusal.Counted, refusals[0]);
+        var extensions = new Dictionary<string, object?>(first.Facts);
+        if (refusals.Count > 1)
+        {
+            extensions["covered"] = refusals
+                .Select(refusal => new Dictionary<string, object?>(refusal.Facts) { ["code"] = refusal.Code, ["line"] = refusal.Line })
+                .ToList();
+        }
+
         return new Error(
-            "inventory.counted_since",
-            $"{label} was counted on {day}, so the count already covers this receipt.",
-            Extensions: new Dictionary<string, object?>
-            {
-                ["productCode"] = product?.Code,
-                ["productName"] = product?.Name,
-                ["countedOn"] = day,
-            });
+            first.Code,
+            first.Message,
+            refusals.ToDictionary(refusal => $"/lines/{refusal.Line}/productId", refusal => (IReadOnlyList<string>)[refusal.Message]),
+            extensions);
     }
 
     private static Error DateRefused(string code, string message) =>
@@ -912,7 +951,7 @@ internal sealed partial class StockPostingService(
     {
         if (!await ActiveAsync(count.WarehouseId.Value, cancellationToken))
         {
-            return Result.Failure<IReadOnlyList<StockPostingLine>>(WarehouseNotFound(count.WarehouseId.Value));
+            return Result.Failure<IReadOnlyList<StockPostingLine>>(WarehouseNotFound("/warehouseId"));
         }
 
         var lines = await db.CountLines
@@ -936,7 +975,7 @@ internal sealed partial class StockPostingService(
         {
             if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(ProductNotFound(line.ProductId));
+                return Result.Failure<IReadOnlyList<StockPostingLine>>(ProductNotFound(index));
             }
 
             // A count takes this path, not ValidateAsync, so it repeats the receipt's refusal: a service has no stock to count.
@@ -1125,13 +1164,13 @@ internal sealed partial class StockPostingService(
 
         if (!await ActiveAsync(posting.WarehouseId, cancellationToken))
         {
-            return WarehouseNotFound(posting.WarehouseId);
+            return WarehouseNotFound("/warehouseId");
         }
 
         if (posting.Kind == StockMovementKinds.Transfer
             && !await ActiveAsync(posting.TargetWarehouseId!.Value, cancellationToken))
         {
-            return WarehouseNotFound(posting.TargetWarehouseId.Value);
+            return WarehouseNotFound("/targetWarehouseId");
         }
 
         for (var index = 0; index < posting.Lines.Count; index++)
@@ -1169,7 +1208,7 @@ internal sealed partial class StockPostingService(
 
             if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
             {
-                return ProductNotFound(line.ProductId);
+                return ProductNotFound(index);
             }
 
             // A service has no stock: receiving or issuing one would create a balance that can never be counted or costed.
@@ -1532,6 +1571,41 @@ internal sealed partial class StockPostingService(
             Extensions: extensions);
     }
 
+    /// <summary>
+    /// The first short line's refusal, naming every short line (decision 174): a pointer to each line's quantity, and each line's
+    /// facts in <c>shortages</c> when there are several. Without <paramref name="byLine"/> the products alone are named.
+    /// </summary>
+    private static Error Shortages(List<(int Line, Error Refusal)> shortages, bool byLine)
+    {
+        var first = shortages[0].Refusal;
+        var extensions = new Dictionary<string, object?>(first.Extensions!);
+        if (shortages.Count > 1)
+        {
+            extensions["shortages"] = shortages
+                .Select(shortage =>
+                {
+                    var facts = new Dictionary<string, object?>(shortage.Refusal.Extensions!);
+                    if (byLine)
+                    {
+                        facts["line"] = shortage.Line;
+                    }
+
+                    return facts;
+                })
+                .ToList();
+        }
+
+        return first with
+        {
+            Fields = byLine
+                ? shortages.ToDictionary(
+                    shortage => $"/lines/{shortage.Line}/quantity",
+                    shortage => (IReadOnlyList<string>)[shortage.Refusal.Message])
+                : null,
+            Extensions = extensions,
+        };
+    }
+
     private static string Quantity(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 
     private async Task<bool> ActiveAsync(Guid warehouseId, CancellationToken cancellationToken) =>
@@ -1558,11 +1632,22 @@ internal sealed partial class StockPostingService(
     private static Error AlreadyPosted(string sourceKey) =>
         new("inventory.already_posted", $"The posting '{sourceKey}' was already recorded.");
 
-    private static Error WarehouseNotFound(Guid warehouseId) =>
-        new("inventory.warehouse_not_found", $"No active warehouse has the id {warehouseId}.");
+    internal static Error WarehouseNotFound(string field)
+    {
+        const string Message = "This warehouse was not found or is switched off. Choose another.";
+        return new("inventory.warehouse_not_found", Message, new Dictionary<string, IReadOnlyList<string>> { [field] = [Message] });
+    }
 
-    private static Error ProductNotFound(Guid productId) =>
-        new("inventory.product_not_found", $"No product has the id {productId}.");
+    private static Error ProductNotFound(int? line = null)
+    {
+        const string Message = "A product on this document was not found. Choose it again.";
+        return new(
+            "inventory.product_not_found",
+            Message,
+            line is { } index
+                ? new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/productId"] = [Message] }
+                : null);
+    }
 
     private static Error ProductNotStocked(ProductInfo product, int index) =>
         new(

@@ -66,9 +66,10 @@ public sealed class LedgerWriteRaceTests(PostgresFixture postgres, SharedHost ho
             Ct);
         var original = Assert.Single(entries.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
 
-        var responses = await TableLockRace.RunAsync(
+        // Both have found no reversal yet and wait for the company's chart lock, which every writer of the journal takes first.
+        var responses = await TableLockRace.RunBehindAsync(
             postgres.MigrationsConnectionString,
-            "ledger.journal_entries",
+            $"SELECT pg_advisory_xact_lock(hashtext('{_sales.Tenant.Value}'))",
             Ct,
             () => _sales.PostJsonAsync($"/api/ledger/entries/{original}/reverse", new { date = "2026-11-29" }),
             () => _sales.PostJsonAsync($"/api/ledger/entries/{original}/reverse", new { date = "2026-11-29" }));

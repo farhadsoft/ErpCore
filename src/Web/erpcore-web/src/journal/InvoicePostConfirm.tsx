@@ -4,7 +4,7 @@ import type { ConfirmDetail } from '../components/ConfirmDialog'
 import { MoneyText } from '../i18n/displayFormat'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { getInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
-import { PostConfirm } from './PostConfirm'
+import { PostConfirm, type ShopDebt } from './PostConfirm'
 import type { PostedLines } from './PostLines'
 
 /**
@@ -14,6 +14,7 @@ import type { PostedLines } from './PostLines'
 export function InvoicePostConfirm({
   row,
   details,
+  debtOf,
   onConfirm,
   onCancel,
 }: {
@@ -23,6 +24,8 @@ export function InvoicePostConfirm({
   /** Yes, with the document as it was read for the question: its version is posted and a refusal is worded from its lines. */
   onConfirm: (detail: InvoiceDetail) => void
   onCancel: () => void
+  /** What the document read for the question will leave owed, if it is a shop's sale on credit. */
+  debtOf?: (read: InvoiceDetail) => ShopDebt | undefined
 }) {
   const intl = useIntl()
   const [attempt, setAttempt] = useState(0)
@@ -76,6 +79,7 @@ export function InvoicePostConfirm({
       }
       notice={named?.isVatPayer === false && <p className="muted">{intl.formatMessage({ id: 'form.noVat.total' })}</p>}
       consequence="journal.post.confirm"
+      debt={named ? debtOf?.(named) : undefined}
       onConfirm={() => named && onConfirm(named)}
       onCancel={onCancel}
     />

@@ -469,7 +469,12 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded }: EditorPro
     return fault === 'missing' && wrong.left.some((found) => found.id === `series:${line.key}`) ? text('series.missing') : null
   }
   const lateDate = opening && wrong.left.some((fault) => fault.kind === 'dateLate')
-  const alert = error && { ...error, items: error.cells?.map((cell) => sentence('stockRefusal.row', cell.key)) ?? error.items }
+  // A line with its own facts says them after its number (decision 174); any other is named by number and product.
+  const cellText = ({ key, own }: StockCell) =>
+    own
+      ? sentence('lineRefusal.item', key, { reason: reason(own, lines.find((line) => line.key === key)?.unit).text })
+      : sentence('stockRefusal.row', key)
+  const alert = error && { ...error, items: error.cells?.map(cellText) ?? error.items }
   const [holdRefusal, showRefusal] = useShownRefusal(error)
 
   function goToRow(index: number) {
@@ -658,9 +663,14 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded }: EditorPro
               ? 'openingStock.confirm'
               : transfer
                 ? 'posting.confirm.transfer'
-                : farBack
-                  ? 'posting.confirm.farBack'
-                  : 'posting.confirm.ledger'
+                : // A receipt can be cancelled afterwards by who holds the right (ERPCO-752, point 6).
+                  kind === 'receipt' && can(user, 'inventory.receipt.cancel')
+                  ? farBack
+                    ? 'posting.confirm.receiptFarBack'
+                    : 'posting.confirm.receipt'
+                  : farBack
+                    ? 'posting.confirm.farBack'
+                    : 'posting.confirm.ledger'
           }
           onConfirm={() => void post(confirming === 'postClose')}
           onCancel={() => setConfirming(null)}

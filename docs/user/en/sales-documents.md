@@ -7,7 +7,7 @@ Find, create, post and print invoices on screen, and view credit notes. Added by
 ## Prerequisites
 
 - A signed-in session ([getting-started](getting-started.md)).
-- Permissions: `sales.read` to see documents, `sales.write` to create and save, `sales.post` to post. The starter roles Admin, Accountant, Sales and Shop manager have all three; the Warehouse role has none.
+- Permissions: `sales.read` to see documents, `sales.write` to create and save, `sales.post` to post. The starter roles Admin, Accountant, Cashier, Sales and Shop manager have all three; the Warehouse role has none.
 - To create an invoice: a customer ([partners](partners.md)), a product ([products](products.md)) and a warehouse ([warehouses](stocktaking.md)).
 
 ## The journal
@@ -16,7 +16,7 @@ Open **Sales > Sales documents**. It is also the first screen after sign-in.
 
 - Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Employee** (who the document names), **Entered by** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it shows the order's number, opens that order, and **Close** brings you back.
 - **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Entered by** too; **Number** and **Date** cannot be hidden there either.
-- A document you can post has an **Employee** field (on a phone, a row of names above the post button): it starts with the name chosen last on this device, otherwise your own, and you can change it before posting. A posted document shows it.
+- A document you can post has an **Employee** field (on a phone: on a sale the chosen name beside the post button, which opens the list; on a credit note a row of names above the button): it starts with the name chosen last on this device, otherwise your own, and you can change it before posting. A posted document shows it.
 - Newest documents come first, 50 to a page; the arrows under the table turn the pages. The row count shows "+" while there are more.
 - **Total, this page** adds the amounts of the rows on screen, one line for each currency. It is not the total of the whole list.
 - Click a row to select it (or move with the arrow keys). Click the number, double-click the row or press Enter to open it.
@@ -48,6 +48,8 @@ While a save or post is on its way, the invoice and order fields are locked. The
 7. For a posted invoice, **Print: Invoice** downloads the PDF.
 
 **Selling at the counter.** For a shop's retail buyer, posting also takes the money, in a payment window instead of the question of step 6: [counter sale](counter-sale.md).
+
+**A sale on debt from a shop.** For a named customer in a shop, the question of step 6 is **Post a sale on credit?**: [sell on debt from a shop](counter-sale.md#sell-on-debt-from-a-shop).
 
 On a phone, **Post and close** and **Save** (on a posted invoice, **Print: Invoice** and, when something can be made from it, **Create based on**) are fixed at the foot of the screen. **More** and **Close** are in a row near the top. The invoice's other buttons named on this page are under **More**, and one that is off says why there.
 
@@ -119,7 +121,7 @@ No invoice is made from an order that is not saved or is marked for deletion.
 - While an order has an invoice that is not marked for deletion, the order cannot be changed: saving it is refused. Such an invoice keeps the order's customer.
 - An order with an invoice, marked or not, cannot be deleted.
 - An order with a draft invoice cannot be marked for deletion. Once its invoices are posted, marking it closes the part not sold; the question says so before you confirm. Remove the mark to sell the rest again.
-- A marked invoice cannot be unmarked while its order is marked, after the order's customer was changed, or when the goods have since been invoiced again. If you have a [selling limit](api-appendix.md#a-members-lowest-selling-price), it is also refused when a price on the invoice is below your lowest price today and the order no longer has that quantity left at the same price and discount.
+- A marked invoice cannot be unmarked while its order is marked, after the order's customer was changed, or when the goods have since been invoiced again. If you have a [selling limit](api-appendix.md#members-lowest-selling-price), it is also refused when a price on the invoice is below your lowest price today and the order no longer has that quantity left at the same price and discount.
 
 **Reserved goods.** An open order reserves, in its warehouse, what is not yet on an invoice made from it. A draft invoice made from an order reserves its own goods in its own warehouse. A reservation ends when the invoice is posted or the document is marked for deletion; marking only the invoice gives the goods back to the order. Services are not reserved. The [stock report](reports.md) shows what is reserved and what is free. An order without a warehouse is counted on the report's **No warehouse** line. A reservation does not stop another document from being posted: posting checks only the stock that is there.
 
@@ -164,11 +166,11 @@ While money is on an order:
 
 - While some of it is held, the lines cannot be changed and the order cannot be marked for deletion. The date and the comment can.
 - From the first entry on, the customer and the warehouse cannot be changed and the order cannot be deleted, also after all of the money went back.
-- The first money checks the order's prices against your [lowest selling price](api-appendix.md#a-members-lowest-selling-price). An order priced below it needs a member without that limit to take the first money.
+- The first money checks the order's prices against your [lowest selling price](api-appendix.md#members-lowest-selling-price). An order priced below it needs a member without that limit to take the first money.
 
 ## Record a payment
 
-You need `payments.write` (roles Admin, Accountant, Sales and Shop manager).
+You need `payments.write` (roles Admin, Accountant, Cashier, Sales and Shop manager).
 
 1. Open a posted invoice.
 2. Press **Create based on** and choose **Payment receipt**.
@@ -178,7 +180,7 @@ You need `payments.write` (roles Admin, Accountant, Sales and Shop manager).
 
 ## Give money back
 
-You need `payments.refund` (roles Admin, Accountant, Sales and Shop manager). Money is owed to the buyer when a credit note is posted on a paid invoice.
+You need `payments.refund` (roles Admin, Accountant, Cashier, Sales and Shop manager). Money is owed to the buyer when a credit note is posted on a paid invoice.
 
 1. Open the posted invoice. Above the header it shows **To give back to the buyer:** and the amount.
 2. Press **Give money back**.
@@ -191,7 +193,7 @@ More than the buyer is owed is refused, and the most you may give is shown under
 
 ## Day total
 
-You need `payments.read` (roles Admin, Accountant, Sales and Shop manager).
+You need `payments.read` (roles Admin, Accountant, Cashier, Sales and Shop manager).
 
 1. Open **Sales > Payment receipts** and choose the **Day total** tab. It starts at today; change the date with the arrows, the date box or **Today**.
 2. With more than one warehouse, you can choose one **Till**.
@@ -237,6 +239,15 @@ A credit note draft cannot be changed; create a new one if needed. A price rise 
 ## Document structure
 
 Press **Document structure** on a saved order, invoice or credit note. A window shows the chain: the order, the invoices made from it, their credit notes and payments, with their amounts. When more than one of the order's invoices is posted and you open the window from the order, the totals are shown for each invoice separately, and the payments, oldest first, name their invoice. The document you came from is marked "(this document)". For a posted invoice it also shows **Invoice total**, **Credit notes**, **Paid** and **Still to be paid**. A draft credit note is marked "not counted". Without access to payments, the documents still show, but the payments and the four totals are hidden and a note says why. An invoice made from an order before this feature does not store the order: the window opened from that invoice or its credit note does not show the order. Opened from the order, it still shows that invoice.
+
+## What the printed document shows
+
+- **One line for each product**, with the unit price, the discount and the amounts beside it. Under the lines: how many lines there are, and the quantity for each unit apart (pieces are not added to kilograms).
+- **The total and two signature lines**, "Handed over by" and "Received by", on every document. The last two lines always stay on the same page as the total and the signatures.
+- **Numbers and dates as on the screen**: the paper follows the company's number and date format ([settings](settings.md)). Until one is saved, it follows the document's language. The paper always shows the currency's code, such as AZN, and two decimals in amounts (up to four in a unit price).
+- **The company's phone**, in the seller's block, when it is filled in in the company's details. A document keeps the phone it was posted with; one posted before the phone was filled in, or before this version, prints none.
+
+A document whose PDF was already made keeps that PDF: it is not drawn again. The copy [without tax numbers](#print-with-or-without-tax-numbers) is not kept: it is drawn each time, so it has this layout for an older document too.
 
 ## Preview a draft as PDF
 

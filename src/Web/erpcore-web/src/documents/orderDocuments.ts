@@ -11,9 +11,9 @@ const BLOCKED = ['sales.order_has_documents', 'sales.order_invoiced']
 const invoiceNames = (intl: IntlShape, invoices: OrderInvoice[]) =>
   invoices.map((invoice) => documentName(intl, 'invoice', invoice.number))
 
-const transferNames = (intl: IntlShape, order: OrderDetail) => {
+const transferNames = (intl: IntlShape, transfers: NonNullable<OrderDetail['transfers']>) => {
   const transfer = intl.formatMessage(message('order.send.document'))
-  return (order.transfers ?? []).map((sent) => (sent.number ? `${transfer} ${sent.number}` : transfer))
+  return transfers.map((sent) => (sent.number ? `${transfer} ${sent.number}` : transfer))
 }
 
 function named(intl: IntlShape, sentence: string, order: OrderDetail, documents: string[]): string {
@@ -35,7 +35,7 @@ export async function withOrderDocuments(intl: IntlShape, cause: unknown, orderI
   const order = await getOrder(orderId).catch(() => null)
   if (!order) return sentence
   const invoices = (order.invoices ?? []).filter((invoice) => !invoice.markedForDeletion)
-  return named(intl, sentence, order, [...invoiceNames(intl, invoices), ...transferNames(intl, order)])
+  return named(intl, sentence, order, [...invoiceNames(intl, invoices), ...transferNames(intl, order.transfers ?? [])])
 }
 
 /**
@@ -49,5 +49,7 @@ export async function refusedMark(intl: IntlShape, orderId: string, draftSentenc
   const drafts = (order.invoices ?? []).filter((invoice) => invoice.status === 'draft' && !invoice.markedForDeletion)
   if (drafts.length > 0) return named(intl, draftSentence, order, invoiceNames(intl, drafts))
   if (!(order.toSend ?? []).some((row) => isPositive(row.inTransit))) return draftSentence
-  return named(intl, intl.formatMessage(message('order.send.markInTransit')), order, transferNames(intl, order))
+  // Only the transfers that still carry something hold the mark; a received one is not named.
+  const onTheWay = (order.transfers ?? []).filter((transfer) => transfer.onTheWay !== false)
+  return named(intl, intl.formatMessage(message('order.send.markInTransit')), order, transferNames(intl, onTheWay))
 }

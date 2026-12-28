@@ -24,7 +24,7 @@ Hələ hazır olmayan heç nə heç bir rola göstərilmir: onun menyu bəndi v�
 - **Rol və icazələr:** rolların və onların icazələrinin idarəsi. Dəvət göndərməyin, yenidən göndərməyin, ləğv və qəbul etməyin, üzvün rollarını dəyişməyin və üzvü deaktiv etməyin ekranı var: [invitations](invitations.md).
 - **Üzvün satış limiti:** limit [Tənzimləmələr > İstifadəçilər və rollar](invitations.md#üzvün-satış-limiti) səhifəsində təyin edilir və götürülür. İstifadəçilər siyahısı hər üzvün limitini göstərir. Ən aşağı qiymətlərin siyahısını verən ekran yoxdur ([API əlavəsi](api-appendix.md#üzvün-ən-aşağı-satış-qiyməti)).
 - **Kataloq əlavələri:** ştrixkodlar. Qiymət növləri **Satış > Qiymət növləri** ekranında yaradılır, ayrı məhsulun qiyməti isə onun kartında əlavə edilir ([qiymətlərin təyin edilməsi](set-prices.md)); qiymət növünün adını dəyişmək və onu silmək olmur. Təklif olunan ƏDV dərəcələri və susmaya görə dərəcə [Tənzimləmələr](settings.md) ekranında seçilir. Qanuni dərəcələr ölkəyə görə kodda sabit qalır. Dərəcəni bağlamaq heç vaxt "ƏDV ödəyicisi deyiləm" demək deyil (#83, #89). Əsaslandırma: [ADR-0009](../../adr/0009-company-configurable-vat-rates.md).
-- **Məhsul və anbar kodları:** avtomatik kod qaydası (prefiks, rəqəm sayı, il, başlanğıc nömrə) və növbəti kodun önizləməsi. Saxlayanda kod hələ verilmir: onu yenə əl ilə yazırsınız ([API əlavəsi](api-appendix.md)).
+- **Məhsul və anbar kodları:** avtomatik kod qaydası (prefiks, rəqəm sayı, il, başlanğıc nömrə) və növbəti kodun önizləməsi. Bu qaydanın ekranı yoxdur ([API əlavəsi](api-appendix.md)).
 - **Audit:** şəxsi məlumatların silinməsi (GDPR). Jurnalı oxumaq və yükləmək üçün [ekran](audit-log.md) var.
 - **MCP:** `/mcp` serveri — bearer token və icazə ilə, yalnız öz şirkətinizin məlumatları.
 

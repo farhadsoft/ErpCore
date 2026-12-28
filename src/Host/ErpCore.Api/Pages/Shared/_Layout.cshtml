@@ -42,7 +42,7 @@
         body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px 16px; background: var(--ground); color: var(--text); font: 13px/18px Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
         a { color: var(--link); text-decoration: none; }
         a:hover { color: var(--link-hover); text-decoration: underline; }
-        a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+        a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
         main { width: 400px; max-width: 100%; background: var(--card); border: 1px solid var(--card-border); border-radius: 6px; box-shadow: 0 6px 16px rgba(0, 0, 0, .12); overflow: hidden; }
         main.wide { width: 560px; }
         .brand { display: flex; align-items: center; height: 52px; padding: 0 24px; background: var(--header); border-bottom: 2px solid var(--rule-accent); }
@@ -53,6 +53,12 @@
         .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
         label { font-weight: 500; color: var(--muted); }
         input { width: 100%; height: 40px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 3px; }
+        select { width: 100%; height: 40px; padding: 0 4px; font: inherit; font-size: 14px; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 3px; }
+        .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin: 0; padding: 0; border: 0; min-width: 0; }
+        .choice legend { padding: 0 0 4px; font-weight: 500; color: var(--muted); }
+        .choice label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--text); }
+        .choice input { width: 18px; height: 18px; margin: 0; }
+        .choice .note { flex-basis: 100%; }
         button, .button { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: var(--accent); border: 1px solid var(--accent-edge); border-radius: 3px; cursor: pointer; }
         .button.secondary { background: var(--card); border-color: var(--border); font-weight: 500; }
         .button:hover { color: var(--text); text-decoration: none; }
@@ -67,6 +73,7 @@
         .info::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='7' fill='%231A4FBF'/%3E%3Cpath d='M7 6.2v4M7 3.8v.1' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
         .links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 12px; border-top: 1px solid var(--divider); }
         .note { color: var(--muted); }
+        .command { margin: 0; padding: 8px 10px; background: var(--ground); border: 1px solid var(--card-border); border-radius: 4px; font: 12px/18px ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
         .invitations { list-style: none; margin: 0; padding: 0; border: 1px solid var(--card-border); border-radius: 4px; }
         .invitations li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }
         .invitations li:last-child { border-bottom: 0; }

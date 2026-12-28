@@ -25,6 +25,12 @@ export function payFigures(detail: InvoiceDetail): PayFigures | null {
   return { total, currency: detail.currency, advance: detail.advanceToApply, toPay }
 }
 
+/**
+ * What stays owed after the post, or null when that cannot be said: an order's advance is left out without `payments.read`.
+ */
+export const leftOwed = (figures: PayFigures, readsPayments: boolean): string | null =>
+  figures.toPay ?? (readsPayments ? figures.total : null)
+
 /** The part of a post's action key that the money adds: another method, amount or date is another request. */
 export const paymentKey = (payment?: PostPayment): string =>
   payment ? `:${payment.method}:${payment.amount}:${payment.date}` : ''

@@ -3,11 +3,13 @@ import { useIntl } from 'react-intl'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import type { Payment } from '../journal/api'
 import { ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import type { ActionKeys } from '../sales/actionKeys'
 import { createPayment, getReceivable, type PaymentInput, type PaymentMethod, type PaymentTarget } from '../sales/payments'
 import { readOpeningDebts, type OpeningDebt } from '../tills/api'
+import { CashChange } from './CashChange'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { TillField, useTill } from './TillField'
@@ -33,8 +35,10 @@ type Props = Paid & {
   number?: string | null
   /** The screen's keys: a payment repeated after a lost answer must reuse its key, also after the dialog was closed. */
   keys: ActionKeys
-  onPaid: () => void
+  onPaid: (payment: Payment) => void
   onClose: () => void
+  /** Opened right after its invoice was posted: the debt is said, and closing leaves it owed rather than cancels anything. */
+  afterPost?: boolean
 }
 
 /** What is still owed, as the server has it now, and the figures that lead to it. */
@@ -64,7 +68,7 @@ async function readOwed(target: PaymentTarget, customerId: string, signal?: Abor
 }
 
 /** A payment receipt against a posted invoice or an old debt; what is still owed is the server's figure. */
-export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPaid, onClose }: Props) {
+export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPaid, onClose, afterPost = false }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -126,8 +130,7 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
     till.clearRefusal()
     setBusy(true)
     try {
-      await keys.run(`pay:${JSON.stringify(input)}`, (key) => createPayment(input, key))
-      onPaid()
+      onPaid(await keys.run(`pay:${JSON.stringify(input)}`, (key) => createPayment(input, key)))
     } catch (cause) {
       const unknown = lost(cause, 'lost.checkList')
       if (unknown) {
@@ -172,6 +175,14 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
   return (
     <DocumentDialog title={label('payment.title')} onClose={onClose}>
       <form onSubmit={(event) => void save(event)}>
+        {afterPost && owed && !NOT_OWED.test(owed.outstanding) && (
+          <p className="state-banner">
+            {intl.formatMessage(message('shopDebt.posted'), {
+              number: number ?? label('sales.missing'),
+              amount: formatMoney(owed.outstanding, owed.currency, format),
+            })}
+          </p>
+        )}
         {owed && (
           <dl className="dialog-summary">
             {debt && (
@@ -227,6 +238,7 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
               onChange={setAmount}
             />
           </label>
+          {method === 'cash' && owed && <CashChange amount={normalizeDecimal(amount.trim())} currency={owed.currency} />}
         </div>
         {error && (
           <p role="alert" className="error">
@@ -242,7 +254,7 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
             <kbd aria-hidden="true">Enter</kbd>
           </button>
           <button type="button" className="journal-button" onClick={onClose}>
-            {label('journal.confirm.cancel')}
+            {label(afterPost ? 'shopDebt.keep' : 'journal.confirm.cancel')}
             <kbd aria-hidden="true">Esc</kbd>
           </button>
         </div>

@@ -21,6 +21,10 @@
         <button type="submit">@HttpContext.T("Send the link again")</button>
     </form>
 }
+else
+{
+    <partial name="_MailInLog" />
+}
 <div class="links">
     <a asp-page="/Account/Login">@HttpContext.T("Back to sign in")</a>
 </div>

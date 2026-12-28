@@ -350,7 +350,15 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
         ? { text: lacking }
         : null
   const alert = error
-    ? { ...error, items: error.cells?.map((cell) => intl.formatMessage(message('stockRefusal.row'), rowOf(cell.key))) ?? error.items }
+    ? {
+        ...error,
+        items:
+          error.cells?.map(({ key, own }) => {
+            if (!own) return intl.formatMessage(message('stockRefusal.row'), rowOf(key))
+            const line = draft.lines.find((one) => one.key === key)
+            return intl.formatMessage(message('lineRefusal.item'), { ...rowOf(key), reason: reason(own, line && unitOf(line)).text })
+          }) ?? error.items,
+      }
     : listed
   function goToRow(index: number) {
     const cell = alert?.cells?.[index]

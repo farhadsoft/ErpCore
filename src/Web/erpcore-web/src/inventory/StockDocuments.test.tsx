@@ -204,12 +204,12 @@ describe('a posted stock document (GH #772)', () => {
     )
   })
 
-  it('has only "Close" on its toolbar (GH #883)', async () => {
+  it('has "Print" and "Close" on its toolbar, nothing else (GH #883, ERPCO-772)', async () => {
     stubApi([row])
     show('receipt')
     await open('MD-000012')
 
-    expect(toolbarButtons()).toEqual([`${az['form.close']}Esc`])
+    expect(toolbarButtons()).toEqual([az['reports.print'], `${az['form.close']}Esc`])
   })
 
   it('has no cost column, total or warning when the server leaves the costs out', async () => {

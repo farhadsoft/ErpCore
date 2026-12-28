@@ -1,10 +1,10 @@
 import type { IntlShape } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
-import { ProblemError } from '../metadata/api'
+import { oneShort, ProblemError, type StockShortage } from '../metadata/api'
 import { isBlankLine, unitOfLine, type Draft } from './draft'
 import { lineSaid } from './lineSaid'
-import { refusedAt, refusedLine, type Refused } from './refusedAt'
+import { refusedAt, refusedLine, type Refused, type RefusedCell } from './refusedAt'
 
 /**
  * The next step for a short stock. A member who may not write stock cannot receive the goods, and must not be sent to another
@@ -27,9 +27,34 @@ function shortRow(cause: unknown, sent: Draft): Refused | null {
 }
 
 /**
+ * Each short line under its number in the table, in its own unit, with the field a click on it goes to; the server counts the lines
+ * it was sent, blank ones not.
+ */
+function shortItems(
+  intl: IntlShape,
+  reason: (cause: unknown, unit?: string | null) => Said,
+  cause: ProblemError,
+  all: StockShortage[],
+  sent: Draft,
+): { item: string; cell?: RefusedCell }[] {
+  const lines = sent.lines.filter((row) => !isBlankLine(row))
+  return all.map((short) => {
+    const row = short.line === undefined ? undefined : lines[short.line]
+    const said = reason(oneShort(cause, short), row && unitOfLine(row)).text
+    if (!row) return { item: said }
+    const number = sent.lines.indexOf(row) + 1
+    return {
+      item: intl.formatMessage(message('lineRefusal.item'), { line: number, reason: said }),
+      cell: { field: 'quantity', key: row.key, line: number },
+    }
+  })
+}
+
+/**
  * Why a sales document was not posted, as its form and its list both say it (GH #814): the sentence, with the line the refusal
  * points at and a shortage in that line's unit; the next step for a short stock; and apart from them what support needs.
- * `sent` is the document the server holds and `reason` words the failure itself. `refused` is where to mark the form.
+ * `sent` is the document the server holds and `reason` words the failure itself. `refused` is where to mark the form; `itemCells`
+ * is the field behind each listed item, in the list's order.
  */
 export function postRefusal(
   intl: IntlShape,
@@ -37,18 +62,27 @@ export function postRefusal(
   cause: unknown,
   sent: Draft,
   mayReceive: boolean,
-): { said: Said; refused: Refused | null } {
-  const refused = refusedAt(cause, sent) ?? shortRow(cause, sent)
+): { said: Said; refused: Refused | null; itemCells?: (RefusedCell | undefined)[] } {
+  // Overtaken lines are listed, each with its row: none of them may stand in front of the list's heading.
+  const refused = cause instanceof ProblemError && cause.staleLines ? null : (refusedAt(cause, sent) ?? shortRow(cause, sent))
   const line = refusedLine(refused)
   // A shortage counts in the unit of the line that is short.
   const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
   const short = sent.lines.find((row) => row.productId === lacked)
-  const worded = lineSaid(intl, reason(cause, short && unitOfLine(short)), cause, refused, sent)
+  const several = cause instanceof ProblemError && cause.shortage?.all ? shortItems(intl, reason, cause, cause.shortage.all, sent) : null
+  // With several short lines each says its own number and product, so the sentence above them names no line.
+  const worded = several
+    ? { ...reason(cause), items: several.map(({ item }) => item) }
+    : lineSaid(intl, reason(cause, short && unitOfLine(short)), cause, refused, sent)
   const failed = inSentence(worded, (said) =>
-    intl.formatMessage(message(line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
+    intl.formatMessage(message(several || line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
   )
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
   // Another series of the same goods may have enough, so the advice for a short series is another line, not a receipt.
   const advice = cause instanceof ProblemError && cause.shortage?.characteristicId ? 'series.shortAdvice' : shortStockAdvice(mayReceive)
-  return { said: lacking ? { ...failed, next: intl.formatMessage(message(advice)) } : failed, refused }
+  return {
+    said: lacking ? { ...failed, next: intl.formatMessage(message(advice)) } : failed,
+    refused,
+    itemCells: several?.map(({ cell }) => cell),
+  }
 }

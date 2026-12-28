@@ -1,6 +1,13 @@
 # ErpCore ilə ilk gün
 
-Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaiməyə, ödənişə və borca qədər. Hər addım 22 dekabr 2026-da cari koddan qurulmuş demo quraşdırmada brauzerdə yoxlanılıb. Şəkillər azərbaycanca interfeysdəndir. Mağaza və adlar uydurmadır.
+Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaiməyə, ödənişə və borca qədər. Hər addım 22 dekabr 2026-da cari koddan qurulmuş demo quraşdırmada brauzerdə yoxlanılıb. Şəkillər azərbaycanca interfeysdəndir. Mağaza və adlar uydurmadır. **Burada dayanırlar** qeydləri 27 dekabrda koda əsasən əlavə olunub.
+
+**Yeni mağaza ən çox dörd yerdə ilişir.** Başlamazdan əvvəl qərar verin və hazırlayın:
+
+1. ƏDV ödəyicisisinizmi? (3-cü addım)
+2. Anbar mağazadırsa, **Növ** xanasında **Mağaza** seçin. (4-cü addım)
+3. ƏDV ödəyicisinin qiymətləri ƏDV-siz yazılır. (5-ci addım)
+4. İlkin qalıq maya dəyəri olmadan yazılmır. (6-cı addım)
 
 **Başlamazdan əvvəl:** ErpCore kompüterinizdə işləməlidir. Windows-da əvvəlcə Docker Desktop-u işə salın və [On Windows](../../self-hosting.md#on-windows) bölməsini izləyin (səhifə ingiliscədir).
 
@@ -11,9 +18,7 @@ Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaim�
 ## 1. Qeydiyyat və giriş
 
 1. `/Account/SignUp` səhifəsini açın.
-2. **Şirkətin adı**, **Ölkə** (`AZ`), **Əsas valyuta** (`AZN`), **VÖEN (istəyə görə)**, e-poçt ünvanınızı və 12–128 simvolluq şifrəni daxil edin; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
-
-   > **Proqram hələ burada kömək etmir:** şifrə sahəsində yalnız "ən azı 12 simvol" yazılır. Qalan tələblər zəif şifrə rədd edildikdən sonra görünür.
+2. **Şirkətin adı**nı yazın, **Ölkə** (Azərbaycan) və **Əsas valyuta**nı (`AZN`) siyahıdan seçin, **Şirkət ƏDV ödəyicisidir?** sualına cavab verin, sonra **VÖEN** (ödəyicidirsə məcburidir), e-poçt ünvanınızı və 12–128 simvolluq şifrəni daxil edin; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
 
 3. **Hesab yarat** basın.
 
@@ -37,11 +42,15 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
    ![Şirkət məlumatları](../img/first-day/03-company.png)
 
-## 3. ƏDV dərəcəsi
+## 3. ƏDV ödəyicisisinizmi və dərəcə
+
+**Şirkət ƏDV ödəyicisidir?** sualına qeydiyyatda cavab vermisiniz. Bunu məhsul faylından və ilk satışdan **əvvəl** yoxlayın: sonradan məhsulların dərəcəsi özü dəyişmir.
 
 1. Həmin səhifədə **Vergi** tabını açın.
-2. Bütün dərəcələr **Təklif olunur** kimi işarələnib. Yeni şirkətdə əsas dərəcə seçilməyib. **ƏDV 18%** (və ya işlətdiyiniz dərəcəni) **Əsas** seçin.
-3. **Yadda saxla** basın.
+2. **Xeyr cavabı vermisinizsə:** şirkət əvvəldən ƏDV ödəyicisi deyil kimi yazılıb. Əsas dərəcə «ƏDV-yə cəlb olunmur»dur, qiymət alıcının ödədiyi qiymətdir, satış VÖEN-siz də təsdiqlənir. 4-cü addıma (Anbar) keçin.
+3. **Bəli cavabı vermisinizsə:** **VÖEN** boş qalmamalıdır (qeydiyyatda soruşulur). Onsuz qaimə təsdiqlənmir, kassir isə bunu özü düzəldə bilmir.
+4. Bütün dərəcələr **Təklif olunur** kimi işarələnib. Azərbaycan şirkətində **ƏDV 18%** artıq **Əsas** seçilib: onu saxlayın və ya işlətdiyiniz dərəcəni seçin. Polşa, Ukrayna və Almaniya şirkətlərində əsas dərəcə hələ seçilməyib: birini seçin. Əsas dərəcə seçilməyibsə, məhsul faylında dərəcəsi yazılmayan sətirlər rədd edilir. Başqa ölkələr üçün hələ ƏDV dərəcəsi yoxdur, ona görə belə şirkətlər məhsul əlavə edə bilmir.
+5. **Yadda saxla** basın.
 
    ![ƏDV dərəcələri](../img/first-day/04-vat.png)
 
@@ -49,7 +58,10 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 1. **Anbar > Anbarlar** açın və **Insert** düyməsi ilə yenisini yaradın.
 2. **Kod** (`MAG`) və **Ad** daxil edin.
-3. **Yadda saxla** basın.
+3. Mağazadırsa, **Növ** xanasında **Mağaza** seçin.
+4. **Yadda saxla** basın.
+
+> Mağazanın **pərakəndə alıcısı** mağazanı yadda saxlayanda özü yaranır. Həmin alıcıya yazılan qaimədə **Təsdiqlə** ödəniş pəncərəsini açır. Həmin mağazada əl ilə yaradılmış müştəriyə yazılan qaimədə isə **Borca satış təsdiqlənsin?** soruşulur ([piştaxta satışı](counter-sale.md)).
 
    ![Anbar](../img/first-day/05-warehouse.png)
 
@@ -64,9 +76,13 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 4. Satış qiymətini saxlamaq üçün yadda saxlanılmış məhsulu açın və **Qiymətlər** blokunda **Qiymət əlavə et** basın.
 5. **Satış** siyahısını seçin, qiymət kimi **5** yazın (ƏDV-siz) və **Yadda saxla** basın. **Maya** (maya dəyəri), **Satış** və **Topdan** siyahıları əvvəldən var. Ətraflı: [qiymətlərin təyin edilməsi](set-prices.md).
 
+> **Burada dayanırlar:** ƏDV ödəyicisinin qiyməti **ƏDV-siz** saxlanılır, qiyməti fayldan yükləyəndə də. Rəfdəki 1,40 yazılsa, alıcı 1,65 ödəyir. Rəf qiymətini 1,18-ə bölüb yazın (18% üçün, 4 onluq rəqəmədək): 1,40 → 1,1864. Yuvarlaqlaşdırmaya görə qaimənin yekunu qəpiklə fərqlənə bilər. ƏDV ödəyicisi deyilsinizsə, rəf qiymətini olduğu kimi yazın.
+
 8-ci addımdakı qaimə məhsulu seçəndə bu qiyməti **Satış** siyahısından götürür.
 
 ## 6. İlkin qalıq: mədaxil
+
+> **Burada dayanırlar:** ilkin qalıq (ekranda və ya fayldan) hər mal üçün sıfırdan böyük **vahidin maya dəyəri** (ƏDV-siz) istəyir. Dəyərsiz sətirlər rədd edilir. Yükləməzdən əvvəl alış qiymətlərini toplayın; bilmirsinizsə, mühasiblə razılaşın.
 
 > **ErpCore-dan əvvəl olan mallar:** onları anbarın ilk günü, satışdan əvvəl **ilkin qalıq** sənədi ilə daxil edin və ya fayldan yükləyin. Ekranda yazılan sənəd məhsullarının orada ilk mədaxilindən, məxaricindən və ya inventarizasiyasından **əvvəl** olmalıdır. [İlkin qalıqlar](opening-stock.md) səhifəsinə baxın. Bu addım mədaxili yalnız ekranları göstərmək üçün işlədir.
 
@@ -98,13 +114,13 @@ Mədaxilin qaralaması yoxdur. Təsdiqləndikdən sonra dəyişdirmək olmur.
 ## 8. Qaimə
 
 1. **Satış > Satış sənədləri** açın və **Yarat** basın.
-2. **Müştəri** və **Anbar** seçin.
+2. **Müştəri** və **Anbar** seçin. **Növ** xanasında **Mağaza** seçmisinizsə, **Müştəri** xanasına pərakəndə alıcı özü yazıla bilər; bu nümunə borcla satışdır, ona görə 7-ci addımdakı müştərini seçin.
 3. Sətirdə **Məhsul** seçin. **Miqdar** (5) daxil edin. **Qiymət** **Satış** siyahısından dolur (5, ƏDV-siz).
 4. Yekunu yoxlayın: 25,00 + ƏDV 4,50 = 29,50.
 
    ![Qaralama qaimə](../img/first-day/11-invoice.png)
 
-5. **Təsdiqlə** basın və **Bəli** deyin. Qaimə nömrə alır. Səhv kredit qaiməsi ilə düzəldilir.
+5. **Təsdiqlə** basın. Mağazada **Borca satış təsdiqlənsin?** soruşulur: **Borca təsdiqlə** basın, çünki ödəniş 9-cu addımda qeyd olunur. Başqa anbarda **Bəli** deyin. Qaimə nömrə alır. Səhv kredit qaiməsi ilə düzəldilir.
 
    ![Təsdiqlənmiş qaimə](../img/first-day/12-posted.png)
 

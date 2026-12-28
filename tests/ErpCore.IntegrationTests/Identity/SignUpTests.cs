@@ -1,3 +1,4 @@
+using System.Globalization;
 using ErpCore.Infrastructure.Email;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -58,6 +59,28 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
     }
 
     [Fact]
+    public async Task The_cashier_has_the_rights_of_a_day_at_the_counter_and_no_others()
+    {
+        var result = await SignUpAsync(new SignUpRequest("Acme", "PL", "PLN", null, NewEmail(), Password));
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, result.Value, cancellationToken);
+
+        var rights = await TestDatabase.StringsAsync(
+            app,
+            "SELECT p.permission FROM identity.tenant_role_permissions p JOIN identity.tenant_roles r ON r.id = p.role_id WHERE r.name = 'Cashier'",
+            cancellationToken);
+
+        Assert.Equal(
+            [
+                "catalog.read", "identity.employees.read", "inventory.read", "metadata.definitions.read", "parties.read", "parties.write",
+                "payments.read", "payments.refund", "payments.shop_expense", "payments.write", "sales.credit", "sales.post",
+                "sales.read", "sales.write",
+            ],
+            rights.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Sign_up_creates_the_company_its_first_admin_and_the_starter_roles()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -70,7 +93,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
 
         // Read back the way the application reads it: as the runtime role, with the new tenant set.
         await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, tenant, cancellationToken);
-        Assert.Equal(["Accountant", "Admin", "Sales", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
+        Assert.Equal(["Accountant", "Admin", "Cashier", "Sales", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
         Assert.Equal(["Active"], await TestDatabase.StringsAsync(app, "SELECT status FROM identity.tenant_memberships", cancellationToken));
         Assert.Equal(
             ["Admin"],
@@ -111,6 +134,20 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Accountant:sales.send",
                 "Accountant:sales.write",
                 "Admin:*",
+                "Cashier:catalog.read",
+                "Cashier:identity.employees.read",
+                "Cashier:inventory.read",
+                "Cashier:metadata.definitions.read",
+                "Cashier:parties.read",
+                "Cashier:parties.write",
+                "Cashier:payments.read",
+                "Cashier:payments.refund",
+                "Cashier:payments.shop_expense",
+                "Cashier:payments.write",
+                "Cashier:sales.credit",
+                "Cashier:sales.post",
+                "Cashier:sales.read",
+                "Cashier:sales.write",
                 "Sales:catalog.read",
                 "Sales:identity.employees.read",
                 "Sales:inventory.read",
@@ -229,22 +266,181 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
     }
 
     /// <summary>Submits the form as a browser would, with the antiforgery token of the rendered page.</summary>
-    private async Task<HttpResponseMessage> PostSignUpAsync(string email)
+    private async Task<HttpResponseMessage> PostSignUpAsync(
+        string email,
+        string? vatPayer = "no",
+        string country = "DE",
+        string currency = "EUR",
+        string? taxId = null)
     {
         using var client = _factory.CreateClient(new() { BaseAddress = new Uri("http://localhost"), HandleCookies = true });
         var page = await client.GetAsync("/Account/SignUp", TestContext.Current.CancellationToken);
         var html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         var token = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]*)\"").Groups[1].Value;
 
-        return await client.PostAsync("/Account/SignUp", new FormUrlEncodedContent(new Dictionary<string, string>
+        var fields = new Dictionary<string, string>
         {
             ["CompanyName"] = "Another Co",
-            ["CountryCode"] = "DE",
-            ["BaseCurrency"] = "EUR",
+            ["CountryCode"] = country,
+            ["BaseCurrency"] = currency,
             ["Email"] = email,
             ["Password"] = Password,
             ["__RequestVerificationToken"] = token,
-        }), TestContext.Current.CancellationToken);
+        };
+        if (vatPayer is not null)
+        {
+            fields["VatPayer"] = vatPayer;
+        }
+
+        if (taxId is not null)
+        {
+            fields["TaxId"] = taxId;
+        }
+
+        return await client.PostAsync("/Account/SignUp", new FormUrlEncodedContent(fields), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task The_form_without_an_answer_about_vat_creates_nothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var email = NewEmail();
+
+        var response = await PostSignUpAsync(email, vatPayer: null);
+
+        Assert.Equal("Answer whether the company pays VAT.", Message(await response.Content.ReadAsStringAsync(cancellationToken)));
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, cancellationToken);
+        Assert.Equal(0, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM identity.\"AspNetUsers\" WHERE email = '{email}'", cancellationToken));
+    }
+
+    [Theory]
+    [InlineData("TR", "TRY", "no", null)]
+    [InlineData("GE", "GEL", "yes", "123456789")]
+    [InlineData("US", "USD", "no", null)]
+    public async Task A_company_of_a_country_outside_the_four_signs_up_through_the_page(string country, string currency, string vatPayer, string? taxId)
+    {
+        var email = NewEmail();
+
+        var response = await PostSignUpAsync(email, vatPayer, country, currency, taxId);
+
+        Assert.StartsWith("Check your email", Message(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)), StringComparison.Ordinal);
+        Assert.Equal($"{country} {currency}", Assert.Single(await CompanyRowsAsync(await CompanyOfAsync(email), "SELECT country_code || ' ' || base_currency FROM identity.tenants WHERE id = current_setting('app.tenant_id')::uuid")));
+    }
+
+    [Fact]
+    public async Task A_vat_payer_answering_yes_on_the_page_starts_with_18_percent()
+    {
+        var email = NewEmail();
+
+        await PostSignUpAsync(email, "yes", "AZ", "AZN", "1234567890");
+
+        Assert.Equal(["18 true true"], await CompanyRowsAsync(await CompanyOfAsync(email), "SELECT rate_code || ' ' || is_enabled::text || ' ' || is_default::text FROM catalog.vat_rate_settings"));
+    }
+
+    [Theory]
+    [InlineData("en", "Turkey|Türkiye", "Georgia", "VAT rates are ready for Azerbaijan, Poland, Ukraine and Germany. In other countries products cannot be added yet.")]
+    [InlineData("az", "Türkiyə", "Gürcüstan", "ƏDV dərəcələri Azərbaycan, Polşa, Ukrayna və Almaniya üçün hazırdır. Başqa ölkələrdə hələ məhsul əlavə etmək olmur.")]
+    public async Task The_page_offers_every_country_and_currency_the_usual_ones_first(string language, string turkey, string georgia, string countryNote)
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Accept-Language", language);
+
+        var html = await client.GetStringAsync("/Account/SignUp", TestContext.Current.CancellationToken);
+
+        Assert.Contains($"id=\"country-hint\">{countryNote}</p>", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+        var countries = Options(html, "CountryCode");
+        Assert.Equal(249, countries.Count);
+        Assert.Equal(249, countries.Select(c => c.Code).Distinct().Count());
+        Assert.Equal(["AZ", "PL", "UA", "DE"], countries.Take(4).Select(c => c.Code));
+        Assert.All(countries, c => Assert.NotEqual(c.Code, c.Label));
+        var byName = StringComparer.Create(CultureInfo.GetCultureInfo(language), ignoreCase: false);
+        Assert.Equal(countries.Skip(4).Select(c => c.Label).Order(byName), countries.Skip(4).Select(c => c.Label));
+        Assert.Contains(countries.Single(c => c.Code == "TR").Label, turkey.Split('|'));
+        Assert.Equal(georgia, countries.Single(c => c.Code == "GE").Label);
+
+        var currencies = Options(html, "BaseCurrency");
+        Assert.Equal(155, currencies.Count);
+        Assert.Equal(["AZN", "PLN", "UAH", "EUR", "USD"], currencies.Take(5).Select(c => c.Code));
+        Assert.Equal(currencies.Skip(5).Select(c => c.Code).Order(StringComparer.Ordinal), currencies.Skip(5).Select(c => c.Code));
+        Assert.All(currencies, c => Assert.StartsWith($"{c.Code} — ", c.Label, StringComparison.Ordinal));
+    }
+
+    /// <summary>For some countries the runtime's plain "az" names are in another script, or in English (ERPCO-789).</summary>
+    [Fact]
+    public async Task The_azerbaijani_page_names_countries_and_currencies_in_latin_azerbaijani()
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Accept-Language", "az");
+
+        var html = await client.GetStringAsync("/Account/SignUp", TestContext.Current.CancellationToken);
+
+        var countries = Options(html, "CountryCode");
+        var currencies = Options(html, "BaseCurrency");
+        string Country(string code) => countries.Single(c => c.Code == code).Label;
+        string Currency(string code) => currencies.Single(c => c.Code == code).Label;
+        Assert.Equal("İraq", Country("IQ"));
+        Assert.Equal("İran", Country("IR"));
+        Assert.Equal("Rusiya", Country("RU"));
+        Assert.Equal("IQD — İraq Dinarı", Currency("IQD"));
+        Assert.Equal("IRR — İran Rialı", Currency("IRR"));
+        Assert.Equal("RUB — Rusiya Rublu", Currency("RUB"));
+        Assert.All(countries.Concat(currencies), c => Assert.DoesNotMatch(@"[\p{IsCyrillic}\p{IsArabic}]", c.Label));
+    }
+
+    private static List<(string Code, string Label)> Options(string html, string field)
+    {
+        var list = Regex.Match(html, $"<select[^>]*name=\"{field}\".*?</select>", RegexOptions.Singleline).Value;
+        return [.. Regex.Matches(list, "<option value=\"([A-Z]+)\"[^>]*>([^<]*)</option>")
+            .Select(option => (option.Groups[1].Value, WebUtility.HtmlDecode(option.Groups[2].Value)))];
+    }
+
+    private async Task<TenantId> CompanyOfAsync(string email)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, cancellationToken);
+        var id = Assert.Single(await TestDatabase.StringsAsync(
+            owner,
+            $"SELECT m.tenant_id::text FROM identity.tenant_memberships m JOIN identity.\"AspNetUsers\" u ON u.id = m.user_id WHERE u.email = '{email}'",
+            cancellationToken));
+        return new TenantId(Guid.Parse(id));
+    }
+
+    [Fact]
+    public async Task A_company_that_does_not_pay_vat_starts_as_a_non_payer_from_the_beginning()
+    {
+        var result = await SignUpAsync(new SignUpRequest("Acme", "AZ", "AZN", null, NewEmail(), Password, IsVatPayer: false));
+        Assert.True(result.IsSuccess, result.Error?.Message);
+
+        Assert.Equal(["false 2000-01-01"], await CompanyRowsAsync(result.Value, "SELECT is_vat_payer::text || ' ' || effective_from::text FROM sales.vat_statuses"));
+        Assert.Empty(await CompanyRowsAsync(result.Value, "SELECT rate_code FROM catalog.vat_rate_settings"));
+    }
+
+    [Fact]
+    public async Task An_azerbaijani_vat_payer_starts_with_18_percent_as_the_default_rate()
+    {
+        var result = await SignUpAsync(new SignUpRequest("Acme", "AZ", "AZN", "1234567890", NewEmail(), Password, IsVatPayer: true));
+        Assert.True(result.IsSuccess, result.Error?.Message);
+
+        Assert.Equal(["18 true true"], await CompanyRowsAsync(result.Value, "SELECT rate_code || ' ' || is_enabled::text || ' ' || is_default::text FROM catalog.vat_rate_settings"));
+        Assert.Empty(await CompanyRowsAsync(result.Value, "SELECT is_vat_payer::text FROM sales.vat_statuses"));
+    }
+
+    [Theory]
+    [InlineData(null, "identity.tax_id_required")]
+    [InlineData("  ", "identity.tax_id_required")]
+    [InlineData("123456789012345678901", "identity.invalid_tax_id")]
+    public async Task A_vat_payer_without_a_usable_tax_id_is_refused(string? taxId, string expectedCode)
+    {
+        var result = await SignUpAsync(new SignUpRequest("Acme", "AZ", "AZN", taxId, NewEmail(), Password, IsVatPayer: true));
+
+        Assert.Equal(expectedCode, result.Error?.Code);
+    }
+
+    private async Task<List<string>> CompanyRowsAsync(TenantId company, string sql)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, company, cancellationToken);
+        return [.. await TestDatabase.StringsAsync(app, sql, cancellationToken)];
     }
 
     private static string Message(string html) =>

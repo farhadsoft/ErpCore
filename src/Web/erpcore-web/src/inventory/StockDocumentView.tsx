@@ -6,16 +6,16 @@ import { useDocumentName, useDocumentWindow } from '../components/documentWindow
 import { Banner, LoadError, LockedNotice, Skeleton } from '../components/states'
 import { useWindowState } from '../components/windowContext'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
+import { PrintNotices } from '../documents/PrintNotices'
+import { usePrintSheet } from '../documents/usePrintSheet'
 import { EmployeeDialogs } from '../employees/EmployeePicker'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { totalsByCurrency } from '../journal/decimal'
 import { WarnIcon, ZeroCostNote } from '../journal/ZeroCostNote'
-import { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
 import { SeriesText } from '../series/SeriesText'
-import { useSeriesNames } from '../series/useSeriesNames'
 import { getStockDocument, type DocumentKind, type StockDocument, type StockDocumentLine } from './api'
 import { CancelledReceiptNotice, CancelReceiptButton } from './CancelReceipt'
 import {
@@ -27,10 +27,12 @@ import {
   useOpeningCancel,
 } from './OpeningDocument'
 import type { OpenItem } from './StockPostingForm'
+import { TransferPrint } from './TransferPrint'
 import { TransferView } from './TransferView'
+import { ReceiptPrint } from './ReceiptPrint'
 import { OrderLink } from './OrderLink'
 import { useInventoryFailure } from './useInventoryFailure'
-import { useWarehouses } from './useWarehouses'
+import { useStockDocumentNames } from './useStockDocumentNames'
 import { useWindowUnsaved } from '../unsaved'
 
 const TITLES: Record<DocumentKind, MessageKey> = {
@@ -163,19 +165,26 @@ function Posted({
   const intl = useIntl()
   const format = useDisplayFormat()
   const ids = useId()
-  const warehouses = useWarehouses()
-  const products = useRecordSummaries(
-    'product',
-    document.lines.map((line) => line.productId),
-  )
-  const series = useSeriesNames(document.lines.flatMap((line) => (line.characteristicId ? [line.productId] : [])))
   const opening = kind === 'opening'
+  // A transfer moved in one step: its paper goes with the goods, so it is the sheet without costs (ERPCO-770).
+  const transfer = kind === 'transfer'
+  const onPaper = transfer || kind === 'receipt'
+  const { products, series, warehouses, company, state, readAgain } = useStockDocumentNames(document, onPaper)
+  const job = usePrintSheet({ enabled: onPaper, state, readAgain })
+  const printedAt = job.state === 'ready' ? job.printedAt : null
   const cancelling = useOpeningCancel(document, onChange)
   const [movements, setMovements] = useState(false)
   const cancelled = !!document.cancelledAt
   const text = (key: MessageKey) => intl.formatMessage(message(key))
   const missing = text('sales.missing')
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
+
+  const lineSeries = Object.fromEntries(
+    document.lines.flatMap((line) => {
+      const name = series.get(line.characteristicId ?? '')
+      return name ? [[line.lineNo, name]] : []
+    }),
+  )
 
   const title = document.number ? `${text(TITLES[kind])} ${document.number}` : text(TITLES[kind])
   const date = formatDate(document.documentDate, format)
@@ -196,7 +205,7 @@ function Posted({
   const fields: [MessageKey, string][] = [
     ['journal.column.number', document.number ?? missing],
     ['journal.column.date', date],
-    ...(kind === 'transfer'
+    ...(transfer
       ? ([
           ['posting.from', warehouseName(document.warehouseId)],
           ['posting.to', warehouseName(document.targetWarehouseId)],
@@ -232,9 +241,39 @@ function Posted({
             onMovements={() => setMovements(true)}
           />
         )}
-        {kind === 'receipt' && <CancelReceiptButton document={document} products={products} onChange={onChange} />}
+        {kind === 'receipt' && (
+          <CancelReceiptButton
+            document={document}
+            products={products}
+            warehouse={warehouses.find((warehouse) => warehouse.id === document.warehouseId)?.name}
+            onChange={onChange}
+          />
+        )}
+        {onPaper && <FormButton text={text('reports.print')} busy={job.waiting} onClick={job.print} />}
         <span className="journal-toolbar-end">{close}</span>
       </div>
+      <PrintNotices job={job} />
+      {kind === 'receipt' && printedAt && (
+        <ReceiptPrint
+          document={document}
+          products={products}
+          series={lineSeries}
+          warehouse={warehouseName(document.warehouseId)}
+          company={company}
+          printedAt={printedAt}
+        />
+      )}
+      {transfer && printedAt && (
+        <TransferPrint
+          document={document}
+          products={products}
+          series={lineSeries}
+          from={warehouseName(document.warehouseId)}
+          to={warehouseName(document.targetWarehouseId)}
+          company={company}
+          printedAt={printedAt}
+        />
+      )}
 
       {cancelled ? (
         kind === 'receipt' ? (

@@ -15,9 +15,9 @@ public interface IPriceDocumentDependants
     Task<DependantsAccess> AccessAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// The posted documents of the current company that carry the price document's mark: the total (everyone gets it), and at most
-    /// <paramref name="take"/> of them, named only as <paramref name="access"/> allows. Reads on <paramref name="transaction"/>'s
-    /// connection and opens none of its own.
+    /// The posted documents of the current company that carry the price document's mark: the total and the products of the price
+    /// document they stand on (everyone who may unpost gets both), and at most <paramref name="take"/> of them, named only as
+    /// <paramref name="access"/> allows. Reads on <paramref name="transaction"/>'s connection and opens none of its own.
     /// </summary>
     Task<PriceDocumentDependantsResult> PostedAsync(
         Guid priceDocumentId,
@@ -36,8 +36,8 @@ public sealed record DependantsAccess(bool MayName, IReadOnlyCollection<Guid>? W
     public static DependantsAccess Nothing { get; } = new(false, null);
 }
 
-/// <summary>How many posted documents depend on a price document, and the first few of them.</summary>
-public sealed record PriceDocumentDependantsResult(int Total, IReadOnlyList<PriceDocumentDependant> Items);
+/// <summary>How many posted documents depend on a price document, which of its products they took, and the first of them.</summary>
+public sealed record PriceDocumentDependantsResult(int Total, IReadOnlyList<Guid> ProductIds, IReadOnlyList<PriceDocumentDependant> Items);
 
-/// <summary>One dependant, as it is named to the user: its kind, number and date.</summary>
-public sealed record PriceDocumentDependant(string Kind, Guid Id, string Number, DateOnly Date);
+/// <summary>One dependant, as it is named to the user: its kind, number and date, and the products whose price it took.</summary>
+public sealed record PriceDocumentDependant(string Kind, Guid Id, string Number, DateOnly Date, IReadOnlyList<Guid> ProductIds);

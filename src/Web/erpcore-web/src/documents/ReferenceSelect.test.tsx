@@ -12,10 +12,13 @@ const api = vi.hoisted(() => ({ listRecords: vi.fn(), createRecord: vi.fn() }))
 const session = vi.hoisted(() => ({ permissions: ['*'] as string[] }))
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { tenantId: 't-a', permissions: session.permissions } }) }))
 vi.mock('../metadata/references', () => ({
-  getDefinitionCached: async () => ({
-    name: 'product',
-    label: { en: 'Product' },
+  getDefinitionCached: async (_tenantId: string, entity: string) => ({
+    name: entity,
+    label: { en: entity },
     fields: [
+      ...(entity === 'customer'
+        ? [{ name: 'country', type: 'enum', required: true, label: { en: 'Country', az: 'Ölkə' }, options: ['PL', 'AZ'].map((value) => ({ value, label: { en: value } })) }]
+        : []),
       { name: 'code', type: 'string', required: true, label: { en: 'Code', az: 'Kod' } },
       { name: 'name', type: 'string', required: true, label: { en: 'Name', az: 'Ad' } },
       {
@@ -225,6 +228,20 @@ describe('ReferenceSelect selection window', () => {
 
     expect(await within(window).findByText(az['record.refusal.numbering.series_busy'])).toBeTruthy()
     expect(within(window).queryByText('The server’s English words.')).toBeNull()
+  })
+})
+
+describe('a customer added from the picker', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('starts in the company’s country', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ countryCode: 'AZ' }), { headers: { 'Content-Type': 'application/json' } })))
+    wrap(<ReferenceSelect entity="customer" ariaLabel="Müştəri" value="" label="" onChange={chosen} />)
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Müştəri' }), { key: 'F4' })
+    const window = await screen.findByRole('dialog')
+    fireEvent.click(await within(window).findByRole('button', { name: 'Yarat' }))
+
+    expect((await within(window).findByRole<HTMLSelectElement>('combobox', { name: /Ölkə/ })).value).toBe('AZ')
   })
 })
 

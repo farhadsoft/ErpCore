@@ -53,7 +53,7 @@ Role needed: `inventory.write` (`Admin` or `Warehouse`).
 
 1. Open **Warehouse > Warehouses** (az **Anbar > Anbarlar**).
 2. Press **Create**, or open a row. The title is "New warehouse" or "Warehouse {code}".
-3. Enter **Code** (at most 32 characters) and **Name** (at most 200). Tick **Inactive** to retire a warehouse. Press **Save** (`inventory/WarehouseForm.tsx`).
+3. Enter **Code** (at most 32 characters) and **Name** (at most 200). A new warehouse may leave **Code** empty: the program gives it, unless the company's warehouse code rule is off. Tick **Inactive** to retire a warehouse. Press **Save** (`inventory/WarehouseForm.tsx`).
 4. If another save of the same warehouse happens at the same moment, one succeeds and the other gets `409 inventory.warehouse_stale`; reload and try again (PR #426, `InventoryWriteRaceTests.cs`).
 
 ### 4. Count stock (UI)
@@ -244,21 +244,26 @@ Warehouse limits are opt-in: a member with no limit does everything their role a
 - **Receiving:** enter what arrived on each line. A short or wrong quantity stays on the way. Damaged goods are taken into stock or sent back. Goods over what was sent are not received: note them, and the sender posts a second transfer.
 - **Sending side:** goods come back, or are written off, at the cost they were sent with. These actions cannot be undone. Only **Receive returned goods** has a note field on screen (`TransferConfirmReturn.tsx`); **Return to sender** and **Write off** have none (`TransferQuestions.tsx`).
 - **Reports:** goods on the way are not part of a warehouse's own quantity. The stock report shows them in their own groups: inside the total value without a warehouse filter, apart from it with one. The **Stock value** card on the home page names the part on the way.
-- **Print:** a two-step transfer has a **Print** button. Before anything is recorded the sheet has an **Arrived** column to fill in and two signature lines; afterwards it says where each quantity went. It shows no cost.
+- **Print:** a posted transfer opened from the journal has a **Print** button, whatever the setting, and **Ctrl+P** prints the same A4 sheet (`documents/usePrintSheet.ts`, `inventory/TransferPrint.tsx`). No cost. The number and `n / m` are on every page. The line count and the quantity per unit print once, under the last line. Until a receipt, return or write-off is recorded it has two signature lines, and an **Arrived** column when receiving must be confirmed. After that it says where each quantity went, with neither.
+  - **No button:** the screen right after **Post** has none, and Ctrl+P there prints the screen (`inventory/StockPostingForm.tsx`). The receive and returned-goods forms have none either, but Ctrl+P and the browser's print menu give the sheet there. A member limited to the receiving warehouse lands on the receive form at once (`inventory/TransferView.tsx`).
+  - **Names first:** Print and Ctrl+P wait for the products, series, warehouses and company head (`inventory/useStockDocumentNames.ts`). If a product, series or warehouse read fails, the screen says so and nothing prints; pressing **Print** reads again. A failed company head read prints the sheet without it (`settings/useCompanyHead.ts`). The browser's menu print cannot be stopped: before the names are there it gives a one-sentence page (`documents/PrintNotices.tsx`). Tests: `transferActions.test.tsx`.
 
 ### How to test it in the UI
 
 1. As Admin, turn on **Receiving must be confirmed** and save.
-2. Post a transfer with two lines. **Expected:** it is marked **On the way** and listed under **Warehouse > Goods on the way**.
+2. Post a transfer with two lines with **Post and close**, then open it from the journal. **Expected:** it is marked **On the way** and listed under **Warehouse > Goods on the way**.
 3. Press **Print** on it. **Expected:** an empty **Arrived** column, signature lines, no cost.
 4. **Receive** with one line short and the reason **Short**. **Expected:** the mark **Difference**.
 5. Close the rest with **Return to sender** or **Write off**. **Expected:** **Closed**, and both steps in the history.
+6. Press **Ctrl+P** on the closed transfer. **Expected:** a sheet with the history, no signature lines, no **Arrived** column, no cost.
+7. Turn the setting off. Post a new transfer with **Post and close**, open it from the journal and press **Print**. **Expected:** two signature lines, no **Arrived** column.
+8. In the browser's developer tools block `/api/inventory/warehouses`, open a transfer and press **Print**. **Expected:** "Not printed: the names of the products and warehouses could not be loaded…" and no print window. Unblock it and press **Print**. **Expected:** the sheet with the warehouse names.
 
 ## Transfer differences and losses
 
 The report of what went wrong with transfers sent in two steps. It reads only. Screen: **Warehouse > Transfer differences and losses** (`inventory/TransferDifferences.tsx`). API: `GET /api/inventory/transfer-differences` and `…/export` (`InventoryEndpoints.cs`, `InventoryExportEndpoints.cs`).
 
-- **Who:** `inventory.read` (Admin, Accountant, Sales, Shop manager, Warehouse). Cost columns, totals and the currency need `inventory.cost.read` (Admin, Accountant, Warehouse). CSV and XLSX also need `reporting.export` (Admin, Accountant). A member limited to some warehouses sees the transfers from or to them.
+- **Who:** `inventory.read` (Admin, Accountant, Cashier, Sales, Shop manager, Warehouse). Cost columns, totals and the currency need `inventory.cost.read` (Admin, Accountant, Warehouse). CSV and XLSX also need `reporting.export` (Admin, Accountant). A member limited to some warehouses sees the transfers from or to them.
 - **Rows:** one for each sent line that was short or damaged at its first receipt, or was sent back or written off with no receipt. Goods noted as extra have rows of their own with no quantities. Short + damaged = taken into stock + sent back + written off + still open (`Domain/TransferDifferences.cs`).
 - **Filters:** **From** and **To**, sending and receiving warehouse, product, reason (**Short**, **Damaged**, **Wrong goods**, **Extra**). The screen starts with the first day of the month to today.
 - **Period:** it is the day the difference was **first recorded**. A write-off made in a later month stays under the first month (`StockDocumentService.Differences.cs`). Month-end steps: [month-end.md](../user/en/month-end.md).

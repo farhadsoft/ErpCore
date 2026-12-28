@@ -295,6 +295,7 @@ export function StockMore({ column, row }: { column: NonNullable<StockColumn>; r
 export function StockDetail({ column, row }: { column: NonNullable<StockColumn>; row: SelectionRow }) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  const phone = usePhone()
   const stock = column.stockOf(row)
 
   if (stock.state !== 'read') {
@@ -320,7 +321,10 @@ export function StockDetail({ column, row }: { column: NonNullable<StockColumn>;
       {stock.others.map((other, index) => (
         <span key={index}>
           <span>{other.name}</span>
-          <strong>{formatTrimmedQuantity(other.quantity, format)}</strong>
+          <strong>
+            {formatTrimmedQuantity(other.quantity, format)}
+            {phone && row.unitCode ? ` ${unitName(intl, row.unitCode)}` : ''}
+          </strong>
         </span>
       ))}
     </span>

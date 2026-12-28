@@ -1,16 +1,17 @@
-import { createPortal } from 'react-dom'
 import { useIntl } from 'react-intl'
 import { ProductName } from '../catalog/ProductName'
-import { unitName } from '../catalog/unitName'
+import { PrintedAt, PrintLines, PrintSheet, PrintSignatures, type PrintColumn } from '../documents/PrintSheet'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime, formatTrimmedQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { SeriesText } from '../series/SeriesText'
+import type { CompanyHead } from '../settings/useCompanyHead'
 import type { StockDocument } from './api'
 import { documentMarks, expectedOf, isPositive, REASONS, sum } from './transit'
 import { headingOf } from './TransferHistory'
 import { MARK_LABELS } from './TransitMark'
 import type { LineSeries, Products } from './TransferView'
+import { useSheetLines } from './useSheetLines'
 
 type Line = StockDocument['lines'][number]
 
@@ -21,27 +22,29 @@ type Props = {
   document: StockDocument
   products: Products
   series: LineSeries
-  title: string
   from: string
   to: string
-  /** Empty when the company's name could not be read. */
-  company: string
+  company: CompanyHead
   printedAt: Date
 }
 
 /**
- * The transfer on paper (decision 55): the screen shows none of it, and print shows nothing else. While nothing is recorded it is
- * the sheet that travels with the goods, with a column to fill in and two signatures; after that it says where each quantity went.
+ * The transfer on paper (decision 55, drawn in ERPCO-773). While nothing is recorded it is the sheet that travels with the goods,
+ * with a column to fill in and two signatures; after that it says where each quantity went. One moved in one step has no arrival
+ * to record, so no column for it, but its goods are handed over and signed for just the same.
  * No cost is printed, whoever prints it.
  */
-export function TransferPrint({ document, products, series, title, from, to, company, printedAt }: Props) {
+export function TransferPrint({ document, products, series, from, to, company, printedAt }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  const { unitOf, counted } = useSheetLines(document, products)
   const text = (key: MessageKey) => intl.formatMessage(message(key))
   const missing = text('sales.missing')
   const receipts = document.receipts ?? []
   const rows = receipts.flatMap((receipt) => receipt.lines)
-  const travelling = receipts.length === 0 && document.transitState === 'open'
+  const oneStep = document.transitState === undefined
+  const travelling = receipts.length === 0 && (oneStep || document.transitState === 'open')
+  const awaited = travelling && !oneStep
   const figure = (value: string) => (isPositive(value) ? formatTrimmedQuantity(value, format) : '—')
 
   const total = (line: Line, outcomes: string[]) =>
@@ -77,15 +80,34 @@ export function TransferPrint({ document, products, series, title, from, to, com
     ['transit.sent', sent],
   ]
 
-  return createPortal(
-    <div className="transfer-print">
-      {company && <p className="transfer-print-company">{company}</p>}
-      <h1>{title}</h1>
-      <p className="transfer-print-state">
-        {documentMarks(document)
-          .map((mark) => text(MARK_LABELS[mark]))
-          .join(' · ')}
-      </p>
+  const amount = columns.length > 1 ? 20 : 25
+  const headings: PrintColumn[] = [
+    { label: text('form.line.no'), width: 9 },
+    { label: text('form.line.product') },
+    { label: text('form.line.unit'), width: 15 },
+    ...columns.map(({ label }) => ({ label: text(label), width: amount, amount: true })),
+    ...(awaited ? [{ label: text('transit.print.arrived'), width: 30, amount: true, byHand: true }] : []),
+  ]
+  const lines = document.lines.map((line) => [
+    line.lineNo,
+    <>
+      <ProductName product={products[line.productId]} />
+      {series[line.lineNo] && <SeriesText name={series[line.lineNo]} />}
+    </>,
+    unitOf(line),
+    ...columns.map(({ value }) => figure(value(line))),
+    ...(awaited ? [null] : []),
+  ])
+  const stamp = <PrintedAt at={printedAt} />
+
+  return (
+    <PrintSheet
+      className="transfer-print"
+      title={text('nav.document.kind.transfer')}
+      number={document.number}
+      date={formatDate(document.documentDate, format)}
+      company={company}
+    >
       <dl>
         {facts.map(([label, value]) => (
           <div key={label}>
@@ -94,44 +116,28 @@ export function TransferPrint({ document, products, series, title, from, to, com
           </div>
         ))}
       </dl>
-      {document.comment && <p>{document.comment}</p>}
+      {!oneStep && (
+        <p className="print-state">
+          {documentMarks(document)
+            .map((mark) => text(MARK_LABELS[mark]))
+            .join(' · ')}
+        </p>
+      )}
+      {document.comment && <p className="print-comment">{document.comment}</p>}
 
-      <table>
-        <thead>
-          <tr>
-            <th>{text('form.line.no')}</th>
-            <th>{text('form.line.product')}</th>
-            <th>{text('form.line.unit')}</th>
-            {columns.map(({ label }) => (
-              <th key={label} className="amount">
-                {text(label)}
-              </th>
-            ))}
-            {travelling && <th className="amount">{text('transit.print.arrived')}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {document.lines.map((line) => {
-            const unit = products[line.productId]?.unit
-            return (
-              <tr key={line.lineNo}>
-                <td>{line.lineNo}</td>
-                <td>
-                  <ProductName product={products[line.productId]} />
-                  {series[line.lineNo] && <SeriesText name={series[line.lineNo]} />}
-                </td>
-                <td>{unit ? unitName(intl, unit) : missing}</td>
-                {columns.map(({ label, value }) => (
-                  <td key={label} className="amount">
-                    {figure(value(line))}
-                  </td>
-                ))}
-                {travelling && <td className="amount" />}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+      <PrintLines
+        columns={headings}
+        rows={lines}
+        total={counted}
+        end={
+          travelling && (
+            <>
+              <PrintSignatures labels={['transit.print.sentBy', 'transit.print.receivedBy']} />
+              {stamp}
+            </>
+          )
+        }
+      />
 
       {differences.map((row, index) => (
         <p key={index}>
@@ -140,32 +146,23 @@ export function TransferPrint({ document, products, series, title, from, to, com
         </p>
       ))}
 
-      {travelling ? (
-        <div className="transfer-print-signatures">
-          <p>
-            {text('transit.print.sentBy')}: <span />
-          </p>
-          <p>
-            {text('transit.print.receivedBy')}: <span />
-          </p>
-        </div>
-      ) : (
-        <section>
-          <h2>{text('transit.history')}</h2>
-          <p>
-            {text('transit.sent')} — {sent}
-          </p>
-          {receipts.map((receipt) => (
-            <p key={receipt.id}>
-              {[text(headingOf(receipt)), formatDateTime(receipt.recordedAt, format), receipt.employeeName].filter(Boolean).join(' — ')}
-              {receipt.note && <span className="transfer-print-note">{receipt.note}</span>}
+      {!travelling && (
+        <>
+          <section>
+            <h2>{text('transit.history')}</h2>
+            <p>
+              {text('transit.sent')} — {sent}
             </p>
-          ))}
-        </section>
+            {receipts.map((receipt) => (
+              <p key={receipt.id}>
+                {[text(headingOf(receipt)), formatDateTime(receipt.recordedAt, format), receipt.employeeName].filter(Boolean).join(' — ')}
+                {receipt.note && <span className="print-note">{receipt.note}</span>}
+              </p>
+            ))}
+          </section>
+          {stamp}
+        </>
       )}
-
-      <p className="transfer-print-stamp">{intl.formatMessage(message('transit.print.printedAt'), { at: formatDateTime(printedAt.toISOString(), format) })}</p>
-    </div>,
-    window.document.body,
+    </PrintSheet>
   )
 }

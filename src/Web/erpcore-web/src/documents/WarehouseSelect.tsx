@@ -3,11 +3,15 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited, ownWarehouses } from '../auth/session'
 import type { SelectionRow } from '../components/SelectionDialog'
+import { inlineRefusal } from '../i18n/useProblemTitle'
 import { message } from '../i18n/locale'
+import { useInventoryFailure } from '../inventory/useInventoryFailure'
+import { useWarehouseCodeOff } from '../inventory/useWarehouseCodeOff'
 import { createWarehouse, listWarehouses, type WarehouseName } from '../sales/api'
 import { foldSearch } from './foldSearch'
 import { LookupField, type LookupInputProps } from './LookupField'
 import { useFormValidation } from '../components/formValidation'
+import { ProblemError } from '../metadata/api'
 
 const rowOf = (warehouse: WarehouseName): SelectionRow => ({
   id: warehouse.id,
@@ -70,6 +74,9 @@ export function WarehouseSelect({
 function CreateWarehouse({ onCreated }: { onCreated: (warehouse: WarehouseName) => void }) {
   const intl = useIntl()
   const validation = useFormValidation()
+  const reason = useInventoryFailure()
+  const codeRule = useWarehouseCodeOff(true)
+  const codeOffText = intl.formatMessage(message('record.refusal.numbering.code_series_disabled'))
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -82,7 +89,8 @@ function CreateWarehouse({ onCreated }: { onCreated: (warehouse: WarehouseName) 
     try {
       onCreated(await createWarehouse({ code, name, isActive: true }))
     } catch (cause) {
-      setFailure(cause instanceof Error ? cause.message : String(cause))
+      if (cause instanceof ProblemError && cause.code === 'numbering.code_series_disabled') codeRule.turnOff()
+      setFailure(inlineRefusal(reason(cause)))
       setBusy(false)
     }
   }
@@ -90,6 +98,7 @@ function CreateWarehouse({ onCreated }: { onCreated: (warehouse: WarehouseName) 
   return (
     <form {...validation.form((event) => void submit(event))}>
       {validation.alert}
+      {validation.alert && !failure && codeRule.off && !code.trim() && <p className="error">{codeOffText}</p>}
       {failure && (
         <p role="alert" className="error">
           {failure}
@@ -97,8 +106,15 @@ function CreateWarehouse({ onCreated }: { onCreated: (warehouse: WarehouseName) 
       )}
       <div className="field">
         <label>
-          {intl.formatMessage(message('select.code'))} *
-          <input type="text" required value={code} onChange={(event) => setCode(event.target.value)} />
+          {intl.formatMessage(message('select.code'))}
+          {codeRule.off && ' *'}
+          <input
+            type="text"
+            required={codeRule.off}
+            placeholder={codeRule.off ? undefined : intl.formatMessage(message('record.code.auto'))}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
         </label>
       </div>
       <div className="field">

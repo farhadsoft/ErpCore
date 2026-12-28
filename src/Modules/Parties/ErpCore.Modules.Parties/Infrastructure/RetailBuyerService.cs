@@ -85,6 +85,17 @@ internal sealed class RetailBuyerService(
         return Result.Success<RetailBuyerView?>(new RetailBuyerView(buyer.Id.Value, buyer.Name, warehouseId, buyer.IsActive));
     }
 
+    public async Task EnsureAsync(Guid warehouseId, CancellationToken cancellationToken)
+    {
+        if (await db.Parties.AnyAsync(party => party.RetailWarehouseId == warehouseId, cancellationToken))
+        {
+            return;
+        }
+
+        // A warehouse no longer active gets none: the refusal is the whole answer, and nobody waits for it.
+        await SetAsync(warehouseId, offered: true, cancellationToken);
+    }
+
     public async Task RefreshNameAsync(Guid warehouseId, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)

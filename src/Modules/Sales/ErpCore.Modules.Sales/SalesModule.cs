@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Catalog.Contracts;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Sales.Application;
 using ErpCore.Modules.Sales.Contracts;
@@ -42,6 +43,7 @@ public sealed class SalesModule : IModule
         services.AddScoped<IVatStatusService, VatStatusService>();
         services.AddScoped<IVatStatusReader, VatStatusReader>();
         services.AddScoped<IVatStatusQuery, VatStatusReader>();
+        services.AddSingleton<ICompanyCreatedHandler, VatStatusAtSignUp>();
         // Catalog asks this before it unposts a price document (GH #775); it takes every answerer registered.
         services.AddScoped<IPriceDocumentDependants, InvoicePriceDependants>();
         services.AddOptions<SendOptions>()

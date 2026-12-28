@@ -43,7 +43,8 @@ internal sealed partial class AccountService(
     ILogger<AccountService> logger) : IAccountService
 {
     private const int MaxCompanyNameLength = 200;
-    private const int MaxTaxIdLength = 50;
+    // Not the column's 50: a posted invoice stores the seller's tax id in 20 characters (CompanyProfileService).
+    private const int MaxTaxIdLength = 20;
     private const int MaxEmailLength = 254;
     private const int MaxPasswordLength = 128;
 
@@ -79,6 +80,11 @@ internal sealed partial class AccountService(
             return Failure("identity.invalid_tax_id", $"The tax ID must have at most {MaxTaxIdLength} characters.");
         }
 
+        if (request.IsVatPayer == true && taxId is null)
+        {
+            return Failure("identity.tax_id_required", "A company that pays VAT needs its tax ID: write it, or answer that the company does not pay VAT.");
+        }
+
         if (emailAddress.Length is 0 or > MaxEmailLength)
         {
             return Failure("identity.invalid_email", $"The email address must have 1 to {MaxEmailLength} characters.");
@@ -89,11 +95,17 @@ internal sealed partial class AccountService(
             return Failure("identity.invalid_password", $"The password must have at most {MaxPasswordLength} characters.");
         }
 
+        if (!ReadPersonName(request.PersonName, out var personName))
+        {
+            return Result.Failure<TenantId>(PersonNameInvalid);
+        }
+
         var tenantId = TenantId.New();
         var created = await CreateCompanyAsync(
             new Tenant(tenantId, companyName, country, currency, taxId, clock.UtcNow),
             emailAddress,
             request.Password,
+            personName,
             cancellationToken);
         if (created.IsFailure)
         {
@@ -106,7 +118,7 @@ internal sealed partial class AccountService(
             return Result.Failure<TenantId>(created.Error!);
         }
 
-        await NotifyCompanyCreatedAsync(tenantId);
+        await NotifyCompanyCreatedAsync(new NewCompany(tenantId, country, request.IsVatPayer));
 
         var user = created.Value;
         var code = await userManager.GenerateEmailConfirmationTokenAsync(user);
@@ -325,8 +337,14 @@ internal sealed partial class AccountService(
                 from inviter in inviters.DefaultIfEmpty()
                 where membership.UserId == userId && membership.Status == MembershipStatus.Invited
                 orderby tenant.Name
-                select new { membership.Id, tenant.Name, inviter.Email, membership.ExpiresAt })
+                select new { membership.Id, membership.TenantId, tenant.Name, inviter.Email, membership.ExpiresAt })
             .ToListAsync(cancellationToken);
+
+        var roles = new Dictionary<TenantMembershipId, IReadOnlyList<string>>();
+        foreach (var invitation in invitations)
+        {
+            roles[invitation.Id] = await RoleNamesAsync(invitation.TenantId, invitation.Id, cancellationToken);
+        }
 
         // A pending invitation always has an expiry (ck_tenant_memberships_invitation); "expired" is the same test Accept applies. Nobody
         // has a language setting yet, so the date is written in the fallback culture.
@@ -337,13 +355,14 @@ internal sealed partial class AccountService(
             .. invitations.Select(invitation => new PendingInvitation(
                 invitation.Id.Value,
                 invitation.Name,
+                roles[invitation.Id],
                 invitation.Email ?? "A colleague",
                 InvitationExpiryText.Format(invitation.ExpiresAt.GetValueOrDefault(), zone, culture),
                 !(invitation.ExpiresAt > now))),
         ];
     }
 
-    public async Task<Result> AcceptInvitationAsync(Guid invitationId, Guid userId, CancellationToken cancellationToken)
+    public async Task<Result> AcceptInvitationAsync(Guid invitationId, Guid userId, string? personName, CancellationToken cancellationToken)
     {
         tenantContext.UserId = userId;
         var id = new TenantMembershipId(invitationId);
@@ -351,6 +370,11 @@ internal sealed partial class AccountService(
         if (membership is null)
         {
             return Result.Failure(InvitationNotFound);
+        }
+
+        if (!ReadPersonName(personName, out var name))
+        {
+            return Result.Failure(PersonNameInvalid);
         }
 
         // A first-time member's session names no company, and the save also writes the audit row into the tenant's table, whose
@@ -385,6 +409,7 @@ internal sealed partial class AccountService(
                 return Result.Failure(InvitationErrors.Expired);
             }
 
+            await NameEmployeeAsync(membership.TenantId, userId, name, cancellationToken);
             await sink.WriteAsync([IdentityAuditEvents.Invitation("accepted", membership, tenantContext.UserId, http.HttpContext, clock.UtcNow)], db, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -397,20 +422,44 @@ internal sealed partial class AccountService(
         return Result.Success();
     }
 
-    public async Task<Result> AcceptInvitationWithPasswordAsync(
+    public async Task<InvitationLinkDetails?> DescribeInvitationLinkAsync(
         Guid userId,
         Guid membershipId,
         string? code,
-        string password,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(password);
+        if (await VerifiedLinkAsync(userId, membershipId, code, cancellationToken) is not var (user, membership, _))
+        {
+            return null;
+        }
 
-        // A link is for a user without a password: one who has one signs in and accepts on the invitations page.
+        // The same test Accept applies, on the database's clock.
+        var now = await InvitationLock.NowAsync(db, cancellationToken);
+        if (membership.Status != MembershipStatus.Invited || !(membership.ExpiresAt > now))
+        {
+            return null;
+        }
+
+        var company = await db.Tenants.Where(tenant => tenant.Id == membership.TenantId).Select(tenant => tenant.Name)
+            .SingleAsync(cancellationToken);
+        var roles = await RoleNamesAsync(membership.TenantId, membership.Id, cancellationToken);
+        return new InvitationLinkDetails(company, user.Email!, roles);
+    }
+
+    /// <summary>
+    /// The user and the membership an emailed link names, when its token verifies for them; null otherwise. A link is for a user
+    /// without a password: one who has one signs in and accepts on the invitations page.
+    /// </summary>
+    private async Task<(AppUser User, TenantMembership Membership, string Purpose)?> VerifiedLinkAsync(
+        Guid userId,
+        Guid membershipId,
+        string? code,
+        CancellationToken cancellationToken)
+    {
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null || await userManager.HasPasswordAsync(user) || DecodeCode(code) is not { } token)
         {
-            return Result.Failure(InvitationErrors.LinkInvalid);
+            return null;
         }
 
         tenantContext.UserId = userId;
@@ -418,25 +467,72 @@ internal sealed partial class AccountService(
         var membership = await db.Memberships.SingleOrDefaultAsync(m => m.Id == id && m.UserId == userId, cancellationToken);
         if (membership is null)
         {
-            return Result.Failure(InvitationErrors.LinkInvalid);
+            return null;
         }
 
         // The token first, without a lock: a link that does not verify waits for nobody and learns nothing about the invitation.
         var purpose = InvitationTokenProvider.Purpose(membership);
-        if (!await userManager.VerifyUserTokenAsync(user, InvitationTokenProvider.ProviderName, purpose, token))
+        return await userManager.VerifyUserTokenAsync(user, InvitationTokenProvider.ProviderName, purpose, token)
+            ? (user, membership, purpose)
+            : null;
+    }
+
+    /// <summary>The roles of one membership, read in its own company: the role tables show the current company's rows only.</summary>
+    private async Task<IReadOnlyList<string>> RoleNamesAsync(
+        TenantId tenant,
+        TenantMembershipId membership,
+        CancellationToken cancellationToken)
+    {
+        var previous = tenantContext.Current;
+        tenantContext.Current = tenant;
+        try
+        {
+            return await (
+                    from link in db.MembershipRoles
+                    join role in db.TenantRoles on link.RoleId equals role.Id
+                    where link.MembershipId == membership
+                    orderby role.Name
+                    select role.Name)
+                .ToListAsync(cancellationToken);
+        }
+        finally
+        {
+            tenantContext.Current = previous;
+        }
+    }
+
+    public async Task<Result> AcceptInvitationWithPasswordAsync(
+        Guid userId,
+        Guid membershipId,
+        string? code,
+        string password,
+        string? personName,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+
+        if (await VerifiedLinkAsync(userId, membershipId, code, cancellationToken) is not var (user, membership, purpose))
         {
             return Result.Failure(InvitationErrors.LinkInvalid);
         }
 
+        var id = membership.Id;
         if (password.Length > MaxPasswordLength)
         {
             return Result.Failure(new Error("identity.invalid_password", $"The password must have at most {MaxPasswordLength} characters."));
+        }
+
+        // After the token, so a dead link says nothing else.
+        if (!ReadPersonName(personName, out var name))
+        {
+            return Result.Failure(PersonNameInvalid);
         }
 
         // The audit row of the membership belongs to the invited company, whose policy reads the company from the connection: it is
         // published before the transaction opens the connection, and restored afterwards.
         var previousTenant = tenantContext.Current;
         tenantContext.Current = membership.TenantId;
+        var committed = false;
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -471,17 +567,54 @@ internal sealed partial class AccountService(
                 return Result.Failure(InvitationErrors.LinkInvalid);
             }
 
+            await NameEmployeeAsync(membership.TenantId, userId, name, cancellationToken);
             await sink.WriteAsync([IdentityAuditEvents.Invitation("accepted", membership, tenantContext.UserId, http.HttpContext, clock.UtcNow)], db, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            committed = true;
         }
         finally
         {
             tenantContext.Current = previousTenant;
+
+            // What was rolled back must not stay on the tracked rows: the page reads the invitation again after a refused password.
+            if (!committed)
+            {
+                db.ChangeTracker.Clear();
+            }
         }
 
         await AccessCache.InvalidateAsync(cache, userId, membership.TenantId, cancellationToken);
         await signInManager.SignInAsync(user, isPersistent: true);
         return Result.Success();
+    }
+
+    /// <summary>Blank is "not asked" (null); anything else must be a name an employee record can hold.</summary>
+    private static bool ReadPersonName(string? typed, out string? name)
+    {
+        name = string.IsNullOrWhiteSpace(typed) ? null : EmployeeService.StoredName(typed);
+        return name is not null || string.IsNullOrWhiteSpace(typed);
+    }
+
+    /// <summary>
+    /// The name typed where an invitation is accepted becomes the employee record in that company, inside the accept's transaction.
+    /// A record the company already made for this user stays as it is, also when it is saved at this very moment.
+    /// </summary>
+    private async Task NameEmployeeAsync(TenantId tenant, Guid userId, string? name, CancellationToken cancellationToken)
+    {
+        if (name is null || await db.Employees.AnyAsync(e => e.TenantId == tenant && e.UserId == userId, cancellationToken))
+        {
+            return;
+        }
+
+        var entry = db.Employees.Add(new Employee(tenant, name, userId: userId));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (EmployeeService.IsSecondRecordOfAUser(exception))
+        {
+            entry.State = EntityState.Detached;
+        }
     }
 
     /// <summary>A session event no company can be attributed to: the sign-in form knows no company yet.</summary>
@@ -520,6 +653,11 @@ internal sealed partial class AccountService(
             cancellationToken: cancellationToken);
     }
 
+    /// <summary>The employees' own code, with a text that names the field: the sign-up page has a company name as well.</summary>
+    private static readonly Error PersonNameInvalid = new(
+        EmployeeErrors.NameInvalid.Code,
+        "Enter a visible name of at most 100 characters in \"Your first and last name\", with no hidden or control characters.");
+
     private static readonly Error InvitationNotFound = new("identity.invitation_not_found", "This invitation is not valid any more.");
 
     /// <summary>
@@ -549,7 +687,8 @@ internal sealed partial class AccountService(
     private static readonly Error InvalidToken = new("identity.invalid_token", "The link is not valid any more. Ask for a new one.");
 
     /// <summary>The user, the company, its starter roles and the user's Admin membership: all of it or none of it.</summary>
-    private async Task<Result<AppUser>> CreateCompanyAsync(Tenant tenant, string emailAddress, string password, CancellationToken cancellationToken)
+    private async Task<Result<AppUser>> CreateCompanyAsync(
+        Tenant tenant, string emailAddress, string password, string? personName, CancellationToken cancellationToken)
     {
         var previousTenant = tenantContext.Current;
 
@@ -581,6 +720,11 @@ internal sealed partial class AccountService(
                 }
             }
 
+            if (personName is not null)
+            {
+                db.Employees.Add(new Employee(tenant.Id, personName, userId: user.Id));
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(user);
@@ -595,7 +739,7 @@ internal sealed partial class AccountService(
     /// Lets the other modules set up the committed company. A failure is logged and the sign-up goes on. The request's cancellation is
     /// not passed on: the company exists now, whether or not the browser waits.
     /// </summary>
-    private async Task NotifyCompanyCreatedAsync(TenantId company)
+    private async Task NotifyCompanyCreatedAsync(NewCompany company)
     {
         foreach (var handler in companyCreated)
         {
@@ -605,7 +749,7 @@ internal sealed partial class AccountService(
             }
             catch (Exception exception)
             {
-                CompanyCreatedFailed(logger, exception, handler.GetType().Name, company.Value);
+                CompanyCreatedFailed(logger, exception, handler.GetType().Name, company.Id.Value);
             }
         }
     }

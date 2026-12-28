@@ -27,7 +27,19 @@ This is for trying ErpCore on a Windows PC with demo data. A server install need
    scripts/local-up.sh --seed --locale az
    ```
 
-4. Open <http://localhost:8080> in Chrome, Edge or Firefox.
+4. Open <http://localhost:8080> in Chrome, Edge or Firefox. A local copy sends no email: the link from sign-up, "resend" and "forgot password" is in the log. This command prints the newest one:
+
+   ```sh
+   docker compose -f deploy/docker-compose.local.yml logs erpcore-app | awk '/: http.*\/Account\//{link=$NF} END{print link}'
+   ```
+5. To get a new version later, run in Git Bash, in the ErpCore folder:
+
+   ```sh
+   git pull
+   scripts/local-up.sh
+   ```
+
+   If `git pull` refuses because you changed files by hand, run `git stash`, then `git pull` again. The data in the database stays. Files made before 0.1.13 (invoice PDFs, logo) are lost at this update. This is for the local trial only: a server installation has [its own steps](#upgrading).
 
 ## Quick start
 
@@ -400,6 +412,24 @@ docker compose -f deploy/docker-compose.yml --env-file .env run --rm erpcore-mig
 
 The role in `ConnectionStrings__erpcore_migrations` must be a superuser or hold `BYPASSRLS`, and the migrator checks it before applying anything: a role that row-level security filters is refused with `migrations require a role that bypasses row-level security`. The permission grants (`INSERT … SELECT … FROM identity.tenant_roles`, which is `FORCE RLS`) would otherwise read no company, insert nothing, and report success, leaving existing companies without the new module's permissions. The compose file's `${POSTGRES_USER}` is the image's bootstrap superuser, so it passes; a least-privilege role needs `BYPASSRLS` explicitly. It also needs a superuser or `CREATEROLE`: the migrations create the cluster roles `erpcore_audit_maintainer` and `erpcore_idempotency_sweeper`. Both are `NOLOGIN` and `NOBYPASSRLS`; the second one owns the functions that delete expired idempotency keys, which the app calls every hour.
 
+### Journal day totals
+
+The upgrade that adds the day totals of the journal fills them from the entries that are there; posting waits until it is done. Going
+back to an older version without restoring a backup is not supported. If it happened and somebody posted with the older version, those
+entries are missing from the totals and `/health` says so after you upgrade again (`ledger_totals`). Make the totals again from the
+journal, with the app stopped:
+
+```sh
+docker compose -f deploy/docker-compose.yml --env-file .env stop erpcore-app
+docker compose -f deploy/docker-compose.yml --env-file .env run --rm erpcore-migrate --rebuild-ledger-totals
+docker compose -f deploy/docker-compose.yml --env-file .env start erpcore-app
+```
+
+The command changes only the totals, never the journal, and exits with 0 on success and 1 on failure. The app is stopped
+because a posting that waits more than about two minutes for the command is parked with the failed messages. The start has the
+comparison made again after two minutes instead of the next night. If the difference comes back
+without an older version having run, report it as a bug.
+
 ### A database owner that is not a superuser
 
 The compose file runs migrations as `${POSTGRES_USER}`, the image's superuser, and needs nothing from this section. The audit and
@@ -476,6 +506,8 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
         "description": "1 message(s) are parked in wolverine.wolverine_dead_letters",
         "data": { "count": 1 } },
       { "name": "unposted_documents", "status": "Healthy",
+        "data": { "count": 0 } },
+      { "name": "ledger_totals", "status": "Healthy",
         "data": { "count": 0 } }
     ]
   }
@@ -491,6 +523,11 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
     and the others under **Documents without a journal entry** ([reports](user/en/reports.md#documents-without-a-journal-entry)).
   - Stock counts posted before counts were written to the journal are left out. So a company with no count in its journal yet is not
     warned about a missing count.
+- `ledger_totals` compares the day totals of each company's journal with the journal itself, two minutes after a start and every night at
+  01:00 UTC. The count is the number of companies whose totals differ. It is also `Degraded` when the comparison itself failed;
+  the log says why. The journal is always right and no report reads the totals yet, so
+  no figure on screen is wrong. The log names the company. The usual cause is an older version that ran for a while on the upgraded
+  database: [make the totals again](#journal-day-totals).
 - Each parked message logs an `Error` with its message id and the exception's type and stack frames. A business refusal is not parked: it lands in
   `ledger.posting_failures`, the accountant sees it on **Reports > Posting failures**, fixes the chart and chooses **Retry all** there.
   It is one request for all rows, the oldest first. nginx cuts a request off after 60 seconds by default: with thousands of open rows,
@@ -527,7 +564,7 @@ The development compose file (`deploy/docker-compose.dev.yml`) starts PostgreSQL
 
 ## Large reports
 
-A report or a download builds all its rows in memory, and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports and the home page figures, the trial balance, what the company owes its suppliers, the lists of money that are read whole (expenses, transfers, the owner's money, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments or the expenses of one day, one invoice's payments, one customer's old debts and the shop's own expenses. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. For that reason one download of the invoice list holds at most 20,000 documents: more is refused (`413` `sales.invoice_export_too_large`), and the message says how many there are and asks for a shorter period. A large answer is kept in a temporary file inside the app container while it is sent.
+A report or a download builds its rows in memory (the downloads of the invoice list and of the customer payments are the exception: they are written row by row, through a temporary file), and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports and the home page figures, the trial balance, what the company owes its suppliers, the lists of money that are read whole (expenses, transfers, the owner's money, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments or the expenses of one day, one invoice's payments, one customer's old debts and the shop's own expenses. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. A large answer is kept in a temporary file inside the app container while it is sent.
 
 To change the limits, add to the `erpcore-app` service's `environment` in `deploy/docker-compose.yml`:
 

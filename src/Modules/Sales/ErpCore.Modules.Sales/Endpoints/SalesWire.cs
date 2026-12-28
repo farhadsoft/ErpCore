@@ -276,7 +276,8 @@ internal static class SalesWire
             [.. (order.Transfers ?? []).Select(transfer => new OrderTransferResponse(
                 transfer.DocumentId,
                 transfer.Number,
-                transfer.DocumentDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))],
+                transfer.DocumentDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                transfer.OnTheWay))],
             order.Sold,
             order.Moved,
             sees.Payments && order.Paid is { } paid
@@ -451,7 +452,7 @@ internal sealed record OrderInvoiceResponse(
     Guid WarehouseId,
     bool MarkedForDeletion);
 
-internal sealed record OrderTransferResponse(Guid DocumentId, string Number, string DocumentDate);
+internal sealed record OrderTransferResponse(Guid DocumentId, string Number, string DocumentDate, bool OnTheWay);
 
 internal sealed record TransferableOrderResponse(
     Guid Id,

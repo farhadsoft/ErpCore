@@ -3008,6 +3008,13 @@ fieldset.form-body {
   width: min(42rem, 100%);
 }
 
+/* A shop's sale on credit is said under the totals, as a warning that refuses nothing (decision 182). */
+.confirm-debt {
+  display: block;
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+
 .confirm.posting .confirm-dialog,
 .confirm.posting .confirm-text {
   display: flex;
@@ -4149,6 +4156,83 @@ tr.total .stock-states {
   font-size: var(--text-13);
 }
 
+/* The first-day list (ERPCO-761): above the section cards, its lines in two columns where there is room for them. */
+.home-first {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.home-first-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.home-first-heading h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.home-first-heading button {
+  margin-inline-start: auto;
+}
+
+.home-first ol {
+  columns: 340px 2;
+  margin: 0;
+  padding: var(--space-2) 0;
+  list-style: none;
+}
+
+.home-first li {
+  break-inside: avoid;
+}
+
+.home-first .home-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.home-first .state-icon,
+.home-first-todo {
+  flex: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+}
+
+.home-first .state-icon {
+  color: var(--green);
+}
+
+.home-first-todo {
+  border: 2px solid var(--ink-3);
+  border-radius: 50%;
+}
+
+.home-first-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-first li:not([data-done]) .home-first-name {
+  font-weight: 600;
+}
+
+.home-first-hint {
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
 .home-columns {
   display: flex;
   flex-wrap: wrap;
@@ -4449,8 +4533,19 @@ tr.total .stock-states {
     overflow: visible;
   }
 
-  .report-page .report-paper :is(tr.total th, tr.total td, tfoot th, tfoot td) {
-    print-color-adjust: exact;
+  /* A browser repeats a table's foot on every page, where the grand total reads as that page's own: it stands once, at the end. */
+  .report-page .report-paper tfoot {
+    display: table-row-group;
+    break-inside: avoid;
+    break-before: avoid;
+  }
+
+  /* A total is told by its lines and its weight: a filled band costs toner. */
+  .report-page .report-paper :is(tr.total, tfoot tr) :is(th, td) {
+    border-block: 1.25pt solid black;
+    color: black !important;
+    background: none !important;
+    font-weight: 700;
   }
 }
 
@@ -5016,99 +5111,298 @@ tr.total .stock-states {
   margin-block: var(--space-3);
 }
 
-/* A transfer's paper sheet (decision 55): nothing of it on screen, and on paper nothing but it. */
-.transfer-print {
+.modal-dialog.count-sheet {
+  inline-size: min(480px, 100%);
+}
+
+/* A document's paper sheet (decision 185, drawn in ERPCO-773): nothing of it on screen, and on paper nothing but it. Black and
+   white, in millimetres and points: it is A4, whatever the screen's size. The page's margins and its footer are in PrintSheet. */
+.print-sheet {
   display: none;
 }
 
 @media print {
-  body:has(> .transfer-print) > *:not(.transfer-print) {
+  body:has(> .print-sheet) > *:not(.print-sheet) {
     display: none !important;
   }
 
-  .transfer-print {
+  /* The page behind the sheet too: a dark theme would print its margins black. */
+  :root:has(> body > .print-sheet),
+  body:has(> .print-sheet) {
+    color-scheme: light;
+    color: black;
+    background: white;
+    /* An open dialog locks the page's scrolling, which must not cut the paper to one page. */
+    overflow: visible !important;
+  }
+
+  .print-sheet {
     display: block;
     color-scheme: light;
     color: black;
     background: white;
-    font-size: var(--text-13);
+    font: 9pt/1.3 "Liberation Sans", Arial, sans-serif;
   }
 
-  .transfer-print h1 {
-    margin-block: var(--space-2);
-    font-size: 20px;
-  }
-
-  .transfer-print h2 {
-    margin-block: var(--space-4) var(--space-2);
-    font-size: var(--text-13);
-  }
-
-  .transfer-print p {
-    margin-block: var(--space-1);
-  }
-
-  .transfer-print-company,
-  .transfer-print-stamp {
-    color: dimgray;
-  }
-
-  .transfer-print-state {
-    font-weight: 600;
-  }
-
-  .transfer-print dl > div {
-    display: grid;
-    grid-template-columns: 10rem 1fr;
-  }
-
-  .transfer-print dt,
-  .transfer-print dd {
+  .print-sheet :is(h1, h2, p, dl, dt, dd) {
     margin: 0;
+    font-size: inherit;
+    line-height: inherit;
   }
 
-  .transfer-print table {
-    width: 100%;
-    margin-block: var(--space-3);
-    border-collapse: collapse;
+  .print-sheet :is(.product-code, .series-text) {
+    color: inherit;
+    font-size: inherit;
   }
 
-  .transfer-print :is(th, td) {
-    padding: var(--space-2);
-    border: 1px solid dimgray;
-    text-align: start;
+  /* A code that goes to a line of its own starts where the name does; the space before it is in the text. */
+  .print-sheet .product-code {
+    margin-inline-start: 0;
   }
 
-  .transfer-print :is(th, td).amount {
+  .print-sheet h1 {
+    font-size: 17pt;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  .print-sheet h2 {
+    margin-block: 4mm 1mm;
+    font-weight: 700;
+  }
+
+  .print-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8mm;
+  }
+
+  .print-sheet .print-number {
+    font-size: 10pt;
+  }
+
+  .print-company {
+    max-inline-size: 80mm;
     text-align: end;
   }
 
-  .transfer-print tr {
-    break-inside: avoid;
-  }
-
-  .transfer-print-note {
+  .print-company strong {
     display: block;
-    margin-inline-start: var(--space-4);
+    font-size: 11pt;
   }
 
-  .transfer-print-signatures {
+  .print-sheet dl {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-4);
-    margin-block-start: 4rem;
+    grid-template-columns: max-content 1fr;
+    column-gap: 6mm;
+    margin-block-start: 3mm;
+  }
+
+  .print-sheet dl > div {
+    display: contents;
+  }
+
+  .print-sheet dd {
+    font-weight: 700;
+  }
+
+  .print-sheet :is(.print-state, .print-comment) {
+    margin-block-start: 4mm;
+  }
+
+  .print-sheet .print-state {
+    font-weight: 700;
+  }
+
+  .print-lines {
+    inline-size: 100%;
+    margin-block: 4mm;
+    border-collapse: collapse;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    table-layout: fixed;
+  }
+
+  .print-lines th {
+    padding: 1mm;
+    border-block-end: 1.25pt solid black;
+    font-size: 8pt;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: start;
+    vertical-align: bottom;
+    white-space: pre-line;
+  }
+
+  .print-lines td {
+    padding: 0.9mm 1mm;
+    border-block-end: 0.5pt solid darkgray;
+    overflow-wrap: break-word;
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .print-lines :is(th, td):first-child {
+    padding-inline-start: 0;
+  }
+
+  .print-lines :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+
+  .print-lines :is(th, td).amount {
+    text-align: end;
+  }
+
+  .print-lines td.print-by-hand {
+    border-inline-start: 0.5pt solid darkgray;
+  }
+
+  /* Room to write in by hand, with a line on each side of the box. */
+  .count-print .print-lines tr:not(.print-total) td:not(.print-under) {
+    block-size: 8mm;
+    box-sizing: border-box;
+    padding-block-end: 1.2mm;
+    vertical-align: bottom;
+  }
+
+  .count-print .print-lines td.print-by-hand {
+    border-inline-end: 0.5pt solid darkgray;
+  }
+
+  .print-write {
+    display: flex;
+    align-items: flex-end;
+    gap: 2mm;
+    inline-size: 110mm;
+  }
+
+  .print-sheet .print-write {
+    margin-block-start: 4mm;
+  }
+
+  .print-write span {
+    flex: 1;
+    block-size: 6mm;
+    border-block-end: 0.75pt solid black;
+  }
+
+  .print-lines tr,
+  .print-end {
     break-inside: avoid;
   }
 
-  .transfer-print-signatures span {
-    display: inline-block;
-    width: 11rem;
-    border-block-end: 1px solid black;
+  .print-lines .print-total td {
+    padding-block-start: 1.5mm;
+    border-block-start: 1.25pt solid black;
+    border-block-end: 0;
   }
 
-  .transfer-print-stamp {
-    margin-block-start: 3rem;
-    font-size: 11px;
+  .print-sums {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6mm;
+  }
+
+  .print-sums strong {
+    font-size: 11pt;
+    text-align: end;
+  }
+
+  .print-lines tr:has(+ .print-total) td {
+    border-block-end: 1.25pt solid black;
+  }
+
+  .print-lines td.print-under {
+    padding: 0;
+    border: 0;
+  }
+
+  .print-signatures {
+    display: flex;
+    gap: 10mm;
+    margin-block-start: 12mm;
+  }
+
+  .print-signatures > div {
+    flex: 1;
+  }
+
+  .print-signatures p {
+    display: flex;
+    align-items: flex-end;
+    gap: 2mm;
+  }
+
+  .print-signatures span {
+    flex: 1;
+    block-size: 6mm;
+    border-block-end: 0.75pt solid black;
+  }
+
+  .print-signatures small {
+    display: block;
+    font-size: 7pt;
+    text-align: end;
+  }
+
+  .print-note {
+    display: block;
+    margin-inline-start: 4mm;
+  }
+
+  .print-sheet .print-stamp {
+    margin-block-start: 4mm;
+    font-size: 7.5pt;
+  }
+
+  /* Two copies of a payment receipt on one A4, to be cut in half. */
+  .print-copy {
+    display: flex;
+    flex-direction: column;
+    block-size: 121mm;
+    break-inside: avoid;
+  }
+
+  .print-copy + .print-copy {
+    margin-block-start: 6mm;
+    padding-block-start: 9mm;
+    border-block-start: 0.75pt dashed black;
+  }
+
+  .print-copy footer {
+    display: flex;
+    justify-content: space-between;
+    margin-block-start: auto;
+    font-size: 7.5pt;
+  }
+
+  .print-facts {
+    inline-size: 100%;
+    margin-block-start: 6mm;
+    border-collapse: collapse;
+    font: inherit;
+    table-layout: fixed;
+  }
+
+  .print-facts :is(th, td) {
+    padding: 1.3mm 0;
+    border-block-end: 0.5pt solid darkgray;
+    font-weight: 400;
+    overflow-wrap: break-word;
+    text-align: start;
+    vertical-align: baseline;
+  }
+
+  .print-facts th {
+    inline-size: 45mm;
+  }
+
+  .print-facts .print-receipt-amount :is(th, td) {
+    font-size: 13pt;
+    font-weight: 700;
   }
 }
 

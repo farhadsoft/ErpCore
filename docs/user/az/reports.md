@@ -66,7 +66,7 @@ Filtrlərin çoxu dəyişən kimi hesabatı yeniləyir. **Anbar**da **Parametrl�
 
 **Əsas göstəricilər**də filtr yoxdur. Onun mesajı belədir: **Göstəriciləri burada hesablamaq üçün məlumat çox böyükdür. Hesabatlar bölməsindən lazım olan hesabatı açın və dövr və ya filtrlə daraldın.**
 
-**Qaimə siyahısının yükləməsinə** (**Satış sənədləri** və **Qaytarmalar**) ən çoxu 20 000 sənəd sığır. Daha çox olanda pəncərə neçəsinin tapıldığını yazır, məsələn: **25.000 qaimə tapıldı, bir yükləməyə isə ən çox 20.000 sığır. Daha qısa dövr seçin.** İki qısa dövr eyni sətirləri verir.
+**Qaimə siyahısının yükləməsi** (**Satış sənədləri** və **Qaytarmalar**) siyahının bütün sənədlərini verir, ən çoxu 99 999 sənəd, digər yükləmələrdə olduğu kimi. Daha çox olanda pəncərə yazır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**
 
 Nadir halda çox böyük bir hesabat yenə tətbiqi dayandıra bilər. Onda Docker onu yenidən işə salır. Hesabatı yenidən istəməzdən əvvəl daraldın.
 

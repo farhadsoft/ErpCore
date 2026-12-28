@@ -28,6 +28,7 @@ internal sealed partial class LedgerService(
     ITenantProfileQuery profiles,
     IClosingDateLock closingDate,
     LedgerPostingService posting,
+    JournalWriter journal,
     UnpostedDocuments unposted,
     IServiceScopeFactory scopes,
     ILogger<LedgerService> logger) : ILedgerService
@@ -383,8 +384,12 @@ internal sealed partial class LedgerService(
             return Result.Failure<EntryView>(new Error("ledger.already_reversed", "The entry is already reversed."));
         }
 
-        // Held until the reversal commits: a closing waits for it, or it sees the new date.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // As every posting does first: the day totals are shared rows.
+        await db.LockChartAsync(entry.TenantId, cancellationToken);
+
+        // Held until the reversal commits: a closing waits for it, or it sees the new date.
         var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
         if (ClosedPeriod.Refusal(date, closing, "/date") is { } closed)
         {
@@ -408,12 +413,9 @@ internal sealed partial class LedgerService(
 
         var language = ChartProvisioner.Language(profile?.CountryCode ?? string.Empty);
         var reversal = entry.Reverse(date, clock.UtcNow, PostingTexts.Reversal(language, entry.Description, entry.SourceEventId));
-        db.JournalEntries.Add(reversal);
-        db.JournalLines.AddRange(domainLines.Select((line, index) =>
-            JournalLineRow.From(entry.TenantId, reversal.Id, index + 1, line.Mirror())));
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await journal.WriteAsync([new JournalPart(reversal, [.. domainLines.Select(line => line.Mirror())])], cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (Violates(exception, "ux_journal_entries_source"))

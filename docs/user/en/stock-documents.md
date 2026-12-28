@@ -7,7 +7,7 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 ## Prerequisites
 
 - **Goods receipt**, **Goods issue** and **Warehouse transfer** are in the menu only for a member with both `inventory.write` and `inventory.read`. Of the starter roles these are Admin and Warehouse.
-- **Stocktaking** and **Stock movements** need `inventory.read` (Admin, Accountant, Sales, Shop manager, Warehouse). Saving and posting a count need `inventory.write`: without it **Stocktaking** has no **Create**; on an existing draft the buttons are shown, but the server refuses.
+- **Stocktaking** and **Stock movements** need `inventory.read` (Admin, Accountant, Cashier, Sales, Shop manager, Warehouse). Saving and posting a count need `inventory.write`: without it **Stocktaking** has no **Create**; on an existing draft the buttons are shown, but the server refuses.
 - An active warehouse and at least one product of the goods kind ([warehouses and stocktaking](stocktaking.md), [products](products.md)).
 
 ## The journals
@@ -18,7 +18,7 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 - Filters: **Period** (by the document date) and **Warehouse**. For a transfer the warehouse matches either side.
 - To open a posted document, click its number, double-click the row, or select the row and press Enter or **Open**.
 - **Create** (Ins) starts a new document.
-- There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet (the document of a two-step transfer has its own **Print** button).
+- There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet (a posted transfer has its own **Print** button).
 - A document posted before numbering was added shows "—" as its number. An old document whose movements are not all of one kind is in none of the three journals. Use **Stock movements**.
 
 ## Receipt, issue and transfer
@@ -116,15 +116,25 @@ Goods on the way are listed in **Warehouse > Goods on the way**.
 
 **Reports.** Goods on the way are not added to a warehouse's own quantity in the stock report: they are shown in their own groups. Without a warehouse filter they are inside the total value; with one, they are shown apart from the total. The **Stock value** card on the home page names the part on the way.
 
-**Print.** The document of a two-step transfer has a **Print** button. Before anything is received, the sheet has the quantities sent, an empty **Arrived** column and two signature lines: send it with the goods. Afterwards it shows where each quantity went, with the reasons and the history. It shows no cost.
+**Print.** Open a posted transfer from the journal and press **Print**, whether or not receiving must be confirmed. While that document is on screen, **Ctrl+P** (Cmd+P on a Mac) prints the same A4 sheet. The sheet shows no cost. Every page shows the number and the page.
+
+- Until anything is recorded (a receipt, a return or a write-off), the sheet has the quantities sent, their total per unit and two signature lines: send it with the goods. When receiving must be confirmed, it also has an empty **Arrived** column.
+- After something is recorded on a two-step transfer, the sheet shows where each quantity went, with the reasons and the history. It has no signature lines and no **Arrived** column.
+
+- The screen you see right after **Post** has no **Print** button, and Ctrl+P there prints the screen, not the sheet. Close it and open the transfer from the journal.
+- The receive form and the returned-goods form have no **Print** button. A member limited to the receiving warehouse lands on the receive form at once. There, press Ctrl+P or use the browser's print menu.
+
+**The sheet waits for the names.** If you ask for it while the names of the products and warehouses are still loading, the screen says "The names of the products and warehouses are still loading. Printing starts as soon as they are here.", and then prints. If they cannot be loaded, nothing is printed and the screen says "Not printed: the names of the products and warehouses could not be loaded. Check the connection and print again. If it happens again, tell your administrator." Press **Print** to try again. Printing from the browser's own menu does not wait: before the names are there it gives a page with one sentence, not the sheet. If only the company's name, address and phone cannot be read, the sheet prints without them.
 
 ### How to test it in the UI
 
 1. As Admin, on the **Warehouse settings** tab tick **Receiving must be confirmed** and save.
-2. **Warehouse transfer** > **Create**: post a document with two lines. **Expected:** the document is marked **On the way** and the goods are listed in **Goods on the way**.
+2. **Warehouse transfer** > **Create**: enter two lines, press **Post and close**, then open the transfer from the journal. **Expected:** the document is marked **On the way** and the goods are listed in **Goods on the way**.
 3. Press **Print** on the document. **Expected:** an empty **Arrived** column, signature lines, no cost.
 4. **Receive**: enter less on one line and choose **Short**. **Expected:** the mark **Difference**.
 5. Close the rest with **Return to sender** or **Write off**. **Expected:** the mark **Closed**, and both steps in the history.
+6. Press **Ctrl+P** on the closed document. **Expected:** a sheet with the history, no signature lines and no **Arrived** column.
+7. Untick **Receiving must be confirmed** and save. Post a new transfer with **Post and close**, open it from the journal and press **Print**. **Expected:** two signature lines, no **Arrived** column, no cost.
 
 ## Stock count
 
@@ -147,7 +157,7 @@ A posted document opens read only, with the note "A posted stock document cannot
 - It shows the number, the date, the warehouse or warehouses, the lines and the comment, if there is one.
 - A receipt also shows its supplier, by the name it had at posting, and the supplier's document number, if they were given. Everyone who can open the receipt sees the supplier's name, including Sales; the cost keeps its own right.
 - It shows the unit cost and **Total cost** of the lines, and the total at the foot. On a receipt the unit cost column is **Unit cost without VAT**; on an issue or a transfer it is **Unit cost**.
-- **Close** returns to the journal. A posted stock document has no **Print**, **Create based on** or **Actions** yet, except **Print** on a two-step transfer.
+- **Close** returns to the journal. A posted stock document has no **Print**, **Create based on** or **Actions** yet, except **Print** on a transfer.
 
 Only members with `inventory.cost.read` see costs, the zero-cost mark and the warnings below (Admin, Accountant, Warehouse). For others, such as Sales, the cost columns are left out.
 
@@ -188,7 +198,7 @@ The count list has **Number** and **Date** columns, and a posted count shows bot
 
 - A saved draft on a receipt, issue or transfer.
 - A comment field on the new transfer form.
-- **Copy**, **Create based on** and **Mark for deletion** for stock documents; **Print** exists only on a two-step transfer.
+- **Copy**, **Create based on** and **Mark for deletion** for stock documents; **Print** exists only on a transfer.
 
 ## Known limits
 
